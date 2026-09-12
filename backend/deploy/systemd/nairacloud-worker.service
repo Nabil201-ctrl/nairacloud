@@ -4,8 +4,8 @@ After=network.target postgresql.service redis.service nairacloud-api.service
 
 [Service]
 Type=simple
-WorkingDirectory=/root/nairacloud/Backend
-EnvironmentFile=/root/nairacloud/Backend/.env
+WorkingDirectory=/root/nairacloud/Backend/backend
+EnvironmentFile=/root/nairacloud/Backend/backend/.env
 ExecStart=/usr/bin/node dist/apps/worker/main.js
 Restart=always
 RestartSec=3
