@@ -1,0 +1,14 @@
+export function ResourceGauge({ label, pct }: { label: string; pct: number }) {
+  const safe = Math.max(0, Math.min(100, Math.round(pct)));
+  return (
+    <div>
+      <div className="mb-1.5 flex justify-between text-xs text-text-muted">
+        <span className="font-medium tracking-tight">{label}</span>
+        <span className="font-mono text-[11px]">{safe}%</span>
+      </div>
+      <div role="progressbar" aria-valuenow={safe} aria-valuemin={0} aria-valuemax={100} aria-label={label} className="h-1.5 overflow-hidden rounded-full bg-surface-hover">
+        <div className="h-full bg-accent transition-all duration-500 ease-out" style={{ width: `${safe}%` }} />
+      </div>
+    </div>
+  );
+}

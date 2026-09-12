@@ -1,0 +1,271 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { PriceTag, CapacityBanner } from "@nairacloud/ui";
+import { toast } from "sonner";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Ghost, Drop, Database } from "@phosphor-icons/react";
+import { MOCK_PLANS, useMockInstances, useMockSshKeys, addMockInstance, addMockSshKey, sshKeyById, planById, type MockPlan } from "@/lib/mock";
+import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
+
+const OSES = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "AlmaLinux 9"] as const;
+const APPS = [
+  { name: "WordPress", desc: "The world's most popular CMS on Ubuntu 22.04.", icon: Globe },
+  { name: "CyberPanel", desc: "Next-generation hosting control panel with OpenLiteSpeed.", icon: Database },
+  { name: "Docker", desc: "Container runtime with Compose on Ubuntu 22.04.", icon: Drop },
+  { name: "Node.js", desc: "Node.js 20 environment with PM2 & Nginx.", icon: Ghost },
+];
+const PROVISION_STEPS = ["Payment verified", "Node assigned", "Instance booting", "Network configured", "Ready"];
+
+export default function DeployWizard() {
+  const router = useRouter();
+  const instances = useMockInstances();
+  const sshKeys = useMockSshKeys();
+  const [planId, setPlanId] = useState<string | null>(null);
+  const [imageType, setImageType] = useState<"os" | "app">("os");
+  const [os, setOs] = useState<string | null>(null);
+  const [keyId, setKeyId] = useState<string | null>(null);
+  const [noKey, setNoKey] = useState(false);
+  const [hostname, setHostname] = useState("");
+  const [showKeyModal, setShowKeyModal] = useState(false);
+  const [provisioning, setProvisioning] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  const taken = instances.some((i) => i.hostname === hostname.trim());
+  const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
+  const plan = planById(planId ?? "");
+
+  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (noKey || keyId !== null) && !hostnameInvalid;
+
+  useEffect(() => {
+    if (!provisioning || progress >= PROVISION_STEPS.length) return;
+    const t = setTimeout(() => setProgress((p) => p + 1), progress === 0 ? 600 : 500);
+    return () => clearTimeout(t);
+  }, [provisioning, progress]);
+
+  useEffect(() => {
+    if (provisioning && progress >= PROVISION_STEPS.length && plan && os) {
+      const now = new Date();
+      addMockInstance({
+        id: `inst_${now.getTime()}`,
+        hostname: hostname.trim(),
+        status: "Running",
+        plan: plan.name,
+        ip: `102.89.13.${75 + (now.getTime() % 24)}`,
+        node: "node-01",
+        region: "Nigeria",
+        os,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        usage: { cpu: 0, ram: 0, disk: 0 },
+      });
+      toast.success(`${hostname.trim()}.nairacloud.app is live`);
+      router.push("/dashboard/instances");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provisioning, progress, plan, os]);
+
+  const addDeployedKey = (name: string, publicKey: string) => {
+    const key = addMockSshKey(name, publicKey);
+    setKeyId(key.id);
+    setNoKey(false);
+    toast.success("SSH key saved");
+  };
+
+  if (provisioning) {
+    return (
+      <section className="mx-auto max-w-xl pt-12">
+        <Provisioning progress={progress} hostname={hostname.trim()} />
+      </section>
+    );
+  }
+
+  return (
+    <div className="max-w-6xl">
+      <div className="mb-8">
+        <button onClick={() => router.push("/dashboard/instances")} className="mb-4 inline-flex items-center gap-2 text-sm text-text-muted hover:text-text transition-colors">
+          <ArrowLeft size={14} /> Back to Instances
+        </button>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">Deploy instance</h1>
+      </div>
+
+      <div className="flex flex-col lg:flex-row gap-12">
+        
+        {/* Left Column: Configuration Steps */}
+        <div className="flex-1 space-y-12">
+          
+          <StepSection title="1. Choose plan">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {MOCK_PLANS.map((p: MockPlan) => {
+                const disabled = p.status !== "ACTIVE";
+                const selected = planId === p.id;
+                const limited = p.status === "LIMITED";
+                return (
+                  <div key={p.id} className="relative">
+                    <button type="button" role="radio" aria-checked={selected} disabled={disabled} onClick={() => setPlanId(p.id)} className={`w-full rounded-md border bg-surface/30 p-5 text-left transition-colors disabled:cursor-not-allowed group ${selected ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"} ${disabled ? "opacity-50" : ""}`}>
+                      <div className="flex items-center justify-between mb-3">
+                        <h3 className="font-semibold text-text group-hover:text-accent transition-colors">{p.name}</h3>
+                        {p.name === "STARTER" && <span className="rounded-[4px] bg-accent/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-accent">Popular</span>}
+                      </div>
+                      <p className="mb-3 font-mono text-xs text-text-muted/80">{p.cpu} vCPU &middot; {p.ramMb / 1024}GB RAM &middot; {p.storageGb}GB NVMe</p>
+                      <p><PriceTag amount={p.priceNgn} className="text-xl font-bold text-text" /><span className="text-xs text-text-muted"> / mo</span></p>
+                    </button>
+                    {limited && <div className="mt-2"><CapacityBanner plan={p.name} /></div>}
+                  </div>
+                );
+              })}
+            </div>
+          </StepSection>
+
+          <StepSection title="2. Choose image">
+            <div className="mb-4 flex border-b border-border/60">
+              <button type="button" onClick={() => setImageType("os")} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${imageType === "os" ? "border-accent text-accent" : "border-transparent text-text-muted hover:text-text"}`}>Operating System</button>
+              <button type="button" onClick={() => setImageType("app")} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${imageType === "app" ? "border-accent text-accent" : "border-transparent text-text-muted hover:text-text"}`}>Marketplace <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-accent font-bold">1-Click</span></button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {imageType === "os" ? OSES.map((o) => (
+                <button key={o} type="button" role="radio" aria-checked={os === o} onClick={() => setOs(o)} className={`rounded-md border bg-surface/30 px-5 py-4 text-left transition-colors group ${os === o ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
+                  <span className={`font-mono text-sm font-semibold transition-colors ${os === o ? "text-accent" : "text-text group-hover:text-accent"}`}>{o}</span>
+                </button>
+              )) : APPS.map((a) => (
+                <button key={a.name} type="button" role="radio" aria-checked={os === a.name} onClick={() => setOs(a.name)} className={`rounded-md border bg-surface/30 p-4 text-left transition-colors group flex items-start gap-3 ${os === a.name ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-hover text-text-muted">
+                    <a.icon size={18} />
+                  </div>
+                  <div>
+                    <span className={`block font-semibold transition-colors ${os === a.name ? "text-accent" : "text-text group-hover:text-accent"}`}>{a.name}</span>
+                    <span className="block text-[11px] text-text-muted mt-0.5">{a.desc}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </StepSection>
+
+          <StepSection title="3. Configure access">
+            <div className="space-y-3">
+              <label className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${noKey ? "border-accent bg-accent/5" : "border-border hover:border-border-hover"}`}>
+                <input type="radio" name="sshkey" checked={noKey} onChange={() => { setNoKey(true); setKeyId(null); }} className="h-4 w-4 accent-accent cursor-pointer" />
+                <span className="text-sm font-medium">Password authentication (Not recommended)</span>
+              </label>
+              
+              {sshKeys.map((k) => (
+                <label key={k.id} className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${keyId === k.id && !noKey ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
+                  <input type="radio" name="sshkey" checked={keyId === k.id && !noKey} onChange={() => { setNoKey(false); setKeyId(k.id); }} className="h-4 w-4 accent-accent cursor-pointer" />
+                  <span className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between">
+                    <span className="block text-sm font-medium">{k.name}</span>
+                    <span className="block truncate font-mono text-xs text-text-muted mt-1 sm:mt-0">{k.fingerprint}</span>
+                  </span>
+                </label>
+              ))}
+              
+              <button type="button" onClick={() => setShowKeyModal(true)} className="press inline-flex items-center gap-2 rounded-md border border-dashed border-border/70 bg-surface/10 px-5 py-3 text-sm font-medium hover:border-accent hover:text-accent transition-colors w-full sm:w-auto">
+                <Plus size={16} /> Add new SSH key
+              </button>
+            </div>
+          </StepSection>
+
+          <StepSection title="4. Configure hostname">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="flex items-center rounded-md border border-border bg-surface/30 px-3 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/30 transition-all">
+                <input 
+                  id="hostname" 
+                  value={hostname} 
+                  onChange={(e) => setHostname(e.target.value.toLowerCase())} 
+                  spellCheck={false} 
+                  autoComplete="off" 
+                  placeholder="production-api"
+                  className="w-full sm:w-64 bg-transparent py-3 font-mono text-sm focus:outline-none text-text" 
+                />
+              </div>
+              <span className="font-mono text-sm text-text-muted/60 bg-surface px-3 py-3 rounded-md border border-border/50">.nairacloud.app</span>
+            </div>
+            {hostname && hostnameInvalid && (
+              <p role="alert" className="mt-2 text-[13px] text-danger font-medium flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-danger"></span>
+                Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.
+              </p>
+            )}
+          </StepSection>
+
+        </div>
+
+        {/* Right Column: Sticky Summary */}
+        <div className="lg:w-80 shrink-0">
+          <div className="sticky top-24 rounded-md border border-border bg-surface/30 p-6 shadow-sm">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-text-muted mb-6">Configuration summary</h2>
+            
+            <dl className="space-y-4 text-sm divide-y divide-border/40">
+              <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
+              <SummaryRow label="OS" value={os ?? "Not selected"} />
+              <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
+              <SummaryRow label="SSH Key" value={noKey ? "None" : (sshKeyById(keyId ?? "")?.name ?? "Not selected")} />
+            </dl>
+
+            <div className="mt-8 pt-4 border-t border-border/60">
+              <div className="flex items-end justify-between mb-6">
+                <span className="text-sm font-medium text-text-muted">Total Price</span>
+                <span className="font-mono text-2xl font-bold text-text">{plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}</span>
+              </div>
+              
+              <button 
+                type="button" 
+                onClick={() => { if (canDeploy) { setProgress(0); setProvisioning(true); } else toast.error("Please complete all steps correctly."); }} 
+                disabled={!canDeploy || provisioning} 
+                className="press flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-3 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Pay & Deploy <ArrowRight size={16} weight="bold" />
+              </button>
+              <p className="mt-3 text-center text-[10px] text-text-muted">
+                Amount will be deducted from your Wallet.
+              </p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <AddSshKeyDialog open={showKeyModal} onSave={addDeployedKey} onClose={() => setShowKeyModal(false)} />
+    </div>
+  );
+}
+
+function StepSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-5 text-lg font-semibold text-text">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between py-2 gap-4">
+      <dt className="text-text-muted shrink-0">{label}</dt>
+      <dd className="font-mono text-right text-text">{value}</dd>
+    </div>
+  );
+}
+
+function Provisioning({ progress, hostname }: { progress: number; hostname: string }) {
+  return (
+    <div className="rounded-md border border-border bg-surface/30 p-8">
+      <h2 className="text-xl font-medium tracking-tight mb-8">Provisioning <span className="font-mono text-accent">{hostname}</span>...</h2>
+      <ul className="space-y-6">
+        {PROVISION_STEPS.map((label, i) => {
+          const done = i < progress;
+          const active = i === progress;
+          return (
+            <li key={label} className={`flex items-center gap-4 text-sm transition-opacity ${done || active ? "opacity-100" : "opacity-40"}`}>
+              <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${done ? "bg-accent text-accent-fg" : active ? "dot-live border border-accent bg-accent/20 text-accent" : "border border-border bg-surface"}`}>
+                {done ? <Check size={12} weight="bold" /> : active ? <span className="h-1.5 w-1.5 rounded-full bg-accent" /> : ""}
+              </span>
+              <span className={`font-mono ${done || active ? "text-text" : "text-text-muted"}`}>{label}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+

@@ -1,0 +1,83 @@
+"use client";
+
+import Link from "next/link";
+import { toast } from "sonner";
+import { PageHead, Pill, Meter, inputCls } from "@/components/ui";
+import { Modal } from "@/components/modal";
+import { useState } from "react";
+import { useNodes, setNodeStatus, restartNodeAgent, formatDateTime, type NodeStatus, type AdminNode } from "@/lib/mock";
+
+const RESTART_BODY =
+  "Restarts the node agent (not the host). Disconnects in-flight console sessions for a few seconds. Use when a node stops reporting metrics.";
+
+export default function NodesPage() {
+  const nodes = useNodes();
+  const [aside, setAside] = useState<{ kind: "drain" | "maintenance" | "restart"; node: AdminNode } | null>(null);
+
+  const confirm = () => {
+    if (!aside) return;
+    if (aside.kind === "drain") setNodeStatus(aside.node.id, "DRAINING");
+    if (aside.kind === "maintenance") setNodeStatus(aside.node.id, "MAINTENANCE");
+    if (aside.kind === "restart") restartNodeAgent(aside.node.id);
+    toast.success(aside.kind === "restart" ? `Agent restart signal sent to ${aside.node.name}` : `${aside.node.name} → ${aside.kind === "drain" ? "draining" : "maintenance"}`, { description: "Audited. Live traffic moves off the node before anything stops." });
+    setAside(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHead title="Nodes" sub="Physical capacity. Two boxes, five instances oversubscribed onto each, both in Nigeria." />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {nodes.map((n) => (
+          <article key={n.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-4 mb-4">
+              <div>
+                <Link href={`/nodes/${n.id}`} className="hover:text-accent transition-colors">
+                  <h2 className="font-mono text-xl font-bold">{n.name}</h2>
+                </Link>
+                <p className="mt-1 font-mono text-xs text-text-muted">{n.ip} · {n.kernel} · agent {n.agentVersion} · uptime {n.uptimeDays}d</p>
+              </div>
+              <Pill tone={n.status === "ONLINE" ? "accent" : n.status === "DEGRADED" ? "warn" : n.status === "OFFLINE" ? "danger" : "muted"}>{n.status}</Pill>
+            </div>
+
+            <div className="space-y-4">
+              <Meter label="CPU" pct={n.cpuPct} />
+              <Meter label="RAM" pct={n.ramPct} />
+              <Meter label="Storage" pct={n.diskPct} />
+            </div>
+
+            <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/40 pt-4">
+              <p className="font-mono text-xs text-text-muted"><strong className="text-text">{n.instanceCount}</strong> instances · heartbeat {formatDateTime(n.lastHeartbeat)}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setAside({ kind: "drain", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-accent transition-colors" disabled={n.status === "DRAINING"}>Drain</button>
+                <button type="button" onClick={() => setAside({ kind: "maintenance", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-warning transition-colors" disabled={n.status === "MAINTENANCE"}>Maintenance</button>
+                <button type="button" onClick={() => setAside({ kind: "restart", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors" disabled={n.status === "OFFLINE"}>Restart Agent</button>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      <Modal
+        open={aside !== null}
+        title={aside ? `${aside.node.name} — ${aside?.kind === "restart" ? "Restart agent" : aside.kind === "drain" ? "Drain" : "Maintenance mode"}` : ""}
+        onClose={() => setAside(null)}
+        footer={
+          <>
+            <button type="button" onClick={() => setAside(null)} className="press rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">Cancel</button>
+            <button type="button" onClick={confirm} className="press rounded-sm bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover" autoFocus>Confirm</button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-text-muted">
+          {aside?.kind === "restart" ? RESTART_BODY : aside?.kind === "drain"
+            ? "Draining stops new instance placement on this node. Running instances stay up; automatic failover moves their console to the control plane. Re-open capacity by taking the node back to ONLINE."
+            : "Maintenance mode blocks all new work on this node and shows maintenance on the public status page. Schedule-drain first so nothing is mid-provision."}
+        </p>
+        <p className="text-xs text-text-muted">
+          <span className="font-mono">{aside?.kind}</span> on <span className="font-mono">{aside?.node.name}</span> is recorded in the audit log.
+        </p>
+      </Modal>
+    </div>
+  );
+}
