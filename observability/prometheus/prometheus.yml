@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: nairacloud-api
+    static_configs:
+      - targets: ["api:3000"]
+    metrics_path: /metrics
+
+  - job_name: node-agents
+    static_configs:
+      - targets: ["host.docker.internal:8443"]
+    metrics_path: /metrics
+
+rule_files:
+  - /etc/prometheus/alerts.yml

@@ -1,0 +1,31 @@
+import type {
+  ConsoleStream,
+  InstanceMetrics,
+  InstanceSpec,
+  NodeCapacity,
+  ProviderInstanceRef,
+} from './types';
+
+/**
+ * ProviderAdapter is the only surface the control plane talks to for compute.
+ * A future KVM/libvirt adapter implements this same interface; Nest modules
+ * (ProvisioningService, InstancesService, SchedulerService) never import a
+ * concrete runtime.
+ */
+export interface ProviderAdapter {
+  readonly provider: string;
+
+  createInstance(spec: InstanceSpec): Promise<ProviderInstanceRef>;
+  deleteInstance(ref: ProviderInstanceRef): Promise<void>;
+  startInstance(ref: ProviderInstanceRef): Promise<void>;
+  stopInstance(ref: ProviderInstanceRef): Promise<void>;
+  restartInstance(ref: ProviderInstanceRef): Promise<void>;
+  rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<void>;
+  getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics>;
+  getNodeCapacity(nodeId: string): Promise<NodeCapacity>;
+  getConsole(ref: ProviderInstanceRef): Promise<ConsoleStream>;
+}
+
+export const PROVIDER_ADAPTER_FACTORY = Symbol('PROVIDER_ADAPTER_FACTORY');
+
+export type ProviderAdapterFactory = (provider: string) => ProviderAdapter;

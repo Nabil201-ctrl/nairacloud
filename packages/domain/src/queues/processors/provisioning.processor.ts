@@ -1,0 +1,28 @@
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Logger } from '@nestjs/common';
+import { Job } from 'bullmq';
+import { JOBS, QUEUES } from '@nairacloud/common';
+import { ProvisioningService } from '../../provisioning/provisioning.service';
+
+@Processor(QUEUES.PROVISIONING)
+export class ProvisioningProcessor extends WorkerHost {
+  private readonly logger = new Logger(ProvisioningProcessor.name);
+
+  constructor(private readonly provisioning: ProvisioningService) {
+    super();
+  }
+
+  async process(job: Job<{ instanceId: string; image?: string }>): Promise<void> {
+    this.logger.log(`job=${job.name} instance=${job.data.instanceId}`);
+    switch (job.name) {
+      case JOBS.DELETE_INSTANCE:
+        await this.provisioning.destroy(job.data.instanceId);
+        return;
+      case JOBS.REBUILD_INSTANCE:
+        await this.provisioning.rebuild(job.data.instanceId, job.data.image ?? 'ubuntu-22.04');
+        return;
+      default:
+        await this.provisioning.provision(job.data.instanceId);
+    }
+  }
+}

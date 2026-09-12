@@ -1,0 +1,79 @@
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  APP_NAME: z.string().default('nairacloud'),
+  APP_URL: z.string().default('http://localhost:3000'),
+  FRONTEND_URL: z.string().default('http://localhost:5173'),
+  CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:3001'),
+
+  API_PORT: z.coerce.number().default(3000),
+  WS_PORT: z.coerce.number().default(3002),
+  API_PREFIX: z.string().default('v1'),
+
+  DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+  REDIS_HOST: z.string().default('localhost'),
+  REDIS_PORT: z.coerce.number().default(6379),
+  REDIS_PASSWORD: z.string().optional().default(''),
+
+  JWT_ACCESS_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32),
+  JWT_ACCESS_TTL: z.string().default('15m'),
+  JWT_REFRESH_TTL: z.string().default('7d'),
+
+  COOKIE_DOMAIN: z.string().optional().default(''),
+  COOKIE_SECURE: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(false),
+  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  COOKIE_ACCESS: z.string().default('nc_access'),
+  COOKIE_REFRESH: z.string().default('nc_refresh'),
+  COOKIE_CSRF: z.string().default('nc_csrf'),
+
+  PAYSTACK_SECRET_KEY: z.string().default(''),
+  PAYSTACK_PUBLIC_KEY: z.string().default(''),
+  PAYSTACK_WEBHOOK_SECRET: z.string().optional().default(''),
+
+  EMAIL_FROM: z.string().default('NairaCloud <noreply@nairacloud.com>'),
+  EMAIL_PROVIDER: z.enum(['console', 'resend']).default('console'),
+  RESEND_API_KEY: z.string().optional().default(''),
+
+  AGENT_HMAC_SECRET: z.string().min(16),
+  AGENT_MTLS_ENABLED: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(false),
+
+  SENTRY_DSN: z.string().optional().default(''),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
+  LOG_LEVEL: z.string().default('info'),
+
+  THROTTLE_TTL_SECONDS: z.coerce.number().default(60),
+  THROTTLE_LIMIT: z.coerce.number().default(60),
+  AUTH_THROTTLE_LIMIT: z.coerce.number().default(10),
+
+  GRACE_PERIOD_DAYS: z.coerce.number().default(3),
+  SUSPEND_DELETE_AFTER_DAYS: z.coerce.number().default(14),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function validateEnv(config: Record<string, unknown>): Env {
+  const parsed = envSchema.safeParse(config);
+  if (!parsed.success) {
+    const formatted = parsed.error.issues
+      .map((i) => `  ${i.path.join('.')}: ${i.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment variables:\n${formatted}`);
+  }
+  return parsed.data;
+}
+
+export function corsOrigins(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}

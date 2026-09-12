@@ -1,0 +1,57 @@
+# Deployment
+
+## Local
+
+```bash
+docker compose up -d postgres redis
+cp .env.example .env
+npm install
+npx prisma migrate dev --schema packages/prisma/schema.prisma
+npm run prisma:seed
+npm run start:api:dev
+npm run start:worker:dev
+npm run start:ws:dev
+```
+
+Observability stack:
+
+```bash
+docker compose --profile obs up -d
+```
+
+Grafana: http://localhost:3101 (admin/admin). Prometheus: :9090. Loki: :3100.
+
+## Apps on the same compose network
+
+```bash
+docker compose --profile app up -d --build
+```
+
+Run migrations as a one-shot:
+
+```bash
+docker compose --profile app run --rm api npx prisma migrate deploy --schema packages/prisma/schema.prisma
+```
+
+## Node agents
+
+Build on each host:
+
+```bash
+cd apps/node-agent
+go build -o /usr/local/bin/nairacloud-agent .
+```
+
+systemd (sketch): `CONTROL_PLANE_URL`, `AGENT_HMAC_SECRET` (same as API), `NODE_NAME=NODE-01`, `NODE_PROVIDER=interserver`. Prefer mTLS in production (`AGENT_TLS_CERT`, `AGENT_TLS_KEY`).
+
+## Nightly Postgres backup
+
+```bash
+pg_dump "$DATABASE_URL" -Fc | aws s3 cp - s3://nairacloud-backups/pg/$(date -u +%F).dump
+```
+
+Keep copies off both NODE-01 and NODE-02.
+
+## Env
+
+See `.env.example`. Production must set `COOKIE_SECURE=true`, `COOKIE_SAMESITE=none` or `lax` depending on apex/www split, `COOKIE_DOMAIN`, `CORS_ORIGINS`, Paystack **live** keys, `EMAIL_PROVIDER=resend`, `SENTRY_DSN`.

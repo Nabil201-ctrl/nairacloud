@@ -1,0 +1,97 @@
+import axios, { AxiosInstance } from 'axios';
+import { createHmac } from 'crypto';
+import type {
+  ConsoleStream,
+  InstanceMetrics,
+  InstanceSpec,
+  NodeCapacity,
+  ProviderInstanceRef,
+} from './types';
+
+export type AgentClientOptions = {
+  hmacSecret: string;
+  timeoutMs?: number;
+};
+
+/**
+ * Talks to the Go node agent over HTTP + HMAC.
+ * Control plane never talks to Docker/libvirt directly.
+ */
+export class AgentClient {
+  private readonly http: AxiosInstance;
+  private readonly hmacSecret: string;
+
+  constructor(private readonly baseUrl: string, opts: AgentClientOptions) {
+    this.hmacSecret = opts.hmacSecret;
+    this.http = axios.create({
+      baseURL: baseUrl.replace(/\/$/, ''),
+      timeout: opts.timeoutMs ?? 30_000,
+    });
+  }
+
+  async createInstance(spec: InstanceSpec): Promise<ProviderInstanceRef> {
+    const { data } = await this.request('POST', '/agent/v1/instances', spec);
+    return data as ProviderInstanceRef;
+  }
+
+  async deleteInstance(ref: ProviderInstanceRef): Promise<void> {
+    await this.request('DELETE', `/agent/v1/instances/${ref.instanceId}`);
+  }
+
+  async startInstance(ref: ProviderInstanceRef): Promise<void> {
+    await this.request('POST', `/agent/v1/instances/${ref.instanceId}/start`);
+  }
+
+  async stopInstance(ref: ProviderInstanceRef): Promise<void> {
+    await this.request('POST', `/agent/v1/instances/${ref.instanceId}/stop`);
+  }
+
+  async restartInstance(ref: ProviderInstanceRef): Promise<void> {
+    await this.request('POST', `/agent/v1/instances/${ref.instanceId}/restart`);
+  }
+
+  async rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<void> {
+    await this.request('POST', `/agent/v1/instances/${ref.instanceId}/rebuild`, { image });
+  }
+
+  async getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics> {
+    const { data } = await this.request('GET', `/agent/v1/instances/${ref.instanceId}/metrics`);
+    return {
+      ...data,
+      timestamp: new Date(data.timestamp ?? Date.now()),
+    };
+  }
+
+  async getNodeCapacity(nodeId: string): Promise<NodeCapacity> {
+    const { data } = await this.request('GET', '/agent/v1/capacity');
+    return { ...data, nodeId };
+  }
+
+  async getConsole(ref: ProviderInstanceRef): Promise<ConsoleStream> {
+    const { data } = await this.request('POST', `/agent/v1/instances/${ref.instanceId}/console`);
+    return data as ConsoleStream;
+  }
+
+  async health(): Promise<{ ok: boolean; version?: string }> {
+    const { data } = await this.request('GET', '/agent/v1/health');
+    return data;
+  }
+
+  private async request(method: string, path: string, body?: unknown) {
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    const payload = body ? JSON.stringify(body) : '';
+    const signature = createHmac('sha256', this.hmacSecret)
+      .update(`${timestamp}${method.toUpperCase()}${path}${payload}`)
+      .digest('hex');
+    return this.http.request({
+      method,
+      url: path,
+      data: body,
+      headers: {
+        'X-Timestamp': timestamp,
+        'X-Signature': signature,
+        'Content-Type': 'application/json',
+      },
+    });
+  }
+}

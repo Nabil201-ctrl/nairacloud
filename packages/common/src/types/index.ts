@@ -1,0 +1,46 @@
+export type JwtPayload = {
+  sub: string;
+  email: string;
+  role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT';
+  orgId: string;
+  typ: 'access' | 'refresh';
+};
+
+export type AuthenticatedUser = {
+  id: string;
+  email: string;
+  role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT';
+  orgId: string;
+  name: string | null;
+  status: string;
+  authMethod: 'jwt' | 'api_key';
+};
+
+export type ApiErrorBody = {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+  requestId?: string;
+};
+
+export type ApiSuccessBody<T> = {
+  success: true;
+  data: T;
+  meta?: Record<string, unknown>;
+  requestId?: string;
+};
+
+export class AppError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly status = 400,
+    public readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = 'AppError';
+  }
+}

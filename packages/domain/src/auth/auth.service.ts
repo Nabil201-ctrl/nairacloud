@@ -1,0 +1,370 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import * as argon2 from 'argon2';
+import Redis from 'ioredis';
+import {
+  AppError,
+  JOBS,
+  LOGIN_LOCK_SECONDS,
+  LOGIN_MAX_ATTEMPTS,
+  OTP_MAX_ATTEMPTS,
+  OTP_TTL_SECONDS,
+  QUEUES,
+  REDIS_KEYS,
+  randomOtp,
+  randomToken,
+  sha256,
+  type AuthenticatedUser,
+  type JwtPayload,
+} from '@nairacloud/common';
+import { PrismaService, Role, UserStatus } from '@nairacloud/prisma';
+import { injectRedis } from '../redis/redis.module';
+import { MailService } from '../mail/mail.service';
+import { otpEmail, passwordResetEmail } from '../mail/templates';
+import type { SignupDto } from './dto/auth.dto';
+
+const ARGON_OPTS: argon2.Options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 };
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+    private readonly mail: MailService,
+    @injectRedis() private readonly redis: Redis,
+    @InjectQueue(QUEUES.NOTIFICATIONS) private readonly notifications: Queue,
+  ) {}
+
+  async signup(dto: SignupDto, ip: string) {
+    const email = dto.email.toLowerCase().trim();
+    const signupKey = REDIS_KEYS.signupIp(ip);
+    const hits = await this.redis.incr(signupKey);
+    if (hits === 1) await this.redis.expire(signupKey, 3600);
+    if (hits > 5) {
+      throw new AppError('RATE_LIMITED', 'Too many signups from this IP', 429);
+    }
+
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      // Do not leak whether the email is registered.
+      this.logger.warn(`signup collision for ${email}`);
+      return { message: 'Check your email for a verification code.' };
+    }
+
+    const passwordHash = await argon2.hash(dto.password, ARGON_OPTS);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email,
+          passwordHash,
+          name: dto.name,
+          role: Role.CUSTOMER,
+          status: UserStatus.PENDING_VERIFICATION,
+          notificationSettings: { create: {} },
+        },
+      });
+      await tx.organization.create({
+        data: {
+          name: `${dto.name ?? email.split('@')[0]}'s workspace`,
+          ownerId: created.id,
+          members: { create: { userId: created.id, role: 'owner' } },
+        },
+      });
+      return created;
+    });
+
+    await this.issueAndSendOtp(user.email, user.name);
+    return { message: 'Check your email for a verification code.' };
+  }
+
+  async verifyEmail(emailRaw: string, otp: string) {
+    const email = emailRaw.toLowerCase().trim();
+    const key = REDIS_KEYS.emailOtp(email);
+    const attemptsKey = REDIS_KEYS.emailOtpAttempts(email);
+    const stored = await this.redis.get(key);
+    if (!stored) {
+      throw new AppError('OTP_EXPIRED', 'Verification code expired. Request a new one.', 400);
+    }
+    const attempts = await this.redis.incr(attemptsKey);
+    if (attempts === 1) await this.redis.expire(attemptsKey, OTP_TTL_SECONDS);
+    if (attempts > OTP_MAX_ATTEMPTS) {
+      throw new AppError('OTP_LOCKED', 'Too many attempts. Request a new code.', 429);
+    }
+    if (stored !== otp) {
+      throw new AppError('OTP_INVALID', 'Invalid verification code', 400);
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) throw new AppError('NOT_FOUND', 'Account not found', 404);
+    if (user.status === UserStatus.SUSPENDED) {
+      throw new AppError('ACCOUNT_SUSPENDED', 'Account is suspended', 403);
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerifiedAt: new Date(), status: UserStatus.ACTIVE },
+    });
+    await this.redis.del(key, attemptsKey);
+    return { message: 'Email verified. You can now log in.' };
+  }
+
+  async resendVerification(emailRaw: string) {
+    const email = emailRaw.toLowerCase().trim();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || user.emailVerifiedAt) {
+      return { message: 'If the account exists and is unverified, a code was sent.' };
+    }
+    await this.issueAndSendOtp(user.email, user.name);
+    return { message: 'If the account exists and is unverified, a code was sent.' };
+  }
+
+  async login(emailRaw: string, password: string, ip: string, userAgent?: string) {
+    const email = emailRaw.toLowerCase().trim();
+    await this.assertNotLocked(email, ip);
+
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    const ok = user ? await argon2.verify(user.passwordHash, password) : false;
+    if (!user || !ok) {
+      await this.recordFailedLogin(email, ip);
+      throw new AppError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
+    }
+    if (user.status === UserStatus.PENDING_VERIFICATION) {
+      throw new AppError('EMAIL_UNVERIFIED', 'Verify your email before logging in', 403);
+    }
+    if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.DELETED) {
+      throw new AppError('ACCOUNT_SUSPENDED', 'Account is not active', 403);
+    }
+
+    await this.clearLoginAttempts(email, ip);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date(), lastLoginIp: ip },
+    });
+
+    const org = await this.prisma.organizationMember.findFirst({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    const tokens = await this.issueTokens({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      orgId: org?.organizationId ?? '',
+    }, ip, userAgent);
+
+    return {
+      user: this.safeUser(user, org?.organizationId ?? ''),
+      ...tokens,
+    };
+  }
+
+  async logout(refreshToken: string | undefined) {
+    if (refreshToken) {
+      await this.prisma.refreshToken.updateMany({
+        where: { hashedToken: sha256(refreshToken), revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return { message: 'Logged out' };
+  }
+
+  async refresh(refreshToken: string, ip: string, userAgent?: string) {
+    if (!refreshToken) {
+      throw new AppError('UNAUTHORIZED', 'Missing refresh token', 401);
+    }
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwt.verifyAsync<JwtPayload>(refreshToken, {
+        secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      throw new AppError('UNAUTHORIZED', 'Invalid refresh token', 401);
+    }
+    if (payload.typ !== 'refresh') {
+      throw new AppError('UNAUTHORIZED', 'Invalid token type', 401);
+    }
+    const stored = await this.prisma.refreshToken.findUnique({
+      where: { hashedToken: sha256(refreshToken) },
+    });
+    if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
+      throw new AppError('UNAUTHORIZED', 'Refresh token revoked', 401);
+    }
+    await this.prisma.refreshToken.update({
+      where: { id: stored.id },
+      data: { revokedAt: new Date() },
+    });
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new AppError('UNAUTHORIZED', 'Account is not active', 401);
+    }
+    return this.issueTokens(
+      { id: user.id, email: user.email, role: user.role, orgId: payload.orgId },
+      ip,
+      userAgent,
+    );
+  }
+
+  async forgotPassword(emailRaw: string) {
+    const email = emailRaw.toLowerCase().trim();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (user && user.status === UserStatus.ACTIVE) {
+      const token = randomToken(32);
+      await this.redis.set(REDIS_KEYS.passwordReset(token), user.id, 'EX', 30 * 60);
+      const url = `${this.config.get('FRONTEND_URL')}/reset-password?token=${token}`;
+      const tpl = passwordResetEmail(url);
+      await this.mail.send({ to: user.email, ...tpl });
+    }
+    return { message: 'If an account exists, a reset link was sent.' };
+  }
+
+  async resetPassword(token: string, password: string) {
+    const userId = await this.redis.get(REDIS_KEYS.passwordReset(token));
+    if (!userId) {
+      throw new AppError('RESET_EXPIRED', 'Reset link is invalid or expired', 400);
+    }
+    const passwordHash = await argon2.hash(password, ARGON_OPTS);
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    await this.redis.del(REDIS_KEYS.passwordReset(token));
+    return { message: 'Password updated. You can now log in.' };
+  }
+
+  async me(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { organizations: { include: { organization: true } } },
+    });
+    if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    const orgId = user.organizations[0]?.organizationId ?? '';
+    return this.safeUser(user, orgId);
+  }
+
+  async changePassword(userId: string, current: string, next: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    const ok = await argon2.verify(user.passwordHash, current);
+    if (!ok) throw new AppError('INVALID_CREDENTIALS', 'Current password is wrong', 400);
+    const passwordHash = await argon2.hash(next, ARGON_OPTS);
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    await this.prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return { message: 'Password updated' };
+  }
+
+  async issueTokens(
+    user: { id: string; email: string; role: Role; orgId: string },
+    ip?: string,
+    userAgent?: string,
+  ) {
+    const accessPayload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      orgId: user.orgId,
+      typ: 'access',
+    };
+    const refreshPayload: JwtPayload = { ...accessPayload, typ: 'refresh' };
+    const access = await this.jwt.signAsync(accessPayload, {
+      secret: this.config.getOrThrow('JWT_ACCESS_SECRET'),
+      expiresIn: this.config.get('JWT_ACCESS_TTL', '15m'),
+    });
+    const refresh = await this.jwt.signAsync(refreshPayload, {
+      secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
+      expiresIn: this.config.get('JWT_REFRESH_TTL', '7d'),
+    });
+    const csrf = randomToken(24);
+    await this.prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        hashedToken: sha256(refresh),
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        ip,
+        userAgent,
+      },
+    });
+    return { access, refresh, csrf };
+  }
+
+  toAuthenticated(payload: JwtPayload): AuthenticatedUser {
+    return {
+      id: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      orgId: payload.orgId,
+      name: null,
+      status: 'ACTIVE',
+      authMethod: 'jwt',
+    };
+  }
+
+  private async issueAndSendOtp(email: string, name: string | null) {
+    const otp = randomOtp(6);
+    await this.redis.set(REDIS_KEYS.emailOtp(email), otp, 'EX', OTP_TTL_SECONDS);
+    await this.redis.del(REDIS_KEYS.emailOtpAttempts(email));
+    const tpl = otpEmail(name, otp);
+    await this.mail.send({ to: email, ...tpl });
+    await this.notifications.add(JOBS.SEND_EMAIL, { to: email, kind: 'otp' });
+  }
+
+  private async assertNotLocked(email: string, ip: string) {
+    const [e, i] = await this.redis.mget(
+      REDIS_KEYS.loginAttemptsEmail(email),
+      REDIS_KEYS.loginAttemptsIp(ip),
+    );
+    if (Number(e ?? 0) >= LOGIN_MAX_ATTEMPTS || Number(i ?? 0) >= LOGIN_MAX_ATTEMPTS * 3) {
+      throw new AppError('LOGIN_LOCKED', 'Too many login attempts. Try again later.', 429);
+    }
+  }
+
+  private async recordFailedLogin(email: string, ip: string) {
+    const ek = REDIS_KEYS.loginAttemptsEmail(email);
+    const ik = REDIS_KEYS.loginAttemptsIp(ip);
+    const e = await this.redis.incr(ek);
+    const i = await this.redis.incr(ik);
+    if (e === 1) await this.redis.expire(ek, LOGIN_LOCK_SECONDS);
+    if (i === 1) await this.redis.expire(ik, LOGIN_LOCK_SECONDS);
+  }
+
+  private async clearLoginAttempts(email: string, ip: string) {
+    await this.redis.del(REDIS_KEYS.loginAttemptsEmail(email), REDIS_KEYS.loginAttemptsIp(ip));
+  }
+
+  private safeUser(
+    user: {
+      id: string;
+      email: string;
+      name: string | null;
+      role: Role;
+      status: UserStatus;
+      emailVerifiedAt: Date | null;
+      twoFactorEnabled: boolean;
+      createdAt: Date;
+    },
+    orgId: string,
+  ) {
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      status: user.status,
+      orgId,
+      emailVerifiedAt: user.emailVerifiedAt,
+      twoFactorEnabled: user.twoFactorEnabled,
+      createdAt: user.createdAt,
+    };
+  }
+}

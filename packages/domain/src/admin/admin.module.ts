@@ -1,0 +1,27 @@
+import { Module } from '@nestjs/common';
+import { AbuseModule } from '../abuse/abuse.module';
+import { BillingModule } from '../billing/billing.module';
+import { InstancesModule } from '../instances/instances.module';
+import { NodesModule } from '../nodes/nodes.module';
+import { PlansModule } from '../plans/plans.module';
+import { ProvisioningModule } from '../provisioning/provisioning.module';
+import { SchedulerModule } from '../scheduler/scheduler.module';
+import { StatusPageModule } from '../status-page/status-page.module';
+import { SettingsService } from '../settings/settings.service';
+import { AdminController } from './admin.controller';
+
+@Module({
+  imports: [
+    NodesModule,
+    InstancesModule,
+    PlansModule,
+    BillingModule,
+    StatusPageModule,
+    AbuseModule,
+    SchedulerModule,
+    ProvisioningModule,
+  ],
+  controllers: [AdminController],
+  providers: [SettingsService],
+})
+export class AdminModule {}

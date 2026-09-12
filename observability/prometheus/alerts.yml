@@ -1,0 +1,17 @@
+groups:
+  - name: nairacloud
+    rules:
+      - alert: ApiHighErrorRate
+        expr: rate(http_requests_total{status=~"5.."}[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: API 5xx rate is elevated
+      - alert: NodeAgentDown
+        expr: up{job="node-agents"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: A node agent scrape target is down

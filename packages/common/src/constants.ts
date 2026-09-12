@@ -1,0 +1,92 @@
+export const API_PREFIX = 'v1';
+
+export const COOKIE = {
+  ACCESS: 'nc_access',
+  REFRESH: 'nc_refresh',
+  CSRF: 'nc_csrf',
+} as const;
+
+export const REDIS_KEYS = {
+  emailOtp: (email: string) => `otp:email:${email.toLowerCase()}`,
+  emailOtpAttempts: (email: string) => `otp:attempts:${email.toLowerCase()}`,
+  loginAttemptsEmail: (email: string) => `login:attempts:email:${email.toLowerCase()}`,
+  loginAttemptsIp: (ip: string) => `login:attempts:ip:${ip}`,
+  signupIp: (ip: string) => `signup:ip:${ip}`,
+  passwordReset: (token: string) => `pwdreset:${token}`,
+  webhookLock: (reference: string) => `lock:webhook:${reference}`,
+  consoleToken: (token: string) => `console:token:${token}`,
+  statusPage: 'cache:public:status',
+  publicStats: 'cache:public:stats',
+  csrf: (userId: string) => `csrf:${userId}`,
+} as const;
+
+export const QUEUES = {
+  PROVISIONING: 'provisioning',
+  BILLING_WEBHOOKS: 'billing.webhooks',
+  SUBSCRIPTION_CRON: 'subscription.cron',
+  NOTIFICATIONS: 'notifications',
+  METRICS_ROLLUP: 'metrics.rollup',
+  NODE_HEARTBEAT_WATCHDOG: 'node.heartbeat.watchdog',
+} as const;
+
+export const JOBS = {
+  PROVISION_INSTANCE: 'provision-instance',
+  DELETE_INSTANCE: 'delete-instance',
+  REBUILD_INSTANCE: 'rebuild-instance',
+  LIFECYCLE_SWEEP: 'lifecycle-sweep',
+  SEND_EMAIL: 'send-email',
+  SEND_IN_APP: 'send-in-app',
+  PROCESS_WEBHOOK: 'process-webhook',
+  ROLLUP_METRICS: 'rollup-metrics',
+  HEARTBEAT_WATCHDOG: 'heartbeat-watchdog',
+  WAITLIST_SWEEP: 'waitlist-sweep',
+} as const;
+
+export const ALLOWED_IMAGES = [
+  'ubuntu-22.04',
+  'ubuntu-24.04',
+  'debian-12',
+  'almalinux-9',
+] as const;
+
+export const SUPPORT_CATEGORIES = [
+  'billing',
+  'technical',
+  'network',
+  'abuse',
+  'account',
+] as const;
+
+export const INCIDENT_COMPONENTS = [
+  'control-plane',
+  'api',
+  'payments',
+  'compute',
+  'networking',
+  'dashboard',
+] as const;
+
+export const INCIDENT_STATUSES = [
+  'investigating',
+  'identified',
+  'monitoring',
+  'resolved',
+] as const;
+
+export const OTP_TTL_SECONDS = 10 * 60;
+export const OTP_MAX_ATTEMPTS = 5;
+export const LOGIN_MAX_ATTEMPTS = 8;
+export const LOGIN_LOCK_SECONDS = 15 * 60;
+export const CONSOLE_TOKEN_TTL_SECONDS = 60;
+export const STATUS_CACHE_TTL_SECONDS = 30;
+
+export const WS_EVENTS = {
+  INSTANCE_STATUS_CHANGED: 'instance.status.changed',
+  INSTANCE_PROVISIONING_PROGRESS: 'instance.provisioning.progress',
+  NODE_STATUS_CHANGED: 'node.status.changed',
+  ALERT_NEW: 'alert.new',
+  CONSOLE_SUBSCRIBE: 'console.subscribe',
+  CONSOLE_DATA: 'console.data',
+  CONSOLE_INPUT: 'console.input',
+  CONSOLE_RESIZE: 'console.resize',
+} as const;

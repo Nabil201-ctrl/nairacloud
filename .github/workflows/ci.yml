@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nairacloud
+          POSTGRES_PASSWORD: nairacloud
+          POSTGRES_DB: nairacloud
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U nairacloud"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      DATABASE_URL: postgresql://nairacloud:nairacloud@localhost:5432/nairacloud?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret-must-be-32-chars-min
+      JWT_REFRESH_SECRET: ci-refresh-secret-must-be-32-chars-minx
+      AGENT_HMAC_SECRET: ci-agent-hmac-secret-must-be-32-xx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate --schema packages/prisma/schema.prisma
+      - run: npm test -- --runInBand
+      - run: npx nest build api
+
+  agent:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/node-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - run: go build -o bin/node-agent .

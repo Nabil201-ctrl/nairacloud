@@ -1,0 +1,83 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { validateEnv } from '@nairacloud/common';
+import { PrismaModule } from '@nairacloud/prisma';
+import { ProviderAdapterModule } from '@nairacloud/provider-adapter';
+import { RolesGuard } from '@nairacloud/common';
+import { AdminModule } from './admin/admin.module';
+import { AlertsModule } from './alerts/alerts.module';
+import { ApiKeysModule } from './api-keys/api-keys.module';
+import { AuditLogModule } from './audit-log/audit-log.module';
+import { AuthModule } from './auth/auth.module';
+import { CombinedAuthGuard } from './auth/combined-auth.guard';
+import { CsrfGuard } from './auth/csrf.guard';
+import { BillingModule } from './billing/billing.module';
+import { HealthModule } from './health/health.module';
+import { InstancesModule } from './instances/instances.module';
+import { InternalModule } from './internal/internal.module';
+import { MailModule } from './mail/mail.module';
+import { NodesModule } from './nodes/nodes.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { OrganizationsModule } from './organizations/organizations.module';
+import { PlansModule } from './plans/plans.module';
+import { ProvisioningModule } from './provisioning/provisioning.module';
+import { QueueModule } from './queues/queue.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { RedisModule } from './redis/redis.module';
+import { SchedulerModule } from './scheduler/scheduler.module';
+import { SshKeysModule } from './ssh-keys/ssh-keys.module';
+import { StatusPageModule } from './status-page/status-page.module';
+import { SupportModule } from './support/support.module';
+import { UsageModule } from './usage/usage.module';
+import { UsersModule } from './users/users.module';
+import { AbuseModule } from './abuse/abuse.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      cache: true,
+      validate: validateEnv,
+      envFilePath: ['.env', '../../.env'],
+    }),
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 60_000, limit: 60 }],
+    }),
+    PrismaModule,
+    RedisModule,
+    MailModule,
+    QueueModule,
+    RealtimeModule,
+    ProviderAdapterModule,
+    AuditLogModule,
+    AuthModule,
+    ApiKeysModule,
+    UsersModule,
+    OrganizationsModule,
+    SshKeysModule,
+    PlansModule,
+    InstancesModule,
+    NodesModule,
+    SchedulerModule,
+    ProvisioningModule,
+    BillingModule,
+    UsageModule,
+    AlertsModule,
+    SupportModule,
+    AdminModule,
+    StatusPageModule,
+    HealthModule,
+    InternalModule,
+    NotificationsModule,
+    AbuseModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: CombinedAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: CsrfGuard },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
+})
+export class CoreModule {}

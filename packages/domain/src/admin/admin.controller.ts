@@ -1,0 +1,310 @@
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
+import {
+  Audit,
+  CurrentUser,
+  PaginationQueryDto,
+  Roles,
+  type AuthenticatedUser,
+} from '@nairacloud/common';
+import { PlanStatus, PrismaService, UserStatus } from '@nairacloud/prisma';
+import { NodesService } from '../nodes/nodes.service';
+import { InstancesService } from '../instances/instances.service';
+import { PlansService } from '../plans/plans.service';
+import { BillingService } from '../billing/billing.service';
+import { StatusPageService } from '../status-page/status-page.service';
+import { AbuseService } from '../abuse/abuse.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
+import { SettingsService } from '../settings/settings.service';
+import { AdapterRegistry } from '@nairacloud/provider-adapter';
+import { SchedulerService } from '../scheduler/scheduler.service';
+import { ProvisioningService } from '../provisioning/provisioning.service';
+
+class MoveDto {
+  @IsString()
+  targetNodeId!: string;
+}
+
+class IncidentDto {
+  @IsString() title!: string;
+  @IsString() component!: string;
+  @IsString() status!: string;
+  @IsOptional() @IsString() message?: string;
+}
+
+class PlanPatchDto {
+  @IsOptional() cpu?: number;
+  @IsOptional() ramMb?: number;
+  @IsOptional() storageGb?: number;
+  @IsOptional() priceNgn?: number;
+  @IsOptional() status?: PlanStatus;
+  @IsOptional() @IsString() description?: string;
+}
+
+@ApiTags('Admin')
+@ApiCookieAuth('access-cookie')
+@Roles('ADMIN')
+@Controller('admin')
+export class AdminController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly nodes: NodesService,
+    private readonly instances: InstancesService,
+    private readonly plans: PlansService,
+    private readonly billing: BillingService,
+    private readonly status: StatusPageService,
+    private readonly abuse: AbuseService,
+    private readonly audit: AuditLogService,
+    private readonly settings: SettingsService,
+    private readonly adapters: AdapterRegistry,
+    private readonly scheduler: SchedulerService,
+    private readonly provisioning: ProvisioningService,
+  ) {}
+
+  @Get('overview')
+  @ApiOperation({ summary: 'Control-plane snapshot for the admin home' })
+  async overview() {
+    const [users, instances, running, nodes, payments24h] = await Promise.all([
+      this.prisma.user.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.instance.count({ where: { deletedAt: null, status: { not: 'DELETED' } } }),
+      this.prisma.instance.count({ where: { status: 'RUNNING' } }),
+      this.prisma.node.findMany(),
+      this.prisma.payment.aggregate({
+        where: {
+          status: 'SUCCESS',
+          createdAt: { gte: new Date(Date.now() - 86400_000) },
+        },
+        _sum: { amountNgn: true },
+        _count: true,
+      }),
+    ]);
+    return {
+      users,
+      instances,
+      running,
+      nodes: nodes.map((n) => ({
+        id: n.id,
+        name: n.name,
+        status: n.status,
+        allocatedRamMb: n.allocatedRamMb,
+        totalRamMb: n.totalRamMb,
+      })),
+      revenue24hNgn: payments24h._sum.amountNgn ?? 0,
+      payments24h: payments24h._count,
+    };
+  }
+
+  @Get('nodes')
+  listNodes() {
+    return this.nodes.list();
+  }
+
+  @Get('nodes/:id')
+  node(@Param('id') id: string) {
+    return this.nodes.get(id);
+  }
+
+  @Post('nodes/:id/drain')
+  @Audit({ action: 'node.drain', resource: 'Node' })
+  drain(@Param('id') id: string) {
+    return this.nodes.drain(id);
+  }
+
+  @Post('nodes/:id/maintenance')
+  @Audit({ action: 'node.maintenance', resource: 'Node' })
+  maintenance(@Param('id') id: string) {
+    return this.nodes.maintenance(id);
+  }
+
+  @Post('nodes/:id/restart-agent')
+  @Audit({ action: 'node.restart_agent', resource: 'Node' })
+  async restartAgent(@Param('id') id: string) {
+    const node = await this.prisma.node.findUnique({ where: { id } });
+    return { message: 'Agent restart requested (host-level)', nodeId: id, provider: node?.provider };
+  }
+
+  @Get('instances')
+  async adminInstances(@Query() q: PaginationQueryDto) {
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.instance.count({ where: { deletedAt: null } }),
+      this.prisma.instance.findMany({
+        where: { deletedAt: null },
+        include: { plan: true, user: { select: { email: true } }, node: true },
+        orderBy: { createdAt: 'desc' },
+        skip: (q.page - 1) * q.limit,
+        take: q.limit,
+      }),
+    ]);
+    return { items, meta: { page: q.page, limit: q.limit, total } };
+  }
+
+  @Get('instances/:id')
+  adminInstance(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.instances.get(user.id, id, 'ADMIN');
+  }
+
+  @Post('instances/:id/suspend')
+  @Audit({ action: 'instance.suspend', resource: 'Instance' })
+  async suspend(@Param('id') id: string) {
+    await this.prisma.instance.update({ where: { id }, data: { status: 'SUSPENDED' } });
+    return { message: 'Instance suspended' };
+  }
+
+  @Post('instances/:id/resume')
+  @Audit({ action: 'instance.resume', resource: 'Instance' })
+  async resume(@Param('id') id: string) {
+    await this.prisma.instance.update({ where: { id }, data: { status: 'STOPPED' } });
+    return { message: 'Instance resumed (stopped). Customer can start it.' };
+  }
+
+  @Post('instances/:id/move')
+  @Audit({ action: 'instance.move', resource: 'Instance' })
+  async move(@Param('id') id: string, @Body() dto: MoveDto) {
+    const instance = await this.prisma.instance.findUnique({
+      where: { id },
+      include: { plan: true, node: true },
+    });
+    if (!instance?.node) return { message: 'Instance has no node' };
+    await this.scheduler.releaseCapacity(instance.node.id, {
+      cpu: instance.plan.cpu,
+      ramMb: instance.plan.ramMb,
+      storageGb: instance.plan.storageGb,
+    });
+    const ok = await this.scheduler.reserveCapacity(dto.targetNodeId, {
+      cpu: instance.plan.cpu,
+      ramMb: instance.plan.ramMb,
+      storageGb: instance.plan.storageGb,
+    });
+    if (!ok) {
+      await this.scheduler.reserveCapacity(instance.node.id, {
+        cpu: instance.plan.cpu,
+        ramMb: instance.plan.ramMb,
+        storageGb: instance.plan.storageGb,
+      });
+      return { message: 'Target node has no capacity' };
+    }
+    await this.prisma.instance.update({ where: { id }, data: { nodeId: dto.targetNodeId } });
+    return { message: 'Instance reassigned (live migrate is post-MVP)', targetNodeId: dto.targetNodeId };
+  }
+
+  @Get('instances/:id/logs')
+  logs(@Param('id') id: string) {
+    return this.prisma.auditLog.findMany({
+      where: { resource: 'Instance', metadata: { path: ['params', 'id'], equals: id } },
+      orderBy: { timestamp: 'desc' },
+      take: 100,
+    });
+  }
+
+  @Get('customers')
+  async customers(@Query() q: PaginationQueryDto) {
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.user.count({ where: { role: 'CUSTOMER' } }),
+      this.prisma.user.findMany({
+        where: { role: 'CUSTOMER' },
+        orderBy: { createdAt: 'desc' },
+        skip: (q.page - 1) * q.limit,
+        take: q.limit,
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          status: true,
+          createdAt: true,
+          _count: { select: { instances: true } },
+        },
+      }),
+    ]);
+    return { items, meta: { page: q.page, limit: q.limit, total } };
+  }
+
+  @Get('customers/:id')
+  customer(@Param('id') id: string) {
+    return this.prisma.user.findUnique({
+      where: { id },
+      include: { instances: true, subscriptions: true, payments: { take: 20 } },
+    });
+  }
+
+  @Post('customers/:id/suspend')
+  @Audit({ action: 'customer.suspend', resource: 'User' })
+  async suspendCustomer(@Param('id') id: string) {
+    await this.prisma.user.update({ where: { id }, data: { status: UserStatus.SUSPENDED } });
+    return { message: 'Customer suspended' };
+  }
+
+  @Patch('plans/:id')
+  @Audit({ action: 'plan.update', resource: 'Plan' })
+  patchPlan(@Param('id') id: string, @Body() dto: PlanPatchDto) {
+    return this.plans.adminUpdate(id, dto);
+  }
+
+  @Get('payments')
+  payments(@Query() q: PaginationQueryDto) {
+    return this.billing.listPayments(q.page, q.limit);
+  }
+
+  @Post('payments/:reference/retry-verification')
+  @Audit({ action: 'payment.retry_verify', resource: 'Payment' })
+  retryPay(@Param('reference') reference: string) {
+    return this.billing.retryVerification(reference);
+  }
+
+  @Get('subscriptions')
+  subscriptions(@Query() q: PaginationQueryDto) {
+    return this.prisma.subscription.findMany({
+      include: { user: { select: { email: true } }, plan: true, instance: true },
+      orderBy: { createdAt: 'desc' },
+      skip: (q.page - 1) * q.limit,
+      take: q.limit,
+    });
+  }
+
+  @Get('usage/aggregate')
+  async usageAgg() {
+    const count = await this.prisma.usageMetric.count();
+    return { samples: count };
+  }
+
+  @Post('incidents')
+  @Audit({ action: 'incident.create', resource: 'Incident' })
+  createIncident(@Body() dto: IncidentDto) {
+    return this.status.createIncident(dto);
+  }
+
+  @Patch('incidents/:id')
+  @Audit({ action: 'incident.update', resource: 'Incident' })
+  patchIncident(@Param('id') id: string, @Body() dto: Partial<IncidentDto>) {
+    return this.status.patchIncident(id, dto);
+  }
+
+  @Get('abuse-queue')
+  abuseQueue(@Query() q: PaginationQueryDto) {
+    return this.abuse.list(q.page, q.limit);
+  }
+
+  @Post('abuse-queue/:id/resolve')
+  @Audit({ action: 'abuse.resolve', resource: 'AbuseCase' })
+  resolveAbuse(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.abuse.resolve(id, user.id);
+  }
+
+  @Get('audit-logs')
+  auditLogs(
+    @Query() q: PaginationQueryDto & { userId?: string; resource?: string },
+  ) {
+    return this.audit.list(q.page, q.limit, { userId: q.userId, resource: q.resource });
+  }
+
+  @Get('settings')
+  getSettings() {
+    return this.settings.all();
+  }
+
+  @Patch('settings')
+  @Audit({ action: 'settings.update', resource: 'SystemSetting' })
+  patchSettings(@Body() body: Record<string, unknown>) {
+    return this.settings.patch(body);
+  }
+}

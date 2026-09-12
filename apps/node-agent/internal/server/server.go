@@ -1,0 +1,112 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/nairacloud/node-agent/internal/auth"
+	"github.com/nairacloud/node-agent/internal/config"
+	"github.com/nairacloud/node-agent/internal/runtime"
+)
+
+type Server struct {
+	cfg config.Config
+	rt  *runtime.DockerRuntime
+}
+
+func New(cfg config.Config, rt *runtime.DockerRuntime) *Server {
+	return &Server{cfg: cfg, rt: rt}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/agent/v1/health", s.health)
+	mux.HandleFunc("/agent/v1/capacity", s.capacity)
+	mux.HandleFunc("/agent/v1/instances", s.instances)
+	mux.HandleFunc("/agent/v1/instances/", s.instanceAction)
+	return auth.Middleware(s.cfg.HMACSecret)(mux)
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, 200, map[string]any{"ok": true, "version": s.cfg.AgentVersion, "node": s.cfg.NodeName})
+}
+
+func (s *Server) capacity(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"totalCpu": s.cfg.TotalCPU, "totalRamMb": s.cfg.TotalRAMMb, "totalStorageGb": s.cfg.TotalStorageGb,
+		"usedCpu": 0, "usedRamMb": 0, "usedStorageGb": 0,
+	})
+}
+
+func (s *Server) instances(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", 405)
+		return
+	}
+	var spec runtime.Spec
+	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	ref, err := s.rt.Create(spec)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	writeJSON(w, 201, ref)
+}
+
+func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/agent/v1/instances/")
+	parts := strings.Split(path, "/")
+	id := parts[0]
+	action := ""
+	if len(parts) > 1 {
+		action = parts[1]
+	}
+	var err error
+	switch {
+	case r.Method == http.MethodDelete:
+		err = s.rt.Delete(id)
+	case action == "start" && r.Method == http.MethodPost:
+		err = s.rt.Start(id)
+	case action == "stop" && r.Method == http.MethodPost:
+		err = s.rt.Stop(id)
+	case action == "restart" && r.Method == http.MethodPost:
+		err = s.rt.Restart(id)
+	case action == "rebuild" && r.Method == http.MethodPost:
+		var body struct {
+			Image string `json:"image"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, err = s.rt.Rebuild(id, body.Image, runtime.Spec{InstanceID: id, Image: body.Image, Hostname: id, CPU: 1, RAMMb: 512})
+	case action == "metrics" && r.Method == http.MethodGet:
+		m, e := s.rt.Metrics(id)
+		if e != nil {
+			http.Error(w, e.Error(), 500)
+			return
+		}
+		m.Timestamp = time.Now().UnixMilli()
+		writeJSON(w, 200, m)
+		return
+	case action == "console" && r.Method == http.MethodPost:
+		writeJSON(w, 200, map[string]string{"url": "ws://127.0.0.1/agent/v1/console/" + id, "token": "local"})
+		return
+	default:
+		http.Error(w, "not found", 404)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
