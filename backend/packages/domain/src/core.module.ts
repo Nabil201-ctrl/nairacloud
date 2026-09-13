@@ -32,6 +32,7 @@ import { StatusPageModule } from './status-page/status-page.module';
 import { SupportModule } from './support/support.module';
 import { UsageModule } from './usage/usage.module';
 import { UsersModule } from './users/users.module';
+import { ReferralsModule } from './referrals/referrals.module';
 import { AbuseModule } from './abuse/abuse.module';
 
 @Module({
@@ -66,6 +67,8 @@ import { AbuseModule } from './abuse/abuse.module';
     UsageModule,
     AlertsModule,
     SupportModule,
+    UsersModule,
+    ReferralsModule,
     AdminModule,
     StatusPageModule,
     HealthModule,

@@ -24,6 +24,7 @@ import { PrismaService, Role, UserStatus } from '@nairacloud/prisma';
 import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
 import { otpEmail, passwordResetEmail } from '../mail/templates';
+import { ReferralService } from '../referrals/referrals.service';
 import type { SignupDto } from './dto/auth.dto';
 
 const ARGON_OPTS: argon2.Options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 };
@@ -37,6 +38,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly mail: MailService,
+    private readonly referrals: ReferralService,
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.NOTIFICATIONS) private readonly notifications: Queue,
   ) {}
@@ -80,6 +82,11 @@ export class AuthService {
     });
 
     await this.issueAndSendOtp(user.email, user.name);
+
+    if (dto.referralCode) {
+      await this.referrals.processReferralSignup(user.id, dto.referralCode);
+    }
+
     return { message: 'Check your email for a verification code.' };
   }
 
@@ -151,12 +158,16 @@ export class AuthService {
       where: { userId: user.id },
       orderBy: { createdAt: 'asc' },
     });
-    const tokens = await this.issueTokens({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      orgId: org?.organizationId ?? '',
-    }, ip, userAgent);
+    const tokens = await this.issueTokens(
+      {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        orgId: org?.organizationId ?? '',
+      },
+      ip,
+      userAgent,
+    );
 
     return {
       user: this.safeUser(user, org?.organizationId ?? ''),

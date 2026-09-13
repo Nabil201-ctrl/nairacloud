@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
-import { ALLOWED_IMAGES } from '@nairacloud/common';
+import { ALLOWED_IMAGES, ALL_IMAGES } from '@nairacloud/common';
 
 export class CreateInstanceDto {
   @ApiProperty()
@@ -17,10 +17,20 @@ export class CreateInstanceDto {
   })
   hostname?: string;
 
-  @ApiProperty({ enum: ALLOWED_IMAGES, example: 'ubuntu-22.04' })
+  @ApiProperty({ enum: ALL_IMAGES, example: 'ubuntu-24.04' })
   @IsString()
-  @IsIn([...ALLOWED_IMAGES])
+  @IsIn([...ALL_IMAGES])
   image!: string;
+
+  @ApiPropertyOptional({ enum: ['os', 'app'], default: 'os' })
+  @IsOptional()
+  @IsIn(['os', 'app'])
+  imageType?: 'os' | 'app' = 'os';
+
+  @ApiPropertyOptional({ example: 'Nigeria' })
+  @IsOptional()
+  @IsString()
+  region?: string;
 
   @ApiProperty()
   @IsString()

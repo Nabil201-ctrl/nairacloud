@@ -26,7 +26,9 @@ async function bootstrap() {
   const httpAdapter = app.getHttpAdapter().getInstance();
   httpAdapter.set('trust proxy', 1);
 
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(
+    helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }),
+  );
   app.use(compression());
   app.use(cookieParser());
 
@@ -80,7 +82,11 @@ async function bootstrap() {
     )
     .setVersion('0.1.0')
     .addServer(config.get('APP_URL', 'http://localhost:3000'), 'API')
-    .addCookieAuth('nc_access', { type: 'apiKey', in: 'cookie', name: 'nc_access' }, 'access-cookie')
+    .addCookieAuth(
+      'nc_access',
+      { type: 'apiKey', in: 'cookie', name: 'nc_access' },
+      'access-cookie',
+    )
     .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT or nc_live_' }, 'bearer')
     .addTag('Auth')
     .addTag('Users')
@@ -91,6 +97,7 @@ async function bootstrap() {
     .addTag('Usage')
     .addTag('API Keys')
     .addTag('Support')
+    .addTag('Referrals')
     .addTag('Public')
     .addTag('Admin')
     .addTag('Health')

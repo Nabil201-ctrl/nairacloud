@@ -42,20 +42,16 @@ export const JOBS = {
   WAITLIST_SWEEP: 'waitlist-sweep',
 } as const;
 
-export const ALLOWED_IMAGES = [
-  'ubuntu-22.04',
-  'ubuntu-24.04',
-  'debian-12',
-  'almalinux-9',
-] as const;
+export const ALLOWED_IMAGES = ['ubuntu-22.04', 'ubuntu-24.04', 'debian-12', 'almalinux-9'] as const;
 
-export const SUPPORT_CATEGORIES = [
-  'billing',
-  'technical',
-  'network',
-  'abuse',
-  'account',
-] as const;
+export const ALLOWED_APP_IMAGES = ['wordpress'] as const;
+
+export const ALL_IMAGES = [...ALLOWED_IMAGES, ...ALLOWED_APP_IMAGES] as const;
+
+export const REFERRAL_BONUS_NGN = 500;
+export const REFERRAL_CODE_LENGTH = 8;
+
+export const SUPPORT_CATEGORIES = ['billing', 'technical', 'network', 'abuse', 'account'] as const;
 
 export const INCIDENT_COMPONENTS = [
   'control-plane',
@@ -66,12 +62,7 @@ export const INCIDENT_COMPONENTS = [
   'dashboard',
 ] as const;
 
-export const INCIDENT_STATUSES = [
-  'investigating',
-  'identified',
-  'monitoring',
-  'resolved',
-] as const;
+export const INCIDENT_STATUSES = ['investigating', 'identified', 'monitoring', 'resolved'] as const;
 
 export const OTP_TTL_SECONDS = 10 * 60;
 export const OTP_MAX_ATTEMPTS = 5;

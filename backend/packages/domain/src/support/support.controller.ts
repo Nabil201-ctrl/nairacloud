@@ -30,6 +30,13 @@ class MessageDto {
   body!: string;
 }
 
+class ReplyDto {
+  @ApiProperty({ example: 'Thanks for the help!' })
+  @IsString()
+  @MinLength(1)
+  message!: string;
+}
+
 class PatchTicketDto {
   @IsOptional()
   @IsIn(['open', 'pending', 'resolved'])
@@ -38,7 +45,7 @@ class PatchTicketDto {
 
 @ApiTags('Support')
 @ApiCookieAuth('access-cookie')
-@Controller('support/tickets')
+@Controller('support')
 export class SupportController {
   constructor(private readonly support: SupportService) {}
 
@@ -55,6 +62,11 @@ export class SupportController {
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.support.get(user.id, id, user.role);
+  }
+
+  @Post(':id/reply')
+  reply(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: ReplyDto) {
+    return this.support.addMessage(user.id, id, dto.message, user.role);
   }
 
   @Post(':id/messages')

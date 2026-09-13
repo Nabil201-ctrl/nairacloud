@@ -1,14 +1,41 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import {
-  Audit,
-  CurrentUser,
-  PaginationQueryDto,
-  type AuthenticatedUser,
-} from '@nairacloud/common';
+  ApiCookieAuth,
+  ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { Audit, CurrentUser, PaginationQueryDto, type AuthenticatedUser } from '@nairacloud/common';
+import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { CreateInstanceDto, MetricsQueryDto, RebuildInstanceDto } from './dto/instance.dto';
 import { InstancesService } from './instances.service';
+
+class InstanceActionDto {
+  @ApiProperty({ enum: ['START', 'STOP', 'REBOOT', 'REBUILD'], example: 'START' })
+  @IsString()
+  @IsIn(['START', 'STOP', 'REBOOT', 'REBUILD'])
+  action!: string;
+
+  @ApiPropertyOptional({ example: 'ubuntu-24.04' })
+  @IsOptional()
+  @IsString()
+  image?: string;
+}
+
+class PatchInstanceDto {
+  @ApiPropertyOptional({ example: 'prod-api-01' })
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(32)
+  hostname?: string;
+
+  @ApiPropertyOptional({ example: false, description: 'Auto-renew subscription on expiry' })
+  @IsOptional()
+  autoRenew?: boolean;
+}
 
 @ApiTags('Instances')
 @ApiCookieAuth('access-cookie')
@@ -20,7 +47,7 @@ export class InstancesController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Audit({ action: 'instance.create', resource: 'Instance' })
   @ApiOperation({
-    summary: 'Create an instance in CREATING. Paid plans require checkout before provisioning.',
+    summary: 'Create an instance. Paid plans try wallet deduction; otherwise checkout.',
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateInstanceDto) {
     return this.instances.create(user.id, user.orgId, dto);
@@ -34,6 +61,35 @@ export class InstancesController {
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.get(user.id, id, user.role);
+  }
+
+  @Post(':id/action')
+  @Audit({ action: 'instance.action', resource: 'Instance' })
+  @ApiOperation({ summary: 'Execute a power action: START | STOP | REBOOT | REBUILD' })
+  action(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: InstanceActionDto,
+  ) {
+    const image = dto.action === 'REBUILD' ? (dto.image ?? 'ubuntu-24.04') : undefined;
+    return this.instances.action(
+      user.id,
+      id,
+      dto.action as 'START' | 'STOP' | 'REBOOT' | 'REBUILD',
+      user.role,
+      image,
+    );
+  }
+
+  @Patch(':id')
+  @Audit({ action: 'instance.update', resource: 'Instance' })
+  @ApiOperation({ summary: 'Update instance metadata: hostname, autoRenew' })
+  patch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: PatchInstanceDto,
+  ) {
+    return this.instances.patch(user.id, id, dto, user.role);
   }
 
   @Post(':id/start')

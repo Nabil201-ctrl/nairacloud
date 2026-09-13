@@ -11,7 +11,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { Request } from 'express';
 import {
   CurrentUser,
@@ -21,12 +21,24 @@ import {
   type AuthenticatedUser,
 } from '@nairacloud/common';
 import { BillingService } from './billing.service';
+import { WalletService } from './wallet.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { InvoicesService } from '../invoices/invoices.service';
 
 class CheckoutDto {
   @IsString()
   instanceId!: string;
+}
+
+class FundWalletDto {
+  @IsInt()
+  @Min(1)
+  amount!: number;
+}
+
+class VerifyWalletDto {
+  @IsString()
+  reference!: string;
 }
 
 class UpdateSubDto {
@@ -43,14 +55,38 @@ class UpdateSubDto {
 export class BillingController {
   constructor(
     private readonly billing: BillingService,
+    private readonly walletService: WalletService,
     private readonly subscriptions: SubscriptionsService,
     private readonly invoices: InvoicesService,
   ) {}
 
+  @Get('wallet')
+  @ApiCookieAuth('access-cookie')
+  @ApiOperation({ summary: 'Get wallet balance and recent transactions' })
+  getWallet(@CurrentUser() user: AuthenticatedUser) {
+    return this.walletService.getWallet(user.id);
+  }
+
+  @Post('wallet/fund')
+  @ApiCookieAuth('access-cookie')
+  @ApiOperation({ summary: 'Initialize Paystack transaction to fund the wallet' })
+  fundWallet(@CurrentUser() user: AuthenticatedUser, @Body() dto: FundWalletDto) {
+    return this.walletService.fundWallet(user.id, dto.amount);
+  }
+
+  @Post('wallet/verify')
+  @ApiCookieAuth('access-cookie')
+  @SkipCsrf()
+  @ApiOperation({ summary: 'Manually verify a wallet funding transaction' })
+  verifyWallet(@CurrentUser() user: AuthenticatedUser, @Body() dto: VerifyWalletDto) {
+    return this.walletService.verifyFunding(user.id, dto.reference);
+  }
+
   @Post('checkout')
   @ApiCookieAuth('access-cookie')
   @ApiOperation({
-    summary: 'Create a Paystack transaction. Frontend must not treat the redirect as payment success.',
+    summary:
+      'Create a Paystack transaction. Frontend must not treat the redirect as payment success.',
   })
   checkout(@CurrentUser() user: AuthenticatedUser, @Body() dto: CheckoutDto) {
     return this.billing.checkout(user.id, dto.instanceId);

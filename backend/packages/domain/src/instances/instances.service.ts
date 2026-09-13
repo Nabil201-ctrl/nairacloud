@@ -3,6 +3,8 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import {
   ALLOWED_IMAGES,
+  ALLOWED_APP_IMAGES,
+  ALL_IMAGES,
   AppError,
   JOBS,
   QUEUES,
@@ -16,6 +18,7 @@ import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WalletService } from '../billing/wallet.service';
 
 @Injectable()
 export class InstancesService {
@@ -23,6 +26,7 @@ export class InstancesService {
     private readonly prisma: PrismaService,
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
+    private readonly wallet: WalletService,
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
   ) {}
@@ -30,10 +34,39 @@ export class InstancesService {
   async create(
     userId: string,
     orgId: string,
-    dto: { planId: string; hostname?: string; image: string; sshKeyId: string },
+    dto: {
+      planId: string;
+      hostname?: string;
+      image: string;
+      imageType?: 'os' | 'app';
+      region?: string;
+      sshKeyId: string;
+    },
   ) {
-    if (!ALLOWED_IMAGES.includes(dto.image as (typeof ALLOWED_IMAGES)[number])) {
+    if (!ALL_IMAGES.includes(dto.image as (typeof ALL_IMAGES)[number])) {
       throw new AppError('INVALID_IMAGE', 'Image is not supported', 400);
+    }
+
+    // Validate imageType consistency
+    if (
+      dto.imageType === 'app' &&
+      !ALLOWED_APP_IMAGES.includes(dto.image as (typeof ALLOWED_APP_IMAGES)[number])
+    ) {
+      throw new AppError(
+        'INVALID_IMAGE_TYPE',
+        'Image must be an app image when imageType is "app"',
+        400,
+      );
+    }
+    if (
+      dto.imageType === 'os' &&
+      ALLOWED_APP_IMAGES.includes(dto.image as (typeof ALLOWED_APP_IMAGES)[number])
+    ) {
+      throw new AppError(
+        'INVALID_IMAGE_TYPE',
+        'Image must be an OS image when imageType is "os"',
+        400,
+      );
     }
     const plan = await this.prisma.plan.findUnique({ where: { id: dto.planId } });
     if (!plan || plan.status === PlanStatus.DISABLED) {
@@ -65,18 +98,55 @@ export class InstancesService {
         { instanceId: instance.id },
         { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
       );
+      return {
+        instance,
+        next: { action: 'provisioning', message: 'Free plan — provisioning started' },
+      };
+    }
+
+    const deducted = await this.wallet.deduct(
+      userId,
+      plan.priceNgn,
+      `Instance ${instance.hostname} (${plan.name})`,
+    );
+    if (deducted) {
+      await this.prisma.payment.create({
+        data: {
+          userId,
+          instanceId: instance.id,
+          reference: `wallet_${instance.id}`,
+          amountNgn: plan.priceNgn,
+          status: 'SUCCESS',
+        },
+      });
+      await this.prisma.subscription.create({
+        data: {
+          userId,
+          instanceId: instance.id,
+          planId: plan.id,
+          status: 'ACTIVE',
+          nextBillingDate: new Date(Date.now() + 30 * 86400_000),
+        },
+      });
+      await this.provisioning.add(
+        JOBS.PROVISION_INSTANCE,
+        { instanceId: instance.id },
+        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      );
+      return {
+        instance,
+        next: { action: 'provisioning', message: 'Wallet debit successful — provisioning started' },
+      };
     }
 
     return {
       instance,
-      next:
-        plan.priceNgn === 0
-          ? { action: 'provisioning', message: 'Free plan — provisioning started' }
-          : {
-              action: 'checkout',
-              message: 'Initialize payment via POST /v1/billing/checkout',
-              instanceId: instance.id,
-            },
+      next: {
+        action: 'checkout',
+        message:
+          'Insufficient wallet balance — initialize payment via POST /v1/billing/checkout or fund wallet via POST /v1/billing/wallet/fund',
+        instanceId: instance.id,
+      },
     };
   }
 
@@ -142,6 +212,66 @@ export class InstancesService {
     return { message: 'Rebuild queued', id };
   }
 
+  async action(
+    userId: string,
+    id: string,
+    action: 'START' | 'STOP' | 'REBOOT' | 'REBUILD',
+    role?: string,
+    image?: string,
+  ) {
+    switch (action) {
+      case 'START':
+        return this.start(userId, id, role);
+      case 'STOP':
+        return this.stop(userId, id, role);
+      case 'REBOOT':
+        return this.restart(userId, id, role);
+      case 'REBUILD':
+        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role);
+      default:
+        throw new AppError('INVALID_ACTION', `Unknown action: ${action}`, 400);
+    }
+  }
+
+  async patch(
+    userId: string,
+    id: string,
+    patch: { hostname?: string; autoRenew?: boolean },
+    role?: string,
+  ) {
+    const instance = await this.get(userId, id, role);
+    const data: { hostname?: string; autoRenew?: boolean } = {};
+    if (patch.hostname !== undefined) {
+      if (patch.hostname.length < 3 || patch.hostname.length > 32) {
+        throw new AppError('INVALID_HOSTNAME', 'Hostname must be 3–32 chars', 400);
+      }
+      if (!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(patch.hostname)) {
+        throw new AppError(
+          'INVALID_HOSTNAME',
+          'Hostname must be lowercase alphanumeric and dashes',
+          400,
+        );
+      }
+      const clash = await this.prisma.instance.findUnique({ where: { hostname: patch.hostname } });
+      if (clash && clash.id !== id) {
+        throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
+      }
+      data.hostname = patch.hostname;
+    }
+    if (patch.autoRenew !== undefined) {
+      data.autoRenew = patch.autoRenew;
+    }
+    if (Object.keys(data).length === 0) {
+      throw new AppError('BAD_REQUEST', 'No updatable fields provided', 400);
+    }
+    const updated = await this.prisma.instance.update({
+      where: { id },
+      data,
+      include: { plan: true },
+    });
+    return { message: 'Instance updated', instance: updated };
+  }
+
   async remove(userId: string, id: string, role?: string) {
     const instance = await this.get(userId, id, role);
     if (instance.status === InstanceStatus.DELETED) {
@@ -174,7 +304,11 @@ export class InstancesService {
   async consoleToken(userId: string, id: string, role?: string) {
     const instance = await this.get(userId, id, role);
     if (instance.status !== InstanceStatus.RUNNING) {
-      throw new AppError('NOT_RUNNING', 'Console is only available when the instance is running', 409);
+      throw new AppError(
+        'NOT_RUNNING',
+        'Console is only available when the instance is running',
+        409,
+      );
     }
     const token = randomToken(24);
     await this.redis.set(
@@ -219,7 +353,8 @@ export class InstancesService {
     op: 'start' | 'stop' | 'restart',
     next: InstanceStatus,
   ) {
-    const node = instance.node ?? (await this.prisma.node.findUnique({ where: { id: instance.nodeId! } }));
+    const node =
+      instance.node ?? (await this.prisma.node.findUnique({ where: { id: instance.nodeId! } }));
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     const adapter = this.adapters.forProvider(node.provider, instance.nodeId!);
     const ref = {

@@ -20,6 +20,7 @@ import {
 } from '@nairacloud/prisma';
 import { injectRedis } from '../redis/redis.module';
 import { PaystackClient } from './paystack.client';
+import { WalletService } from './wallet.service';
 
 @Injectable()
 export class BillingService {
@@ -28,6 +29,7 @@ export class BillingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly paystack: PaystackClient,
+    private readonly wallet: WalletService,
     private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.BILLING_WEBHOOKS) private readonly webhooks: Queue,
@@ -106,11 +108,25 @@ export class BillingService {
     }
     try {
       if (payload.event === 'charge.success') {
+        const walletTx = await this.prisma.walletTransaction.findUnique({
+          where: { reference },
+        });
+        if (walletTx) {
+          await this.wallet.processWalletWebhook(reference);
+          return;
+        }
         await this.onChargeSuccess(reference, payload.data);
       } else if (
         payload.event === 'charge.failed' ||
         payload.data?.status === 'failed'
       ) {
+        const walletTx = await this.prisma.walletTransaction.findUnique({
+          where: { reference },
+        });
+        if (walletTx) {
+          await this.wallet.failFunding(reference);
+          return;
+        }
         await this.onChargeFailed(reference, payload.data);
       }
     } finally {
