@@ -37,7 +37,10 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
 
   afterInit(server: Server) {
     const origins = corsOrigins(this.config.get('CORS_ORIGINS', ''));
-    server.engine.opts.cors = { origin: origins.length ? origins : true, credentials: true };
+    const engine = (server as any).engine;
+    if (engine?.opts) {
+      engine.opts.cors = { origin: origins.length ? origins : true, credentials: true };
+    }
     void this.sub.subscribe(WS_CHANNEL);
     this.sub.on('message', (channel, raw) => {
       if (channel !== WS_CHANNEL) return;
