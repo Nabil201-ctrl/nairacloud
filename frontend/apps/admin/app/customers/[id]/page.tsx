@@ -2,14 +2,20 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { formatNaira } from "@nairacloud/ui";
 import { PageHead, Pill, RTable } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { customerById, instancesForCustomer, paymentsForCustomer, subscriptionsForCustomer, ticketsForCustomer, setCustomerStatus, formatDay, formatDateTime, type CustomerStatus } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-const STATUS_TONE: Record<CustomerStatus, "accent" | "warn" | "danger"> = {
+type Customer = { id: string; name: string; email: string; status: string; joinedAt: string; lastLoginAt: string; instanceCount: number; mrrNgn: number; openTickets: number };
+type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Payment = { id: string; reference: string; customerId: string; amount: number; status: string; channel: string; webhookAt: string };
+type Subscription = { id: string; customerId: string; hostname: string; plan: string; status: string; priceNgn: number; startedAt: string; nextBillingAt: string };
+type Ticket = { id: string; customerId: string; subject: string; status: string; updatedAt: string };
+
+const STATUS_TONE: Record<string, "accent" | "warn" | "danger"> = {
   active: "accent",
   past_due: "warn",
   suspended: "danger",
@@ -17,10 +23,38 @@ const STATUS_TONE: Record<CustomerStatus, "accent" | "warn" | "danger"> = {
 
 const PAY_TONE: Record<string, "accent" | "warn" | "danger" | "muted"> = { Success: "accent", Failed: "danger", Pending: "warn" };
 
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) + " · " + new Date(iso).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
+}
+
 export default function CustomerDetailPage() {
   const params = useParams<{ id: string }>();
-  const c = customerById(params.id);
+  const [c, setC] = useState<Customer | null>(null);
+  const [instances, setInstances] = useState<Instance[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [myTickets, setTickets] = useState<Ticket[]>([]);
   const [suspend, setSuspend] = useState(false);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const cust = await api().get(`/v1/admin/customers/${params.id}`) as Customer & { instances: Instance[]; subscriptions: Subscription[]; payments: Payment[] };
+        setC(cust ?? null);
+        setInstances(cust?.instances ?? []);
+        setSubscriptions(cust?.subscriptions ?? []);
+        setPayments((cust?.payments ?? []).slice(0, 20));
+        setTickets([]);
+      } catch (err) {
+        console.error("Failed to load customer", err);
+      }
+    };
+    void load();
+  }, [params.id]);
 
   if (!c) {
     return (
@@ -31,11 +65,6 @@ export default function CustomerDetailPage() {
     );
   }
 
-  const instances = instancesForCustomer(c.id);
-  const payments = paymentsForCustomer(c.id);
-  const subscriptions = subscriptionsForCustomer(c.id);
-  const myTickets = ticketsForCustomer(c.id);
-
   return (
     <div className="space-y-8">
       <PageHead
@@ -43,7 +72,7 @@ export default function CustomerDetailPage() {
         sub={`${c.email} · joined ${formatDay(c.joinedAt)} · last login ${formatDateTime(c.lastLoginAt)}`}
         actions={
           <div className="flex items-center gap-3">
-            <Pill tone={STATUS_TONE[c.status]}>{c.status.replace("_", " ")}</Pill>
+            <Pill tone={STATUS_TONE[c.status] ?? "muted"}>{c.status.replace("_", " ")}</Pill>
             {c.status !== "suspended" && (
               <button type="button" onClick={() => setSuspend(true)} className="press rounded-sm border border-danger/50 px-4 py-2 text-sm font-semibold text-danger hover:border-danger">Suspend account</button>
             )}
@@ -119,9 +148,13 @@ export default function CustomerDetailPage() {
         body="Stops all instances, blocks login, and freezes billing. Data is kept for 14 days after which it is deleted unless the account is reinstated."
         confirmLabel="Suspend account"
         onClose={() => setSuspend(false)}
-        onConfirm={() => {
-          setCustomerStatus(c.id, "suspended");
-          toast.success(`Account suspended for ${c.name}`, { description: "All instances stopped. 14-day data window started." });
+        onConfirm={async () => {
+          try {
+            await api().post(`/v1/admin/customers/${c.id}/suspend`, {});
+            toast.success(`Account suspended for ${c.name}`, { description: "All instances stopped. 14-day data window started." });
+          } catch (err) {
+            toast.error("Suspend failed");
+          }
           setSuspend(false);
         }}
       />

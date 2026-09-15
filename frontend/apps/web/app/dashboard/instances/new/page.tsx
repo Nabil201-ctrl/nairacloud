@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import { PriceTag, CapacityBanner } from "@nairacloud/ui";
 import { toast } from "sonner";
 import { Check, ArrowRight, ArrowLeft, Plus, Globe, Ghost, Drop, Database } from "@phosphor-icons/react";
-import { MOCK_PLANS, useMockInstances, useMockSshKeys, addMockInstance, addMockSshKey, sshKeyById, planById, type MockPlan } from "@/lib/mock";
+import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
+
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
+type SshKey = { id: string; name: string; fingerprint: string; addedAt: string };
 
 const OSES = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "AlmaLinux 9"] as const;
 const APPS = [
@@ -19,8 +22,8 @@ const PROVISION_STEPS = ["Payment verified", "Node assigned", "Instance booting"
 
 export default function DeployWizard() {
   const router = useRouter();
-  const instances = useMockInstances();
-  const sshKeys = useMockSshKeys();
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [sshKeys, setSshKeys] = useState<SshKey[]>([]);
   const [planId, setPlanId] = useState<string | null>(null);
   const [imageType, setImageType] = useState<"os" | "app">("os");
   const [os, setOs] = useState<string | null>(null);
@@ -31,7 +34,25 @@ export default function DeployWizard() {
   const [provisioning, setProvisioning] = useState(false);
   const [progress, setProgress] = useState(0);
 
-  const taken = instances.some((i) => i.hostname === hostname.trim());
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [pl, keys] = await Promise.all([
+          api().get("/v1/plans") as Promise<Plan[]>,
+          api().get("/v1/ssh-keys") as Promise<SshKey[]>,
+        ]);
+        setPlans(pl ?? []);
+        setSshKeys(keys ?? []);
+      } catch (err) {
+        console.error("Failed to load plans/keys", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const planById = (id: string) => plans.find((p) => p.id === id);
+
+  const taken = false;
   const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
   const plan = planById(planId ?? "");
 
@@ -45,31 +66,36 @@ export default function DeployWizard() {
 
   useEffect(() => {
     if (provisioning && progress >= PROVISION_STEPS.length && plan && os) {
-      const now = new Date();
-      addMockInstance({
-        id: `inst_${now.getTime()}`,
-        hostname: hostname.trim(),
-        status: "Running",
-        plan: plan.name,
-        ip: `102.89.13.${75 + (now.getTime() % 24)}`,
-        node: "node-01",
-        region: "Nigeria",
-        os,
-        createdAt: now.toISOString(),
-        expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-        usage: { cpu: 0, ram: 0, disk: 0 },
-      });
-      toast.success(`${hostname.trim()}.nairacloud.app is live`);
-      router.push("/dashboard/instances");
+      const deploy = async () => {
+        try {
+          await api().post("/v1/instances", {
+            planId: plan.id,
+            hostname: hostname.trim(),
+            image: os,
+            imageType,
+            sshKeyId: noKey ? undefined : keyId,
+          });
+          toast.success(`${hostname.trim()}.nairacloud.app is live`);
+          router.push("/dashboard/instances");
+        } catch (err) {
+          toast.error("Deployment failed");
+        }
+      };
+      void deploy();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provisioning, progress, plan, os]);
 
-  const addDeployedKey = (name: string, publicKey: string) => {
-    const key = addMockSshKey(name, publicKey);
-    setKeyId(key.id);
-    setNoKey(false);
-    toast.success("SSH key saved");
+  const addDeployedKey = async (name: string, publicKey: string) => {
+    try {
+      const key = await api().post("/v1/ssh-keys", { name, publicKey }) as SshKey;
+      setSshKeys((k) => [key, ...k]);
+      setKeyId(key.id);
+      setNoKey(false);
+      toast.success("SSH key saved");
+    } catch (err) {
+      toast.error("Key save failed");
+    }
   };
 
   if (provisioning) {
@@ -96,7 +122,7 @@ export default function DeployWizard() {
           
           <StepSection title="1. Choose plan">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {MOCK_PLANS.map((p: MockPlan) => {
+              {plans.map((p: Plan) => {
                 const disabled = p.status !== "ACTIVE";
                 const selected = planId === p.id;
                 const limited = p.status === "LIMITED";

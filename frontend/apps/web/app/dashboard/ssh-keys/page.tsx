@@ -1,17 +1,53 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@nairacloud/ui";
 import { Plus, Trash, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { useMockSshKeys, addMockSshKey, removeMockSshKey } from "@/lib/mock";
+import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 
+type SshKey = { id: string; name: string; fingerprint: string; addedAt: string };
+
 export default function SshKeysPage() {
-  const keys = useMockSshKeys();
+  const [keys, setKeys] = useState<SshKey[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/ssh-keys") as SshKey[];
+        setKeys(data ?? []);
+      } catch (err) {
+        console.error("Failed to load ssh keys", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const addKey = async (name: string, pub: string) => {
+    try {
+      const key = await api().post("/v1/ssh-keys", { name, publicKey: pub }) as SshKey;
+      setKeys((k) => [key, ...k]);
+      setShowAdd(false);
+      toast.success(`Key "${name}" added`);
+    } catch (err) {
+      toast.error("Key add failed");
+    }
+  };
+
+  const removeKey = async (id: string) => {
+    try {
+      await api().del(`/v1/ssh-keys/${id}`);
+      setKeys((k) => k.filter((kk) => kk.id !== id));
+      toast.success("Key deleted");
+    } catch (err) {
+      toast.error("Delete failed");
+    }
+    setConfirmId(null);
+  };
 
   return (
     <div className="max-w-5xl">
@@ -69,11 +105,7 @@ export default function SshKeysPage() {
       <AddSshKeyDialog
         open={showAdd}
         onClose={() => setShowAdd(false)}
-        onSave={(name, pub) => {
-          addMockSshKey(name, pub);
-          setShowAdd(false);
-          toast.success(`Key "${name}" added`);
-        }}
+        onSave={addKey}
       />
 
       <ConfirmDialog

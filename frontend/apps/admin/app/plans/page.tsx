@@ -1,36 +1,70 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { formatNaira } from "@nairacloud/ui";
 import { PageHead, Pill, RTable, Field, inputCls, btnGhost, btnPrimary } from "@/components/ui";
 import { Modal } from "@/components/modal";
-import { PLANS, updatePlan, type AdminPlan } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 export default function PlansPage() {
-  const [edit, setEdit] = useState<AdminPlan | null>(null);
-  const [draft, setDraft] = useState<AdminPlan | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
 
-  const open = (p: AdminPlan) => {
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/admin/plans") as Plan[];
+        setPlans(data ?? []);
+      } catch (err) {
+        console.error("Failed to load plans", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const [edit, setEdit] = useState<Plan | null>(null);
+  const [draft, setDraft] = useState<Plan | null>(null);
+
+  const open = (p: Plan) => {
     setEdit(p);
     setDraft({ ...p });
   };
 
-  const save = () => {
+  const save = async () => {
     if (!edit || !draft) return;
-    updatePlan(edit.id, {
-      priceNgn: Number(draft.priceNgn) || 0,
-      cpu: Number(draft.cpu) || 0,
-      ramMb: Number(draft.ramMb) || 1024,
-      storageGb: Number(draft.storageGb) || 10,
-      status: draft.status,
-    });
-    toast.success(`${draft.name} plan updated`, { description: "Pricing change applies from next billing cycle." });
-    setEdit(null);
-    setDraft(null);
+    try {
+      await api().patch(`/v1/admin/plans/${edit.id}`, {
+        priceNgn: Number(draft.priceNgn) || 0,
+        cpu: Number(draft.cpu) || 0,
+        ramMb: Number(draft.ramMb) || 1024,
+        storageGb: Number(draft.storageGb) || 10,
+        status: draft.status,
+      });
+      toast.success(`${draft.name} plan updated`, { description: "Pricing change applies from next billing cycle." });
+      const updated = await api().get("/v1/admin/plans") as Plan[];
+      setPlans(updated ?? []);
+      setEdit(null);
+      setDraft(null);
+    } catch (err) {
+      toast.error("Plan update failed");
+    }
   };
 
-  const totalRam = PLANS.reduce((a, p) => a + p.ramMb, 0);
+  const toggleLimited = async (p: Plan) => {
+    const next = p.status === "LIMITED" ? "ACTIVE" : "LIMITED";
+    try {
+      await api().patch(`/v1/admin/plans/${p.id}`, { status: next });
+      toast.success(`${p.name} → ${next === "LIMITED" ? "LIMITED — waitlist open" : "ACTIVE — waitlist closed"}`);
+      const updated = await api().get("/v1/admin/plans") as Plan[];
+      setPlans(updated ?? []);
+    } catch (err) {
+      toast.error("Toggle failed");
+    }
+  };
+
+  const totalRam = plans.reduce((a, p) => a + p.ramMb, 0);
 
   return (
     <div className="space-y-6">
@@ -38,7 +72,7 @@ export default function PlansPage() {
 
       <RTable
         head={["Plan", "Price", "vCPU", "RAM", "Storage", "Status", ""]}
-        rows={PLANS.map((p) => [
+        rows={plans.map((p) => [
           { v: <div><p className="font-mono text-sm font-bold text-text">{p.name}</p><p className="text-[11px] font-medium text-text-muted mt-1">{p.description}</p></div> },
           { v: <span className="font-mono text-sm font-bold tabular-nums text-text">{p.priceNgn === 0 ? "Free" : formatNaira(p.priceNgn)}</span> },
           { v: <span className="font-mono text-sm text-text">{p.cpu}</span> },
@@ -49,10 +83,7 @@ export default function PlansPage() {
               <Pill tone={p.status === "ACTIVE" ? "accent" : p.status === "LIMITED" ? "warn" : "muted"}>{p.status.toLowerCase()}</Pill>
               <button
                 type="button"
-                onClick={() => {
-                  updatePlan(p.id, { status: p.status === "LIMITED" ? "ACTIVE" : "LIMITED" });
-                  toast.success(`${p.name} → ${p.status === "LIMITED" ? "ACTIVE — waitlist closed" : "LIMITED — waitlist open"}`);
-                }}
+                onClick={() => toggleLimited(p)}
                 className="press rounded-md border border-border/60 bg-surface/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider hover:border-border-hover hover:bg-surface transition-colors"
                 title="Toggle limited availability"
               >
@@ -95,14 +126,14 @@ export default function PlansPage() {
             </Field>
           </div>
           <Field label="Availability">
-            <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as AdminPlan["status"] })} className={inputCls}>
+            <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as Plan["status"] })} className={inputCls}>
               <option value="ACTIVE">Active — sellable</option>
               <option value="LIMITED">Limited — waitlist banner</option>
               <option value="DISABLED">Disabled — hidden</option>
             </select>
           </Field>
           <p className="text-xs text-text-muted">
-            <span className="font-mono">{draft.slug}</span> · change is written to the audit log and reads back from the mock store.
+            <span className="font-mono">{draft.slug}</span> · change is written to the audit log and reads back from the backend.
           </p>
         </Modal>
       )}

@@ -1,18 +1,43 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHead, Pill, inputCls, btnPrimary } from "@/components/ui";
-import { useSettings, updateSettings } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Settings = Record<string, unknown>;
 
 export default function SettingsPage() {
-  const settings = useSettings();
-  const [maintenanceMsg, setMaintenanceMsg] = useState(settings.maintenanceMessage);
-  const [reserve, setReserve] = useState(settings.capacityReservePct);
+  const [settings, setSettings] = useState<Settings>({});
 
-  const save = (patch: Parameters<typeof updateSettings>[0], msg: string) => {
-    updateSettings(patch);
-    toast.success(msg, { description: "Applied globally and written to the audit log." });
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/admin/settings") as Settings;
+        setSettings(data ?? {});
+      } catch (err) {
+        console.error("Failed to load settings", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const maintenanceBanner = (settings.maintenanceBanner as boolean) ?? false;
+  const maintenanceMessage = (settings.maintenanceMessage as string) ?? "";
+  const freeTierSignup = (settings.freeTierSignup as boolean) ?? true;
+  const capacityReservePct = (settings.capacityReservePct as number) ?? 10;
+
+  const [maintenanceMsg, setMaintenanceMsg] = useState(maintenanceMessage);
+  const [reserve, setReserve] = useState(capacityReservePct);
+
+  const save = async (patch: Record<string, unknown>, msg: string) => {
+    try {
+      await api().patch("/v1/admin/settings", patch);
+      setSettings((s) => ({ ...s, ...patch }));
+      toast.success(msg, { description: "Applied globally and written to the audit log." });
+    } catch (err) {
+      toast.error("Save failed");
+    }
   };
 
   return (
@@ -26,15 +51,15 @@ export default function SettingsPage() {
             <p className="mt-1 max-w-prose text-sm text-text-muted">Shows a banner on the marketing site and blocks new instance deploys. Good for the two-node Twitter-style windows.</p>
           </div>
           <div className="flex items-center gap-4">
-            {settings.maintenanceBanner && <Pill tone="warn">LIVE ON WEB</Pill>}
+            {maintenanceBanner && <Pill tone="warn">LIVE ON WEB</Pill>}
             <button
               type="button"
               role="switch"
-              aria-checked={settings.maintenanceBanner}
-              onClick={() => save({ maintenanceBanner: !settings.maintenanceBanner }, `Maintenance banner ${settings.maintenanceBanner ? "off" : "on"}`)}
-              className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${settings.maintenanceBanner ? "bg-accent" : "bg-border/60"}`}
+              aria-checked={maintenanceBanner}
+              onClick={() => save({ maintenanceBanner: !maintenanceBanner }, `Maintenance banner ${maintenanceBanner ? "off" : "on"}`)}
+              className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${maintenanceBanner ? "bg-accent" : "bg-border/60"}`}
             >
-              <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${settings.maintenanceBanner ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+              <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${maintenanceBanner ? "translate-x-[22px]" : "translate-x-0.5"}`} />
             </button>
           </div>
         </div>
@@ -50,15 +75,15 @@ export default function SettingsPage() {
           <p className="mt-1 max-w-prose text-sm text-text-muted">FREE plan availability for new customers. Off = signup still works, but only paid plans are offered; free customers keep existing instances.</p>
         </div>
         <div className="flex items-center gap-4">
-          {!settings.freeTierSignup && <Pill tone="warn">OFF</Pill>}
+          {!freeTierSignup && <Pill tone="warn">OFF</Pill>}
           <button
             type="button"
             role="switch"
-            aria-checked={settings.freeTierSignup}
-            onClick={() => save({ freeTierSignup: !settings.freeTierSignup }, `Free tier signup ${settings.freeTierSignup ? "disabled" : "enabled"}`)}
-            className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${settings.freeTierSignup ? "bg-accent" : "bg-border/60"}`}
+            aria-checked={freeTierSignup}
+            onClick(() => save({ freeTierSignup: !freeTierSignup }, `Free tier signup ${freeTierSignup ? "disabled" : "enabled"}`)}
+            className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${freeTierSignup ? "bg-accent" : "bg-border/60"}`}
           >
-            <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${settings.freeTierSignup ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+            <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${freeTierSignup ? "translate-x-[22px]" : "translate-x-0.5"}`} />
           </button>
         </div>
       </section>

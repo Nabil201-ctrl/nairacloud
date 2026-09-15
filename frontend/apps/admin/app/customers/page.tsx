@@ -1,19 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatNaira } from "@nairacloud/ui";
 import { PageHead, Pill, RTable, inputCls } from "@/components/ui";
-import { useCustomers, formatDay, type CustomerStatus } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-const STATUS_TONE: Record<CustomerStatus, "accent" | "warn" | "danger"> = {
+type Customer = { id: string; name: string; email: string; status: string; joinedAt: string; lastLoginAt: string; instanceCount: number; mrrNgn: number; openTickets: number };
+
+const STATUS_TONE: Record<string, "accent" | "warn" | "danger"> = {
   active: "accent",
   past_due: "warn",
   suspended: "danger",
 };
 
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" });
+}
+
 export default function CustomersPage() {
-  const customers = useCustomers();
+  const [customers, setCustomers] = useState<Customer[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/admin/customers") as { items: Customer[]; meta: { page: number; limit: number; total: number } };
+        setCustomers(data.items ?? []);
+      } catch (err) {
+        console.error("Failed to load customers", err);
+      }
+    };
+    void load();
+  }, []);
+
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
 
@@ -49,7 +68,7 @@ export default function CustomersPage() {
         rows={rows.map((c) => [
           { v: <Link href={`/customers/${c.id}`} className="font-semibold hover:text-accent transition-colors">{c.name}</Link> },
           { v: <span className="text-sm text-text-muted">{c.email}</span> },
-          { v: <Pill tone={STATUS_TONE[c.status]}>{c.status.replace("_", " ")}</Pill> },
+          { v: <Pill tone={STATUS_TONE[c.status] ?? "muted"}>{c.status.replace("_", " ")}</Pill> },
           { v: <span className="font-mono text-sm font-medium">{c.instanceCount}</span> },
           { v: <span className="font-mono text-sm font-medium tabular-nums">{c.mrrNgn === 0 ? "—" : formatNaira(c.mrrNgn)}</span> },
           { v: <span className="font-mono text-sm font-medium">{c.openTickets}</span> },

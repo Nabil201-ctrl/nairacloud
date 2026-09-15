@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ResourceGauge, StatusDot, PriceTag, EmptyState } from "@nairacloud/ui";
-import { useMockInstances, MOCK_ACCOUNT, planById } from "@/lib/mock";
 import { InstanceMenu } from "@/components/instance-menu";
 import { Plus, ArrowRight, ShieldCheck, ChartBar, TerminalWindow, Lightning } from "@phosphor-icons/react";
+import { api } from "@/lib/api";
+
+type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -16,7 +19,28 @@ function greeting(): string {
 
 export default function OverviewPage() {
   const router = useRouter();
-  const instances = useMockInstances();
+  const [instances, setInstances] = useState<Instance[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [balance, setBalance] = useState(0);
+  const [monthlySpend, setMonthlySpend] = useState(0);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [insts, wallet] = await Promise.all([
+          api().get("/v1/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/billing/wallet") as Promise<{ balance: number; recentTransactions: unknown[] }>,
+        ]);
+        setInstances(insts.items ?? []);
+        setBalance((wallet as any)?.balance ?? 0);
+        setMonthlySpend(0);
+      } catch (err) {
+        console.error("Failed to load dashboard", err);
+      }
+    };
+    void load();
+  }, []);
+
   const running = instances.filter((i) => i.status === "Running" || i.status === "Creating");
 
   const gauges = useMemo(() => {
@@ -24,6 +48,8 @@ export default function OverviewPage() {
     const sum = (k: "cpu" | "ram" | "disk") => running.reduce((a, i) => a + i.usage[k], 0) / running.length;
     return { cpu: sum("cpu"), ram: sum("ram"), disk: sum("disk") };
   }, [running]);
+
+  const planById = (slug: string) => plans.find((p) => p.slug === slug.toLowerCase() || p.name.toLowerCase() === slug.toLowerCase());
 
   return (
     <div className="max-w-6xl space-y-10">
@@ -56,7 +82,7 @@ export default function OverviewPage() {
               <ChartBar size={16} weight="fill" />
             </div>
           </div>
-          <p className="font-mono text-3xl font-bold text-text"><PriceTag amount={MOCK_ACCOUNT.monthlySpend} /></p>
+          <p className="font-mono text-3xl font-bold text-text"><PriceTag amount={monthlySpend} /></p>
         </div>
 
         <div className="relative overflow-hidden rounded-xl border border-accent/20 bg-accent/5 p-6 shadow-sm">
@@ -66,7 +92,7 @@ export default function OverviewPage() {
           <div className="relative z-10 flex flex-col h-full justify-between">
             <h2 className="text-sm font-medium text-accent">Wallet Balance</h2>
             <div className="mt-4">
-              <p className="font-mono text-3xl font-bold text-text"><PriceTag amount={MOCK_ACCOUNT.balance} /></p>
+              <p className="font-mono text-3xl font-bold text-text"><PriceTag amount={balance} /></p>
               <a href="/dashboard/billing/wallet" className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-accent hover:text-accent-hover">
                 Top up balance <ArrowRight size={12} weight="bold" />
               </a>

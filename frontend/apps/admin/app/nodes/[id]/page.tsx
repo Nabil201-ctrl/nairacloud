@@ -2,10 +2,18 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { PageHead, Pill, Meter, RTable } from "@/components/ui";
-import { nodeById, instancesOnNode, formatDateTime, formatDay, type MockInstanceStatus } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-const STATUS_TONE: Record<MockInstanceStatus, "accent" | "warn" | "danger" | "info" | "muted"> = {
+function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" });
+}
+
+type Node = { id: string; name: string; status: string; region: string; ip: string; kernel: string; agentVersion: string; cpuPct: number; ramPct: number; diskPct: number; instanceCount: number; uptimeDays: number; lastHeartbeat: string };
+type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
+
+const STATUS_TONE: Record<string, "accent" | "warn" | "danger" | "info" | "muted"> = {
   Running: "accent",
   Stopped: "muted",
   Error: "danger",
@@ -15,8 +23,22 @@ const STATUS_TONE: Record<MockInstanceStatus, "accent" | "warn" | "danger" | "in
 
 export default function NodeDetailPage() {
   const params = useParams<{ id: string }>();
-  const node = nodeById(params.id);
-  const onNode = node ? instancesOnNode(node.id) : [];
+  const [node, setNode] = useState<Node | null>(null);
+  const [onNode, setOnNode] = useState<Instance[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const n = await api().get(`/v1/admin/nodes/${params.id}`) as Node;
+        setNode(n ?? null);
+        const insts = await api().get("/v1/admin/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
+        setOnNode((insts.items ?? []).filter((i) => i.nodeId === params.id));
+      } catch (err) {
+        console.error("Failed to load node", err);
+      }
+    };
+    void load();
+  }, [params.id]);
 
   if (!node) {
     return (
@@ -31,7 +53,7 @@ export default function NodeDetailPage() {
     <div className="space-y-8">
       <PageHead
         title={node.name}
-        sub={`${node.ip} · ${node.kernel} · agent ${node.agentVersion} · uptime ${node.uptimeDays}d · heartbeat ${formatDateTime(node.lastHeartbeat)}`}
+        sub={`${node.ip} · ${node.kernel} · agent ${node.agentVersion} · uptime ${node.uptimeDays}d · heartbeat ${node.lastHeartbeat}`}
         actions={<Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>}
       />
 
@@ -59,22 +81,6 @@ export default function NodeDetailPage() {
         </dl>
       </section>
 
-      <section aria-label="Logs tail" className="rounded-md border border-border bg-surface">
-        <div className="flex items-center justify-between px-5 pt-5">
-          <h2 className="font-semibold">Logs tail</h2>
-          <span className="font-mono text-[11px] uppercase tracking-wide text-text-muted">systemd · agent</span>
-        </div>
-        <pre className="mt-4 overflow-x-auto border-t border-border p-5 font-mono text-xs leading-relaxed text-text-muted">
-{`${formatDateTime("2026-09-12T08:58:40.000Z")} node-agent[912]: heartbeat ok (mem.used=88%, cpu=12%)
-${formatDateTime("2026-09-12T08:53:10.000Z")} node-agent[912]: libvirt domain start gridlock-worker (id=32)
-${formatDateTime("2026-09-12T08:40:02.000Z")} node-agent[912]: memory pressure: tenant inst_f1 6 sample avg above soft limit
-${formatDateTime("2026-09-12T08:30:55.000Z")} node-agent[912]: alert.fire level=high metric=memory pressure cgroup=/inst_f1
-${formatDateTime("2026-09-12T08:12:33.000Z")} kworker: cgroup mem cgroup=/inst_f1 usage=3.1GiB limit=3.5GiB
-${formatDateTime("2026-09-12T07:55:01.000Z")} node-agent[912]: squashfs mount /snap/nextcloud ok
-${formatDateTime("2026-09-12T06:20:14.000Z")} node-agent[912]: dnsmasq lease 102.89.13.60 -> fa:2b:9d:11:e4:60`}
-        </pre>
-      </section>
-
       <section aria-label="Instances on node">
         <h2 className="mb-3 font-semibold">Instances on node ({onNode.length})</h2>
         <RTable
@@ -85,7 +91,7 @@ ${formatDateTime("2026-09-12T06:20:14.000Z")} node-agent[912]: dnsmasq lease 102
             { v: <span className="font-mono text-sm">{i.plan}</span> },
             { v: <Pill tone={STATUS_TONE[i.status]}>{(i.status as string).toLowerCase()}</Pill> },
             { v: <span className="font-mono text-sm">{i.ip}</span> },
-            { v: <span className="text-sm text-text-muted">{formatDay(i.createdAt)}</span> },
+            { v: <span className="text-sm text-text-muted">{new Date(i.createdAt).toLocaleDateString("en-NG")}</span> },
           ])}
         />
       </section>

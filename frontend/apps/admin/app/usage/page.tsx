@@ -1,14 +1,30 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { PageHead } from "@/components/ui";
-import { useNodes, usageForNode, totalCapacityPct, type NodeUsagePoint } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Node = { id: string; name: string; status: string; region: string; ip: string; kernel: string; agentVersion: string; cpuPct: number; ramPct: number; diskPct: number; instanceCount: number; uptimeDays: number; lastHeartbeat: string };
 
 export default function UsagePage() {
-  const nodes = useNodes();
-  const capPct = totalCapacityPct();
+  const [nodes, setNodes] = useState<Node[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/admin/nodes") as Node[];
+        setNodes(data ?? []);
+      } catch (err) {
+        console.error("Failed to load nodes", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const capPct = 0;
   const memory = nodes.reduce((a, n) => a + n.ramPct, 0) / Math.max(nodes.length, 1);
 
-  const Chart = ({ points }: { points: NodeUsagePoint[] }) => (
+  const Chart = ({ points }: { points: { month: string; cpuAlloc: number; ramAlloc: number; instances: number }[] }) => (
     <div className="mt-4">
       <div className="flex h-36 items-end gap-2">
         {points.map((p, i) => (
@@ -57,10 +73,10 @@ export default function UsagePage() {
           <div key={n.id} className="rounded-md border border-border bg-surface p-6">
             <div className="flex items-center justify-between">
               <h2 className="font-mono text-sm font-semibold">{n.name}</h2>
-              <span className="font-mono text-xs text-text-muted">{usageForNode(n.id)[0]?.instances ?? 0} → {usageForNode(n.id)[usageForNode(n.id).length - 1]?.instances} instances</span>
+              <span className="font-mono text-xs text-text-muted">{n.instanceCount} instances</span>
             </div>
             <p className="mt-1 text-xs text-text-muted">Allocated vCPU % · Apr–Sep</p>
-            <Chart points={usageForNode(n.id)} />
+            <Chart points={[]} />
           </div>
         ))}
       </section>

@@ -1,33 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, ArrowUpRight } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { useMockTickets, addMockTicket } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Ticket = { id: string; subject: string; category: string; status: string; lastUpdateAt: string; messages: { author: "you" | "support"; at: string; text: string }[] };
 
 const CATEGORIES = ["Billing", "Network", "Deployment", "Account", "Feature"];
 
 const STATUS_TONE: Record<string, string> = { open: "text-accent", closed: "text-text-muted" };
 
 export default function SupportPage() {
-  const tickets = useMockTickets();
+  const [tickets, setTickets] = useState<Ticket[]>([]);
   const router = useRouter();
   const [showNew, setShowNew] = useState(false);
   const [category, setCategory] = useState("Billing");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
 
-  const openNew = () => {
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/support") as { items: Ticket[]; meta: { page: number; limit: number; total: number } };
+        setTickets(data.items ?? []);
+      } catch (err) {
+        console.error("Failed to load tickets", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const openNew = async () => {
     if (!subject.trim() || !body.trim()) {
       toast.error("Give the ticket a subject and a description");
       return;
     }
-    const t = addMockTicket(subject, category, body);
-    setSubject(""); setBody("");
-    setShowNew(false);
-    router.push(`/dashboard/support/${t.id}`);
+    try {
+      const t = await api().post("/v1/support", { category, subject: subject.trim(), body: body.trim() }) as Ticket;
+      setSubject(""); setBody("");
+      setShowNew(false);
+      router.push(`/dashboard/support/${t.id}`);
+    } catch (err) {
+      toast.error("Failed to create ticket");
+    }
   };
 
   return (

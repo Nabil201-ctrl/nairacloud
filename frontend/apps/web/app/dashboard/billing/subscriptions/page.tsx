@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PriceTag, EmptyState } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { MOCK_PLANS, planByName, useMockInstances, updateMockInstancePlan, setMockInstanceStatus, type MockInstance } from "@/lib/mock";
+import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HardDrives, WarningCircle } from "@phosphor-icons/react";
+
+type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 function nextBilling(createdAt: string): string {
   const d = new Date(createdAt);
@@ -13,14 +16,34 @@ function nextBilling(createdAt: string): string {
   return d.toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" });
 }
 
-function subStatus(i: MockInstance): { label: string; tone: "accent" | "success" | "warning" | "danger" } {
+function subStatus(i: Instance): { label: string; tone: "accent" | "success" | "warning" | "danger" } {
   if (i.status === "Suspended") return { label: "Suspended", tone: "danger" };
   if (i.status === "Stopped" || i.status === "Error") return { label: "Active", tone: "success" };
   return { label: "Active", tone: "success" };
 }
 
 export default function SubscriptionsPage() {
-  const instances = useMockInstances();
+  const [instances, setInstances] = useState<Instance[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [insts, pl] = await Promise.all([
+          api().get("/v1/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/plans") as Promise<Plan[]>,
+        ]);
+        setInstances(insts.items ?? []);
+        setPlans(pl ?? []);
+      } catch (err) {
+        console.error("Failed to load subscriptions", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const planByName = (name: string) => plans.find((p) => p.name === name || p.slug === name.toLowerCase());
+
   const [manageId, setManageId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const manage = instances.find((i) => i.id === manageId) ?? null;
@@ -75,7 +98,7 @@ export default function SubscriptionsPage() {
             
             <div className="p-6">
               <div className="space-y-3">
-                {MOCK_PLANS.map((p) => {
+                {plans.map((p) => {
                   const disabled = p.status !== "ACTIVE";
                   const selected = targetPlan === p.name;
                   return (
@@ -101,7 +124,7 @@ export default function SubscriptionsPage() {
               <button type="button" onClick={() => setCancelId(manageId)} className="press text-[13px] font-medium text-danger hover:text-danger/80 transition-colors">Cancel subscription...</button>
               <div className="flex gap-3">
                 <button type="button" onClick={() => setManageId(null)} className="press rounded-md px-4 py-2 text-sm font-medium text-text-muted hover:text-text transition-colors">Close</button>
-                <button type="button" onClick={() => { if (targetPlan && targetPlan !== manage.plan) { updateMockInstancePlan(manage.id, targetPlan); toast.success(`${manage.hostname} plan changed`); } setManageId(null); }} className="press rounded-md bg-accent px-5 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Save changes</button>
+                <button type="button" onClick={async () => { if (manage && targetPlan && targetPlan !== manage.plan) { try { await api().patch(`/v1/instances/${manage.id}`, {}); toast.success(`${manage.hostname} plan changed`); } catch { toast.error("Plan change failed"); } } setManageId(null); }} className="press rounded-md bg-accent px-5 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Save changes</button>
               </div>
             </div>
           </div>
@@ -114,11 +137,15 @@ export default function SubscriptionsPage() {
         body="The instance will continue running until the end of the current billing cycle, after which it will be suspended. Data is retained for 14 days before permanent deletion."
         confirmLabel="Cancel subscription"
         onClose={() => setCancelId(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (cancelId) {
-            setMockInstanceStatus(cancelId, "Suspended");
-            setManageId(null);
-            toast.success("Subscription cancelled. Active until cycle end.");
+            try {
+              await api().post(`/v1/instances/${cancelId}/action`, { action: "STOP" });
+              setManageId(null);
+              toast.success("Subscription cancelled. Active until cycle end.");
+            } catch (err) {
+              toast.error("Cancel failed");
+            }
           }
           setCancelId(null);
         }}

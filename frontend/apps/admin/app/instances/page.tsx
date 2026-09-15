@@ -1,36 +1,55 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHead, Pill, RTable, inputCls } from "@/components/ui";
 import { Modal } from "@/components/modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { useInstances, useCustomers, setInstanceStatus, moveInstance, deleteInstance, type MockInstanceStatus, type AdminInstance } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-const STATUS_TONE: Record<MockInstanceStatus, "accent" | "warn" | "danger" | "info" | "muted"> = {
+type Customer = { id: string; name: string; email: string; status: string; joinedAt: string; lastLoginAt: string; instanceCount: number; mrrNgn: number; openTickets: number };
+type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
+
+const STATUS_TONE: Record<string, "accent" | "warn" | "danger" | "info" | "muted"> = {
   Running: "accent",
   Stopped: "muted",
   Error: "danger",
   Suspended: "warn",
   Creating: "info",
-  Paused: "warn",
 };
 
 const NODES = ["node-01", "node-02"];
-const STATUSES: MockInstanceStatus[] = ["Running", "Stopped", "Error", "Suspended", "Creating", "Paused"];
+const STATUSES = ["Running", "Stopped", "Error", "Suspended", "Creating"];
 const PLANS = ["FREE", "STARTER", "BASIC", "STANDARD", "PRO"];
 
 export default function InstancesPage() {
-  const instances = useInstances();
-  const customers = useCustomers();
+  const [instances, setInstances] = useState<Instance[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [insts, custs] = await Promise.all([
+          api().get("/v1/admin/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/admin/customers") as Promise<{ items: Customer[]; meta: { page: number; limit: number; total: number } }>,
+        ]);
+        setInstances(insts.items ?? []);
+        setCustomers(custs.items ?? []);
+      } catch (err) {
+        console.error("Failed to load instances", err);
+      }
+    };
+    void load();
+  }, []);
+
   const [q, setQ] = useState("");
   const [node, setNode] = useState("all");
   const [status, setStatus] = useState("all");
   const [plan, setPlan] = useState("all");
-  const [target, setTarget] = useState<AdminInstance | null>(null);
-  const [move, setMove] = useState<AdminInstance | null>(null);
-  const [del, setDel] = useState<AdminInstance | null>(null);
+  const [target, setTarget] = useState<Instance | null>(null);
+  const [move, setMove] = useState<Instance | null>(null);
+  const [del, setDel] = useState<Instance | null>(null);
 
   const rows = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -113,10 +132,16 @@ export default function InstancesPage() {
         body="The instance keeps its data and IP but stops serving. Billing continues. Good for violations and unpaid grace windows."
         confirmLabel="Suspend instance"
         onClose={() => setTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (target) {
-            setInstanceStatus(target.id, "Suspended");
-            toast.success(`${target.hostname} suspended`);
+            try {
+              await api().post(`/v1/admin/instances/${target.id}/suspend`, {});
+              toast.success(`${target.hostname} suspended`);
+              const insts = await api().get("/v1/admin/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
+              setInstances(insts.items ?? []);
+            } catch (err) {
+              toast.error("Suspend failed");
+            }
           }
           setTarget(null);
         }}
@@ -129,10 +154,16 @@ export default function InstancesPage() {
         confirmLabel="Delete instance"
         requireText={del?.hostname ?? ""}
         onClose={() => setDel(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (del) {
-            deleteInstance(del.id);
-            toast.success(`${del.hostname} deleted`);
+            try {
+              await api().del(`/v1/admin/instances/${del.id}`);
+              toast.success(`${del.hostname} deleted`);
+              const insts = await api().get("/v1/admin/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
+              setInstances(insts.items ?? []);
+            } catch (err) {
+              toast.error("Delete failed");
+            }
           }
           setDel(null);
         }}
@@ -145,9 +176,18 @@ export default function InstancesPage() {
         footer={
           <>
             <button type="button" onClick={() => setMove(null)} className="press rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">Cancel</button>
-            <button type="button" onClick={() => {
-              if (move && move.nodeId === "node-01") { moveInstance(move.id, "node-02"); toast.success(`${move.hostname} moved to NODE-02`); }
-              if (move && move.nodeId !== "node-01") { moveInstance(move.id, "node-01"); toast.success(`${move.hostname} moved to NODE-01`); }
+            <button type="button" onClick={async () => {
+              if (move) {
+                const targetNode = move.nodeId === "node-01" ? "node-02" : "node-01";
+                try {
+                  await api().post(`/v1/admin/instances/${move.id}/move`, { targetNodeId: targetNode });
+                  toast.success(`${move.hostname} moved to ${targetNode.toUpperCase()}`);
+                  const insts = await api().get("/v1/admin/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
+                  setInstances(insts.items ?? []);
+                } catch (err) {
+                  toast.error("Move failed");
+                }
+              }
               setMove(null);
             }} className="press rounded-sm bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Move instance</button>
           </>

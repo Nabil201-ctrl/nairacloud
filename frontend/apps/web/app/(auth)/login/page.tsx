@@ -26,18 +26,6 @@ export default function LoginPage() {
     setPending(true);
     setError("");
 
-    // Demo Accounts Bypass
-    if (["admin@nairacloud.ng", "dev@nairacloud.ng", "viewer@nairacloud.ng"].includes(email)) {
-      setTimeout(() => {
-        document.cookie = "nc_access=demo-mock-token; path=/; max-age=86400; samesite=lax";
-        document.cookie = "nc_onboarded=1; path=/; max-age=86400; samesite=lax";
-        toast.success(`Welcome to the demo, ${email.split('@')[0]}!`);
-        router.push("/dashboard");
-        router.refresh();
-      }, 600); // slight delay for realism
-      return;
-    }
-
     try {
       await api().post("/v1/auth/login", { email, password });
       toast.success("Welcome back to NairaCloud");
@@ -133,35 +121,6 @@ export default function LoginPage() {
             Create an account
           </a>
         </p>
-
-        {/* Demo credentials */}
-        <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-4">
-          <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.15em] text-white/25">
-            Demo Accounts
-          </p>
-          <div className="space-y-2">
-            {[
-              { label: "Admin", email: "admin@nairacloud.ng", pw: "Admin1234" },
-              { label: "Developer", email: "dev@nairacloud.ng", pw: "Dev12345" },
-              { label: "Viewer", email: "viewer@nairacloud.ng", pw: "View1234" },
-            ].map((d) => (
-              <button
-                key={d.email}
-                type="button"
-                onClick={() => { setEmail(d.email); setPassword(d.pw); }}
-                className="flex w-full items-center justify-between rounded-md border border-white/[0.04] bg-white/[0.02] px-3 py-2 text-left transition-all hover:border-accent/20 hover:bg-accent/[0.04] group"
-              >
-                <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-white/60 group-hover:text-white/80">{d.label}</p>
-                  <p className="font-mono text-[10px] text-white/25 group-hover:text-white/40 truncate">{d.email}</p>
-                </div>
-                <span className="shrink-0 rounded border border-white/[0.06] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9px] text-white/20 group-hover:border-accent/20 group-hover:text-accent/60 transition-colors">
-                  Fill
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
       </form>
     </AuthCard>
   );

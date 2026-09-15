@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { getMockTicket, replyMockTicket } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Message = { author: "you" | "support"; at: string; text: string };
+type Ticket = { id: string; subject: string; category: string; status: string; lastUpdateAt: string; messages: Message[] };
 
 function fmt(iso: string): string {
   return new Date(iso).toLocaleString("en-NG", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -13,8 +16,20 @@ function fmt(iso: string): string {
 
 export default function TicketPage() {
   const params = useParams<{ id: string }>();
-  const [ticket, setTicket] = useState(() => getMockTicket(params.id));
+  const [ticket, setTicket] = useState<Ticket | null>(null);
   const [reply, setReply] = useState("");
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const t = await api().get(`/v1/support/${params.id}`) as Ticket;
+        setTicket(t ?? null);
+      } catch (err) {
+        console.error("Failed to load ticket", err);
+      }
+    };
+    void load();
+  }, [params.id]);
 
   if (!ticket) {
     return (
@@ -26,12 +41,17 @@ export default function TicketPage() {
     );
   }
 
-  const send = () => {
+  const send = async () => {
     if (!reply.trim()) return;
-    replyMockTicket(ticket.id, reply.trim());
-    setTicket(getMockTicket(ticket.id));
-    setReply("");
-    toast.success("Replied");
+    try {
+      await api().post(`/v1/support/${ticket.id}/reply`, { message: reply.trim() });
+      const updated = await api().get(`/v1/support/${ticket.id}`) as Ticket;
+      setTicket(updated ?? null);
+      setReply("");
+      toast.success("Replied");
+    } catch (err) {
+      toast.error("Reply failed");
+    }
   };
 
   return (

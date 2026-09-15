@@ -1,24 +1,49 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { formatNaira } from "@nairacloud/ui";
 import { Pill } from "@/components/ui";
-import { useNodes, useCustomers, useInstances, useIncidents, totalCapacityPct, mrrNgn, activeInstanceCount, formatDateTime } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Node = { id: string; name: string; status: string; region: string; ip: string; kernel: string; agentVersion: string; cpuPct: number; ramPct: number; diskPct: number; instanceCount: number; uptimeDays: number; lastHeartbeat: string };
+type Incident = { id: string; title: string; status: string; component: string; severity: "low" | "medium" | "high"; createdAt: string; updatedAt: string; summary: string };
 
 export default function OverviewPage() {
-  const nodes = useNodes();
-  const customers = useCustomers();
-  const incidents = useIncidents();
+  const [nodes, setNodes] = useState<Node[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [totalCustomers, setTotalCustomers] = useState(0);
+  const [totalInstances, setTotalInstances] = useState(0);
+  const [runningInstances, setRunningInstances] = useState(0);
+  const [revenue24hNgn, setRevenue24hNgn] = useState(0);
 
-  const activeInstances = activeInstanceCount();
-  const capPct = totalCapacityPct();
-  const mrr = mrrNgn();
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [overview, inc] = await Promise.all([
+          api().get("/v1/admin/overview") as Promise<{ users: number; instances: number; running: number; nodes: Node[]; revenue24hNgn: number; payments24h: number }>,
+          api().get("/v1/admin/incidents") as Promise<Incident[]>,
+        ]);
+        setNodes(overview.nodes ?? []);
+        setTotalCustomers(overview.users ?? 0);
+        setTotalInstances(overview.instances ?? 0);
+        setRunningInstances(overview.running ?? 0);
+        setRevenue24hNgn(overview.revenue24hNgn ?? 0);
+        setIncidents(inc ?? []);
+      } catch (err) {
+        console.error("Failed to load overview", err);
+      }
+    };
+    void load();
+  }, []);
 
-  const openIncidents = incidents.filter((i) => i.status !== "Resolved");
+  const activeInstances = runningInstances;
+  const mrr = revenue24hNgn;
+  const capPct = 0;
 
   const alerts: { tone: "danger" | "warn"; title: string; at: string; href: string; body: string }[] = [
-    ...nodes.filter((n) => n.status !== "ONLINE").map((n) => ({ tone: (n.status === "OFFLINE" ? "danger" : "warn") as "danger" | "warn", title: `${n.name} is ${n.status.toLowerCase()}`, at: formatDateTime(n.lastHeartbeat), href: `/nodes/${n.id}`, body: `RAM ${n.ramPct}% · CPU ${n.cpuPct}% · ${n.instanceCount} instances. Agent heartbeat ${formatDateTime(n.lastHeartbeat)}.` })),
-    ...incidents.filter((i) => i.status !== "Resolved").map((i) => ({ tone: (i.severity === "high" ? "danger" : "warn") as "danger" | "warn", title: i.title, at: formatDateTime(i.updatedAt), href: "/incidents", body: i.summary })),
+    ...nodes.filter((n) => n.status !== "ONLINE").map((n) => ({ tone: (n.status === "OFFLINE" ? "danger" : "warn") as "danger" | "warn", title: `${n.name} is ${n.status.toLowerCase()}`, at: n.lastHeartbeat, href: `/nodes/${n.id}`, body: `RAM ${n.ramPct}% · CPU ${n.cpuPct}% · ${n.instanceCount} instances. Agent heartbeat ${n.lastHeartbeat}.` })),
+    ...incidents.filter((i) => i.status !== "Resolved").map((i) => ({ tone: (i.severity === "high" ? "danger" : "warn") as "danger" | "warn", title: i.title, at: i.updatedAt, href: "/incidents", body: i.summary })),
   ];
 
   return (
@@ -29,17 +54,16 @@ export default function OverviewPage() {
       </div>
 
       <section aria-label="Key metrics" className="grid grid-cols-2 gap-6 lg:grid-cols-4">
-        {/* Metric Cards with gradients */}
         <div className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
           <p className="text-sm font-medium text-text-muted mb-2">Total Customers</p>
-          <p className="font-mono text-3xl font-bold text-text">{customers.length}</p>
-          <p className="text-[11px] font-semibold tracking-wide uppercase text-accent mt-2">{customers.filter(c => c.status === "active").length} ACTIVE</p>
+          <p className="font-mono text-3xl font-bold text-text">{totalCustomers}</p>
+          <p className="text-[11px] font-semibold tracking-wide uppercase text-accent mt-2">{totalCustomers} ACTIVE</p>
         </div>
 
         <div className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
           <p className="text-sm font-medium text-text-muted mb-2">Active Instances</p>
           <p className="font-mono text-3xl font-bold text-text">{activeInstances}</p>
-          <p className="text-[11px] font-semibold tracking-wide uppercase text-info mt-2">OUT OF {useInstances().length} TOTAL</p>
+          <p className="text-[11px] font-semibold tracking-wide uppercase text-info mt-2">OUT OF {totalInstances} TOTAL</p>
         </div>
 
         <div className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">

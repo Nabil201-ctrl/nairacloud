@@ -9,7 +9,6 @@ import {
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
 import { Logo } from "./logo";
-import { MOCK_GRACE } from "@/lib/mock";
 
 type Item = { href?: string; label: string; icon: typeof House };
 
@@ -177,17 +176,6 @@ export function DashboardShell({ name, children }: { name: string | null; childr
 
         <main className="flex-1 overflow-y-auto outline-none" tabIndex={-1}>
           <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">
-            {MOCK_GRACE && (
-              <div role="alert" className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/5 px-5 py-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-warning/20 text-warning">
-                    <Wallet size={16} weight="bold" />
-                  </div>
-                  <p className="text-sm text-text"><span className="font-semibold text-warning">Low balance</span> on your account. Instances may be suspended in {MOCK_GRACE.daysLeft} day{MOCK_GRACE.daysLeft === 1 ? "" : "s"}.</p>
-                </div>
-                <a href="/dashboard/billing/wallet" className="press rounded-md bg-warning px-4 py-2 text-sm font-bold text-bg hover:bg-warning/90 transition-colors">Fund Wallet</a>
-              </div>
-            )}
             {children}
           </div>
         </main>

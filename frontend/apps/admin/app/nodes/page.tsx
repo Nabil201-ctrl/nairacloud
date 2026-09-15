@@ -1,25 +1,38 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHead, Pill, Meter, inputCls } from "@/components/ui";
 import { Modal } from "@/components/modal";
-import { useState } from "react";
-import { useNodes, setNodeStatus, restartNodeAgent, formatDateTime, type NodeStatus, type AdminNode } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Node = { id: string; name: string; status: string; region: string; ip: string; kernel: string; agentVersion: string; cpuPct: number; ramPct: number; diskPct: number; instanceCount: number; uptimeDays: number; lastHeartbeat: string };
 
 const RESTART_BODY =
   "Restarts the node agent (not the host). Disconnects in-flight console sessions for a few seconds. Use when a node stops reporting metrics.";
 
 export default function NodesPage() {
-  const nodes = useNodes();
-  const [aside, setAside] = useState<{ kind: "drain" | "maintenance" | "restart"; node: AdminNode } | null>(null);
+  const [nodes, setNodes] = useState<Node[]>([]);
 
-  const confirm = () => {
+  useEffect(() => {
+    api().get("/v1/admin/nodes").then((data) => setNodes((data as Node[]) ?? [])).catch(() => undefined);
+  }, []);
+
+  const [aside, setAside] = useState<{ kind: "drain" | "maintenance" | "restart"; node: Node } | null>(null);
+
+  const confirm = async () => {
     if (!aside) return;
-    if (aside.kind === "drain") setNodeStatus(aside.node.id, "DRAINING");
-    if (aside.kind === "maintenance") setNodeStatus(aside.node.id, "MAINTENANCE");
-    if (aside.kind === "restart") restartNodeAgent(aside.node.id);
-    toast.success(aside.kind === "restart" ? `Agent restart signal sent to ${aside.node.name}` : `${aside.node.name} → ${aside.kind === "drain" ? "draining" : "maintenance"}`, { description: "Audited. Live traffic moves off the node before anything stops." });
+    try {
+      if (aside.kind === "drain") await api().post(`/v1/admin/nodes/${aside.node.id}/drain`, {});
+      if (aside.kind === "maintenance") await api().post(`/v1/admin/nodes/${aside.node.id}/maintenance`, {});
+      if (aside.kind === "restart") await api().post(`/v1/admin/nodes/${aside.node.id}/restart-agent`, {});
+      toast.success(aside.kind === "restart" ? `Agent restart signal sent to ${aside.node.name}` : `${aside.node.name} → ${aside.kind === "drain" ? "draining" : "maintenance"}`);
+      const updated = await api().get("/v1/admin/nodes") as Node[];
+      setNodes(updated ?? []);
+    } catch (err) {
+      toast.error("Action failed");
+    }
     setAside(null);
   };
 
@@ -47,7 +60,7 @@ export default function NodesPage() {
             </div>
 
             <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/40 pt-4">
-              <p className="font-mono text-xs text-text-muted"><strong className="text-text">{n.instanceCount}</strong> instances · heartbeat {formatDateTime(n.lastHeartbeat)}</p>
+              <p className="font-mono text-xs text-text-muted"><strong className="text-text">{n.instanceCount}</strong> instances · heartbeat {n.lastHeartbeat}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => setAside({ kind: "drain", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-accent transition-colors" disabled={n.status === "DRAINING"}>Drain</button>
                 <button type="button" onClick={() => setAside({ kind: "maintenance", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-warning transition-colors" disabled={n.status === "MAINTENANCE"}>Maintenance</button>

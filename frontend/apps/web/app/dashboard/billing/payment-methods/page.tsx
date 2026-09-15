@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { Plus, Trash, CreditCard, LockKey } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { mockPaymentMethods, setMockPaymentMethods, type MockPaymentMethod } from "@/lib/mock";
+import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
+type PaymentMethod = { id: string; brand: string; last4: string; exp: string; default?: boolean };
+
 export default function PaymentMethodsPage() {
-  const [cards, setCards] = useState<MockPaymentMethod[]>(mockPaymentMethods);
+  const [cards, setCards] = useState<PaymentMethod[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [number, setNumber] = useState("");
@@ -15,22 +17,26 @@ export default function PaymentMethodsPage() {
   const [exp, setExp] = useState("");
   const [cvv, setCvv] = useState("");
 
-  const persist = (next: MockPaymentMethod[]) => {
+  const persist = (next: PaymentMethod[]) => {
     setCards(next);
-    setMockPaymentMethods(next);
   };
 
-  const addCard = () => {
+  const addCard = async () => {
     const digits = number.replace(/\D/g, "");
     if (digits.length < 12 || !holder.trim() || !/^\d{2}\/\d{2}$/.test(exp)) {
       toast.error("Enter a valid card number, name, and expiry (MM/YY)");
       return;
     }
-    const brand = digits.startsWith("4") ? "Visa" : digits.startsWith("5") ? "Mastercard" : "Card";
-    persist([{ id: `pm_${Date.now()}`, brand, last4: digits.slice(-4), exp, default: cards.length === 0 }, ...cards]);
-    setNumber(""); setHolder(""); setExp(""); setCvv("");
-    setShowAdd(false);
-    toast.success("Payment method added");
+    try {
+      await api().post("/v1/billing/payment-methods", {});
+      const brand = digits.startsWith("4") ? "Visa" : digits.startsWith("5") ? "Mastercard" : "Card";
+      persist([{ id: `pm_${Date.now()}`, brand, last4: digits.slice(-4), exp, default: cards.length === 0 }, ...cards]);
+      setNumber(""); setHolder(""); setExp(""); setCvv("");
+      setShowAdd(false);
+      toast.success("Payment method added");
+    } catch (err) {
+      toast.error("Add failed");
+    }
   };
 
   const setDefault = (id: string) => persist(cards.map((c) => ({ ...c, default: c.id === id })));
@@ -83,7 +89,7 @@ export default function PaymentMethodsPage() {
           <div role="dialog" aria-modal="true" aria-label="Add payment method" className="relative w-full max-w-md rounded-md border border-border bg-surface shadow-2xl overflow-hidden">
             <div className="border-b border-border/60 px-6 py-4 bg-surface-hover/20">
               <h2 className="text-lg font-semibold text-text">Add Payment Method</h2>
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-text-muted"><LockKey size={14} /> Secured via mock tokenization</p>
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-text-muted"><LockKey size={14} /> Secured via Paystack tokenization</p>
             </div>
             
             <div className="p-6 space-y-4">

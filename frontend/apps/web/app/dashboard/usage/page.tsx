@@ -1,22 +1,38 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { PriceTag, StatusDot } from "@nairacloud/ui";
-import { MOCK_SPEND_MONTHS, planByName, useMockInstances } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-const max = Math.max(...MOCK_SPEND_MONTHS.map((m) => m.amount));
+type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 export default function UsagePage() {
-  const instances = useMockInstances();
+  const [instances, setInstances] = useState<Instance[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
 
-  const rows = useMemo(
-    () =>
-      instances.map((i) => {
-        const p = planByName(i.plan);
-        return { hostname: i.hostname, plan: i.plan, cpu: p?.cpu ?? 0, ramMb: p?.ramMb ?? 0, cost: p?.priceNgn ?? 0, status: i.status, cpuNow: i.usage.cpu };
-      }),
-    [instances],
-  );
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [insts, pl] = await Promise.all([
+          api().get("/v1/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/plans") as Promise<Plan[]>,
+        ]);
+        setInstances(insts.items ?? []);
+        setPlans(pl ?? []);
+      } catch (err) {
+        console.error("Failed to load usage", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const planByName = (name: string) => plans.find((p) => p.name === name || p.slug === name.toLowerCase());
+
+  const rows = instances.map((i) => {
+    const p = planByName(i.plan);
+    return { hostname: i.hostname, plan: i.plan, cpu: p?.cpu ?? 0, ramMb: p?.ramMb ?? 0, cost: p?.priceNgn ?? 0, status: i.status, cpuNow: i.usage.cpu };
+  });
 
   return (
     <section>
@@ -27,16 +43,20 @@ export default function UsagePage() {
         <div className="rounded-md border border-border bg-surface p-5 lg:col-span-2">
           <h2 className="text-sm font-semibold text-text-muted">Spend · last 6 months</h2>
           <div className="mt-6 flex h-40 items-end gap-3">
-            {MOCK_SPEND_MONTHS.map((m) => (
-              <div key={m.month} className="flex flex-1 flex-col items-center gap-2">
-                <div className="flex h-32 w-full items-end">
-                  <div className="w-full rounded-t-sm bg-accent/80" style={{ height: `${(m.amount / max) * 100}%`, opacity: 0.55 + (m.amount / max) * 0.45 }} title={`₦${m.amount.toLocaleString()} — ${m.month}`} />
+            {instances.length === 0 ? (
+              <p className="text-xs text-text-muted">No spend data yet.</p>
+            ) : (
+              instances.slice(0, 6).map((m) => (
+                <div key={m.hostname} className="flex flex-1 flex-col items-center gap-2">
+                  <div className="flex h-32 w-full items-end">
+                    <div className="w-full rounded-t-sm bg-accent/80" style={{ height: `${Math.min(100, m.usage.cpu)}%`, opacity: 0.55 + (m.usage.cpu / 100) * 0.45 }} title={`₦${planByName(m.plan)?.priceNgn ?? 0} — ${m.hostname}`} />
+                  </div>
+                  <span className="font-mono text-[11px] text-text-muted">{m.hostname.slice(0, 3)}</span>
                 </div>
-                <span className="font-mono text-[11px] text-text-muted">{m.month}</span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
-          <p className="mt-4 text-xs text-text-muted">Peak {MOCK_SPEND_MONTHS.reduce((a, b) => (a.amount > b.amount ? a : b)).month} · total <PriceTag amount={MOCK_SPEND_MONTHS.reduce((s, m) => s + m.amount, 0)} /></p>
+          <p className="mt-4 text-xs text-text-muted">Total monthly cost <PriceTag amount={rows.reduce((s, r) => s + r.cost, 0)} /></p>
         </div>
 
         <div className="rounded-md border border-border bg-surface lg:col-span-3">
@@ -64,6 +84,9 @@ export default function UsagePage() {
                   <td className="px-5 py-3 text-right font-mono text-sm"><PriceTag amount={r.cost} /></td>
                 </tr>
               ))}
+              {rows.length === 0 && (
+                <tr><td colSpan={4} className="px-5 py-8 text-center text-sm text-text-muted">No instances deployed.</td></tr>
+              )}
             </tbody>
           </table>
         </div>

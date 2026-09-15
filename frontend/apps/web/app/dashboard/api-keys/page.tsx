@@ -1,27 +1,63 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Copy, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { PriceTag, cn } from "@nairacloud/ui";
-import { useMockApiKeys, addMockApiKey, revokeMockApiKey, MOCK_PLANS } from "@/lib/mock";
+import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
+type ApiKey = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string; revoked?: boolean };
+
 export default function ApiKeysPage() {
-  const keys = useMockApiKeys();
+  const [keys, setKeys] = useState<ApiKey[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
   const [showGenerate, setShowGenerate] = useState(false);
   const [name, setName] = useState("");
   const [secret, setSecret] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
-  const generate = () => {
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [k, p] = await Promise.all([
+          api().get("/v1/api-keys") as Promise<ApiKey[]>,
+          api().get("/v1/plans") as Promise<Plan[]>,
+        ]);
+        setKeys(k ?? []);
+        setPlans(p ?? []);
+      } catch (err) {
+        console.error("Failed to load api keys", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const generate = async () => {
     if (!name.trim()) {
       toast.error("Name the key so you can spot it later");
       return;
     }
-    const key = addMockApiKey(name);
-    setSecret(`ncak_${key.prefix.replace("…", "")}${Math.random().toString(36).slice(2, 14)}`);
-    setName("");
+    try {
+      const key = await api().post("/v1/api-keys", { name: name.trim() }) as ApiKey & { raw: string };
+      setSecret(key.raw);
+      setKeys((k) => [key, ...k]);
+      setName("");
+    } catch (err) {
+      toast.error("Generate failed");
+    }
+  };
+
+  const revoke = async (id: string) => {
+    try {
+      await api().del(`/v1/api-keys/${id}`);
+      setKeys((k) => k.map((kk) => (kk.id === id ? { ...kk, revoked: true } : kk)));
+      toast.success("Key revoked");
+    } catch (err) {
+      toast.error("Revoke failed");
+    }
+    setConfirmId(null);
   };
 
   return (
@@ -101,7 +137,7 @@ export default function ApiKeysPage() {
           <h2 className="text-sm font-semibold">Costs by plan</h2>
         </div>
         <ul className="divide-y divide-border">
-          {MOCK_PLANS.map((p) => (
+          {plans.map((p) => (
             <li key={p.id} className="flex items-center justify-between px-5 py-3.5">
               <span className="font-mono text-xs">{p.name}</span>
               <span className="font-mono text-sm"><PriceTag amount={p.priceNgn ? 200 : 0} /></span>
@@ -118,9 +154,7 @@ export default function ApiKeysPage() {
         onClose={() => setConfirmId(null)}
         onConfirm={() => {
           if (!confirmId) return;
-          revokeMockApiKey(confirmId);
-          toast.success("Key revoked");
-          setConfirmId(null);
+          revoke(confirmId);
         }}
       />
     </section>

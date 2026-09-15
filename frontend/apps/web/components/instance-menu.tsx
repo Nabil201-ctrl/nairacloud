@@ -1,31 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DotsThree, Play, Stop, ArrowClockwise, CreditCard, Monitor } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { setMockInstanceStatus, type MockInstance } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-export function InstanceMenu({ instance }: { instance: MockInstance }) {
+export type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+
+export function InstanceMenu({ instance }: { instance: Instance }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
 
   const act = (label: string) => {
     setOpen(false);
     toast.success(`${label} ${instance.hostname}`);
   };
 
-  const Item = ({ Icon, label, danger, onClick }: { Icon: typeof Play; label: string; danger?: boolean; onClick: () => void }) => (
+  const Item = ({ Icon, label, danger, onClick }: { Icon: any; label: string; danger?: boolean; onClick: () => void }) => (
     <button
       type="button"
       onClick={onClick}
@@ -38,25 +30,25 @@ export function InstanceMenu({ instance }: { instance: MockInstance }) {
   const isPaused = instance.status === "Paused";
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div className="relative">
       <button type="button" aria-label={`Actions for ${instance.hostname}`} aria-expanded={open} onClick={() => setOpen((v) => !v)} className="press flex h-8 w-8 items-center justify-center rounded-sm border border-border text-text-muted hover:border-border-hover hover:text-text">
         <DotsThree size={18} aria-hidden />
       </button>
       {open && (
         <div className="absolute right-0 top-9 z-30 w-48 rounded-md border border-border bg-surface py-1.5 shadow-2xl">
           {isPaused ? (
-            <Item 
-              Icon={CreditCard} 
-              label="Renew Subscription" 
-              onClick={() => { setOpen(false); router.push("/dashboard/billing/wallet"); }} 
+            <Item
+              Icon={CreditCard}
+              label="Renew Subscription"
+              onClick={() => { setOpen(false); router.push("/dashboard/billing/wallet"); }}
             />
           ) : (
             <>
               <Item Icon={Monitor} label="Console" onClick={() => act("Opening console for")} />
               {instance.status !== "Running" ? (
-                <Item Icon={Play} label="Start" onClick={() => { setOpen(false); setMockInstanceStatus(instance.id, "Running"); toast.success(`${instance.hostname} started`); }} />
+                <Item Icon={Play} label="Start" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "START" }); toast.success(`${instance.hostname} started`); } catch { toast.error("Action failed"); } }} />
               ) : (
-                <Item Icon={Stop} label="Stop" onClick={() => { setOpen(false); setMockInstanceStatus(instance.id, "Stopped"); toast.success(`${instance.hostname} stopped`); }} />
+                <Item Icon={Stop} label="Stop" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" }); toast.success(`${instance.hostname} stopped`); } catch { toast.error("Action failed"); } }} />
               )}
               <Item Icon={ArrowClockwise} label="Rebuild OS" onClick={() => act("Rebuilding")} />
             </>

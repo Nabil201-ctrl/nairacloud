@@ -1,19 +1,42 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusDot, EmptyState } from "@nairacloud/ui";
 import { Plus, MagnifyingGlass, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { useMockInstances, setMockInstanceStatus, removeMockInstance, planById } from "@/lib/mock";
+import { api } from "@/lib/api";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+
+type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 const STATUS_FILTERS = ["All", "Running", "Stopped", "Error", "Suspended"] as const;
 
 export default function InstancesPage() {
   const router = useRouter();
-  const instances = useMockInstances();
+  const [instances, setInstances] = useState<Instance[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [insts, pl] = await Promise.all([
+          api().get("/v1/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/plans") as Promise<Plan[]>,
+        ]);
+        setInstances(insts.items ?? []);
+        setPlans(pl ?? []);
+      } catch (err) {
+        console.error("Failed to load instances", err);
+      }
+    };
+    void load();
+  }, []);
+
+  const planById = (slug: string) => plans.find((p) => p.slug === slug.toLowerCase() || p.name.toLowerCase() === slug.toLowerCase());
+
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("All");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"created" | "name">("created");
@@ -41,11 +64,19 @@ export default function InstancesPage() {
     setSelected(next);
   };
 
-  const runBulk = () => {
+  const runBulk = async () => {
     const targets = instances.filter((i) => selected.has(i.id));
-    if (bulk === "restart") targets.forEach((i) => setMockInstanceStatus(i.id, "Running"));
-    if (bulk === "delete") targets.forEach((i) => removeMockInstance(i.id));
-    toast.success(bulk === "delete" ? `Deleted ${targets.length} instance${targets.length === 1 ? "" : "s"}` : `Restarted ${targets.length} instance${targets.length === 1 ? "" : "s"}`);
+    try {
+      for (const i of targets) {
+        if (bulk === "restart") await api().post(`/v1/instances/${i.id}/action`, { action: "REBOOT" });
+        if (bulk === "delete") await api().del(`/v1/instances/${i.id}`);
+      }
+      toast.success(bulk === "delete" ? `Deleted ${targets.length} instance${targets.length === 1 ? "" : "s"}` : `Restarted ${targets.length} instance${targets.length === 1 ? "" : "s"}`);
+      const updated = await api().get("/v1/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
+      setInstances(updated.items ?? []);
+    } catch (err) {
+      toast.error("Bulk action failed");
+    }
     setSelected(new Set());
     setBulk(null);
   };

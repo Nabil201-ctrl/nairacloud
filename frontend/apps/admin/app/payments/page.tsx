@@ -1,17 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { formatNaira } from "@nairacloud/ui";
 import { PageHead, Pill, RTable, inputCls } from "@/components/ui";
-import { usePayments, useCustomers, retryPaymentWebhook, formatDateTime, type PaymentStatus } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-const PAY_TONE: Record<PaymentStatus, "accent" | "warn" | "danger"> = { Success: "accent", Failed: "danger", Pending: "warn" };
+type Customer = { id: string; name: string; email: string; status: string; joinedAt: string; lastLoginAt: string; instanceCount: number; mrrNgn: number; openTickets: number };
+type Payment = { id: string; reference: string; customerId: string; amount: number; status: string; channel: string; webhookAt: string };
+
+const PAY_TONE: Record<string, "accent" | "warn" | "danger"> = { Success: "accent", Failed: "danger", Pending: "warn" };
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) + " · " + new Date(iso).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
+}
 
 export default function PaymentsPage() {
-  const payments = usePayments();
-  const customers = useCustomers();
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [pay, cust] = await Promise.all([
+          api().get("/v1/admin/payments") as Promise<{ items: Payment[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/admin/customers") as Promise<{ items: Customer[]; meta: { page: number; limit: number; total: number } }>,
+        ]);
+        setPayments(pay.items ?? []);
+        setCustomers(cust.items ?? []);
+      } catch (err) {
+        console.error("Failed to load payments", err);
+      }
+    };
+    void load();
+  }, []);
+
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
 
@@ -60,9 +84,15 @@ export default function PaymentsPage() {
             <button
               type="button"
               disabled={p.status === "Success"}
-              onClick={() => {
-                retryPaymentWebhook(p.id);
-                toast.success(`Webhook re-verified for ${p.reference}`, { description: p.status === "Pending" ? "Paystack confirm received — payment marked Success." : "Manual verification completed." });
+              onClick={async () => {
+                try {
+                  await api().post(`/v1/admin/payments/${p.reference}/retry-verification`, {});
+                  toast.success(`Webhook re-verified for ${p.reference}`);
+                  const updated = await api().get("/v1/admin/payments") as { items: Payment[]; meta: { page: number; limit: number; total: number } };
+                  setPayments(updated.items ?? []);
+                } catch (err) {
+                  toast.error("Retry failed");
+                }
               }}
               className="press rounded-md border border-border/60 bg-surface/30 px-3 py-1.5 text-xs font-semibold hover:border-border-hover hover:bg-surface disabled:opacity-40 transition-colors"
             >

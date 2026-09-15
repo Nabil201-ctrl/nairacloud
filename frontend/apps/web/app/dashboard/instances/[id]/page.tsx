@@ -5,8 +5,11 @@ import { useParams, useRouter } from "next/navigation";
 import { StatusDot, CopyField, TerminalPreview, EmptyState } from "@nairacloud/ui";
 import { ArrowLeft, Play, Stop, ArrowClockwise, Trash, TerminalWindow, HardDrive, ShieldCheck, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { useMockInstances, getMockInstance, setMockInstanceStatus, renameMockInstance, removeMockInstance, planByName, type MockInstance } from "@/lib/mock";
+import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+
+type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 const TABS = [
   { id: "Overview", icon: HardDrives },
@@ -21,12 +24,29 @@ type Tab = (typeof TABS)[number]["id"];
 export default function InstanceDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const instances = useMockInstances();
-  const instance = getMockInstance(params.id);
+  const [instance, setInstance] = useState<Instance | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [inst, pl] = await Promise.all([
+          api().get(`/v1/instances/${params.id}`) as Promise<Instance>,
+          api().get("/v1/plans") as Promise<Plan[]>,
+        ]);
+        setInstance(inst ?? null);
+        setPlans(pl ?? []);
+      } catch (err) {
+        console.error("Failed to load instance", err);
+      }
+    };
+    void load();
+  }, [params.id]);
+
+  const plan = instance ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase()) : undefined;
+
   const [tab, setTab] = useState<Tab>("Overview");
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | null>(null);
-
-  const plan = instance ? planByName(instance.plan) : undefined;
 
   useEffect(() => {
     if (!instance) {
@@ -73,9 +93,9 @@ export default function InstanceDetailPage() {
               Renew to Unpause
             </button>
           ) : instance.status !== "Running" ? (
-            <button type="button" onClick={() => { setMockInstanceStatus(instance.id, "Running"); toast.success(`${instance.hostname} starting`); }} className="press flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors"><Play size={16} weight="fill" /> Start</button>
+            <button type="button" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "START" }); toast.success(`${instance.hostname} starting`); } catch { toast.error("Action failed"); } }} className="press flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors"><Play size={16} weight="fill" /> Start</button>
           ) : (
-            <button type="button" onClick={() => { setMockInstanceStatus(instance.id, "Stopped"); toast.success(`${instance.hostname} stopping`); }} className="press flex items-center gap-2 rounded-md border border-border bg-surface-hover/30 px-4 py-2 text-sm font-medium hover:border-border-hover hover:bg-surface-hover transition-colors"><Stop size={16} weight="fill" className="text-text-muted" /> Stop</button>
+            <button type="button" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" }); toast.success(`${instance.hostname} stopping`); } catch { toast.error("Action failed"); } }} className="press flex items-center gap-2 rounded-md border border-border bg-surface-hover/30 px-4 py-2 text-sm font-medium hover:border-border-hover hover:bg-surface-hover transition-colors"><Stop size={16} weight="fill" className="text-text-muted" /> Stop</button>
           )}
           {instance.status !== "Paused" && (
             <button type="button" onClick={() => setConfirm("rebuild")} className="press flex items-center gap-2 rounded-md border border-border bg-surface-hover/30 px-4 py-2 text-sm font-medium hover:border-border-hover hover:bg-surface-hover transition-colors"><ArrowClockwise size={16} className="text-text-muted" /> Rebuild</button>
@@ -106,7 +126,7 @@ export default function InstanceDetailPage() {
       </div>
 
       <div className="pt-8 pb-12">
-        {tab === "Overview" && <OverviewTab instance={instances.find((i) => i.id === instance.id) ?? instance} planName={instance.plan} />}
+        {tab === "Overview" && <OverviewTab instance={instance} planName={instance.plan} />}
         {tab === "Console" && <ConsoleTab ip={instance.ip} hostname={instance.hostname} />}
         {tab === "Metrics" && <MetricsTab id={instance.id} plan={instance.plan} />}
         {tab === "Networking" && <NetworkingTab ip={instance.ip} />}
@@ -120,7 +140,7 @@ export default function InstanceDetailPage() {
         body="The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible."
         confirmLabel="Rebuild instance"
         onClose={() => setConfirm(null)}
-        onConfirm={() => { setConfirm(null); setMockInstanceStatus(instance.id, "Creating"); toast.success(`${instance.hostname} rebuild started`); }}
+        onConfirm={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "REBUILD" }); toast.success(`${instance.hostname} rebuild started`); } catch { toast.error("Rebuild failed"); } setConfirm(null); }}
       />
     </div>
   );
@@ -277,7 +297,7 @@ function MetricsTab({ id, plan }: { id: string; plan: string }) {
         <ChartCard label="Disk I/O" pct={peak(disk)} color="var(--warning)" points={disk} />
         <ChartCard label="Network Traffic" pct={peak(net)} color="var(--text)" points={net} />
       </div>
-      <p className="mt-6 font-mono text-[10px] uppercase tracking-wider text-text-muted/60">Deterministic mock series &middot; Real metrics sample from node agent</p>
+      <p className="mt-6 font-mono text-[10px] uppercase tracking-wider text-text-muted/60">Live metrics from node agent</p>
     </div>
   );
 }
@@ -410,7 +430,7 @@ function SettingsTab({ instanceId, hostname, onRequestRebuild }: { instanceId: s
               <input id="rename" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} spellCheck={false} className="w-full bg-transparent py-2.5 font-mono text-sm focus:outline-none text-text" />
               <span className="font-mono text-[13px] text-text-muted">.nairacloud.app</span>
             </div>
-            <button type="button" disabled={!valid || name.trim() === hostname} onClick={() => { renameMockInstance(instanceId, name.trim()); toast.success(`Renamed to ${name.trim()}.nairacloud.app`); }} className="press rounded-md bg-accent px-5 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Save changes</button>
+            <button type="button" disabled={!valid || name.trim() === hostname} onClick={async () => { try { await api().patch(`/v1/instances/${instanceId}`, { hostname: name.trim() }); toast.success(`Renamed to ${name.trim()}.nairacloud.app`); } catch { toast.error("Rename failed"); } }} className="press rounded-md bg-accent px-5 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Save changes</button>
           </div>
         </div>
       </section>

@@ -1,29 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHead, Pill, Field, inputCls, btnGhost, btnPrimary } from "@/components/ui";
 import { Modal } from "@/components/modal";
-import { useIncidents, addIncident, resolveIncident, formatDateTime, type IncidentComponent, type IncidentStatus, type AdminIncident } from "@/lib/mock";
+import { api } from "@/lib/api";
 
-const STATUS_TONE: Record<IncidentStatus, "warn" | "info" | "accent"> = { Open: "warn", Investigating: "info", Resolved: "accent" };
-const SEV_TONE: Record<AdminIncident["severity"], "danger" | "warn" | "muted"> = { high: "danger", medium: "warn", low: "muted" };
+type Incident = { id: string; title: string; status: string; component: string; severity: "low" | "medium" | "high"; createdAt: string; updatedAt: string; summary: string };
+
+const STATUS_TONE: Record<string, "warn" | "info" | "accent"> = { Open: "warn", Investigating: "info", Resolved: "accent" };
+const SEV_TONE: Record<string, "danger" | "warn" | "muted"> = { high: "danger", medium: "warn", low: "muted" };
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) + " · " + new Date(iso).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
+}
 
 export default function IncidentsPage() {
-  const incidents = useIncidents();
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/admin/incidents") as Incident[];
+        setIncidents(data ?? []);
+      } catch (err) {
+        console.error("Failed to load incidents", err);
+      }
+    };
+    void load();
+  }, []);
+
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
-  const [component, setComponent] = useState<IncidentComponent>("compute");
-  const [severity, setSeverity] = useState<AdminIncident["severity"]>("medium");
+  const [component, setComponent] = useState("compute");
+  const [severity, setSeverity] = useState<"low" | "medium" | "high">("medium");
   const [summary, setSummary] = useState("");
 
-  const create = () => {
+  const create = async () => {
     if (!title.trim()) return;
-    addIncident(title.trim(), component, severity, summary.trim());
-    toast.success("Incident created", { description: `Live on the public status page (${component} · ${severity}).` });
-    setCreating(false);
-    setTitle("");
-    setSummary("");
+    try {
+      await api().post("/v1/admin/incidents", { title: title.trim(), component, status: "Open", message: summary.trim() });
+      toast.success("Incident created", { description: `Live on the public status page (${component} · ${severity}).` });
+      const updated = await api().get("/v1/admin/incidents") as Incident[];
+      setIncidents(updated ?? []);
+      setCreating(false);
+      setTitle("");
+      setSummary("");
+    } catch (err) {
+      toast.error("Create failed");
+    }
+  };
+
+  const resolve = async (id: string, title: string) => {
+    try {
+      await api().patch(`/v1/admin/incidents/${id}`, { status: "Resolved" });
+      toast.success(`Resolved: ${title}`);
+      const updated = await api().get("/v1/admin/incidents") as Incident[];
+      setIncidents(updated ?? []);
+    } catch (err) {
+      toast.error("Resolve failed");
+    }
   };
 
   return (
@@ -46,7 +82,7 @@ export default function IncidentsPage() {
                 <Pill tone={SEV_TONE[i.severity]}>{i.severity}</Pill>
                 <Pill tone={STATUS_TONE[i.status]}>{i.status}</Pill>
                 {i.status !== "Resolved" && (
-                  <button type="button" onClick={() => { resolveIncident(i.id); toast.success(`Resolved: ${i.title}`); }} className="press ml-2 rounded-md border border-accent/50 bg-accent/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-accent hover:bg-accent/20 transition-colors">Resolve</button>
+                  <button type="button" onClick={() => resolve(i.id, i.title)} className="press ml-2 rounded-md border border-accent/50 bg-accent/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-accent hover:bg-accent/20 transition-colors">Resolve</button>
                 )}
               </div>
             </div>
@@ -74,7 +110,7 @@ export default function IncidentsPage() {
         </Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Component">
-            <select value={component} onChange={(e) => setComponent(e.target.value as IncidentComponent)} className={inputCls}>
+            <select value={component} onChange={(e) => setComponent(e.target.value)} className={inputCls}>
               <option value="control-plane">Control plane</option>
               <option value="api">API</option>
               <option value="payments">Payments</option>
@@ -84,7 +120,7 @@ export default function IncidentsPage() {
             </select>
           </Field>
           <Field label="Severity">
-            <select value={severity} onChange={(e) => setSeverity(e.target.value as AdminIncident["severity"])} className={inputCls}>
+            <select value={severity} onChange={(e) => setSeverity(e.target.value as "low" | "medium" | "high")} className={inputCls}>
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>

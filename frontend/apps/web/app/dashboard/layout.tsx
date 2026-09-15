@@ -10,9 +10,6 @@ export const metadata: Metadata = { robots: { index: false, follow: false }, tit
  * Fail-closed gates (middleware only sees session presence):
  * no cookie -> /login, PENDING_VERIFICATION -> /verify-email,
  * verified but not onboarded -> /onboarding.
- * ponytail: during the mock phase the backend may be down; if a real
- * session cookie exists but /v1/auth/me is unreachable, render the shell
- * with mock data instead of bouncing to /login. Reconnect API -> real gate.
  */
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();

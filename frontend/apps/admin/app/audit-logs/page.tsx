@@ -1,14 +1,33 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHead, Pill, inputCls } from "@/components/ui";
-import { useAuditLog, exportAuditCsv, formatDateTime } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type AuditEntry = { id: string; at: string; actor: string; action: string; target: string; ip: string };
 
 const ACTIONS = ["admin.instance", "admin.node", "admin.plan", "admin.payment", "admin.customer", "admin.abuse", "admin.incident", "admin.settings", "admin.login", "abuse.detect", "system"];
 
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) + " · " + new Date(iso).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
+}
+
 export default function AuditLogsPage() {
-  const log = useAuditLog();
+  const [log, setLog] = useState<AuditEntry[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/admin/audit-logs") as { items: AuditEntry[]; meta: { page: number; limit: number; total: number } };
+        setLog(data.items ?? []);
+      } catch (err) {
+        console.error("Failed to load audit logs", err);
+      }
+    };
+    void load();
+  }, []);
+
   const [q, setQ] = useState("");
   const [action, setAction] = useState("all");
 
@@ -17,13 +36,26 @@ export default function AuditLogsPage() {
     return log.filter((e) => (action === "all" || e.action.startsWith(action)) && (!ql || e.actor.toLowerCase().includes(ql) || e.target.toLowerCase().includes(ql) || e.action.toLowerCase().includes(ql)));
   }, [log, q, action]);
 
+  const exportCsv = () => {
+    const head = "at,actor,action,target,ip";
+    const rows = log.map((e) => [e.at, e.actor, e.action, e.target, e.ip].map((v) => `"${v}"`).join(","));
+    const blob = new Blob([[head, ...rows].join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nairacloud-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Audit log exported as CSV");
+  };
+
   return (
     <div className="space-y-6">
       <PageHead
         title="Audit Logs"
         sub="Who did what, when. Every admin mutation in this console writes a line here."
         actions={
-          <button type="button" onClick={() => { exportAuditCsv(); toast.success("Audit log exported as CSV"); }} className="press rounded-md border border-border/60 bg-surface/30 px-4 py-2 text-sm font-semibold hover:border-border-hover hover:bg-surface transition-colors">Export CSV</button>
+          <button type="button" onClick={exportCsv} className="press rounded-md border border-border/60 bg-surface/30 px-4 py-2 text-sm font-semibold hover:border-border-hover hover:bg-surface transition-colors">Export CSV</button>
         }
       />
 

@@ -1,9 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { PriceTag } from "@nairacloud/ui";
 import { Download, FileText } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { MOCK_INVOICES } from "@/lib/mock";
+import { api } from "@/lib/api";
+
+type Invoice = { id: string; number: string; date: string; amount: number; status: "Paid" | "Due" | "Failed" };
 
 const STATUS_TONE: Record<string, string> = { 
   Paid: "bg-success/10 text-success", 
@@ -12,6 +15,20 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 export default function InvoicesPage() {
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const data = await api().get("/v1/billing/invoices") as { items: Invoice[]; meta: { page: number; limit: number; total: number } };
+        setInvoices(data.items ?? []);
+      } catch (err) {
+        console.error("Failed to load invoices", err);
+      }
+    };
+    void load();
+  }, []);
+
   return (
     <div className="max-w-6xl">
       <div className="mb-8">
@@ -31,7 +48,7 @@ export default function InvoicesPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-border/40">
-            {MOCK_INVOICES.map((inv) => (
+            {invoices.map((inv) => (
               <tr key={inv.id} className="transition-colors hover:bg-surface-hover/40 group">
                 <td className="px-5 py-3.5 font-mono text-sm font-medium text-text">{inv.number}</td>
                 <td className="px-5 py-3.5 text-text-muted">{new Date(inv.date).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</td>
@@ -50,7 +67,7 @@ export default function InvoicesPage() {
           </tbody>
         </table>
       </div>
-      <p className="mt-4 font-mono text-[10px] uppercase tracking-wider text-text-muted/60">Mock data &middot; Replaced with billing API on live</p>
+      <p className="mt-4 font-mono text-[10px] uppercase tracking-wider text-text-muted/60">Live data from billing API</p>
     </div>
   );
 }
