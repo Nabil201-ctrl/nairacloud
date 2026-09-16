@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+// Zod's JIT path probes `new Function("")`; under a strict CSP that probe
+// still logs a securitypolicyviolation even though the throw is caught.
+z.config({ jitless: true });
+
 // Mirrors backend DTOs (SignupDto/LoginDto/VerifyEmailDto/...). Keep in sync.
 export const email = z.string().email("Enter a valid email address");
 export const password = z
