@@ -16,7 +16,7 @@ import {
 import { PrismaService, Role, UserStatus } from '@nairacloud/prisma';
 import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
-import { passwordResetEmail } from '../mail/templates';
+import { passwordResetEmail, welcomeEmail } from '../mail/templates';
 import { ReferralService } from '../referrals/referrals.service';
 import type { SignupDto } from './dto/auth.dto';
 
@@ -77,14 +77,22 @@ export class AuthService {
       return created;
     });
 
-    // Email OTP verification temporarily disabled.
+    // Email OTP verification temporarily disabled — send welcome instead.
     // await this.issueAndSendOtp(user.email, user.name);
+    try {
+      const loginUrl = `${this.config.get('FRONTEND_URL')}/login`;
+      const tpl = welcomeEmail(user.name, loginUrl);
+      await this.mail.send({ to: user.email, ...tpl });
+    } catch (err) {
+      this.logger.warn(
+        `Welcome email failed for ${user.email}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
 
     if (dto.referralCode) {
       await this.referrals.processReferralSignup(user.id, dto.referralCode);
     }
 
-    // return { message: 'Check your email for a verification code.' };
     return { message: 'Account created. You can now log in.' };
   }
 

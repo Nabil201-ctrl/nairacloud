@@ -1,8 +1,34 @@
+const brand = 'NairaCloud';
+
+function wrap(title: string, bodyHtml: string): string {
+  return `<!doctype html>
+<html>
+  <body style="margin:0;padding:0;background:#0A0A0B;color:#F4F4F6;font-family:system-ui,-apple-system,Segoe UI,sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0A0A0B;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" style="max-width:560px;background:#121214;border:1px solid #27272A;border-radius:12px;padding:28px;">
+            <tr><td style="font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:#00D9A0;font-weight:700;">${brand}</td></tr>
+            <tr><td style="padding-top:16px;font-size:22px;font-weight:700;color:#F4F4F6;">${title}</td></tr>
+            <tr><td style="padding-top:16px;font-size:15px;line-height:1.6;color:#A1A1AA;">${bodyHtml}</td></tr>
+            <tr><td style="padding-top:28px;font-size:12px;color:#71717A;">If you did not expect this email, you can ignore it.</td></tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
 export function otpEmail(name: string | null, otp: string): { subject: string; html: string; text: string } {
+  const greeting = name ?? 'there';
   return {
     subject: 'Verify your NairaCloud email',
-    text: `Hi ${name ?? 'there'}, your verification code is ${otp}. It expires in 10 minutes.`,
-    html: `<p>Hi ${name ?? 'there'},</p><p>Your verification code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+    text: `Hi ${greeting}, your verification code is ${otp}. It expires in 10 minutes.`,
+    html: wrap(
+      'Verify your email',
+      `<p>Hi ${greeting},</p><p>Your verification code is <strong style="color:#F4F4F6;letter-spacing:0.2em;">${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+    ),
   };
 }
 
@@ -10,7 +36,12 @@ export function passwordResetEmail(url: string): { subject: string; html: string
   return {
     subject: 'Reset your NairaCloud password',
     text: `Reset your password: ${url}\nThis link expires in 30 minutes.`,
-    html: `<p>Click to reset your password:</p><p><a href="${url}">${url}</a></p><p>This link expires in 30 minutes.</p>`,
+    html: wrap(
+      'Reset your password',
+      `<p>Click the button below to choose a new password. This link expires in 30 minutes.</p>
+       <p style="padding-top:8px;"><a href="${url}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:8px;">Reset password</a></p>
+       <p style="padding-top:16px;font-size:12px;word-break:break-all;">Or paste this link into your browser:<br/>${url}</p>`,
+    ),
   };
 }
 
@@ -21,7 +52,10 @@ export function instanceStatusEmail(
   return {
     subject: `Instance ${hostname} is now ${status}`,
     text: `Your instance ${hostname} is now ${status}.`,
-    html: `<p>Your instance <strong>${hostname}</strong> is now <strong>${status}</strong>.</p>`,
+    html: wrap(
+      'Instance status update',
+      `<p>Your instance <strong style="color:#F4F4F6;">${hostname}</strong> is now <strong style="color:#F4F4F6;">${status}</strong>.</p>`,
+    ),
   };
 }
 
@@ -32,7 +66,11 @@ export function paymentFailedEmail(
   return {
     subject: `Payment failed for ${hostname}`,
     text: `We could not charge your card for ${hostname}. Grace period ends ${graceEndsAt.toISOString()}.`,
-    html: `<p>We could not charge your card for <strong>${hostname}</strong>.</p><p>Grace period ends ${graceEndsAt.toUTCString()}.</p>`,
+    html: wrap(
+      'Payment failed',
+      `<p>We could not charge your card for <strong style="color:#F4F4F6;">${hostname}</strong>.</p>
+       <p>Grace period ends <strong style="color:#F4F4F6;">${graceEndsAt.toUTCString()}</strong>. Update your payment method to avoid suspension.</p>`,
+    ),
   };
 }
 
@@ -40,6 +78,27 @@ export function suspensionEmail(hostname: string): { subject: string; html: stri
   return {
     subject: `Instance ${hostname} suspended`,
     text: `Your instance ${hostname} has been suspended due to unpaid invoices.`,
-    html: `<p>Your instance <strong>${hostname}</strong> has been suspended due to unpaid invoices.</p>`,
+    html: wrap(
+      'Instance suspended',
+      `<p>Your instance <strong style="color:#F4F4F6;">${hostname}</strong> has been suspended due to unpaid invoices.</p>
+       <p>Settle the outstanding balance in billing to restore service.</p>`,
+    ),
+  };
+}
+
+export function welcomeEmail(name: string | null, loginUrl: string): {
+  subject: string;
+  html: string;
+  text: string;
+} {
+  const greeting = name ?? 'there';
+  return {
+    subject: 'Welcome to NairaCloud',
+    text: `Hi ${greeting}, your NairaCloud account is ready. Sign in at ${loginUrl}`,
+    html: wrap(
+      'Welcome aboard',
+      `<p>Hi ${greeting},</p><p>Your NairaCloud account is ready. Deploy instances priced in naira and manage them from your dashboard.</p>
+       <p style="padding-top:8px;"><a href="${loginUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:8px;">Sign in</a></p>`,
+    ),
   };
 }
