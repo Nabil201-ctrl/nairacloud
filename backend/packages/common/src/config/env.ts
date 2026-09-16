@@ -4,18 +4,24 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_NAME: z.string().default('nairacloud'),
   APP_URL: z.string().default('http://localhost:3000'),
-  FRONTEND_URL: z.string().default('http://localhost:5173'),
-  CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:3001'),
+  FRONTEND_URL: z.string().default('http://localhost:3001'),
+  CORS_ORIGINS: z.string().default('http://localhost:3001,http://localhost:3003'),
 
   API_PORT: z.coerce.number().default(3000),
   WS_PORT: z.coerce.number().default(3002),
   API_PREFIX: z.string().default('v1'),
 
   DATABASE_URL: z.string().min(1),
+  UPSTASH_REDIS_REST_URL: z.string().optional().default(''),
+  UPSTASH_REDIS_REST_TOKEN: z.string().optional().default(''),
   REDIS_URL: z.string().default('redis://localhost:6379'),
   REDIS_HOST: z.string().default('localhost'),
   REDIS_PORT: z.coerce.number().default(6379),
   REDIS_PASSWORD: z.string().optional().default(''),
+  REDIS_TLS: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(false),
 
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),

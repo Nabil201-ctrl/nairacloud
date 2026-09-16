@@ -8,10 +8,10 @@ import { clearAuthCookies, setAuthCookies } from './cookies';
 import {
   ForgotPasswordDto,
   LoginDto,
-  ResendVerificationDto,
+  // ResendVerificationDto,
   ResetPasswordDto,
   SignupDto,
-  VerifyEmailDto,
+  // VerifyEmailDto,
 } from './dto/auth.dto';
 import { ConfigService } from '@nestjs/config';
 
@@ -27,25 +27,27 @@ export class AuthController {
   @SkipCsrf()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('signup')
-  @ApiOperation({ summary: 'Create an account and send a 6-digit email OTP' })
+  // @ApiOperation({ summary: 'Create an account and send a 6-digit email OTP' })
+  @ApiOperation({ summary: 'Create an account (email OTP verification temporarily disabled)' })
   signup(@Body() dto: SignupDto, @Req() req: Request) {
     return this.auth.signup(dto, clientIp(req));
   }
 
-  @Public()
-  @SkipCsrf()
-  @Post('verify-email')
-  @ApiOperation({ summary: 'Verify email with the 6-digit OTP' })
-  verifyEmail(@Body() dto: VerifyEmailDto) {
-    return this.auth.verifyEmail(dto.email, dto.otp);
-  }
+  // Email OTP verification temporarily disabled.
+  // @Public()
+  // @SkipCsrf()
+  // @Post('verify-email')
+  // @ApiOperation({ summary: 'Verify email with the 6-digit OTP' })
+  // verifyEmail(@Body() dto: VerifyEmailDto) {
+  //   return this.auth.verifyEmail(dto.email, dto.otp);
+  // }
 
-  @Public()
-  @SkipCsrf()
-  @Post('resend-verification')
-  resend(@Body() dto: ResendVerificationDto) {
-    return this.auth.resendVerification(dto.email);
-  }
+  // @Public()
+  // @SkipCsrf()
+  // @Post('resend-verification')
+  // resend(@Body() dto: ResendVerificationDto) {
+  //   return this.auth.resendVerification(dto.email);
+  // }
 
   @Public()
   @SkipCsrf()

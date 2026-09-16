@@ -18,7 +18,7 @@ const nextConfig = {
               `script-src 'self' 'unsafe-inline' ${process.env.NODE_ENV === 'development' ? "'unsafe-eval'" : ""} https://js.paystack.co`,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: https:",
-              "connect-src 'self' http://localhost:3000 http://localhost:3002 https:",
+              "connect-src 'self' http://localhost:3000 http://localhost:3002 https://api.nairacloud.xyz wss://api.nairacloud.xyz https:",
               "frame-src https://js.paystack.co https://checkout.paystack.com",
             ].join("; "),
           },

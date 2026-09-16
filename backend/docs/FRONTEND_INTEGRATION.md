@@ -1,6 +1,7 @@
 # Frontend ↔ backend integration
 
 Base URL (dev): `http://localhost:3000`  
+Base URL (prod): `https://api.nairacloud.xyz`  
 OpenAPI: `GET /openapi.json` · Swagger UI: `GET /docs`  
 Prefix: `/v1` for all customer/admin routes.
 
@@ -9,9 +10,24 @@ Prefix: `/v1` for all customer/admin routes.
 Set `CORS_ORIGINS` to the exact SPA origins (comma-separated), e.g.
 
 ```
-CORS_ORIGINS=http://localhost:5173,https://app.nairacloud.com
-FRONTEND_URL=http://localhost:5173
+CORS_ORIGINS=https://www.nairacloud.xyz,https://nairacloud.xyz,https://admin.nairacloud.xyz,https://app.nairacloud.xyz
+FRONTEND_URL=https://www.nairacloud.xyz
+COOKIE_DOMAIN=.nairacloud.xyz
+COOKIE_SECURE=true
+COOKIE_SAMESITE=lax
 ```
+
+Local dev:
+
+```
+CORS_ORIGINS=http://localhost:3001,http://localhost:3003
+FRONTEND_URL=http://localhost:3001
+COOKIE_DOMAIN=
+COOKIE_SECURE=false
+COOKIE_SAMESITE=lax
+```
+
+`COOKIE_DOMAIN=.nairacloud.xyz` is required so the SPA on `www.nairacloud.xyz` can read the non-httpOnly `nc_csrf` cookie set by `api.nairacloud.xyz`.
 
 The API enables `credentials: true`. The SPA **must** use:
 

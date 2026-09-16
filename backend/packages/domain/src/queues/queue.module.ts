@@ -16,13 +16,21 @@ export const ALL_QUEUES = [
 @Module({
   imports: [
     BullModule.forRootAsync({
-      useFactory: (config: ConfigService) => ({
-        connection: {
-          host: config.get('REDIS_HOST', 'localhost'),
-          port: Number(config.get('REDIS_PORT', 6379)),
-          password: config.get('REDIS_PASSWORD') || undefined,
-        },
-      }),
+      useFactory: (config: ConfigService) => {
+        const url = config.get<string>('REDIS_URL');
+        const tlsEnabled =
+          config.get<boolean>('REDIS_TLS') === true ||
+          Boolean(url?.startsWith('rediss://'));
+        return {
+          connection: {
+            host: config.get('REDIS_HOST', 'localhost'),
+            port: Number(config.get('REDIS_PORT', 6379)),
+            password: config.get('REDIS_PASSWORD') || undefined,
+            ...(tlsEnabled ? { tls: {} } : {}),
+            maxRetriesPerRequest: null,
+          },
+        };
+      },
       inject: [ConfigService],
     }),
     BullModule.registerQueue(...ALL_QUEUES.map((name) => ({ name }))),

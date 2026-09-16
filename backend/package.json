@@ -31,7 +31,7 @@
     "prisma:seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' packages/prisma/seed.ts",
     "prisma:studio": "prisma studio --schema packages/prisma/schema.prisma",
     "openapi:dump": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/dump-openapi.ts",
-    "docker:up": "docker compose up -d postgres redis",
+    "docker:up": "echo 'No local Postgres/Redis — use Neon + Upstash from .env'",
     "docker:obs": "docker compose --profile obs up -d",
     "docker:down": "docker compose down"
   },

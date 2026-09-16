@@ -13,14 +13,15 @@ Compute is behind `ProviderAdapter`. InterServer and Contabo adapters both call 
 
 ## Live (this VPS)
 
-API is bound to `0.0.0.0:3000` and runs as `nairacloud-api.service`.
+API is bound to `0.0.0.0:3000` (Compose) and published at `https://api.nairacloud.xyz`.
 
-- Health: http://169.58.248.177:3000/health
-- OpenAPI UI: http://169.58.248.177:3000/docs
-- Spec: http://169.58.248.177:3000/openapi.json
-- Public stats: http://169.58.248.177:3000/v1/public/stats
+- Health: https://api.nairacloud.xyz/health
+- OpenAPI UI: https://api.nairacloud.xyz/docs
+- Spec: https://api.nairacloud.xyz/openapi.json
+- Public stats: https://api.nairacloud.xyz/v1/public/stats
+- WebSocket: `wss://api.nairacloud.xyz/socket.io/` (Socket.IO namespace `/ws`)
 
-Optional HTTPS hostname: add DNS `nairacloud.daemonstudio.xyz` → `169.58.248.177`, then `certbot --nginx -d nairacloud.daemonstudio.xyz` (vhost already in `deploy/nginx/`).
+DNS: `api.nairacloud.xyz` A → `169.58.248.177`. Nginx vhost is in `deploy/nginx/api.nairacloud.xyz`. TLS: `certbot --nginx -d api.nairacloud.xyz`.
 
 ## Quick start
 
@@ -28,7 +29,7 @@ Optional HTTPS hostname: add DNS `nairacloud.daemonstudio.xyz` → `169.58.248.1
 cp .env.example .env
 # fill JWT_* and AGENT_HMAC_SECRET (openssl rand -base64 48)
 
-make infra          # postgres + redis
+# Postgres = Neon, Redis = Upstash (set DATABASE_URL / UPSTASH_* / REDIS_* in .env)
 npm install
 npx prisma generate --schema packages/prisma/schema.prisma
 npx prisma migrate dev --schema packages/prisma/schema.prisma --name init

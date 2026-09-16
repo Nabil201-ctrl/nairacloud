@@ -27,6 +27,9 @@ export function setAuthCookies(
   res.cookie(refreshName, tokens.refresh, { ...base, maxAge: 7 * 24 * 60 * 60 * 1000 });
   // Readable by the SPA so it can echo X-CSRF-Token on mutating requests.
   res.cookie(csrfName, tokens.csrf, { ...base, httpOnly: false, maxAge: 7 * 24 * 60 * 60 * 1000 });
+  // Also expose via header so the SPA can cache CSRF when document.cookie
+  // cannot read a Domain=.nairacloud.xyz cookie (e.g. localhost → prod API).
+  res.setHeader('X-CSRF-Token', tokens.csrf);
 }
 
 export function clearAuthCookies(res: Response, config: ConfigService): void {

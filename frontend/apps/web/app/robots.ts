@@ -11,6 +11,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/dashboard/", "/onboarding/", "/verify-email/", "/forgot-password/", "/reset-password/"],
       },
     ],
-    sitemap: "https://nairacloud.com/sitemap.xml",
+    sitemap: `${(process.env.NEXT_PUBLIC_WEB_URL ?? "https://www.nairacloud.xyz").replace(/\/$/, "")}/sitemap.xml`,
   };
 }

@@ -3,7 +3,7 @@ import type { MetadataRoute } from "next";
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = "https://nairacloud.com";
+  const base = (process.env.NEXT_PUBLIC_WEB_URL ?? "https://www.nairacloud.xyz").replace(/\/$/, "");
   const lastModified = new Date();
   const docPages: MetadataRoute.Sitemap = ["getting-started", "creating-an-instance", "ssh-access", "networking-firewall", "billing-subscriptions", "api-reference"].map((slug) => ({
     url: `${base}/docs/${slug}`,

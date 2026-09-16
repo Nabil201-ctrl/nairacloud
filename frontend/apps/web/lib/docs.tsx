@@ -138,7 +138,7 @@ export const DOCS: DocSection[] = [
         <h2>Keys and scopes</h2>
         <p>API keys are created under <em>API &amp; Keys</em>. Keys are shown once at creation and carry a <span className="font-mono">ncak_</span> prefix so you can spot them in logs. The current scope is <span className="font-mono">maintain</span> — the same reach as the console. Fine-grained scopes arrive with the API.</p>
         <h2>Sending a request</h2>
-        <TerminalPreview lines={['$ curl -s https://api.nairacloud.com/v1/instances \\', '    -H "Authorization: Bearer ncak_…"']} />
+        <TerminalPreview lines={['$ curl -s https://api.nairacloud.xyz/v1/instances \\', '    -H "Authorization: Bearer ncak_…"']} />
         <p>Every response is JSON. Errors carry a stable machine code on <span className="font-mono">code</span> and a sentence on <span className="font-mono">message</span>.</p>
         <h2>Lifecycle</h2>
         <ul>

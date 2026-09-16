@@ -3,8 +3,8 @@
 ## Local
 
 ```bash
-docker compose up -d postgres redis
 cp .env.example .env
+# set DATABASE_URL (Neon), UPSTASH_REDIS_* / REDIS_* (TLS) — no local Postgres/Redis containers
 npm install
 npx prisma migrate dev --schema packages/prisma/schema.prisma
 npm run prisma:seed

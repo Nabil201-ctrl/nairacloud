@@ -18,12 +18,31 @@ function readCookie(name: string): string | null {
   return m?.[1] ? decodeURIComponent(m[1] as string) : null;
 }
 
+/** In-memory CSRF fallback when the cookie Domain is not readable on this origin. */
+let csrfToken: string | null = null;
+
+function rememberCsrf(res: Response): void {
+  const header = res.headers.get("X-CSRF-Token");
+  if (header) csrfToken = header;
+}
+
+function currentCsrf(): string | null {
+  return readCookie("nc_csrf") ?? csrfToken;
+}
+
 const MUTATING = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 let refreshing: Promise<void> | null = null;
 
 async function doRefresh(base: string): Promise<void> {
   if (!refreshing) {
-    refreshing = fetch(`${base}/v1/auth/refresh`, { method: "POST", credentials: "include" }).then(() => undefined).finally(() => { refreshing = null; });
+    refreshing = fetch(`${base}/v1/auth/refresh`, { method: "POST", credentials: "include" })
+      .then((res) => {
+        rememberCsrf(res);
+      })
+      .then(() => undefined)
+      .finally(() => {
+        refreshing = null;
+      });
   }
   await refreshing;
 }
@@ -34,10 +53,11 @@ export function createClient(base: string) {
     const headers = new Headers(init.headers);
     headers.set("Content-Type", "application/json");
     if (MUTATING.has(method)) {
-      const csrf = readCookie("nc_csrf");
+      const csrf = currentCsrf();
       if (csrf) headers.set("X-CSRF-Token", csrf);
     }
     const res = await fetch(`${base}${path}`, { ...init, method, headers, credentials: "include" });
+    rememberCsrf(res);
     const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
     if (body && body.success) return body.data;
     const code = (body && !body.success ? body.error.code : "UNKNOWN") as ApiErrorCode;

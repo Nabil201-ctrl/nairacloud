@@ -1,10 +1,10 @@
 .PHONY: help dev infra migrate seed test build agent openapi
 
 help:
-	@echo "make infra     - postgres + redis"
+	@echo "make infra     - no local DB/Redis (Neon + Upstash)"
 	@echo "make migrate   - prisma migrate deploy + generate"
 	@echo "make seed      - seed plans, nodes, admin"
-	@echo "make dev       - api watch (needs infra)"
+	@echo "make dev       - api watch"
 	@echo "make worker    - worker watch"
 	@echo "make ws        - ws-gateway watch"
 	@echo "make test      - jest"
@@ -12,7 +12,7 @@ help:
 	@echo "make openapi   - dump OpenAPI JSON"
 
 infra:
-	docker compose up -d postgres redis
+	@echo "Postgres: Neon (DATABASE_URL). Redis: Upstash (REDIS_* / UPSTASH_*)."
 
 migrate:
 	npx prisma migrate dev --schema packages/prisma/schema.prisma --name init

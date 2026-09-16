@@ -3,7 +3,7 @@
 - [ ] JWT secrets and `AGENT_HMAC_SECRET` rotated off `.env.example` values
 - [ ] `COOKIE_SECURE=true` behind HTTPS
 - [ ] `CORS_ORIGINS` locked to production SPA origins
-- [ ] Paystack live keys + webhook URL `https://api…/v1/billing/webhooks/paystack` verified
+- [ ] Paystack live keys + webhook URL `https://api.nairacloud.xyz/v1/billing/webhooks/paystack` verified
 - [ ] Seed admin password changed
 - [ ] NODE-01 and NODE-02 agents registered, heartbeats green
 - [ ] Scheduler `NO_CAPACITY` path tested (waitlist, not silent queue)

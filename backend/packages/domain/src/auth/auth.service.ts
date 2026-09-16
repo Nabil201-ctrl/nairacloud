@@ -56,7 +56,8 @@ export class AuthService {
     if (existing) {
       // Do not leak whether the email is registered.
       this.logger.warn(`signup collision for ${email}`);
-      return { message: 'Check your email for a verification code.' };
+      // return { message: 'Check your email for a verification code.' };
+      return { message: 'Account created. You can now log in.' };
     }
 
     const passwordHash = await argon2.hash(dto.password, ARGON_OPTS);
@@ -67,7 +68,10 @@ export class AuthService {
           passwordHash,
           name: dto.name,
           role: Role.CUSTOMER,
-          status: UserStatus.PENDING_VERIFICATION,
+          // Email OTP verification temporarily disabled — activate immediately.
+          // status: UserStatus.PENDING_VERIFICATION,
+          status: UserStatus.ACTIVE,
+          emailVerifiedAt: new Date(),
           notificationSettings: { create: {} },
         },
       });
@@ -81,13 +85,15 @@ export class AuthService {
       return created;
     });
 
-    await this.issueAndSendOtp(user.email, user.name);
+    // Email OTP verification temporarily disabled.
+    // await this.issueAndSendOtp(user.email, user.name);
 
     if (dto.referralCode) {
       await this.referrals.processReferralSignup(user.id, dto.referralCode);
     }
 
-    return { message: 'Check your email for a verification code.' };
+    // return { message: 'Check your email for a verification code.' };
+    return { message: 'Account created. You can now log in.' };
   }
 
   async verifyEmail(emailRaw: string, otp: string) {

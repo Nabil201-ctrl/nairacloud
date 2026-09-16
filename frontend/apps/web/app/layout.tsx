@@ -9,7 +9,7 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", displ
 export const metadata: Metadata = {
   title: { default: "NairaCloud — Your cloud. Built for Nigeria.", template: "%s · NairaCloud" },
   description: "Naira-priced cloud instances with Paystack payments. Deploy and SSH in minutes. No dollar card required.",
-  metadataBase: new URL("https://nairacloud.com"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_WEB_URL ?? "https://www.nairacloud.xyz"),
   openGraph: {
     type: "website",
     siteName: "NairaCloud",
