@@ -25,7 +25,7 @@ export const DOCS: DocSection[] = [
         <p>Head to the dashboard and pick <span className="font-mono">Deploy Instance</span>. You choose a plan, an operating system, an SSH key, and a hostname — the whole flow is five short steps and takes about a minute.</p>
         <p>Three things to know before you start:</p>
         <ul>
-          <li>Your SSH key must be added before deploy — the wizard lets you paste one in place.</li>
+          <li>Your SSH key must be added before deploy — the wizard can auto-generate one or let you paste an existing public key.</li>
           <li>The FREE plan has no SLA and is first to stop when capacity tightens. Production work sits on STARTER and up.</li>
           <li>You are billed the moment provisioning begins.</li>
         </ul>
@@ -42,7 +42,7 @@ export const DOCS: DocSection[] = [
         <ol>
           <li><strong>Plan</strong> — STARTER for websites and small APIs, BASIC for bots and backends, STANDARD for production, PRO when hardware frees up.</li>
           <li><strong>Operating system</strong> — Ubuntu 24.04, Ubuntu 22.04, or Debian 12.</li>
-          <li><strong>SSH key</strong> — pick an existing key or paste a new public key. This is your only way in, so keep the private half with you.</li>
+          <li><strong>SSH key</strong> — pick an existing key, auto-generate one in the browser, or paste a public key. Keep the private half with you; we never store it.</li>
           <li><strong>Hostname</strong> — lowercase letters, digits, and hyphens only, starting with a letter, 3–63 characters. It becomes your instance identity in the dashboard.</li>
           <li><strong>Review</strong> — spec, price, and total due shown once more. Confirm and provisioning begins.</li>
         </ol>
@@ -70,8 +70,8 @@ export const DOCS: DocSection[] = [
     body: (
       <>
         <h2>Adding an SSH key</h2>
-        <p>Generate a key locally, then paste the <span className="font-mono">.pub</span> file into the dashboard under <em>SSH Keys</em>. We store the fingerprint, never the private key.</p>
-        <TerminalPreview lines={["$ ssh-keygen -t ed25519 -C you@nairacloud", "$ cat ~/.ssh/id_ed25519.pub", splash("ssh-rsa AAAAC3NzaC1lZD… you@nairacloud")]} />
+        <p>In the dashboard under <em>SSH Keys</em>, choose <strong>Auto-generate</strong> to create an ed25519 keypair in your browser. Download the private key once — we only store the public half and fingerprint. You can still paste an existing <span className="font-mono">.pub</span> file instead.</p>
+        <TerminalPreview lines={["# Optional: generate locally instead", "$ ssh-keygen -t ed25519 -C you@nairacloud", "$ cat ~/.ssh/id_ed25519.pub", splash("ssh-ed25519 AAAAC3NzaC1lZD… you@nairacloud")]} />
         <h2>Connecting</h2>
         <p>From the instance detail page, copy the connect line and run it from a machine holding the private key.</p>
         <TerminalPreview lines={["$ ssh root@102.89.13.22", "Welcome to Ubuntu 24.04 LTS (GNU/Linux 5.15.0-91 x86_64)"]} />

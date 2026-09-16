@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 
-type SshKey = { id: string; name: string; fingerprint: string; addedAt: string };
+type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
 export default function SshKeysPage() {
   const [keys, setKeys] = useState<SshKey[]>([]);
@@ -57,7 +57,7 @@ export default function SshKeysPage() {
           <p className="mt-1 text-sm text-text-muted">Manage the public keys used to access your instances securely.</p>
         </div>
         <button type="button" onClick={() => setShowAdd(true)} className="press flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">
-          <Plus size={16} weight="bold" /> Add SSH key
+          <Plus size={16} weight="bold" /> Generate / add key
         </button>
       </div>
 
@@ -66,9 +66,9 @@ export default function SshKeysPage() {
           <div className="p-12">
             <EmptyState
               title="No SSH keys"
-              body="Add your public key to authenticate into instances without a password."
+              body="Auto-generate a key in your browser, or paste an existing public key."
               icon={<Key size={32} />}
-              action={<button type="button" onClick={() => setShowAdd(true)} className="press mt-4 inline-block rounded-md bg-accent px-5 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Add your first key</button>}
+              action={<button type="button" onClick={() => setShowAdd(true)} className="press mt-4 inline-block rounded-md bg-accent px-5 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Generate or add a key</button>}
             />
           </div>
         ) : (
@@ -86,7 +86,7 @@ export default function SshKeysPage() {
                 <tr key={k.id} className="transition-colors hover:bg-surface-hover/40 group">
                   <td className="px-5 py-3.5 font-medium text-text">{k.name}</td>
                   <td className="px-5 py-3.5 font-mono text-xs text-text-muted">{k.fingerprint}</td>
-                  <td className="px-5 py-3.5 text-text-muted">{new Date(k.addedAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</td>
+                  <td className="px-5 py-3.5 text-text-muted">{new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</td>
                   <td className="px-5 py-3.5">
                     <div className="flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
                       <button type="button" onClick={() => setConfirmId(k.id)} aria-label={`Delete ${k.name}`} className="press inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-danger/10 hover:text-danger transition-colors">

@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
-type SshKey = { id: string; name: string; fingerprint: string; addedAt: string };
+type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
 const OSES = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "AlmaLinux 9"] as const;
 const APPS = [
@@ -185,7 +185,7 @@ export default function DeployWizard() {
               ))}
               
               <button type="button" onClick={() => setShowKeyModal(true)} className="press inline-flex items-center gap-2 rounded-md border border-dashed border-border/70 bg-surface/10 px-5 py-3 text-sm font-medium hover:border-accent hover:text-accent transition-colors w-full sm:w-auto">
-                <Plus size={16} /> Add new SSH key
+                <Plus size={16} /> Generate or add SSH key
               </button>
             </div>
           </StepSection>

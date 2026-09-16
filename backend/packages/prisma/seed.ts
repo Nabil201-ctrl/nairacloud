@@ -8,12 +8,12 @@ async function main() {
     {
       name: 'FREE',
       slug: 'free',
-      description: 'Always-on micro instance for trying NairaCloud. Limited capacity.',
+      description: 'Always-on micro instance for trying NairaCloud.',
       cpu: 0.5,
       ramMb: 512,
       storageGb: 10,
       priceNgn: 0,
-      status: PlanStatus.LIMITED,
+      status: PlanStatus.ACTIVE,
       sortOrder: 0,
     },
     {

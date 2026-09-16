@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { sshKeySchema } from "@/lib/validation";
+import { downloadTextFile, generateEd25519SshKey } from "@/lib/ssh-keygen";
 import { AuthCard } from "@/components/auth-card";
 import { Field, Submit, inputClass } from "@/components/field";
 import {
@@ -18,6 +19,8 @@ import {
   ArrowRight,
   WarningCircle,
   Check,
+  Sparkle,
+  DownloadSimple,
 } from "@phosphor-icons/react";
 
 const USE_CASES = [
@@ -34,6 +37,10 @@ export default function OnboardingPage() {
   const [useCase, setUseCase] = useState<string>("Website");
   const [keyName, setKeyName] = useState("");
   const [publicKey, setPublicKey] = useState("");
+  const [privateKey, setPrivateKey] = useState("");
+  const [privateFilename, setPrivateFilename] = useState("");
+  const [savedPrivate, setSavedPrivate] = useState(false);
+  const [mode, setMode] = useState<"generate" | "paste">("generate");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -59,8 +66,31 @@ export default function OnboardingPage() {
     }
   }
 
+  async function onGenerateKey(): Promise<void> {
+    setPending(true);
+    setError("");
+    try {
+      const key = await generateEd25519SshKey(keyName || "nairacloud");
+      setKeyName(key.name);
+      setPublicKey(key.publicKey);
+      setPrivateKey(key.privateKey);
+      setPrivateFilename(key.filename);
+      downloadTextFile(key.filename, key.privateKey);
+      setSavedPrivate(true);
+      toast.success("Private key downloaded — keep it safe");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate key");
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function onAddKey(e: React.FormEvent): Promise<void> {
     e.preventDefault();
+    if (mode === "generate" && !savedPrivate) {
+      setError("Download and confirm you saved the private key first");
+      return;
+    }
     const parsed = sshKeySchema.safeParse({
       name: keyName || "primary-key",
       publicKey: publicKey.trim(),
@@ -168,24 +198,106 @@ export default function OnboardingPage() {
           className="space-y-5"
           noValidate
         >
+          <div className="flex rounded-lg border border-white/[0.06] bg-white/[0.02] p-1" role="tablist" aria-label="SSH key source">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "generate"}
+              onClick={() => {
+                setMode("generate");
+                setError("");
+              }}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-medium transition-colors ${
+                mode === "generate" ? "bg-accent text-accent-fg" : "text-white/40 hover:text-white/70"
+              }`}
+            >
+              <Sparkle size={13} weight="bold" /> Auto-generate
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "paste"}
+              onClick={() => {
+                setMode("paste");
+                setPrivateKey("");
+                setSavedPrivate(false);
+                setError("");
+              }}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-medium transition-colors ${
+                mode === "paste" ? "bg-accent text-accent-fg" : "text-white/40 hover:text-white/70"
+              }`}
+            >
+              Paste existing
+            </button>
+          </div>
+
           <Field label="Key name">
             <input
               className={inputClass}
               value={keyName}
-              onChange={(e) => setKeyName(e.target.value)}
+              onChange={(e) => {
+                setKeyName(e.target.value);
+                if (mode === "generate" && privateKey) {
+                  setPrivateKey("");
+                  setPublicKey("");
+                  setSavedPrivate(false);
+                }
+              }}
               placeholder="e.g. macbook-pro"
             />
           </Field>
 
-          <Field label="Public key">
-            <textarea
-              className={`${inputClass} font-mono text-[11px] leading-relaxed`}
-              rows={3}
-              value={publicKey}
-              onChange={(e) => setPublicKey(e.target.value)}
-              placeholder="ssh-ed25519 AAAAC3Nz... you@laptop"
-            />
-          </Field>
+          {mode === "paste" ? (
+            <Field label="Public key">
+              <textarea
+                className={`${inputClass} font-mono text-[11px] leading-relaxed`}
+                rows={3}
+                value={publicKey}
+                onChange={(e) => setPublicKey(e.target.value)}
+                placeholder="ssh-ed25519 AAAAC3Nz... you@laptop"
+              />
+            </Field>
+          ) : (
+            <div className="space-y-3">
+              {!privateKey ? (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void onGenerateKey()}
+                  className="press flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.1] bg-white/[0.02] px-4 py-3 text-[13px] font-medium text-white/70 transition-colors hover:border-accent hover:text-accent disabled:opacity-50"
+                >
+                  <Sparkle size={15} weight="bold" />
+                  {pending ? "Generating…" : "Generate ed25519 keypair"}
+                </button>
+              ) : (
+                <>
+                  <div className="rounded-lg border border-warning/30 bg-warning/10 px-3.5 py-3 text-[12px] text-white/80">
+                    <p className="font-semibold text-warning">Private key downloaded</p>
+                    <p className="mt-1 text-white/45">We never store it. Keep `{privateFilename}` safe.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadTextFile(privateFilename, privateKey);
+                        setSavedPrivate(true);
+                      }}
+                      className="press mt-2 inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] px-2.5 py-1.5 text-[11px] font-medium hover:border-white/20"
+                    >
+                      <DownloadSimple size={13} /> Download again
+                    </button>
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2 text-[12px] text-white/60">
+                    <input
+                      type="checkbox"
+                      checked={savedPrivate}
+                      onChange={(e) => setSavedPrivate(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-accent"
+                    />
+                    <span>I saved the private key and understand only the public key is stored.</span>
+                  </label>
+                </>
+              )}
+            </div>
+          )}
 
           {error && (
             <div className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/[0.06] px-3.5 py-3 text-[12px] leading-relaxed text-red-400">
@@ -199,7 +311,7 @@ export default function OnboardingPage() {
           )}
 
           <div className="space-y-2 pt-1">
-            <Submit pending={pending}>
+            <Submit pending={pending} disabled={mode === "generate" && (!publicKey || !savedPrivate)}>
               <Key size={15} weight="bold" />
               <span>Save key & enter dashboard</span>
             </Submit>

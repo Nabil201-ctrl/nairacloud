@@ -73,17 +73,19 @@ export function PasswordInput({
 
 export function Submit({
   pending,
+  disabled = false,
   children,
   className,
 }: {
   pending: boolean;
+  disabled?: boolean;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || disabled}
       className={cn(
         "press relative flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-[13px] font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed",
         "bg-accent text-[#050a09] shadow-[0_1px_2px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.15)]",
