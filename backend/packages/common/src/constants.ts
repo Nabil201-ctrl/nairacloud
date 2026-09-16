@@ -51,6 +51,9 @@ export const ALL_IMAGES = [...ALLOWED_IMAGES, ...ALLOWED_APP_IMAGES] as const;
 export const REFERRAL_BONUS_NGN = 500;
 export const REFERRAL_CODE_LENGTH = 8;
 
+/** Minimum Paystack wallet top-up in whole Naira (aligns with dashboard UI). */
+export const MIN_WALLET_FUND_NGN = 1000;
+
 export const SUPPORT_CATEGORIES = ['billing', 'technical', 'network', 'abuse', 'account'] as const;
 
 export const INCIDENT_COMPONENTS = [

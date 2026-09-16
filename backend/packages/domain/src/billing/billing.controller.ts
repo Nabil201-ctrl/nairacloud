@@ -15,6 +15,7 @@ import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { Request } from 'express';
 import {
   CurrentUser,
+  MIN_WALLET_FUND_NGN,
   PaginationQueryDto,
   Public,
   SkipCsrf,
@@ -32,7 +33,7 @@ class CheckoutDto {
 
 class FundWalletDto {
   @IsInt()
-  @Min(1)
+  @Min(MIN_WALLET_FUND_NGN)
   amount!: number;
 }
 

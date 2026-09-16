@@ -20,6 +20,27 @@ export type PaystackChargeAuthResponse = {
   };
 };
 
+export type PaystackVerifyResult = {
+  status: string;
+  amount: number;
+  currency?: string;
+  channel?: string;
+  paid_at?: string;
+  fees?: number;
+  reference: string;
+  authorization?: {
+    authorization_code: string;
+    last4: string;
+    card_type: string;
+    bank: string;
+    exp_month: string;
+    exp_year: string;
+    reusable: boolean;
+  };
+  customer?: { email: string };
+  metadata?: Record<string, unknown>;
+};
+
 @Injectable()
 export class PaystackClient {
   private readonly http: AxiosInstance;
@@ -66,24 +87,9 @@ export class PaystackClient {
     return data.data as PaystackInitializeResponse;
   }
 
-  async verify(reference: string) {
+  async verify(reference: string): Promise<PaystackVerifyResult> {
     const { data } = await this.http.get(`/transaction/verify/${encodeURIComponent(reference)}`);
-    return data.data as {
-      status: string;
-      amount: number;
-      reference: string;
-      authorization?: {
-        authorization_code: string;
-        last4: string;
-        card_type: string;
-        bank: string;
-        exp_month: string;
-        exp_year: string;
-        reusable: boolean;
-      };
-      customer?: { email: string };
-      metadata?: Record<string, unknown>;
-    };
+    return data.data as PaystackVerifyResult;
   }
 
   async chargeAuthorization(params: {

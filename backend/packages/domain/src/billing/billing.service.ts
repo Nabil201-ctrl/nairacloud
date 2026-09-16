@@ -148,6 +148,31 @@ export class BillingService {
       return;
     }
 
+    const expectedKobo = payment.amountNgn * 100;
+    const currencyOk = !verified.currency || verified.currency.toUpperCase() === 'NGN';
+    const amountOk = verified.amount === expectedKobo;
+    if (!amountOk || !currencyOk) {
+      this.logger.error(
+        `payment.amount_mismatch ref=${reference} expected=${expectedKobo} paid=${verified.amount} currency=${verified.currency}`,
+      );
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: PaymentStatus.FAILED,
+          rawPayload: {
+            ...(typeof data === 'object' && data ? data : {}),
+            amount_mismatch: {
+              reason: 'amount_mismatch',
+              expectedKobo,
+              paidKobo: verified.amount,
+              currency: verified.currency ?? null,
+            },
+          },
+        },
+      });
+      return;
+    }
+
     const auth = verified.authorization;
     await this.prisma.$transaction(async (tx) => {
       await tx.payment.update({
