@@ -2,18 +2,18 @@ import { test, expect } from './fixtures';
 import { waitForToast, generateTestEmail, generateTestHostname, TEST_SSH_KEY } from './utils';
 
 test.describe('User Authentication Flow', () => {
-  test('should allow new user to sign up and verify email', async ({ page }) => {
+  test('should allow new user to sign up and reach login', async ({ page }) => {
     const email = generateTestEmail('signup');
     const password = 'TestPassword123!';
 
-    await page.goto('/auth/signup');
-    await page.fill('input[name="email"]', email);
-    await page.fill('input[name="password"]', password);
-    await page.fill('input[name="confirmPassword"]', password);
+    await page.goto('/signup');
+    await page.fill('input[type="email"]', email);
+    await page.fill('input[type="password"]', password);
+    // Confirm password field is the second password input
+    await page.locator('input[type="password"]').nth(1).fill(password);
     await page.click('button[type="submit"]');
 
-    await expect(page).toHaveURL(/\/auth\/verify-email/);
-    await expect(page.locator('text=Verify your email')).toBeVisible();
+    await expect(page).toHaveURL(/\/login/);
   });
 
   test('should allow existing user to log in', async ({ authenticatedPage }) => {

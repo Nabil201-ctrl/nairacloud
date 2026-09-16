@@ -1,20 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
 import * as argon2 from 'argon2';
 import Redis from 'ioredis';
 import {
   AppError,
-  JOBS,
   LOGIN_LOCK_SECONDS,
   LOGIN_MAX_ATTEMPTS,
-  OTP_MAX_ATTEMPTS,
-  OTP_TTL_SECONDS,
-  QUEUES,
   REDIS_KEYS,
-  randomOtp,
   randomToken,
   sha256,
   type AuthenticatedUser,
@@ -23,7 +16,7 @@ import {
 import { PrismaService, Role, UserStatus } from '@nairacloud/prisma';
 import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
-import { otpEmail, passwordResetEmail } from '../mail/templates';
+import { passwordResetEmail } from '../mail/templates';
 import { ReferralService } from '../referrals/referrals.service';
 import type { SignupDto } from './dto/auth.dto';
 
@@ -40,7 +33,6 @@ export class AuthService {
     private readonly mail: MailService,
     private readonly referrals: ReferralService,
     @injectRedis() private readonly redis: Redis,
-    @InjectQueue(QUEUES.NOTIFICATIONS) private readonly notifications: Queue,
   ) {}
 
   async signup(dto: SignupDto, ip: string) {
@@ -96,45 +88,14 @@ export class AuthService {
     return { message: 'Account created. You can now log in.' };
   }
 
-  async verifyEmail(emailRaw: string, otp: string) {
-    const email = emailRaw.toLowerCase().trim();
-    const key = REDIS_KEYS.emailOtp(email);
-    const attemptsKey = REDIS_KEYS.emailOtpAttempts(email);
-    const stored = await this.redis.get(key);
-    if (!stored) {
-      throw new AppError('OTP_EXPIRED', 'Verification code expired. Request a new one.', 400);
-    }
-    const attempts = await this.redis.incr(attemptsKey);
-    if (attempts === 1) await this.redis.expire(attemptsKey, OTP_TTL_SECONDS);
-    if (attempts > OTP_MAX_ATTEMPTS) {
-      throw new AppError('OTP_LOCKED', 'Too many attempts. Request a new code.', 429);
-    }
-    if (stored !== otp) {
-      throw new AppError('OTP_INVALID', 'Invalid verification code', 400);
-    }
-
-    const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user) throw new AppError('NOT_FOUND', 'Account not found', 404);
-    if (user.status === UserStatus.SUSPENDED) {
-      throw new AppError('ACCOUNT_SUSPENDED', 'Account is suspended', 403);
-    }
-
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { emailVerifiedAt: new Date(), status: UserStatus.ACTIVE },
-    });
-    await this.redis.del(key, attemptsKey);
-    return { message: 'Email verified. You can now log in.' };
+  async verifyEmail(_emailRaw: string, _otp: string) {
+    // Email OTP verification temporarily disabled (routes commented out in AuthController).
+    return { message: 'Email verification is temporarily disabled. You can log in directly.' };
   }
 
-  async resendVerification(emailRaw: string) {
-    const email = emailRaw.toLowerCase().trim();
-    const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || user.emailVerifiedAt) {
-      return { message: 'If the account exists and is unverified, a code was sent.' };
-    }
-    await this.issueAndSendOtp(user.email, user.name);
-    return { message: 'If the account exists and is unverified, a code was sent.' };
+  async resendVerification(_emailRaw: string) {
+    // Email OTP verification temporarily disabled — do not issue or email codes.
+    return { message: 'Email verification is temporarily disabled. You can log in directly.' };
   }
 
   async login(emailRaw: string, password: string, ip: string, userAgent?: string) {
@@ -147,18 +108,27 @@ export class AuthService {
       await this.recordFailedLogin(email, ip);
       throw new AppError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
     }
-    if (user.status === UserStatus.PENDING_VERIFICATION) {
-      throw new AppError('EMAIL_UNVERIFIED', 'Verify your email before logging in', 403);
-    }
     if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.DELETED) {
       throw new AppError('ACCOUNT_SUSPENDED', 'Account is not active', 403);
     }
 
     await this.clearLoginAttempts(email, ip);
+    // Email OTP verification temporarily disabled — activate leftover pending accounts on login.
+    const activatePending = user.status === UserStatus.PENDING_VERIFICATION;
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { lastLoginAt: new Date(), lastLoginIp: ip },
+      data: {
+        lastLoginAt: new Date(),
+        lastLoginIp: ip,
+        ...(activatePending
+          ? { status: UserStatus.ACTIVE, emailVerifiedAt: new Date() }
+          : {}),
+      },
     });
+    if (activatePending) {
+      user.status = UserStatus.ACTIVE;
+      user.emailVerifiedAt = new Date();
+    }
 
     const org = await this.prisma.organizationMember.findFirst({
       where: { userId: user.id },
@@ -327,13 +297,9 @@ export class AuthService {
     };
   }
 
-  private async issueAndSendOtp(email: string, name: string | null) {
-    const otp = randomOtp(6);
-    await this.redis.set(REDIS_KEYS.emailOtp(email), otp, 'EX', OTP_TTL_SECONDS);
-    await this.redis.del(REDIS_KEYS.emailOtpAttempts(email));
-    const tpl = otpEmail(name, otp);
-    await this.mail.send({ to: email, ...tpl });
-    await this.notifications.add(JOBS.SEND_EMAIL, { to: email, kind: 'otp' });
+  private async issueAndSendOtp(email: string, _name: string | null) {
+    // Email OTP verification temporarily disabled — never store or email codes.
+    this.logger.warn(`issueAndSendOtp skipped for ${email} (OTP disabled)`);
   }
 
   private async assertNotLocked(email: string, ip: string) {
