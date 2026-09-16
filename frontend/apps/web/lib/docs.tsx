@@ -20,7 +20,7 @@ export const DOCS: DocSection[] = [
           <li>You pay per month, pro-rated when you move between plans mid-billing.</li>
         </ul>
         <h2>Create an account</h2>
-        <p>Sign up with an email and a password of eight or more characters with a letter and a number. From then on, a single Paystack card on file covers every instance.</p>
+        <p>Sign up with an email and a password of eight or more characters with a letter and a number. We send a six-digit verification code before you deploy. From then on, a single Paystack card on file covers every instance.</p>
         <h2>Your first deploy</h2>
         <p>Head to the dashboard and pick <span className="font-mono">Deploy Instance</span>. You choose a plan, an operating system, an SSH key, and a hostname — the whole flow is five short steps and takes about a minute.</p>
         <p>Three things to know before you start:</p>

@@ -8,10 +8,10 @@ import { clearAuthCookies, setAuthCookies } from './cookies';
 import {
   ForgotPasswordDto,
   LoginDto,
-  // ResendVerificationDto,
+  ResendVerificationDto,
   ResetPasswordDto,
   SignupDto,
-  // VerifyEmailDto,
+  VerifyEmailDto,
 } from './dto/auth.dto';
 import { ConfigService } from '@nestjs/config';
 
@@ -27,27 +27,43 @@ export class AuthController {
   @SkipCsrf()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('signup')
-  // @ApiOperation({ summary: 'Create an account and send a 6-digit email OTP' })
-  @ApiOperation({ summary: 'Create an account (email OTP verification temporarily disabled)' })
+  @ApiOperation({ summary: 'Create an account and send a 6-digit email OTP' })
   signup(@Body() dto: SignupDto, @Req() req: Request) {
     return this.auth.signup(dto, clientIp(req));
   }
 
-  // Email OTP verification temporarily disabled.
-  // @Public()
-  // @SkipCsrf()
-  // @Post('verify-email')
-  // @ApiOperation({ summary: 'Verify email with the 6-digit OTP' })
-  // verifyEmail(@Body() dto: VerifyEmailDto) {
-  //   return this.auth.verifyEmail(dto.email, dto.otp);
-  // }
+  @Public()
+  @SkipCsrf()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('verify-email')
+  @ApiOperation({ summary: 'Verify email with the 6-digit OTP and start a session' })
+  async verifyEmail(
+    @Body() dto: VerifyEmailDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.auth.verifyEmail(
+      dto.email,
+      dto.otp,
+      clientIp(req),
+      req.headers['user-agent'],
+    );
+    setAuthCookies(res, this.config, {
+      access: result.access,
+      refresh: result.refresh,
+      csrf: result.csrf,
+    });
+    return { message: result.message, user: result.user };
+  }
 
-  // @Public()
-  // @SkipCsrf()
-  // @Post('resend-verification')
-  // resend(@Body() dto: ResendVerificationDto) {
-  //   return this.auth.resendVerification(dto.email);
-  // }
+  @Public()
+  @SkipCsrf()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('resend-verification')
+  @ApiOperation({ summary: 'Resend the email verification OTP' })
+  resend(@Body() dto: ResendVerificationDto) {
+    return this.auth.resendVerification(dto.email);
+  }
 
   @Public()
   @SkipCsrf()

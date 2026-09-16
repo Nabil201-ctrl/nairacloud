@@ -19,7 +19,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next();
-  // Auth helper pages (verify-email redirects to login while OTP is disabled).
+  // Verify page stays reachable without a session (backend enforces the OTP).
   if (pathname === "/verify-email" || pathname === "/forgot-password" || pathname === "/reset-password") return NextResponse.next();
   if (!authed && (pathname.startsWith("/dashboard") || pathname.startsWith("/onboarding"))) {
     return NextResponse.redirect(new URL("/login", req.url));

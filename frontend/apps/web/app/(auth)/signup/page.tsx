@@ -30,11 +30,8 @@ export default function SignupPage() {
     setError("");
     try {
       await api().post("/v1/auth/signup", { email, password });
-      // Email OTP verification temporarily disabled — go straight to login.
-      // toast.success("Account created \u2014 check your inbox for the code");
-      // router.push(`/verify-email?email=${encodeURIComponent(email)}`);
-      toast.success("Account created \u2014 you can sign in now");
-      router.push("/login");
+      toast.success("Account created \u2014 check your inbox for the code");
+      router.push(`/verify-email?email=${encodeURIComponent(email)}`);
     } catch (err) {
       setError(
         err instanceof ApiError
