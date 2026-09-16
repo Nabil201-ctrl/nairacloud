@@ -17,8 +17,8 @@
     }
   ],
   "env": {
-    "NEXT_PUBLIC_API_URL": "@nairacloud_api_url",
-    "NEXT_PUBLIC_WS_URL": "@nairacloud_ws_url",
-    "NEXT_PUBLIC_ADMIN_URL": "@nairacloud_admin_url"
+    "NEXT_PUBLIC_API_URL": "https://api.nairacloud.xyz",
+    "NEXT_PUBLIC_WS_URL": "https://api.nairacloud.xyz",
+    "NEXT_PUBLIC_ADMIN_URL": "https://admin.nairacloud.xyz"
   }
 }

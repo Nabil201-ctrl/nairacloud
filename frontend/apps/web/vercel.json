@@ -16,9 +16,9 @@
     }
   ],
   "env": {
-    "NEXT_PUBLIC_API_URL": "@nairacloud_api_url",
-    "NEXT_PUBLIC_WS_URL": "@nairacloud_ws_url",
-    "NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY": "@nairacloud_paystack_public_key",
-    "NEXT_PUBLIC_WEB_URL": "@nairacloud_web_url"
+    "NEXT_PUBLIC_API_URL": "https://api.nairacloud.xyz",
+    "NEXT_PUBLIC_WS_URL": "https://api.nairacloud.xyz",
+    "NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY": "pk_test_xxx",
+    "NEXT_PUBLIC_WEB_URL": "https://www.nairacloud.xyz"
   }
 }
