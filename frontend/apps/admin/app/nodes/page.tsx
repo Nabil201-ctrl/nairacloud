@@ -3,14 +3,55 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PageHead, Pill, Meter, inputCls } from "@/components/ui";
+import { PageHead, Pill, Meter } from "@/components/ui";
 import { Modal } from "@/components/modal";
 import { api } from "@/lib/api";
 
-type Node = { id: string; name: string; status: string; region: string; ip: string; kernel: string; agentVersion: string; cpuPct: number; ramPct: number; diskPct: number; instanceCount: number; uptimeDays: number; lastHeartbeat: string };
+type HeartbeatMeta = {
+  cpuPct?: number;
+  ramUsedMb?: number;
+  diskUsedGb?: number;
+  instanceCount?: number;
+};
+
+type Node = {
+  id: string;
+  name: string;
+  status: string;
+  region: string;
+  hostname?: string | null;
+  agentVersion?: string | null;
+  totalCpu: number;
+  totalRamMb: number;
+  totalStorageGb: number;
+  allocatedCpu: number;
+  allocatedRamMb: number;
+  allocatedStorageGb: number;
+  lastHeartbeatAt?: string | null;
+  lastHeartbeatMeta?: HeartbeatMeta | null;
+  _count?: { instances?: number };
+};
 
 const RESTART_BODY =
   "Restarts the node agent (not the host). Disconnects in-flight console sessions for a few seconds. Use when a node stops reporting metrics.";
+
+function pctOrNull(used: number | undefined, total: number | undefined): number | null {
+  if (used == null || total == null || total <= 0) return null;
+  return Math.round((used / total) * 100);
+}
+
+function nodeMeters(n: Node) {
+  const meta = n.lastHeartbeatMeta ?? {};
+  return {
+    cpu: meta.cpuPct != null ? Math.round(meta.cpuPct) : pctOrNull(n.allocatedCpu, n.totalCpu),
+    ram: meta.ramUsedMb != null ? pctOrNull(meta.ramUsedMb, n.totalRamMb) : pctOrNull(n.allocatedRamMb, n.totalRamMb),
+    disk: meta.diskUsedGb != null ? pctOrNull(meta.diskUsedGb, n.totalStorageGb) : pctOrNull(n.allocatedStorageGb, n.totalStorageGb),
+    instances: meta.instanceCount ?? n._count?.instances,
+    heartbeat: n.lastHeartbeatAt
+      ? new Date(n.lastHeartbeatAt).toLocaleString("en-NG", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+      : "—",
+  };
+}
 
 export default function NodesPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -41,34 +82,39 @@ export default function NodesPage() {
       <PageHead title="Nodes" sub="Physical capacity. Two boxes, five instances oversubscribed onto each, both in Nigeria." />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {nodes.map((n) => (
-          <article key={n.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-4 mb-4">
-              <div>
-                <Link href={`/nodes/${n.id}`} className="hover:text-accent transition-colors">
-                  <h2 className="font-mono text-xl font-bold">{n.name}</h2>
-                </Link>
-                <p className="mt-1 font-mono text-xs text-text-muted">{n.ip} · {n.kernel} · agent {n.agentVersion} · uptime {n.uptimeDays}d</p>
+        {nodes.map((n) => {
+          const m = nodeMeters(n);
+          return (
+            <article key={n.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-4 mb-4">
+                <div>
+                  <Link href={`/nodes/${n.id}`} className="hover:text-accent transition-colors">
+                    <h2 className="font-mono text-xl font-bold">{n.name}</h2>
+                  </Link>
+                  <p className="mt-1 font-mono text-xs text-text-muted">{n.hostname ?? n.region} · agent {n.agentVersion ?? "—"}</p>
+                </div>
+                <Pill tone={n.status === "ONLINE" ? "accent" : n.status === "DEGRADED" ? "warn" : n.status === "OFFLINE" ? "danger" : "muted"}>{n.status}</Pill>
               </div>
-              <Pill tone={n.status === "ONLINE" ? "accent" : n.status === "DEGRADED" ? "warn" : n.status === "OFFLINE" ? "danger" : "muted"}>{n.status}</Pill>
-            </div>
 
-            <div className="space-y-4">
-              <Meter label="CPU" pct={n.cpuPct} />
-              <Meter label="RAM" pct={n.ramPct} />
-              <Meter label="Storage" pct={n.diskPct} />
-            </div>
-
-            <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/40 pt-4">
-              <p className="font-mono text-xs text-text-muted"><strong className="text-text">{n.instanceCount}</strong> instances · heartbeat {n.lastHeartbeat}</p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => setAside({ kind: "drain", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-accent transition-colors" disabled={n.status === "DRAINING"}>Drain</button>
-                <button type="button" onClick={() => setAside({ kind: "maintenance", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-warning transition-colors" disabled={n.status === "MAINTENANCE"}>Maintenance</button>
-                <button type="button" onClick={() => setAside({ kind: "restart", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors" disabled={n.status === "OFFLINE"}>Restart Agent</button>
+              <div className="space-y-4">
+                {m.cpu != null ? <Meter label="CPU" pct={m.cpu} /> : <p className="text-sm text-text-muted">CPU — Not reported</p>}
+                {m.ram != null ? <Meter label="RAM" pct={m.ram} /> : <p className="text-sm text-text-muted">RAM — Not reported</p>}
+                {m.disk != null ? <Meter label="Storage" pct={m.disk} /> : <p className="text-sm text-text-muted">Storage — Not reported</p>}
               </div>
-            </div>
-          </article>
-        ))}
+
+              <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/40 pt-4">
+                <p className="font-mono text-xs text-text-muted">
+                  <strong className="text-text">{m.instances ?? "—"}</strong> instances · heartbeat {m.heartbeat}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setAside({ kind: "drain", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-accent transition-colors" disabled={n.status === "DRAINING"}>Drain</button>
+                  <button type="button" onClick={() => setAside({ kind: "maintenance", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-warning transition-colors" disabled={n.status === "MAINTENANCE"}>Maintenance</button>
+                  <button type="button" onClick={() => setAside({ kind: "restart", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors" disabled={n.status === "OFFLINE"}>Restart Agent</button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
       </div>
 
       <Modal

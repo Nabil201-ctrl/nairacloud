@@ -1,52 +1,76 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Trash, CreditCard, LockKey } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { Plus, Trash, CreditCard, Info } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
-type PaymentMethod = { id: string; brand: string; last4: string; exp: string; default?: boolean };
+type PaymentMethod = {
+  id: string;
+  last4: string;
+  cardType: string;
+  bank: string | null;
+  expMonth: string | null;
+  expYear: string | null;
+  isDefault: boolean;
+  createdAt: string;
+};
+
+function brandLabel(cardType: string): string {
+  const t = cardType.toLowerCase();
+  if (t.includes("visa")) return "Visa";
+  if (t.includes("master")) return "Mastercard";
+  if (t.includes("verve")) return "Verve";
+  return cardType || "Card";
+}
+
+function formatExp(month: string | null, year: string | null): string {
+  if (!month || !year) return "—";
+  const m = month.padStart(2, "0");
+  const y = year.length === 4 ? year.slice(-2) : year;
+  return `${m}/${y}`;
+}
 
 export default function PaymentMethodsPage() {
   const [cards, setCards] = useState<PaymentMethod[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [number, setNumber] = useState("");
-  const [holder, setHolder] = useState("");
-  const [exp, setExp] = useState("");
-  const [cvv, setCvv] = useState("");
 
-  const persist = (next: PaymentMethod[]) => {
-    setCards(next);
-  };
-
-  const addCard = async () => {
-    const digits = number.replace(/\D/g, "");
-    if (digits.length < 12 || !holder.trim() || !/^\d{2}\/\d{2}$/.test(exp)) {
-      toast.error("Enter a valid card number, name, and expiry (MM/YY)");
-      return;
-    }
+  const load = async () => {
     try {
-      await api().post("/v1/billing/payment-methods", {});
-      const brand = digits.startsWith("4") ? "Visa" : digits.startsWith("5") ? "Mastercard" : "Card";
-      persist([{ id: `pm_${Date.now()}`, brand, last4: digits.slice(-4), exp, default: cards.length === 0 }, ...cards]);
-      setNumber(""); setHolder(""); setExp(""); setCvv("");
-      setShowAdd(false);
-      toast.success("Payment method added");
+      const data = await api().get("/v1/billing/payment-methods") as PaymentMethod[];
+      setCards(data ?? []);
     } catch (err) {
-      toast.error("Add failed");
+      console.error("Failed to load payment methods", err);
+      toast.error("Could not load payment methods");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const setDefault = (id: string) => persist(cards.map((c) => ({ ...c, default: c.id === id })));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const removeCard = async (id: string) => {
+    try {
+      await api().del(`/v1/billing/payment-methods/${id}`);
+      setCards((prev) => prev.filter((c) => c.id !== id));
+      toast.success("Payment method removed");
+    } catch {
+      toast.error("Remove failed");
+    }
+    setConfirmId(null);
+  };
 
   return (
     <div className="max-w-4xl">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-8">
         <div>
           <h1 className="text-xl font-medium tracking-tight text-text">Payment Methods</h1>
-          <p className="mt-1 text-sm text-text-muted">Cards are securely tokenized. Full details never reach our servers.</p>
+          <p className="mt-1 text-sm text-text-muted">Cards saved by Paystack when you complete checkout. Full details never reach our servers.</p>
         </div>
         <button type="button" onClick={() => setShowAdd(true)} className="press flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">
           <Plus size={16} weight="bold" /> Add payment method
@@ -62,23 +86,24 @@ export default function PaymentMethodsPage() {
                   <CreditCard size={24} weight="regular" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-text">{card.brand} &bull;&bull;&bull;&bull; {card.last4}</p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <span className="font-mono text-[11px] text-text-muted">Exp {card.exp}</span>
-                    {card.default && <span className="inline-flex items-center rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-accent">Default</span>}
+                  <p className="text-sm font-medium text-text">{brandLabel(card.cardType)} &bull;&bull;&bull;&bull; {card.last4}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px] text-text-muted">Exp {formatExp(card.expMonth, card.expYear)}</span>
+                    {card.bank && <span className="text-[11px] text-text-muted">{card.bank}</span>}
+                    {card.isDefault && <span className="inline-flex items-center rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-accent">Default</span>}
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                {!card.default && (
-                  <button type="button" onClick={() => setDefault(card.id)} className="press rounded-md border border-border bg-bg px-4 py-1.5 text-xs font-medium hover:border-border-hover transition-colors">Set default</button>
-                )}
-                <button type="button" onClick={() => setConfirmId(card.id)} aria-label={`Remove ${card.brand} ending in ${card.last4}`} className="press inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-danger/10 hover:text-danger transition-colors"><Trash size={16} /></button>
+                <button type="button" onClick={() => setConfirmId(card.id)} aria-label={`Remove ${brandLabel(card.cardType)} ending in ${card.last4}`} className="press inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-danger/10 hover:text-danger transition-colors"><Trash size={16} /></button>
               </div>
             </li>
           ))}
-          {cards.length === 0 && (
-            <li className="px-6 py-8 text-center text-sm text-text-muted">No payment methods added.</li>
+          {!loading && cards.length === 0 && (
+            <li className="px-6 py-8 text-center text-sm text-text-muted">No payment methods yet. Complete a Paystack checkout to save a card.</li>
+          )}
+          {loading && (
+            <li className="px-6 py-8 text-center text-sm text-text-muted">Loading…</li>
           )}
         </ul>
       </div>
@@ -89,35 +114,21 @@ export default function PaymentMethodsPage() {
           <div role="dialog" aria-modal="true" aria-label="Add payment method" className="relative w-full max-w-md rounded-md border border-border bg-surface shadow-2xl overflow-hidden">
             <div className="border-b border-border/60 px-6 py-4 bg-surface-hover/20">
               <h2 className="text-lg font-semibold text-text">Add Payment Method</h2>
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-text-muted"><LockKey size={14} /> Secured via Paystack tokenization</p>
+              <p className="mt-1 text-xs text-text-muted">Cards are tokenized by Paystack during checkout</p>
             </div>
-            
+
             <div className="p-6 space-y-4">
-              <div className="space-y-1.5">
-                <label htmlFor="card_number" className="block text-[13px] font-medium text-text-muted">Card Number</label>
-                <input id="card_number" value={number} onChange={(e) => setNumber(e.target.value)} inputMode="numeric" placeholder="4242 4242 4242 4242" className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm focus:border-accent focus:ring-1 focus:ring-accent/30 focus:outline-none transition-all" />
-              </div>
-              
-              <div className="space-y-1.5">
-                <label htmlFor="card_name" className="block text-[13px] font-medium text-text-muted">Name on Card</label>
-                <input id="card_name" value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Jane Doe" className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:ring-1 focus:ring-accent/30 focus:outline-none transition-all" />
-              </div>
-              
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="card_exp" className="block text-[13px] font-medium text-text-muted">Expiry</label>
-                  <input id="card_exp" value={exp} onChange={(e) => setExp(e.target.value)} placeholder="MM/YY" className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm focus:border-accent focus:ring-1 focus:ring-accent/30 focus:outline-none transition-all" />
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="card_cvv" className="block text-[13px] font-medium text-text-muted">CVV</label>
-                  <input id="card_cvv" value={cvv} onChange={(e) => setCvv(e.target.value)} placeholder="123" type="password" maxLength={4} className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm focus:border-accent focus:ring-1 focus:ring-accent/30 focus:outline-none transition-all" />
-                </div>
+              <div className="flex items-start gap-3 rounded-md bg-accent/5 border border-accent/20 p-4">
+                <Info size={20} className="text-accent shrink-0 mt-0.5" />
+                <p className="text-[13px] text-text-muted leading-relaxed">
+                  We cannot capture card numbers in the dashboard. Pay a new instance invoice or fund your wallet — Paystack stores a reusable authorization on success, and the card appears here automatically.
+                </p>
               </div>
             </div>
 
-            <div className="border-t border-border/60 bg-surface-hover/20 px-6 py-4 flex justify-end gap-3">
-              <button type="button" onClick={() => setShowAdd(false)} className="press rounded-md px-4 py-2 text-sm font-medium text-text-muted hover:text-text transition-colors">Cancel</button>
-              <button type="button" onClick={addCard} className="press rounded-md bg-accent px-5 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Save card</button>
+            <div className="border-t border-border/60 bg-surface-hover/20 px-6 py-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <button type="button" onClick={() => setShowAdd(false)} className="press rounded-md px-4 py-2 text-sm font-medium text-text-muted hover:text-text transition-colors">Close</button>
+              <a href="/dashboard/billing/wallet" className="press inline-flex items-center justify-center rounded-md bg-accent px-5 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Fund wallet</a>
             </div>
           </div>
         </div>
@@ -126,14 +137,11 @@ export default function PaymentMethodsPage() {
       <ConfirmDialog
         open={confirmId !== null}
         title="Remove payment method?"
-        body="If this is your default payment method, make sure to add another one to prevent service interruption."
+        body="If this is your default payment method, renewals may fail until another card is saved via checkout."
         confirmLabel="Remove card"
         onClose={() => setConfirmId(null)}
         onConfirm={() => {
-          if (!confirmId) return;
-          persist(cards.filter((c) => c.id !== confirmId));
-          toast.success("Payment method removed");
-          setConfirmId(null);
+          if (confirmId) void removeCard(confirmId);
         }}
       />
     </div>

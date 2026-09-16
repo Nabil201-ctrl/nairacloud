@@ -17,23 +17,57 @@ function greeting(): string {
   return "Good evening";
 }
 
+function planNameOf(plan: unknown): string {
+  if (typeof plan === "string") return plan;
+  if (plan && typeof plan === "object" && "name" in plan && typeof (plan as { name: unknown }).name === "string") {
+    return (plan as { name: string }).name;
+  }
+  return "";
+}
+
+function normalizeInstance(raw: Record<string, unknown>): Instance {
+  const node = raw.node;
+  const usage = raw.usage as Instance["usage"] | undefined;
+  return {
+    id: String(raw.id ?? ""),
+    hostname: String(raw.hostname ?? ""),
+    status: String(raw.status ?? ""),
+    plan: planNameOf(raw.plan),
+    ip: String(raw.ip ?? ""),
+    node: typeof node === "string" ? node : String((node as { name?: string } | null)?.name ?? ""),
+    region: String(raw.region ?? (node as { region?: string } | null)?.region ?? ""),
+    os: String(raw.os ?? raw.image ?? ""),
+    createdAt: String(raw.createdAt ?? ""),
+    expiresAt: String(raw.expiresAt ?? ""),
+    usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
+  };
+}
+
+function isActiveStatus(status: string): boolean {
+  return ["Running", "RUNNING", "Creating", "CREATING", "BOOTING", "RESTARTING", "REBUILDING"].includes(status);
+}
+
 export default function OverviewPage() {
   const router = useRouter();
   const [instances, setInstances] = useState<Instance[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [balance, setBalance] = useState(0);
-  const [monthlySpend, setMonthlySpend] = useState(0);
+  const [displayName, setDisplayName] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [insts, wallet] = await Promise.all([
-          api().get("/v1/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
-          api().get("/v1/billing/wallet") as Promise<{ balance: number; recentTransactions: unknown[] }>,
+        const [insts, wallet, pl, me] = await Promise.all([
+          api().get("/v1/instances") as Promise<{ items: Record<string, unknown>[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/billing/wallet") as Promise<{ balance: number; transactions: unknown[] }>,
+          api().get("/v1/plans") as Promise<Plan[]>,
+          api().get("/v1/auth/me") as Promise<{ name: string | null; email: string }>,
         ]);
-        setInstances(insts.items ?? []);
-        setBalance((wallet as any)?.balance ?? 0);
-        setMonthlySpend(0);
+        setInstances((insts.items ?? []).map(normalizeInstance));
+        setPlans(pl ?? []);
+        setBalance(wallet?.balance ?? 0);
+        const name = me?.name?.trim() || me?.email?.split("@")[0] || null;
+        setDisplayName(name);
       } catch (err) {
         console.error("Failed to load dashboard", err);
       }
@@ -41,7 +75,16 @@ export default function OverviewPage() {
     void load();
   }, []);
 
-  const running = instances.filter((i) => i.status === "Running" || i.status === "Creating");
+  const matchPlan = (name: string) =>
+    plans.find((p) => p.name === name || p.slug === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase());
+
+  const running = instances.filter((i) => isActiveStatus(i.status));
+
+  const monthlySpend = useMemo(
+    () => running.reduce((sum, i) => sum + (matchPlan(i.plan)?.priceNgn ?? 0), 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- matchPlan closes over plans
+    [running, plans],
+  );
 
   const gauges = useMemo(() => {
     if (running.length === 0) return { cpu: 0, ram: 0, disk: 0 };
@@ -49,13 +92,13 @@ export default function OverviewPage() {
     return { cpu: sum("cpu"), ram: sum("ram"), disk: sum("disk") };
   }, [running]);
 
-  const planById = (slug: string) => plans.find((p) => p.slug === slug.toLowerCase() || p.name.toLowerCase() === slug.toLowerCase());
-
   return (
     <div className="max-w-6xl space-y-10">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-text">{greeting()}, Nabil.</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-text">
+            {greeting()}{displayName ? `, ${displayName}.` : "."}
+          </h1>
           <p className="mt-1 text-sm text-text-muted">Here is what is happening with your infrastructure today.</p>
         </div>
         <button onClick={() => router.push("/dashboard/instances/new")} className="press flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors shadow-[0_0_15px_rgba(0,217,160,0.3)]">
@@ -108,18 +151,18 @@ export default function OverviewPage() {
             <h2 className="text-sm font-semibold text-text">Recent Instances</h2>
             {instances.length > 0 && <a href="/dashboard/instances" className="text-xs font-medium text-text-muted hover:text-text transition-colors">View all instances &rarr;</a>}
           </div>
-          
+
           {instances.length === 0 ? (
-            <EmptyState 
-              title="No instances deployed" 
-              body="Get your first cloud server online in minutes." 
-              action={<button onClick={() => router.push("/dashboard/instances/new")} className="press inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Deploy instance</button>} 
+            <EmptyState
+              title="No instances deployed"
+              body="Get your first cloud server online in minutes."
+              action={<button onClick={() => router.push("/dashboard/instances/new")} className="press inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Deploy instance</button>}
             />
           ) : (
             <div className="rounded-xl border border-border bg-surface/30 overflow-hidden shadow-sm">
               <ul className="divide-y divide-border/60">
                 {instances.slice(0, 5).map((i) => {
-                  const plan = planById(`pl_${i.plan.toLowerCase()}`);
+                  const plan = matchPlan(i.plan);
                   return (
                     <li key={i.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-6 py-4 transition-colors hover:bg-surface-hover/40">
                       <div className="flex items-center gap-4 cursor-pointer min-w-0" onClick={() => router.push(`/dashboard/instances/${i.id}`)}>
@@ -129,21 +172,21 @@ export default function OverviewPage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 mb-1">
                             <p className="font-mono text-sm font-bold text-text truncate hover:text-accent transition-colors">{i.hostname}</p>
-                            <StatusDot status={i.status} />
+                            <StatusDot status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
                           </div>
                           <p className="font-mono text-[11px] text-text-muted flex gap-2">
                             <span>{i.plan}</span>
                             <span aria-hidden>&middot;</span>
                             <span>{i.os}</span>
                             <span aria-hidden className="hidden sm:inline">&middot;</span>
-                            <span className="hidden sm:inline">{plan?.cpu}vCPU</span>
+                            <span className="hidden sm:inline">{plan ? `${plan.cpu}vCPU` : "—"}</span>
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-4 justify-between sm:justify-end">
                         <div className="hidden font-mono text-[11px] text-text-muted lg:block text-right">
-                          <p className="text-text">{i.ip}</p>
-                          <p>Nigeria</p>
+                          <p className="text-text">{i.ip || "—"}</p>
+                          <p>{i.region || "Nigeria"}</p>
                         </div>
                         <InstanceMenu instance={i} />
                       </div>
@@ -169,9 +212,16 @@ export default function OverviewPage() {
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface-hover text-text-muted">
                 <Lightning size={16} weight="fill" />
               </div>
-              <h3 className="font-medium text-text">Compare & Save</h3>
+              <h3 className="font-medium text-text">Monthly run rate</h3>
             </div>
-            <p className="text-sm text-text-muted leading-relaxed">You are saving an estimated <strong className="text-text font-mono">₦24,000</strong> per month compared to equivalent specs on DigitalOcean.</p>
+            <p className="text-sm text-text-muted leading-relaxed">
+              Active instances are billed at about{" "}
+              <strong className="text-text font-mono"><PriceTag amount={monthlySpend} /></strong>
+              {" "}per month based on your current plans.
+            </p>
+            <a href="/dashboard/usage" className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-accent hover:text-accent-hover">
+              View usage <ArrowRight size={12} weight="bold" />
+            </a>
           </div>
         </div>
       </div>

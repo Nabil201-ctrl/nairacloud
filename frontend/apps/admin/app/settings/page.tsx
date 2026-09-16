@@ -56,7 +56,12 @@ export default function SettingsPage() {
               type="button"
               role="switch"
               aria-checked={maintenanceBanner}
-              onClick={() => save({ maintenanceBanner: !maintenanceBanner }, `Maintenance banner ${maintenanceBanner ? "off" : "on"}`)}
+              onClick={() => {
+                void save(
+                  { maintenanceBanner: !maintenanceBanner },
+                  maintenanceBanner ? "Maintenance banner off" : "Maintenance banner on",
+                );
+              }}
               className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${maintenanceBanner ? "bg-accent" : "bg-border/60"}`}
             >
               <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${maintenanceBanner ? "translate-x-[22px]" : "translate-x-0.5"}`} />
@@ -80,7 +85,12 @@ export default function SettingsPage() {
             type="button"
             role="switch"
             aria-checked={freeTierSignup}
-            onClick(() => save({ freeTierSignup: !freeTierSignup }, `Free tier signup ${freeTierSignup ? "disabled" : "enabled"}`)}
+            onClick={() => {
+              void save(
+                { freeTierSignup: !freeTierSignup },
+                freeTierSignup ? "Free tier signup disabled" : "Free tier signup enabled",
+              );
+            }}
             className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${freeTierSignup ? "bg-accent" : "bg-border/60"}`}
           >
             <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${freeTierSignup ? "translate-x-[22px]" : "translate-x-0.5"}`} />

@@ -12,12 +12,8 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
 
-  const act = (label: string) => {
-    setOpen(false);
-    toast.success(`${label} ${instance.hostname}`);
-  };
-
-  const Item = ({ Icon, label, danger, onClick }: { Icon: any; label: string; danger?: boolean; onClick: () => void }) => (
+  // Phosphor Icon props are wider than our usage; keep loose typing like the rest of the app.
+  const Item = ({ Icon, label, danger, onClick }: { Icon: React.ComponentType<any>; label: string; danger?: boolean; onClick: () => void }) => (
     <button
       type="button"
       onClick={onClick}
@@ -27,7 +23,8 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
     </button>
   );
 
-  const isPaused = instance.status === "Paused";
+  const isPaused = instance.status === "Paused" || instance.status === "SUSPENDED";
+  const isRunning = instance.status === "Running" || instance.status === "RUNNING";
 
   return (
     <div className="relative">
@@ -44,13 +41,33 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
             />
           ) : (
             <>
-              <Item Icon={Monitor} label="Console" onClick={() => act("Opening console for")} />
-              {instance.status !== "Running" ? (
-                <Item Icon={Play} label="Start" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "START" }); toast.success(`${instance.hostname} started`); } catch { toast.error("Action failed"); } }} />
+              <Item
+                Icon={Monitor}
+                label="Console"
+                onClick={() => {
+                  setOpen(false);
+                  router.push(`/dashboard/instances/${instance.id}?tab=Console`);
+                }}
+              />
+              {!isRunning ? (
+                <Item Icon={Play} label="Start" onClick={async () => { setOpen(false); try { await api().post(`/v1/instances/${instance.id}/action`, { action: "START" }); toast.success(`${instance.hostname} started`); } catch { toast.error("Action failed"); } }} />
               ) : (
-                <Item Icon={Stop} label="Stop" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" }); toast.success(`${instance.hostname} stopped`); } catch { toast.error("Action failed"); } }} />
+                <Item Icon={Stop} label="Stop" onClick={async () => { setOpen(false); try { await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" }); toast.success(`${instance.hostname} stopped`); } catch { toast.error("Action failed"); } }} />
               )}
-              <Item Icon={ArrowClockwise} label="Rebuild OS" onClick={() => act("Rebuilding")} />
+              <Item
+                Icon={ArrowClockwise}
+                label="Rebuild OS"
+                danger
+                onClick={async () => {
+                  setOpen(false);
+                  try {
+                    await api().post(`/v1/instances/${instance.id}/action`, { action: "REBUILD" });
+                    toast.success(`${instance.hostname} rebuild started`);
+                  } catch {
+                    toast.error("Rebuild failed");
+                  }
+                }}
+              />
             </>
           )}
         </div>

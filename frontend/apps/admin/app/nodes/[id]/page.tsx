@@ -6,11 +6,31 @@ import { useEffect, useState } from "react";
 import { PageHead, Pill, Meter, RTable } from "@/components/ui";
 import { api } from "@/lib/api";
 
-function formatDay(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" });
-}
+type HeartbeatMeta = {
+  cpuPct?: number;
+  ramUsedMb?: number;
+  diskUsedGb?: number;
+  networkMbps?: number;
+  instanceCount?: number;
+};
 
-type Node = { id: string; name: string; status: string; region: string; ip: string; kernel: string; agentVersion: string; cpuPct: number; ramPct: number; diskPct: number; instanceCount: number; uptimeDays: number; lastHeartbeat: string };
+type Node = {
+  id: string;
+  name: string;
+  status: string;
+  region: string;
+  hostname?: string | null;
+  agentVersion?: string | null;
+  totalCpu: number;
+  totalRamMb: number;
+  totalStorageGb: number;
+  allocatedCpu: number;
+  allocatedRamMb: number;
+  allocatedStorageGb: number;
+  lastHeartbeatAt?: string | null;
+  lastHeartbeatMeta?: HeartbeatMeta | null;
+};
+
 type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
 
 const STATUS_TONE: Record<string, "accent" | "warn" | "danger" | "info" | "muted"> = {
@@ -20,6 +40,11 @@ const STATUS_TONE: Record<string, "accent" | "warn" | "danger" | "info" | "muted
   Suspended: "warn",
   Creating: "info",
 };
+
+function pctOrNull(used: number | undefined, total: number | undefined): number | null {
+  if (used == null || total == null || total <= 0) return null;
+  return Math.round((used / total) * 100);
+}
 
 export default function NodeDetailPage() {
   const params = useParams<{ id: string }>();
@@ -49,30 +74,50 @@ export default function NodeDetailPage() {
     );
   }
 
+  const meta = node.lastHeartbeatMeta ?? {};
+  const cpuPct = meta.cpuPct != null ? Math.round(meta.cpuPct) : pctOrNull(node.allocatedCpu, node.totalCpu);
+  const ramPct = meta.ramUsedMb != null ? pctOrNull(meta.ramUsedMb, node.totalRamMb) : pctOrNull(node.allocatedRamMb, node.totalRamMb);
+  const diskPct = meta.diskUsedGb != null ? pctOrNull(meta.diskUsedGb, node.totalStorageGb) : pctOrNull(node.allocatedStorageGb, node.totalStorageGb);
+  const heartbeat = node.lastHeartbeatAt
+    ? new Date(node.lastHeartbeatAt).toLocaleString("en-NG", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "—";
+
+  const extras: [string, string][] = [
+    ["CPU allocated", `${node.allocatedCpu} / ${node.totalCpu}`],
+    ["RAM allocated", `${node.allocatedRamMb} / ${node.totalRamMb} MB`],
+    ["Storage allocated", `${node.allocatedStorageGb} / ${node.totalStorageGb} GB`],
+  ];
+  if (meta.ramUsedMb != null) extras.push(["Memory used", `${meta.ramUsedMb} MB`]);
+  if (meta.diskUsedGb != null) extras.push(["Disk used", `${meta.diskUsedGb} GB`]);
+  if (meta.networkMbps != null) extras.push(["Network", `${meta.networkMbps} Mbps`]);
+  if (meta.instanceCount != null) extras.push(["Reported instances", String(meta.instanceCount)]);
+  if (meta.cpuPct == null && meta.ramUsedMb == null && meta.diskUsedGb == null && meta.networkMbps == null) {
+    extras.push(["Live hardware", "Not reported"]);
+  }
+
   return (
     <div className="space-y-8">
       <PageHead
         title={node.name}
-        sub={`${node.ip} · ${node.kernel} · agent ${node.agentVersion} · uptime ${node.uptimeDays}d · heartbeat ${node.lastHeartbeat}`}
+        sub={`${node.hostname ?? node.region} · agent ${node.agentVersion ?? "—"} · heartbeat ${heartbeat}`}
         actions={<Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>}
       />
 
       <section aria-label="Raw metrics" className="rounded-md border border-border bg-surface p-6">
         <h2 className="font-semibold">Raw metrics</h2>
         <div className="mt-4 max-w-md space-y-3">
-          <Meter label="CPU" pct={node.cpuPct} />
-          <Meter label="RAM" pct={node.ramPct} />
-          <Meter label="Storage" pct={node.diskPct} />
+          {cpuPct != null ? <Meter label="CPU" pct={cpuPct} /> : (
+            <p className="text-sm text-text-muted">CPU — Not reported</p>
+          )}
+          {ramPct != null ? <Meter label="RAM" pct={ramPct} /> : (
+            <p className="text-sm text-text-muted">RAM — Not reported</p>
+          )}
+          {diskPct != null ? <Meter label="Storage" pct={diskPct} /> : (
+            <p className="text-sm text-text-muted">Storage — Not reported</p>
+          )}
         </div>
         <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-          {[
-            ["Load", `${(node.cpuPct / 10).toFixed(1)}`],
-            ["Memory used", `${node.ramPct}%`],
-            ["Processes", "312"],
-            ["Temp", "41°C"],
-            ["Network in", "28 GB/mo"],
-            ["Network out", "173 GB/mo"],
-          ].map(([k, v]) => (
+          {extras.map(([k, v]) => (
             <div key={k}>
               <dt className="text-xs text-text-muted">{k}</dt>
               <dd className="mt-0.5 font-mono tabular-nums">{v}</dd>

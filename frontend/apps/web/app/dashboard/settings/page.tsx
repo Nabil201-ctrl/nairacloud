@@ -1,17 +1,62 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { cn } from "@nairacloud/ui";
+import { ApiError } from "@nairacloud/api-client";
+import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 const TABS = ["Profile", "Security", "Notifications", "Danger"] as const;
 type Tab = (typeof TABS)[number];
 
+type UserMe = {
+  id: string;
+  email: string;
+  name: string | null;
+  role: string;
+  status: string;
+  orgId?: string | null;
+  twoFactorEnabled?: boolean;
+};
+
+type NotificationSettings = {
+  emailInstanceAlerts: boolean;
+  emailBillingAlerts: boolean;
+  emailMarketing: boolean;
+  inAppAlerts: boolean;
+};
+
 const validPassword = (p: string) => p.length >= 8 && /[A-Za-z]/.test(p) && /\d/.test(p);
+
+function errMessage(err: unknown, fallback: string): string {
+  return err instanceof ApiError ? err.message : fallback;
+}
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("Profile");
+  const [user, setUser] = useState<UserMe | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadUser = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const me = await api().get<UserMe>("/v1/users/me");
+      setUser(me);
+    } catch (err) {
+      setUser(null);
+      setError(errMessage(err, "Failed to load profile"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadUser();
+  }, [loadUser]);
 
   return (
     <section>
@@ -23,15 +68,58 @@ export default function SettingsPage() {
           </button>
         ))}
       </div>
-      <div className="mt-6">{tab === "Profile" ? <ProfileTab /> : tab === "Security" ? <SecurityTab /> : tab === "Notifications" ? <NotificationsTab /> : <DangerTab />}</div>
+      <div className="mt-6">
+        {loading ? (
+          <p className="text-sm text-text-muted">Loading settings…</p>
+        ) : error ? (
+          <div className="max-w-lg rounded-md border border-danger/40 bg-surface p-6">
+            <p className="text-sm text-danger">{error}</p>
+            <button type="button" onClick={() => void loadUser()} className="press mt-4 rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">
+              Retry
+            </button>
+          </div>
+        ) : !user ? (
+          <p className="text-sm text-text-muted">No profile found.</p>
+        ) : tab === "Profile" ? (
+          <ProfileTab user={user} onUpdated={setUser} />
+        ) : tab === "Security" ? (
+          <SecurityTab twoFactorEnabled={!!user.twoFactorEnabled} />
+        ) : tab === "Notifications" ? (
+          <NotificationsTab />
+        ) : (
+          <DangerTab email={user.email} />
+        )}
+      </div>
     </section>
   );
 }
 
-function ProfileTab() {
-  const [name, setName] = useState("Ada Naira");
-  const [email, setEmail] = useState("ada.naira@example.com");
-  const initials = name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+function ProfileTab({ user, onUpdated }: { user: UserMe; onUpdated: (u: UserMe) => void }) {
+  const [name, setName] = useState(user.name ?? "");
+  const [saving, setSaving] = useState(false);
+  const initials = name.trim().split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || (user.email[0]?.toUpperCase() ?? "?");
+
+  useEffect(() => {
+    setName(user.name ?? "");
+  }, [user.name]);
+
+  const save = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      toast.error("Name is required");
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await api().patch<{ id: string; email: string; name: string }>("/v1/users/me", { name: trimmed });
+      onUpdated({ ...user, name: updated.name, email: updated.email });
+      toast.success("Profile saved");
+    } catch (err) {
+      toast.error(errMessage(err, "Could not save profile"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="max-w-lg rounded-md border border-border bg-surface p-6">
@@ -48,22 +136,29 @@ function ProfileTab() {
       </label>
       <label className="mt-4 block">
         <span className="mb-1 block text-sm font-medium">Email</span>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+        <input value={user.email} type="email" readOnly className="w-full cursor-not-allowed rounded-sm border border-border bg-bg/60 px-3 py-2 text-sm text-text-muted focus:outline-none" />
       </label>
       <div className="mt-6 flex justify-end">
-        <button type="button" onClick={() => toast.success("Profile saved")} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Save</button>
+        <button type="button" disabled={saving} onClick={() => void save()} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:opacity-50">
+          {saving ? "Saving…" : "Save"}
+        </button>
       </div>
     </div>
   );
 }
 
-function SecurityTab() {
+function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [twoFactor, setTwoFactor] = useState(false);
+  const [twoFactor, setTwoFactor] = useState(twoFactorEnabled);
+  const [saving, setSaving] = useState(false);
 
-  const changePassword = () => {
+  const changePassword = async () => {
+    if (!current) {
+      toast.error("Enter your current password");
+      return;
+    }
     if (!validPassword(next)) {
       toast.error("At least 8 characters, one letter, one number");
       return;
@@ -72,8 +167,18 @@ function SecurityTab() {
       toast.error("New passwords don't match");
       return;
     }
-    setCurrent(""); setNext(""); setConfirm("");
-    toast.success("Password updated");
+    setSaving(true);
+    try {
+      await api().patch("/v1/users/me/password", { currentPassword: current, newPassword: next });
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      toast.success("Password updated");
+    } catch (err) {
+      toast.error(errMessage(err, "Could not update password"));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -83,18 +188,20 @@ function SecurityTab() {
         <p className="mt-1 text-xs text-text-muted">At least 8 characters with a letter and a number.</p>
         <label className="mt-4 block">
           <span className="mb-1 block text-sm font-medium">Current password</span>
-          <input value={current} onChange={(e) => setCurrent(e.target.value)} type="password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+          <input value={current} onChange={(e) => setCurrent(e.target.value)} type="password" autoComplete="current-password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
         </label>
         <label className="mt-4 block">
           <span className="mb-1 block text-sm font-medium">New password</span>
-          <input value={next} onChange={(e) => setNext(e.target.value)} type="password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+          <input value={next} onChange={(e) => setNext(e.target.value)} type="password" autoComplete="new-password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
         </label>
         <label className="mt-4 block">
           <span className="mb-1 block text-sm font-medium">Confirm new password</span>
-          <input value={confirm} onChange={(e) => setConfirm(e.target.value)} type="password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+          <input value={confirm} onChange={(e) => setConfirm(e.target.value)} type="password" autoComplete="new-password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
         </label>
         <div className="mt-6 flex justify-end">
-          <button type="button" onClick={changePassword} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Update password</button>
+          <button type="button" disabled={saving} onClick={() => void changePassword()} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:opacity-50">
+            {saving ? "Updating…" : "Update password"}
+          </button>
         </div>
       </div>
       <div className="rounded-md border border-border bg-surface p-6">
@@ -110,12 +217,74 @@ function SecurityTab() {
 }
 
 function NotificationsTab() {
-  const [prefs, setPrefs] = useState({ billing: true, incidents: true, product: false });
-  const items = [
-    { key: "billing" as const, label: "Billing", desc: "Invoices, failed payments, plan changes." },
-    { key: "incidents" as const, label: "Incidents", desc: "The status page moving, whatever the hour." },
-    { key: "product" as const, label: "Product", desc: "New plans, capacity openings, feature drops." },
+  const [prefs, setPrefs] = useState<NotificationSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const items: { key: keyof NotificationSettings; label: string; desc: string }[] = [
+    { key: "emailBillingAlerts", label: "Billing", desc: "Invoices, failed payments, plan changes." },
+    { key: "emailInstanceAlerts", label: "Incidents", desc: "Instance status changes and outages, whatever the hour." },
+    { key: "emailMarketing", label: "Product", desc: "New plans, capacity openings, feature drops." },
+    { key: "inAppAlerts", label: "In-app", desc: "Bell notifications inside the dashboard." },
   ];
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api().get<NotificationSettings>("/v1/users/me/notifications-settings");
+      setPrefs({
+        emailInstanceAlerts: data.emailInstanceAlerts ?? true,
+        emailBillingAlerts: data.emailBillingAlerts ?? true,
+        emailMarketing: data.emailMarketing ?? false,
+        inAppAlerts: data.inAppAlerts ?? true,
+      });
+    } catch (err) {
+      setPrefs(null);
+      setError(errMessage(err, "Failed to load notification preferences"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const save = async () => {
+    if (!prefs) return;
+    setSaving(true);
+    try {
+      const updated = await api().patch<NotificationSettings>("/v1/users/me/notifications-settings", prefs);
+      setPrefs({
+        emailInstanceAlerts: updated.emailInstanceAlerts,
+        emailBillingAlerts: updated.emailBillingAlerts,
+        emailMarketing: updated.emailMarketing,
+        inAppAlerts: updated.inAppAlerts,
+      });
+      toast.success("Notification preferences saved");
+    } catch (err) {
+      toast.error(errMessage(err, "Could not save preferences"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <p className="text-sm text-text-muted">Loading notification preferences…</p>;
+  }
+
+  if (error || !prefs) {
+    return (
+      <div className="max-w-lg rounded-md border border-danger/40 bg-surface p-6">
+        <p className="text-sm text-danger">{error ?? "No preferences found."}</p>
+        <button type="button" onClick={() => void load()} className="press mt-4 rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-lg rounded-md border border-border bg-surface">
@@ -126,21 +295,46 @@ function NotificationsTab() {
               <p className="text-sm font-medium">{i.label}</p>
               <p className="text-xs text-text-muted">{i.desc}</p>
             </div>
-            <button type="button" onClick={() => setPrefs({ ...prefs, [i.key]: !prefs[i.key] })} className={cn("press h-7 w-12 rounded-full border transition-colors", prefs[i.key] ? "border-accent bg-accent" : "border-border bg-bg")} aria-pressed={prefs[i.key]} aria-label={`Toggle ${i.label} notifications`}>
+            <button
+              type="button"
+              onClick={() => setPrefs({ ...prefs, [i.key]: !prefs[i.key] })}
+              className={cn("press h-7 w-12 rounded-full border transition-colors", prefs[i.key] ? "border-accent bg-accent" : "border-border bg-bg")}
+              aria-pressed={prefs[i.key]}
+              aria-label={`Toggle ${i.label} notifications`}
+            >
               <span className={cn("block h-4 w-4 translate-y-[4.5px] rounded-full bg-text transition-transform", prefs[i.key] ? "translate-x-7" : "translate-x-1")} />
             </button>
           </li>
         ))}
       </ul>
       <div className="border-t border-border px-6 py-4 text-right">
-        <button type="button" onClick={() => toast.success("Notification preferences saved")} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Save</button>
+        <button type="button" disabled={saving} onClick={() => void save()} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:opacity-50">
+          {saving ? "Saving…" : "Save"}
+        </button>
       </div>
     </div>
   );
 }
 
-function DangerTab() {
+function DangerTab({ email }: { email: string }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const remove = async () => {
+    setDeleting(true);
+    try {
+      await api().del("/v1/users/me");
+      toast.success("Account deleted");
+      setOpen(false);
+      router.push("/login");
+      router.refresh();
+    } catch (err) {
+      toast.error(errMessage(err, "Could not delete account"));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="max-w-lg rounded-md border border-danger/40 bg-surface p-6">
@@ -152,11 +346,16 @@ function DangerTab() {
       <ConfirmDialog
         open={open}
         title="Delete account forever?"
-        body="Type ada.naira@example.com to confirm. Instances are destroyed, keys revoked, tickets closed."
-        confirmLabel="Delete account"
-        requireText="ada.naira@example.com"
-        onClose={() => setOpen(false)}
-        onConfirm={() => toast.info("Account deletion lands with the real API — nothing happened here.")}
+        body={`Type ${email} to confirm. Instances are destroyed, keys revoked, tickets closed.`}
+        confirmLabel={deleting ? "Deleting…" : "Delete account"}
+        requireText={email}
+        onClose={() => {
+          if (!deleting) setOpen(false);
+        }}
+        onConfirm={() => {
+          if (deleting) return;
+          void remove();
+        }}
       />
     </div>
   );

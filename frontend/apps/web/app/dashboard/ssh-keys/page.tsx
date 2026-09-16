@@ -116,10 +116,7 @@ export default function SshKeysPage() {
         onClose={() => setConfirmId(null)}
         onConfirm={() => {
           if (!confirmId) return;
-          const k = keys.find((kk) => kk.id === confirmId);
-          removeMockSshKey(confirmId);
-          toast.success(`Key "${k?.name ?? confirmId}" deleted`);
-          setConfirmId(null);
+          void removeKey(confirmId);
         }}
       />
     </div>

@@ -19,28 +19,23 @@ const STATUS_TONE: Record<string, "accent" | "warn" | "danger" | "info" | "muted
   Creating: "info",
 };
 
-const NODES = ["node-01", "node-02"];
-const STATUSES = ["Running", "Stopped", "Error", "Suspended", "Creating"];
-const PLANS = ["FREE", "STARTER", "BASIC", "STANDARD", "PRO"];
+const STATUS_FILTERS = ["RUNNING", "STOPPED", "ERROR", "SUSPENDED", "CREATING", "Running", "Stopped", "Error", "Suspended", "Creating"];
 
 export default function InstancesPage() {
   const [instances, setInstances] = useState<Instance[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
 
+  const reload = async () => {
+    const [insts, custs] = await Promise.all([
+      api().get("/v1/admin/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
+      api().get("/v1/admin/customers") as Promise<{ items: Customer[]; meta: { page: number; limit: number; total: number } }>,
+    ]);
+    setInstances(insts.items ?? []);
+    setCustomers(custs.items ?? []);
+  };
+
   useEffect(() => {
-    const load = async () => {
-      try {
-        const [insts, custs] = await Promise.all([
-          api().get("/v1/admin/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
-          api().get("/v1/admin/customers") as Promise<{ items: Customer[]; meta: { page: number; limit: number; total: number } }>,
-        ]);
-        setInstances(insts.items ?? []);
-        setCustomers(custs.items ?? []);
-      } catch (err) {
-        console.error("Failed to load instances", err);
-      }
-    };
-    void load();
+    void reload().catch((err) => console.error("Failed to load instances", err));
   }, []);
 
   const [q, setQ] = useState("");
@@ -50,6 +45,19 @@ export default function InstancesPage() {
   const [target, setTarget] = useState<Instance | null>(null);
   const [move, setMove] = useState<Instance | null>(null);
   const [del, setDel] = useState<Instance | null>(null);
+
+  const nodes = useMemo(
+    () => Array.from(new Set(instances.map((i) => i.nodeId).filter(Boolean))).sort(),
+    [instances],
+  );
+  const plans = useMemo(
+    () => Array.from(new Set(instances.map((i) => i.plan).filter(Boolean))).sort(),
+    [instances],
+  );
+  const statuses = useMemo(() => {
+    const fromData = Array.from(new Set(instances.map((i) => i.status).filter(Boolean)));
+    return fromData.length ? fromData.sort() : STATUS_FILTERS;
+  }, [instances]);
 
   const rows = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -65,6 +73,39 @@ export default function InstancesPage() {
 
   const ownerName = (id: string) => customers.find((c) => c.id === id)?.name ?? id;
 
+  const isSuspended = (s: string) => s.toUpperCase() === "SUSPENDED";
+  const isRunning = (s: string) => s.toUpperCase() === "RUNNING";
+
+  const resumeInstance = async (i: Instance) => {
+    try {
+      await api().post(`/v1/admin/instances/${i.id}/resume`, {});
+      toast.success(`${i.hostname} resumed`);
+      await reload();
+    } catch {
+      toast.error("Resume failed");
+    }
+  };
+
+  const restartInstance = async (i: Instance) => {
+    try {
+      await api().post(`/v1/instances/${i.id}/action`, { action: "REBOOT" });
+      toast.success(`${i.hostname} restart requested`);
+      await reload();
+    } catch {
+      toast.error("Restart failed");
+    }
+  };
+
+  const rebuildInstance = async (i: Instance) => {
+    try {
+      await api().post(`/v1/instances/${i.id}/action`, { action: "REBUILD" });
+      toast.success(`${i.hostname} rebuild started`);
+      await reload();
+    } catch {
+      toast.error("Rebuild failed");
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHead title="Instances" sub="Every instance across every customer. Filter by node, status, plan, or owner." />
@@ -78,21 +119,21 @@ export default function InstancesPage() {
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted">Node</span>
           <select value={node} onChange={(e) => setNode(e.target.value)} className={inputCls}>
             <option value="all">All</option>
-            {NODES.map((n) => <option key={n} value={n}>{n.toUpperCase()}</option>)}
+            {nodes.map((n) => <option key={n} value={n}>{n.toUpperCase()}</option>)}
           </select>
         </div>
         <div>
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted">Status</span>
           <select value={status} onChange={(e) => setStatus(e.target.value)} className={inputCls}>
             <option value="all">All</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
         <div>
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted">Plan</span>
           <select value={plan} onChange={(e) => setPlan(e.target.value)} className={inputCls}>
             <option value="all">All</option>
-            {PLANS.map((p) => <option key={p} value={p}>{p}</option>)}
+            {plans.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
         </div>
       </section>
@@ -112,13 +153,13 @@ export default function InstancesPage() {
           { v: (
             <div className="flex flex-wrap gap-1.5">
               <Link href={`/instances/${i.id}`} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">View</Link>
-              {i.status === "Suspended" ? (
-                <button type="button" onClick={() => { setInstanceStatus(i.id, "Stopped"); toast.success(`${i.hostname} resumed`); }} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">Resume</button>
+              {isSuspended(i.status) ? (
+                <button type="button" onClick={() => void resumeInstance(i)} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">Resume</button>
               ) : (
                 <button type="button" onClick={() => setTarget(i)} className="press rounded-sm border border-warning/50 px-2 py-1 text-xs text-warning hover:border-warning">Suspend</button>
               )}
-              <button type="button" onClick={() => { setInstanceStatus(i.id, i.status === "Running" ? "Stopped" : "Running"); toast.success(`${i.hostname} ${i.status === "Running" ? "stopped" : "restarted"}`); }} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">Restart</button>
-              <button type="button" onClick={() => { setInstanceStatus(i.id, "Stopped"); setInstanceStatus(i.id, "Creating"); toast.success(`${i.hostname} rebuilding`); }} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">Rebuild</button>
+              <button type="button" onClick={() => void restartInstance(i)} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">{isRunning(i.status) ? "Restart" : "Start"}</button>
+              <button type="button" onClick={() => void rebuildInstance(i)} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">Rebuild</button>
               <button type="button" onClick={() => setMove(i)} className="press rounded-sm border border-border px-2 py-1 text-xs hover:border-border-hover">Move</button>
               <button type="button" onClick={() => setDel(i)} className="press rounded-sm border border-danger/50 px-2 py-1 text-xs text-danger hover:border-danger">Delete</button>
             </div>
@@ -178,12 +219,16 @@ export default function InstancesPage() {
             <button type="button" onClick={() => setMove(null)} className="press rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">Cancel</button>
             <button type="button" onClick={async () => {
               if (move) {
-                const targetNode = move.nodeId === "node-01" ? "node-02" : "node-01";
+                const targetNode = nodes.find((n) => n !== move.nodeId) ?? nodes[0];
+                if (!targetNode) {
+                  toast.error("No other node available");
+                  setMove(null);
+                  return;
+                }
                 try {
                   await api().post(`/v1/admin/instances/${move.id}/move`, { targetNodeId: targetNode });
                   toast.success(`${move.hostname} moved to ${targetNode.toUpperCase()}`);
-                  const insts = await api().get("/v1/admin/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
-                  setInstances(insts.items ?? []);
+                  await reload();
                 } catch (err) {
                   toast.error("Move failed");
                 }
@@ -195,7 +240,7 @@ export default function InstancesPage() {
       >
         <p className="text-sm leading-relaxed text-text-muted">Pick the target node. The instance is live-migrated; expect a few seconds of network blip.</p>
         <div className="grid gap-2">
-          {NODES.map((n) => (
+          {nodes.map((n) => (
             <label key={n} className="flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-border bg-bg px-4 py-3 text-sm hover:border-border-hover">
               <span className="font-mono">{n.toUpperCase()}</span>
               <span className="text-xs text-text-muted">{move?.nodeId === n ? "current node" : "target"}</span>

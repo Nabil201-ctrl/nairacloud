@@ -224,7 +224,7 @@ export default function DeployWizard() {
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
               <SummaryRow label="OS" value={os ?? "Not selected"} />
               <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
-              <SummaryRow label="SSH Key" value={noKey ? "None" : (sshKeyById(keyId ?? "")?.name ?? "Not selected")} />
+              <SummaryRow label="SSH Key" value={noKey ? "None" : (sshKeys.find((k) => k.id === keyId)?.name ?? "Not selected")} />
             </dl>
 
             <div className="mt-8 pt-4 border-t border-border/60">

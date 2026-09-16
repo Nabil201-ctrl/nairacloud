@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
@@ -11,8 +11,10 @@ import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
 import { PasswordStrength } from "@/components/password-strength";
 import { WarningCircle, ArrowRight } from "@phosphor-icons/react";
 
-export default function SignupPage() {
+function SignupForm() {
   const router = useRouter();
+  const params = useSearchParams();
+  const referralCode = params.get("ref")?.trim() || undefined;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -29,7 +31,11 @@ export default function SignupPage() {
     setPending(true);
     setError("");
     try {
-      await api().post("/v1/auth/signup", { email, password });
+      await api().post("/v1/auth/signup", {
+        email,
+        password,
+        ...(referralCode ? { referralCode } : {}),
+      });
       toast.success("Account created \u2014 check your inbox for the code");
       router.push(`/verify-email?email=${encodeURIComponent(email)}`);
     } catch (err) {
@@ -126,5 +132,13 @@ export default function SignupPage() {
         </p>
       </form>
     </AuthCard>
+  );
+}
+
+export default function SignupPage() {
+  return (
+    <Suspense>
+      <SignupForm />
+    </Suspense>
   );
 }

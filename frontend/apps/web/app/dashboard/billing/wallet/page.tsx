@@ -2,27 +2,48 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CreditCard, Wallet, Plus, Receipt, CaretRight, CheckCircle } from "@phosphor-icons/react";
+import { Wallet, Plus, Receipt, CheckCircle } from "@phosphor-icons/react";
 import { PriceTag } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 
-type WalletTransaction = { id: string; reference: string; amountNgn: number; status: string; createdAt: string; kind: string };
+type WalletTransaction = {
+  id: string;
+  amount: number;
+  type: string;
+  status: string;
+  reference: string;
+  description: string | null;
+  date: string;
+};
+
+type FundResponse = {
+  checkoutUrl?: string;
+  authorization_url?: string;
+  reference?: string;
+};
 
 export default function WalletPage() {
   const [balance, setBalance] = useState(0);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [amount, setAmount] = useState<number | "">("");
+  const [funding, setFunding] = useState(false);
+
+  const load = async () => {
+    try {
+      const wallet = await api().get("/v1/billing/wallet") as {
+        balance: number;
+        transactions?: WalletTransaction[];
+        recentTransactions?: WalletTransaction[];
+      };
+      setBalance(wallet.balance ?? 0);
+      setTransactions(wallet.transactions ?? wallet.recentTransactions ?? []);
+    } catch (err) {
+      console.error("Failed to load wallet", err);
+      toast.error("Could not load wallet");
+    }
+  };
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const wallet = await api().get("/v1/billing/wallet") as { balance: number; recentTransactions: WalletTransaction[] };
-        setBalance(wallet.balance ?? 0);
-        setTransactions(wallet.recentTransactions ?? []);
-      } catch (err) {
-        console.error("Failed to load wallet", err);
-      }
-    };
     void load();
   }, []);
 
@@ -30,15 +51,28 @@ export default function WalletPage() {
 
   const fund = async () => {
     if (!amount || amount < 1000) return;
+    setFunding(true);
     try {
-      const res = await api().post("/v1/billing/wallet/fund", { amount }) as { authorization_url: string };
-      if (res.authorization_url) {
-        window.location.href = res.authorization_url;
+      const res = await api().post("/v1/billing/wallet/fund", { amount }) as FundResponse;
+      const url = res.checkoutUrl ?? res.authorization_url;
+      if (url) {
+        window.location.href = url;
+        return;
       }
-    } catch (err) {
+      toast.error("Checkout URL missing");
+    } catch {
       toast.error("Funding failed");
+    } finally {
+      setFunding(false);
     }
   };
+
+  const topups = transactions.filter(
+    (t) =>
+      t.type === "CREDIT" ||
+      (t.description ?? "").toLowerCase().includes("fund") ||
+      (t.description ?? "").toLowerCase().includes("top"),
+  );
 
   return (
     <div className="max-w-4xl space-y-8">
@@ -70,7 +104,7 @@ export default function WalletPage() {
           <h2 className="text-sm font-semibold text-text mb-4">Add Funds via Paystack</h2>
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void fund(); }}>
             <div className="grid grid-cols-4 gap-2">
-              {suggestedAmounts.map(amt => (
+              {suggestedAmounts.map((amt) => (
                 <button
                   key={amt}
                   type="button"
@@ -84,7 +118,7 @@ export default function WalletPage() {
 
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-text-muted">₦</span>
-              <input 
+              <input
                 type="number"
                 min="1000"
                 step="500"
@@ -97,11 +131,11 @@ export default function WalletPage() {
 
             <button
               type="submit"
-              disabled={!amount || amount < 1000}
+              disabled={!amount || amount < 1000 || funding}
               className="press flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover disabled:opacity-50 transition-colors"
             >
               <Plus size={16} weight="bold" />
-              <span>Proceed to Checkout</span>
+              <span>{funding ? "Redirecting…" : "Proceed to Checkout"}</span>
             </button>
             <p className="text-center text-[10px] text-text-muted flex items-center justify-center gap-1">
               <CheckCircle size={12} /> Secure one-time payment. No auto-charges.
@@ -116,24 +150,24 @@ export default function WalletPage() {
         <h2 className="text-sm font-semibold text-text mb-4">Recent Top-ups</h2>
         <div className="rounded-md border border-border bg-surface/30 overflow-hidden">
           <ul className="divide-y divide-border">
-            {transactions.filter((t) => t.kind === "wallet_topup" || t.kind === "fund").map(tx => (
+            {topups.map((tx) => (
               <li key={tx.id} className="flex items-center justify-between p-4 hover:bg-surface-hover/30 transition-colors">
                 <div className="flex items-center gap-3">
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-accent/10 text-accent">
                     <Receipt size={16} />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-text">Paystack Top-up</p>
-                    <p className="text-[11px] text-text-muted">Ref: {tx.reference} · {new Date(tx.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</p>
+                    <p className="text-sm font-medium text-text">{tx.description ?? "Paystack Top-up"}</p>
+                    <p className="text-[11px] text-text-muted">Ref: {tx.reference} · {new Date(tx.date).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-sm font-medium text-accent">+<PriceTag amount={tx.amountNgn} /></p>
+                  <p className="text-sm font-medium text-accent">+<PriceTag amount={tx.amount} /></p>
                   <p className="text-[11px] text-text-muted">{tx.status}</p>
                 </div>
               </li>
             ))}
-            {transactions.length === 0 && (
+            {topups.length === 0 && (
               <li className="px-4 py-8 text-center text-sm text-text-muted">No transactions yet.</li>
             )}
           </ul>
