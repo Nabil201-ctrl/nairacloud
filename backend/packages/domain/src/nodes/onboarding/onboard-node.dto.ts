@@ -1,0 +1,62 @@
+import { IsBoolean, IsInt, IsOptional, IsString, Matches } from 'class-validator';
+
+export class OnboardNodeDto {
+  @Matches(/^[A-Za-z0-9._-]{2,64}$/, { message: 'name must be 2-64 chars of letters/numbers/._-' })
+  name!: string;
+
+  @IsString()
+  provider!: string;
+
+  @IsString()
+  region!: string;
+
+  /** Public IPv4/IPv6 or hostname the control plane can SSH into. */
+  @Matches(/^[A-Za-z0-9_.:\-\[\]]+$/, { message: 'ip must be an IP address or hostname' })
+  ip!: string;
+
+  @IsOptional()
+  @IsString()
+  sshUser?: string;
+
+  @IsOptional()
+  @IsInt()
+  sshPort?: number;
+
+  @IsOptional()
+  @IsString()
+  sshPassword?: string;
+
+  @IsOptional()
+  @IsString()
+  sshPrivateKey?: string;
+
+  @IsOptional()
+  @IsInt()
+  cpu?: number;
+
+  @IsOptional()
+  @IsInt()
+  ramMb?: number;
+
+  @IsOptional()
+  @IsInt()
+  storageGb?: number;
+
+  @IsOptional()
+  @IsInt()
+  reservedCpu?: number;
+
+  @IsOptional()
+  @IsInt()
+  reservedRamMb?: number;
+
+  @IsOptional()
+  @IsInt()
+  reservedStorageGb?: number;
+  @IsOptional()
+  @IsBoolean()
+  buildImages?: boolean;
+
+  @IsOptional()
+  sellPlan?: unknown;
+}

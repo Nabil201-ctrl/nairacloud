@@ -18,15 +18,12 @@ const OS_SLUG: Record<string, string> = {
   "Debian 12": "debian-12",
   "AlmaLinux 9": "almalinux-9",
 };
+const APPS = [
+  { name: "WordPress", desc: "The world's most popular CMS on Ubuntu 22.04.", icon: Globe },
+];
 const APP_SLUG: Record<string, string> = {
   WordPress: "wordpress",
 };
-const APPS = [
-  { name: "WordPress", desc: "The world's most popular CMS on Ubuntu 22.04.", icon: Globe },
-  { name: "CyberPanel", desc: "Next-generation hosting control panel with OpenLiteSpeed.", icon: Database },
-  { name: "Docker", desc: "Container runtime with Compose on Ubuntu 22.04.", icon: Drop },
-  { name: "Node.js", desc: "Node.js 20 environment with PM2 & Nginx.", icon: Ghost },
-];
 const PROVISION_STEPS = ["Payment verified", "Node assigned", "Instance booting", "Network configured", "Ready"];
 
 type CreateNext = {
@@ -45,7 +42,6 @@ export default function DeployWizard() {
   const [imageType, setImageType] = useState<"os" | "app">("os");
   const [os, setOs] = useState<string | null>(null);
   const [keyId, setKeyId] = useState<string | null>(null);
-  const [noKey, setNoKey] = useState(false);
   const [hostname, setHostname] = useState("");
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
@@ -76,7 +72,15 @@ export default function DeployWizard() {
   const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
   const plan = planById(planId ?? "");
 
-  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (noKey || keyId !== null) && !hostnameInvalid;
+  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && keyId !== null && !hostnameInvalid;
+
+  const missingStep = (): string | null => {
+    if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
+    if (os === null) return "Choose an operating system to continue.";
+    if (keyId === null) return "Add or select an SSH key to continue.";
+    if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    return null;
+  };
 
   const imageSlug = () => {
     if (!os) return null;
@@ -123,10 +127,6 @@ export default function DeployWizard() {
     const image = imageSlug();
     if (!image) {
       toast.error(imageType === "app" ? "That marketplace image is not available yet" : "Invalid OS image");
-      return;
-    }
-    if (noKey || !keyId) {
-      toast.error("An SSH key is required to deploy");
       return;
     }
     setDeploying(true);
@@ -202,7 +202,6 @@ export default function DeployWizard() {
       const key = await api().post("/v1/ssh-keys", { name, publicKey }) as SshKey;
       setSshKeys((k) => [key, ...k]);
       setKeyId(key.id);
-      setNoKey(false);
       toast.success("SSH key saved");
     } catch (err) {
       toast.error("Key save failed");
@@ -280,14 +279,13 @@ export default function DeployWizard() {
 
           <StepSection title="3. Configure access">
             <div className="space-y-3">
-              <label className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${noKey ? "border-accent bg-accent/5" : "border-border hover:border-border-hover"}`}>
-                <input type="radio" name="sshkey" checked={noKey} onChange={() => { setNoKey(true); setKeyId(null); }} className="h-4 w-4 accent-accent cursor-pointer" />
-                <span className="text-sm font-medium">Password authentication (Not recommended)</span>
-              </label>
-              
+              <p className="text-xs text-text-muted">
+                An SSH key is required — we never ship instances with password auth.
+              </p>
+
               {sshKeys.map((k) => (
-                <label key={k.id} className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${keyId === k.id && !noKey ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
-                  <input type="radio" name="sshkey" checked={keyId === k.id && !noKey} onChange={() => { setNoKey(false); setKeyId(k.id); }} className="h-4 w-4 accent-accent cursor-pointer" />
+                <label key={k.id} className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${keyId === k.id ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
+                  <input type="radio" name="sshkey" checked={keyId === k.id} onChange={() => setKeyId(k.id)} className="h-4 w-4 accent-accent cursor-pointer" />
                   <span className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between">
                     <span className="block text-sm font-medium">{k.name}</span>
                     <span className="block truncate font-mono text-xs text-text-muted mt-1 sm:mt-0">{k.fingerprint}</span>
@@ -335,7 +333,7 @@ export default function DeployWizard() {
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
               <SummaryRow label="OS" value={os ?? "Not selected"} />
               <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
-              <SummaryRow label="SSH Key" value={noKey ? "None" : (sshKeys.find((k) => k.id === keyId)?.name ?? "Not selected")} />
+              <SummaryRow label="SSH Key" value={sshKeys.find((k) => k.id === keyId)?.name ?? "Not selected"} />
             </dl>
 
             <div className="mt-8 pt-4 border-t border-border/60">
@@ -360,8 +358,8 @@ export default function DeployWizard() {
               
               <button 
                 type="button" 
-                onClick={() => { if (canDeploy) void deploy(); else toast.error("Please complete all steps correctly."); }} 
-                disabled={!canDeploy || deploying || provisioning} 
+                onClick={() => { const missing = missingStep(); if (missing) { toast.error(missing); return; } void deploy(); }} 
+                disabled={deploying || provisioning} 
                 className="press flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-3 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={16} weight="bold" />

@@ -36,6 +36,8 @@ enum NodeStatus {
   DRAINING
   OFFLINE
   MAINTENANCE
+  PROVISIONING
+  FAILED
 }
 
 enum InstanceStatus {
@@ -251,26 +253,36 @@ model Plan {
 }
 
 model Node {
-  id                 String     @id @map("_id") @default(cuid())
-  name               String     @unique
+  id                 String            @id @map("_id") @default(cuid())
+  name               String            @unique
   provider           String
   region             String
   hostname           String?
   agentVersion       String?
+  ip                 String?
+  agentUrl           String?
+  agentHmacSecret    String?
+  sshUser            String?
+  sshPort            Int?
+  sshPasswordEnc     String?
+  sshKeyPrivateEnc   String?
+  onboardError       String?
+  onboardedAt        DateTime?
   totalCpu           Float
   totalRamMb         Int
   totalStorageGb     Int
   reservedCpu        Float
   reservedRamMb      Int
   reservedStorageGb  Int
-  allocatedCpu       Float      @default(0)
-  allocatedRamMb     Int        @default(0)
-  allocatedStorageGb Int        @default(0)
-  status             NodeStatus @default(ONLINE)
+  sellPlan           Json?
+  allocatedCpu       Float             @default(0)
+  allocatedRamMb     Int               @default(0)
+  allocatedStorageGb Int               @default(0)
+  status             NodeStatus        @default(ONLINE)
   lastHeartbeatAt    DateTime?
   lastHeartbeatMeta  Json?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   instances Instance[]
   jobs      AgentJob[]

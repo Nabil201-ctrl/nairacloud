@@ -9,6 +9,7 @@ export type NodeEndpoint = {
   name: string;
   provider: string;
   agentUrl: string;
+  hmacSecret?: string;
 };
 
 export class AdapterRegistry {
@@ -20,27 +21,34 @@ export class AdapterRegistry {
   ) {}
 
   forProvider(provider: string, nodeId?: string): ProviderAdapter {
-    const key = nodeId ? `${provider}:${nodeId}` : provider;
-    const cached = this.cache.get(key);
-    if (cached) return cached;
-
-    const endpoint = this.resolveEndpoint(provider, nodeId);
-    const agent = new AgentClient(endpoint.agentUrl, { hmacSecret: this.hmacSecret });
-    const adapter = this.instantiate(provider, agent);
-    this.cache.set(key, adapter);
-    return adapter;
+    return this.resolve(provider, nodeId, undefined);
   }
 
-  forNode(node: { id: string; provider: string; agentUrl?: string }): ProviderAdapter {
+  forNode(node: { id: string; provider: string; agentUrl?: string; hmacSecret?: string }): ProviderAdapter {
     if (node.agentUrl) {
       this.endpoints.set(node.id, {
         id: node.id,
         name: node.id,
         provider: node.provider,
         agentUrl: node.agentUrl,
+        hmacSecret: node.hmacSecret,
       });
     }
-    return this.forProvider(node.provider, node.id);
+    return this.resolve(node.provider, node.id, node.hmacSecret);
+  }
+
+  private resolve(provider: string, nodeId: string | undefined, hmacSecret: string | undefined): ProviderAdapter {
+    const key = nodeId ? `${provider}:${nodeId}` : provider;
+    const cached = this.cache.get(key);
+    if (cached) return cached;
+
+    const endpoint = this.resolveEndpoint(provider, nodeId);
+    const agent = new AgentClient(endpoint.agentUrl, {
+      hmacSecret: hmacSecret ?? endpoint.hmacSecret ?? this.hmacSecret,
+    });
+    const adapter = this.instantiate(provider, agent);
+    this.cache.set(key, adapter);
+    return adapter;
   }
 
   private instantiate(provider: string, agent: AgentClient): ProviderAdapter {

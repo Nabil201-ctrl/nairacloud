@@ -104,19 +104,61 @@ export class NodesService {
     return { degraded, offline };
   }
 
+  private readonly safeSelect = {
+    id: true,
+    name: true,
+    provider: true,
+    region: true,
+    hostname: true,
+    agentVersion: true,
+    ip: true,
+    agentUrl: true,
+    onboardError: true,
+    onboardedAt: true,
+    totalCpu: true,
+    totalRamMb: true,
+    totalStorageGb: true,
+    reservedCpu: true,
+    reservedRamMb: true,
+    reservedStorageGb: true,
+    allocatedCpu: true,
+    allocatedRamMb: true,
+    allocatedStorageGb: true,
+    status: true,
+    lastHeartbeatAt: true,
+    lastHeartbeatMeta: true,
+    createdAt: true,
+    updatedAt: true,
+    _count: { select: { instances: true } },
+  } as const;
+
   list() {
-    return this.prisma.node.findMany({ orderBy: { name: 'asc' } });
+    return this.prisma.node.findMany({ select: this.safeSelect, orderBy: { name: 'asc' } });
   }
 
   get(id: string) {
-    return this.prisma.node.findUnique({ where: { id }, include: { instances: true } });
+    return this.prisma.node.findUnique({
+      where: { id },
+      select: {
+        ...this.safeSelect,
+        instances: { select: { id: true, hostname: true, image: true, status: true, ip: true }, orderBy: { id: 'asc' } },
+      },
+    });
   }
 
   async drain(id: string) {
-    return this.prisma.node.update({ where: { id }, data: { status: NodeStatus.DRAINING } });
+    const updated = await this.prisma.node.update({ where: { id }, data: { status: NodeStatus.DRAINING } });
+    return this.toSafe(updated);
   }
 
   async maintenance(id: string) {
-    return this.prisma.node.update({ where: { id }, data: { status: NodeStatus.MAINTENANCE } });
+    const updated = await this.prisma.node.update({ where: { id }, data: { status: NodeStatus.MAINTENANCE } });
+    return this.toSafe(updated);
+  }
+
+  private toSafe(node: Record<string, unknown>) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(this.safeSelect)) out[key] = node[key];
+    return out;
   }
 }

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AppError } from '@nairacloud/common';
+import { ConfigService } from '@nestjs/config';
+import { AppError, aes256GcmDecrypt } from '@nairacloud/common';
 import { InstanceStatus, PaymentStatus, PrismaService } from '@nairacloud/prisma';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -16,6 +17,7 @@ export class ProvisioningService {
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimePublisher,
+    private readonly config: ConfigService,
   ) {}
 
   async provision(instanceId: string): Promise<void> {
@@ -73,7 +75,7 @@ export class ProvisioningService {
       });
       await this.progress(instance.id, instance.userId, 'creating-runtime');
 
-      const adapter = this.adapters.forProvider(selected.node.provider, selected.node.id);
+      const adapter = this.adapterFor(selected.node);
       const ref = await adapter.createInstance({
         instanceId: instance.id,
         hostname: instance.hostname,
@@ -123,7 +125,7 @@ export class ProvisioningService {
     if (!instance) return;
     if (instance.node && instance.providerRef) {
       try {
-        const adapter = this.adapters.forProvider(instance.node.provider, instance.node.id);
+        const adapter = this.adapterFor(instance.node);
         await adapter.deleteInstance({
           instanceId: instance.id,
           nodeId: instance.node.id,
@@ -158,7 +160,7 @@ export class ProvisioningService {
     if (!instance?.node || !instance.providerRef) {
       throw new AppError('NOT_PROVISIONED', 'Instance is not provisioned', 409);
     }
-    const adapter = this.adapters.forProvider(instance.node.provider, instance.node.id);
+    const adapter = this.adapterFor(instance.node);
     await adapter.rebuildInstance(
       {
         instanceId: instance.id,
@@ -177,5 +179,19 @@ export class ProvisioningService {
 
   private async progress(instanceId: string, userId: string, step: string) {
     await this.realtime.provisioningProgress(instanceId, userId, step);
+  }
+
+  /** Resolve a ProviderAdapter for a node, honoring its persisted agentUrl/secret. */
+  private adapterFor(node: { id: string; provider: string; agentUrl?: string | null; agentHmacSecret?: string | null }) {
+    let hmacSecret: string | undefined;
+    if (node.agentHmacSecret) {
+      hmacSecret = aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''));
+    }
+    return this.adapters.forNode({
+      id: node.id,
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+      hmacSecret,
+    });
   }
 }

@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/packages/prisma ./packages/prisma
+COPY --from=build /app/apps/node-agent/bin/node-agent /usr/local/bin/nairacloud-node-agent
 COPY package.json ./
 ARG APP=api
 ENV APP=${APP}

@@ -27,6 +27,7 @@ export const QUEUES = {
   NOTIFICATIONS: 'notifications',
   METRICS_ROLLUP: 'metrics.rollup',
   NODE_HEARTBEAT_WATCHDOG: 'node.heartbeat.watchdog',
+  NODE_ONBOARDING: 'node.onboarding',
 } as const;
 
 export const JOBS = {
@@ -41,6 +42,7 @@ export const JOBS = {
   HEARTBEAT_WATCHDOG: 'heartbeat-watchdog',
   WAITLIST_SWEEP: 'waitlist-sweep',
   EXPIRE_WALLET_PENDING: 'expire-wallet-pending',
+  NODE_ONBOARD: 'node-onboard',
 } as const;
 
 /** Pending wallet funding older than this is marked FAILED (expired). */

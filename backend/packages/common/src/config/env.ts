@@ -56,6 +56,18 @@ export const envSchema = z.object({
     .transform((v) => v === true || v === 'true')
     .default(false),
 
+  /** Symmetric key used to encrypt one-time node SSH credentials at rest. */
+  ONBOARD_ENC_KEY: z.string().optional().default(''),
+
+  /** Base URL the node agent reports/heartbeats to (e.g. https://api.nairacloud.xyz). */
+  CONTROL_PLANE_URL: z.string().optional().default(''),
+
+  /** When true, onboarding builds the nairacloud/bootstrap:* images on the node. */
+  NODE_ONBOARD_BUILD_IMAGES: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(true),
+
   SENTRY_DSN: z.string().optional().default(''),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
   LOG_LEVEL: z.string().default('info'),

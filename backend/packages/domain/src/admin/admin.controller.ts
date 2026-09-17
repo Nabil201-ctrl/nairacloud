@@ -11,6 +11,9 @@ import {
 } from '@nairacloud/common';
 import { PlanStatus, PrismaService, UserStatus } from '@nairacloud/prisma';
 import { NodesService } from '../nodes/nodes.service';
+import { NodeOnboardingService } from '../nodes/onboarding/node-onboarding.service';
+import { OnboardNodeDto } from '../nodes/onboarding/onboard-node.dto';
+import { ProbeNodeDto } from '../nodes/onboarding/probe-node.dto';
 import { InstancesService } from '../instances/instances.service';
 import { PlansService } from '../plans/plans.service';
 import { BillingService } from '../billing/billing.service';
@@ -52,6 +55,7 @@ export class AdminController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly nodes: NodesService,
+    private readonly nodeOnboarding: NodeOnboardingService,
     private readonly instances: InstancesService,
     private readonly plans: PlansService,
     private readonly billing: BillingService,
@@ -101,6 +105,26 @@ export class AdminController {
   @Get('nodes')
   listNodes() {
     return this.nodes.list();
+  }
+
+  @Post('nodes/onboard')
+  @Audit({ action: 'node.onboard', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Onboard a raw VPS. SSHes in, installs Docker + the node agent, builds the bootstrap images, and puts the node online for sales.',
+  })
+  onboard(@Body() dto: OnboardNodeDto) {
+    return this.nodeOnboarding.onboard(dto);
+  }
+
+
+  @Post('nodes/probe')
+  @ApiOperation({
+    summary:
+      'Connect to a server by IP + SSH, detect CPU/RAM/storage/OS/arch + ping, and return the best sell plan / use case before onboarding.',
+  })
+  probe(@Body() dto: ProbeNodeDto) {
+    return this.nodeOnboarding.probe(dto);
   }
 
   @Get('nodes/:id')

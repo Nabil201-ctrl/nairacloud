@@ -1,4 +1,11 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'crypto';
 
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -36,4 +43,46 @@ export function sshFingerprint(publicKey: string): string {
   const key = Buffer.from(b64, 'base64');
   const digest = createHash('sha256').update(key).digest();
   return `SHA256:${digest.toString('base64').replace(/=+$/, '')}`;
+}
+
+const AES_ALGO = 'aes-256-gcm';
+const AES_VERSION = 'v1';
+
+/** Derive a fixed-width key from any passphrase (ONBOARD_ENC_KEY). */
+function aesKey(passphrase: string): Buffer {
+  return createHash('sha256').update(passphrase).digest();
+}
+
+/**
+ * Symmetric AES-256-GCM encryption. Output format:
+ *   v1.<iv-base64>.<authTagBase64+	ciphertextBase64>
+ * Throws if the passphrase is empty.
+ */
+export function aes256GcmEncrypt(plaintext: string, passphrase: string): string {
+  if (!passphrase) {
+    throw new Error('aes256GcmEncrypt requires a non-empty passphrase');
+  }
+  const iv = randomBytes(12);
+  const cipher = createCipheriv(AES_ALGO, aesKey(passphrase), iv);
+  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${AES_VERSION}.${iv.toString('base64')}.${Buffer.concat([tag, ct]).toString('base64')}`;
+}
+
+/** Reverse of aes256GcmEncrypt. Throws on tampered/malformed payload. */
+export function aes256GcmDecrypt(payload: string, passphrase: string): string {
+  if (!passphrase) {
+    throw new Error('aes256GcmDecrypt requires a non-empty passphrase');
+  }
+  const [version, ivB64, dataB64] = String(payload).split('.');
+  if (version !== AES_VERSION || !ivB64 || !dataB64) {
+    throw new Error('Invalid encrypted payload format');
+  }
+  const iv = Buffer.from(ivB64, 'base64');
+  const data = Buffer.from(dataB64, 'base64');
+  const tag = data.subarray(0, 16);
+  const ct = data.subarray(16);
+  const decipher = createDecipheriv(AES_ALGO, aesKey(passphrase), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
 }

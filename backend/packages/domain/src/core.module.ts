@@ -19,6 +19,7 @@ import { InstancesModule } from './instances/instances.module';
 import { InternalModule } from './internal/internal.module';
 import { MailModule } from './mail/mail.module';
 import { NodesModule } from './nodes/nodes.module';
+import { NodeOnboardingModule } from './nodes/onboarding/node-onboarding.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PlansModule } from './plans/plans.module';
@@ -61,6 +62,7 @@ import { AbuseModule } from './abuse/abuse.module';
     PlansModule,
     InstancesModule,
     NodesModule,
+    NodeOnboardingModule,
     SchedulerModule,
     ProvisioningModule,
     BillingModule,

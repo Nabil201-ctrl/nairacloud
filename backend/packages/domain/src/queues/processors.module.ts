@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BillingModule } from '../billing/billing.module';
 import { NodesModule } from '../nodes/nodes.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { NodeOnboardingModule } from '../nodes/onboarding/node-onboarding.module';
 import { ProvisioningModule } from '../provisioning/provisioning.module';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { UsageModule } from '../usage/usage.module';
@@ -20,6 +21,7 @@ import { SubscriptionCronProcessor } from './processors/subscription.processor';
     NotificationsModule,
     UsageModule,
     NodesModule,
+    NodeOnboardingModule,
   ],
   providers: [
     ProvisioningProcessor,
