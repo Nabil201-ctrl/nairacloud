@@ -144,7 +144,7 @@ async function main() {
     },
     {
       key: 'maintenance.banner',
-      value: null,
+      value: {},
     },
     {
       key: 'firewall.block_smtp_25',
