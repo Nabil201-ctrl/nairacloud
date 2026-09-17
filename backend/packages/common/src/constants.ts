@@ -40,7 +40,11 @@ export const JOBS = {
   ROLLUP_METRICS: 'rollup-metrics',
   HEARTBEAT_WATCHDOG: 'heartbeat-watchdog',
   WAITLIST_SWEEP: 'waitlist-sweep',
+  EXPIRE_WALLET_PENDING: 'expire-wallet-pending',
 } as const;
+
+/** Pending wallet funding older than this is marked FAILED (expired). */
+export const WALLET_PENDING_EXPIRY_HOURS = 24;
 
 export const ALLOWED_IMAGES = ['ubuntu-22.04', 'ubuntu-24.04', 'debian-12', 'almalinux-9'] as const;
 

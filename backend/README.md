@@ -29,10 +29,10 @@ DNS: `api.nairacloud.xyz` A → `169.58.248.177`. Nginx vhost is in `deploy/ngin
 cp .env.example .env
 # fill JWT_* and AGENT_HMAC_SECRET (openssl rand -base64 48)
 
-# Postgres = Neon, Redis = Upstash (set DATABASE_URL / UPSTASH_* / REDIS_* in .env)
+# MongoDB = Atlas, Redis = Upstash (set DATABASE_URL / UPSTASH_* / REDIS_* in .env)
 npm install
 npx prisma generate --schema packages/prisma/schema.prisma
-npx prisma migrate dev --schema packages/prisma/schema.prisma --name init
+npx prisma db push --schema packages/prisma/schema.prisma
 npm run prisma:seed
 
 npm run start:api:dev       # http://localhost:3000

@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AppError, MIN_WALLET_FUND_NGN, randomToken } from '@nairacloud/common';
+import {
+  AppError,
+  MIN_WALLET_FUND_NGN,
+  WALLET_PENDING_EXPIRY_HOURS,
+  randomToken,
+} from '@nairacloud/common';
 import { Prisma, PrismaService } from '@nairacloud/prisma';
 import { PaystackClient, type PaystackVerifyResult } from './paystack.client';
 
@@ -155,6 +160,27 @@ export class WalletService {
     });
   }
 
+  /** Mark stale PENDING wallet_fund_* rows as FAILED (24h default). */
+  async expirePendingFunding(olderThanHours = WALLET_PENDING_EXPIRY_HOURS): Promise<number> {
+    const cutoff = new Date(Date.now() - olderThanHours * 3600_000);
+    const result = await this.prisma.walletTransaction.updateMany({
+      where: {
+        status: 'PENDING',
+        type: 'CREDIT',
+        reference: { startsWith: 'wallet_fund_' },
+        createdAt: { lt: cutoff },
+      },
+      data: {
+        status: 'FAILED',
+        metadata: { reason: 'expired' } as Prisma.InputJsonValue,
+      },
+    });
+    if (result.count > 0) {
+      this.logger.log(`wallet.expire_pending count=${result.count} olderThanHours=${olderThanHours}`);
+    }
+    return result.count;
+  }
+
   /**
    * Direct SUCCESS credit (referrals, admin adjust). Idempotent on unique `reference`.
    */
@@ -237,14 +263,12 @@ export class WalletService {
       create: { userId, balance: 0 },
     });
 
-    const updated = await tx.$executeRaw`
-      UPDATE "Wallet"
-      SET balance = balance - ${amountNgn},
-          "updatedAt" = NOW()
-      WHERE "userId" = ${userId}
-        AND balance >= ${amountNgn}
-    `;
-    if (updated !== 1) return false;
+    // Atomic conditional debit (Mongo-safe): only succeeds when balance >= amount.
+    const updated = await tx.wallet.updateMany({
+      where: { userId, balance: { gte: amountNgn } },
+      data: { balance: { decrement: amountNgn } },
+    });
+    if (updated.count !== 1) return false;
 
     try {
       await tx.walletTransaction.create({

@@ -9,7 +9,7 @@ async function main() {
   process.env.JWT_ACCESS_SECRET ||= 'x'.repeat(32) + 'access-secret-placeholder';
   process.env.JWT_REFRESH_SECRET ||= 'y'.repeat(32) + 'refresh-secret-placeholder';
   process.env.AGENT_HMAC_SECRET ||= 'z'.repeat(32) + 'agent-hmac-placeholder';
-  process.env.DATABASE_URL ||= 'postgresql://nairacloud:nairacloud@localhost:5432/nairacloud';
+  process.env.DATABASE_URL ||= 'mongodb://nairacloud:nairacloud@localhost:27017/nairacloud';
   // Lazy import after env so ConfigModule validation passes.
   const { NestFactory } = await import('@nestjs/core');
   const { DocumentBuilder, SwaggerModule } = await import('@nestjs/swagger');

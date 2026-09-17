@@ -21,7 +21,12 @@ export function middleware(req: NextRequest) {
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next();
   // Verify page stays reachable without a session (backend enforces the OTP).
   if (pathname === "/verify-email" || pathname === "/forgot-password" || pathname === "/reset-password") return NextResponse.next();
-  if (!authed && (pathname.startsWith("/dashboard") || pathname.startsWith("/onboarding"))) {
+  if (
+    !authed &&
+    (pathname.startsWith("/dashboard") ||
+      pathname.startsWith("/onboarding") ||
+      pathname.startsWith("/billing"))
+  ) {
     return NextResponse.redirect(new URL("/login", req.url));
   }
   return NextResponse.next();

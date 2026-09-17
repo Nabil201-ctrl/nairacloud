@@ -33,34 +33,86 @@ export class SchedulerService {
 
   /**
    * Optimistic lock: bump allocated_* only if remaining capacity still covers ask.
+   * Uses a Mongo aggregation-pipeline update ($expr) so free-capacity math is atomic.
    */
   async reserveCapacity(nodeId: string, ask: ResourceAsk): Promise<boolean> {
-    const updated = await this.prisma.$executeRaw`
-      UPDATE "Node"
-      SET
-        "allocatedCpu" = "allocatedCpu" + ${ask.cpu},
-        "allocatedRamMb" = "allocatedRamMb" + ${ask.ramMb},
-        "allocatedStorageGb" = "allocatedStorageGb" + ${ask.storageGb},
-        "updatedAt" = NOW()
-      WHERE id = ${nodeId}
-        AND status = 'ONLINE'
-        AND ("totalCpu" - "reservedCpu" - "allocatedCpu") >= ${ask.cpu}
-        AND ("totalRamMb" - "reservedRamMb" - "allocatedRamMb") >= ${ask.ramMb}
-        AND ("totalStorageGb" - "reservedStorageGb" - "allocatedStorageGb") >= ${ask.storageGb}
-    `;
-    return updated === 1;
+    const result = (await this.prisma.$runCommandRaw({
+      update: 'Node',
+      updates: [
+        {
+          q: {
+            _id: nodeId,
+            status: 'ONLINE',
+            $expr: {
+              $and: [
+                {
+                  $gte: [
+                    { $subtract: ['$totalCpu', { $add: ['$reservedCpu', '$allocatedCpu'] }] },
+                    ask.cpu,
+                  ],
+                },
+                {
+                  $gte: [
+                    {
+                      $subtract: ['$totalRamMb', { $add: ['$reservedRamMb', '$allocatedRamMb'] }],
+                    },
+                    ask.ramMb,
+                  ],
+                },
+                {
+                  $gte: [
+                    {
+                      $subtract: [
+                        '$totalStorageGb',
+                        { $add: ['$reservedStorageGb', '$allocatedStorageGb'] },
+                      ],
+                    },
+                    ask.storageGb,
+                  ],
+                },
+              ],
+            },
+          },
+          u: [
+            {
+              $set: {
+                allocatedCpu: { $add: ['$allocatedCpu', ask.cpu] },
+                allocatedRamMb: { $add: ['$allocatedRamMb', ask.ramMb] },
+                allocatedStorageGb: { $add: ['$allocatedStorageGb', ask.storageGb] },
+                updatedAt: new Date(),
+              },
+            },
+          ],
+          multi: false,
+        },
+      ],
+    })) as { n?: number; nModified?: number };
+
+    return (result.nModified ?? result.n ?? 0) === 1;
   }
 
   async releaseCapacity(nodeId: string, ask: ResourceAsk): Promise<void> {
-    await this.prisma.$executeRaw`
-      UPDATE "Node"
-      SET
-        "allocatedCpu" = GREATEST(0, "allocatedCpu" - ${ask.cpu}),
-        "allocatedRamMb" = GREATEST(0, "allocatedRamMb" - ${ask.ramMb}),
-        "allocatedStorageGb" = GREATEST(0, "allocatedStorageGb" - ${ask.storageGb}),
-        "updatedAt" = NOW()
-      WHERE id = ${nodeId}
-    `;
+    await this.prisma.$runCommandRaw({
+      update: 'Node',
+      updates: [
+        {
+          q: { _id: nodeId },
+          u: [
+            {
+              $set: {
+                allocatedCpu: { $max: [0, { $subtract: ['$allocatedCpu', ask.cpu] }] },
+                allocatedRamMb: { $max: [0, { $subtract: ['$allocatedRamMb', ask.ramMb] }] },
+                allocatedStorageGb: {
+                  $max: [0, { $subtract: ['$allocatedStorageGb', ask.storageGb] }],
+                },
+                updatedAt: new Date(),
+              },
+            },
+          ],
+          multi: false,
+        },
+      ],
+    });
   }
 
   async assertFitsOrThrow(ask: ResourceAsk): Promise<Node> {

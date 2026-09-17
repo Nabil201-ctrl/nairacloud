@@ -9,7 +9,7 @@ import { PageHead, Pill, RTable } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { api } from "@/lib/api";
 
-type Customer = { id: string; name: string; email: string; status: string; joinedAt?: string; createdAt?: string; lastLoginAt?: string; instanceCount?: number; mrrNgn?: number; openTickets?: number; tickets?: Ticket[] };
+type Customer = { id: string; name: string; email: string; status: string; joinedAt?: string; createdAt?: string; lastLoginAt?: string; instanceCount?: number; mrrNgn?: number; openTickets?: number; tickets?: Ticket[]; walletBalance?: number };
 type Instance = { id: string; hostname: string; ownerId?: string; userId?: string; plan?: string; planId?: string; status: string; ip?: string | null; nodeId?: string | null; os?: string; image?: string; createdAt: string; usage?: { cpu: number; ram: number; disk: number } };
 type Payment = { id: string; reference: string; customerId?: string; userId?: string; amount?: number; amountNgn?: number; status: string; channel?: string; webhookAt?: string; createdAt?: string };
 type Subscription = { id: string; customerId?: string; userId?: string; hostname?: string; plan?: string | { name?: string }; status: string; priceNgn?: number; startedAt?: string; createdAt?: string; nextBillingAt?: string };
@@ -109,8 +109,8 @@ export default function CustomerDetailPage() {
           </div>
         )}
         <div className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover">
-          <p className="text-sm font-medium text-text-muted mb-2">Wallet Status</p>
-          <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-text">{subscriptions.filter((s) => s.status === "Active" || s.status === "ACTIVE" || s.status === "Grace" || s.status === "GRACE").length > 0 ? "ACTIVE" : "EMPTY"}</p>
+          <p className="text-sm font-medium text-text-muted mb-2">Wallet Balance</p>
+          <p className="mt-2 font-mono text-3xl font-bold tabular-nums text-text">{typeof c.walletBalance === "number" ? formatNaira(c.walletBalance) : "—"}</p>
         </div>
       </section>
 
@@ -131,7 +131,7 @@ export default function CustomerDetailPage() {
         </section>
 
         <section aria-label="Payments">
-          <h2 className="mb-4 text-lg font-semibold text-text">Wallet Top-ups</h2>
+          <h2 className="mb-4 text-lg font-semibold text-text">Recent Payments</h2>
           <RTable
             head={["Reference", "Amount", "Status", "Channel", "Webhook"]}
             rows={payments.map((p) => {

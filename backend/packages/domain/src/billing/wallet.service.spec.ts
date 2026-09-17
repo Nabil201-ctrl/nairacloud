@@ -34,6 +34,15 @@ function makePrismaMock() {
         if (data.balance?.decrement != null) w.balance -= data.balance.decrement;
         return w;
       }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const w = state.wallets.get(where.userId);
+        if (!w) return { count: 0 };
+        const minBal = where.balance?.gte;
+        if (minBal != null && w.balance < minBal) return { count: 0 };
+        if (data.balance?.decrement != null) w.balance -= data.balance.decrement;
+        if (data.balance?.increment != null) w.balance += data.balance.increment;
+        return { count: 1 };
+      }),
       findUnique: jest.fn(async ({ where }: any) => state.wallets.get(where.userId) ?? null),
     },
     walletTransaction: {
@@ -78,16 +87,6 @@ function makePrismaMock() {
         return row;
       }),
     },
-    $executeRaw: jest.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
-      // UPDATE "Wallet" SET balance = balance - amount WHERE userId = ? AND balance >= ?
-      const amountNgn = values[0] as number;
-      const userId = values[1] as string;
-      const minBal = values[2] as number;
-      const w = state.wallets.get(userId);
-      if (!w || w.balance < minBal) return 0;
-      w.balance -= amountNgn;
-      return 1;
-    }),
   };
 
   const prisma = {
@@ -206,7 +205,7 @@ describe('WalletService', () => {
     });
     expect(ok).toBe(true);
     expect(prisma.__state.wallets.get('u1')!.balance).toBe(2000);
-    expect(prisma.__tx.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.__tx.wallet.updateMany).not.toHaveBeenCalled();
   });
 
   it('concurrent creditFromPending credits balance only once', async () => {

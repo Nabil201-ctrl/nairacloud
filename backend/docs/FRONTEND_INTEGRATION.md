@@ -90,12 +90,25 @@ Stable codes the UI should switch on: `UNAUTHORIZED`, `FORBIDDEN`, `CSRF_REJECTE
 
 `?page=1&limit=20` on list endpoints. Read `meta`.
 
+## Wallet fund
+
+```
+POST /v1/billing/wallet/fund    { amount }   // NGN, min 1000 → { checkoutUrl, reference }
+POST /v1/billing/wallet/verify  { reference } → { status: SUCCESS|PENDING, balance? }
+GET  /v1/billing/wallet
+```
+
+Return URL: `/billing/wallet-callback?reference=…`. Poll verify while `PENDING` (bank transfer / USSD). Redirect is never success.
+
 ## Instance create + pay
 
 ```
-POST /v1/instances          { planId, image, sshKeyId, hostname? }
+POST /v1/instances          { planId, image, sshKeyId, hostname?, payWith?: 'wallet'|'checkout' }
 POST /v1/billing/checkout   { instanceId }  → { authorization_url, reference, publicKey }
 ```
+
+- `payWith: 'wallet'` (default): on success `next.action=provisioning`; on insufficient funds `next.action=fund_required` (no `instanceId`) — fund then re-POST.
+- `payWith: 'checkout'`: persists unpaid CREATING + `next.action=checkout` + `instanceId` → call checkout.
 
 Open `authorization_url` (or Paystack Popup with `publicKey` + `access_code`). On return to `/billing/callback`, **poll** `GET /v1/instances/:id` until `status` leaves `CREATING` (or `WAITLISTED` / `ERROR`). Do not mark paid from the query string.
 

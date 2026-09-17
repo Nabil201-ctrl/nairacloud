@@ -56,9 +56,15 @@ Queue `provisioning`, 2 retries, exponential backoff.
 
 ## Billing
 
-Paystack `transaction/initialize` stores `Payment PENDING`. Webhook is signature-verified (HMAC SHA512), fast-acked, processed on `billing.webhooks` with a Redis lock + unique `reference`. Only `charge.success` + `transaction/verify` flips SUCCESS, creates `Subscription`, enqueues provisioning.
+**Money truth:** prepaid balances live in the app ledger (`Wallet` / `WalletTransaction`, whole NGN). Paystack is funding ingress and optional card checkout/renewal. Browser redirect is never success.
 
-Daily `subscription.cron`: charge saved auth code → GRACE (+3d) → SUSPENDED (agent stop) → delete after 14d.
+Paystack `transaction/initialize` stores `Payment PENDING` (instance checkout) or `WalletTransaction PENDING` (`wallet_fund_*`). Webhook is signature-verified (HMAC SHA512), fast-acked, processed on `billing.webhooks` with a Redis lock + unique `reference`. Branch: wallet ledger vs `Payment`. Only `charge.success` + `transaction/verify` with **amount/currency match** flips SUCCESS.
+
+Wallet credits flip PENDING→SUCCESS before incrementing balance. Debits use conditional SQL (`balance >= amount`) via `deductInTx`. Min fund ₦1,000. Channels: card, bank, USSD, bank_transfer. Pending funding older than 24h expires to FAILED.
+
+Instance create: `payWith: 'wallet'` (default) transactional debit or `fund_required`; `payWith: 'checkout'` keeps unpaid CREATING + `instanceId` for `POST /v1/billing/checkout`.
+
+Daily `subscription.cron`: optionally wallet-first renewals (`WALLET_FIRST_RENEWAL`) then saved-card charge → GRACE (+3d) → SUSPENDED (agent stop) → delete after 14d. See `docs/designs/wallet-ledger-paystack-funding.md`.
 
 ## Heartbeats
 
@@ -66,7 +72,7 @@ Agent POST `/internal/nodes/:id/heartbeat` every 10–30s. Watchdog every 30s: `
 
 ## Metrics
 
-Agent pushes samples to `/internal/nodes/:id/metrics` → `UsageMetric`. Hourly rollup to `UsageRollup`. Prometheus is the graph source of truth long-term; Postgres keeps billing-relevant rollups.
+Agent pushes samples to `/internal/nodes/:id/metrics` → `UsageMetric`. Hourly rollup to `UsageRollup`. Prometheus is the graph source of truth long-term; MongoDB keeps billing-relevant rollups.
 
 ## AuthZ
 

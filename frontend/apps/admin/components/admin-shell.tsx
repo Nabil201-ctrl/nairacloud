@@ -27,7 +27,7 @@ const NAV_GROUPS: NavGroup[] = [
     group: "Business",
     items: [
       { href: "/customers", label: "Customers", icon: Users },
-      { href: "/payments", label: "Wallet Top-ups", icon: CreditCard },
+      { href: "/payments", label: "Payments", icon: CreditCard },
       { href: "/transactions", label: "Ledger", icon: Basket },
     ]
   },

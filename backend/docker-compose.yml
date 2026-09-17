@@ -30,6 +30,23 @@ services:
       - "3002:3002"
     profiles: ["app"]
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    profiles: ["app"]
+
   web:
     build:
       context: ../frontend
@@ -97,3 +114,6 @@ services:
     ports:
       - "3101:3000"
     profiles: ["obs"]
+
+volumes:
+  redis_data:

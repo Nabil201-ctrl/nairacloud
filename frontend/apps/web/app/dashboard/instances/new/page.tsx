@@ -12,6 +12,15 @@ type Plan = { id: string; slug: string; name: string; description: string; cpu: 
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
 const OSES = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "AlmaLinux 9"] as const;
+const OS_SLUG: Record<string, string> = {
+  "Ubuntu 22.04": "ubuntu-22.04",
+  "Ubuntu 24.04": "ubuntu-24.04",
+  "Debian 12": "debian-12",
+  "AlmaLinux 9": "almalinux-9",
+};
+const APP_SLUG: Record<string, string> = {
+  WordPress: "wordpress",
+};
 const APPS = [
   { name: "WordPress", desc: "The world's most popular CMS on Ubuntu 22.04.", icon: Globe },
   { name: "CyberPanel", desc: "Next-generation hosting control panel with OpenLiteSpeed.", icon: Database },
@@ -19,6 +28,14 @@ const APPS = [
   { name: "Node.js", desc: "Node.js 20 environment with PM2 & Nginx.", icon: Ghost },
 ];
 const PROVISION_STEPS = ["Payment verified", "Node assigned", "Instance booting", "Network configured", "Ready"];
+
+type CreateNext = {
+  action: "provisioning" | "fund_required" | "checkout";
+  message?: string;
+  instanceId?: string;
+  planId?: string;
+  recreate?: Record<string, unknown>;
+};
 
 export default function DeployWizard() {
   const router = useRouter();
@@ -33,6 +50,9 @@ export default function DeployWizard() {
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [payWith, setPayWith] = useState<"wallet" | "checkout">("wallet");
+  const [deploying, setDeploying] = useState(false);
+  const [pollInstanceId, setPollInstanceId] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -58,33 +78,124 @@ export default function DeployWizard() {
 
   const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (noKey || keyId !== null) && !hostnameInvalid;
 
-  useEffect(() => {
-    if (!provisioning || progress >= PROVISION_STEPS.length) return;
-    const t = setTimeout(() => setProgress((p) => p + 1), progress === 0 ? 600 : 500);
-    return () => clearTimeout(t);
-  }, [provisioning, progress]);
+  const imageSlug = () => {
+    if (!os) return null;
+    if (imageType === "os") return OS_SLUG[os] ?? null;
+    return APP_SLUG[os] ?? null;
+  };
 
   useEffect(() => {
-    if (provisioning && progress >= PROVISION_STEPS.length && plan && os) {
-      const deploy = async () => {
-        try {
-          await api().post("/v1/instances", {
+    if (!provisioning || !pollInstanceId) return;
+    if (progress < PROVISION_STEPS.length - 1) {
+      const t = setTimeout(() => setProgress((p) => p + 1), 800);
+      return () => clearTimeout(t);
+    }
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const inst = (await api().get(`/v1/instances/${pollInstanceId}`)) as { status: string };
+        if (cancelled) return;
+        const s = (inst.status ?? "").toUpperCase();
+        if (s === "RUNNING" || s === "BOOTING" || s === "STOPPED") {
+          setProgress(PROVISION_STEPS.length);
+          toast.success(`${hostname.trim()}.nairacloud.app is provisioning`);
+          router.push(`/dashboard/instances/${pollInstanceId}`);
+          return;
+        }
+        if (s === "ERROR") {
+          toast.error("Provisioning failed");
+          setProvisioning(false);
+          return;
+        }
+        setTimeout(() => void tick(), 2500);
+      } catch {
+        toast.error("Could not refresh instance status");
+      }
+    };
+    void tick();
+    return () => {
+      cancelled = true;
+    };
+  }, [provisioning, pollInstanceId, progress, hostname, router]);
+
+  const deploy = async () => {
+    if (!canDeploy || !plan || !os || deploying) return;
+    const image = imageSlug();
+    if (!image) {
+      toast.error(imageType === "app" ? "That marketplace image is not available yet" : "Invalid OS image");
+      return;
+    }
+    if (noKey || !keyId) {
+      toast.error("An SSH key is required to deploy");
+      return;
+    }
+    setDeploying(true);
+    try {
+      const res = (await api().post("/v1/instances", {
+        planId: plan.id,
+        hostname: hostname.trim(),
+        image,
+        imageType,
+        sshKeyId: keyId,
+        payWith: plan.priceNgn === 0 ? undefined : payWith,
+      })) as { instance?: { id: string } | null; next?: CreateNext };
+
+      const next = res.next;
+      if (!next) {
+        toast.error("Unexpected deploy response");
+        return;
+      }
+
+      if (next.action === "fund_required") {
+        sessionStorage.setItem(
+          "nc_redeploy",
+          JSON.stringify({
             planId: plan.id,
             hostname: hostname.trim(),
-            image: os,
+            image,
             imageType,
-            sshKeyId: noKey ? undefined : keyId,
-          });
-          toast.success(`${hostname.trim()}.nairacloud.app is live`);
-          router.push("/dashboard/instances");
-        } catch (err) {
-          toast.error("Deployment failed");
+            sshKeyId: keyId,
+            payWith: "wallet",
+          }),
+        );
+        toast.message("Insufficient wallet balance — fund your wallet, then retry deploy");
+        router.push("/dashboard/billing/wallet");
+        return;
+      }
+
+      if (next.action === "checkout") {
+        const instanceId = next.instanceId ?? res.instance?.id;
+        if (!instanceId) {
+          toast.error("Checkout instance missing");
+          return;
         }
-      };
-      void deploy();
+        sessionStorage.setItem("nc_checkout_instance", instanceId);
+        const checkout = (await api().post("/v1/billing/checkout", { instanceId })) as {
+          authorization_url?: string;
+        };
+        if (!checkout.authorization_url) {
+          toast.error("Could not start Paystack checkout");
+          return;
+        }
+        window.location.href = checkout.authorization_url;
+        return;
+      }
+
+      // provisioning
+      const instanceId = res.instance?.id;
+      if (!instanceId) {
+        toast.error("Instance id missing after deploy");
+        return;
+      }
+      setPollInstanceId(instanceId);
+      setProgress(0);
+      setProvisioning(true);
+    } catch {
+      toast.error("Deployment failed");
+    } finally {
+      setDeploying(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provisioning, progress, plan, os]);
+  };
 
   const addDeployedKey = async (name: string, publicKey: string) => {
     try {
@@ -228,21 +339,39 @@ export default function DeployWizard() {
             </dl>
 
             <div className="mt-8 pt-4 border-t border-border/60">
-              <div className="flex items-end justify-between mb-6">
+              <div className="flex items-end justify-between mb-4">
                 <span className="text-sm font-medium text-text-muted">Total Price</span>
                 <span className="font-mono text-2xl font-bold text-text">{plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}</span>
               </div>
+
+              {plan && plan.priceNgn > 0 && (
+                <div className="mb-4 space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Pay with</p>
+                  <label className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${payWith === "wallet" ? "border-accent bg-accent/5" : "border-border"}`}>
+                    <input type="radio" name="payWith" checked={payWith === "wallet"} onChange={() => setPayWith("wallet")} className="accent-accent" />
+                    Wallet balance
+                  </label>
+                  <label className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${payWith === "checkout" ? "border-accent bg-accent/5" : "border-border"}`}>
+                    <input type="radio" name="payWith" checked={payWith === "checkout"} onChange={() => setPayWith("checkout")} className="accent-accent" />
+                    Paystack (card / transfer / USSD)
+                  </label>
+                </div>
+              )}
               
               <button 
                 type="button" 
-                onClick={() => { if (canDeploy) { setProgress(0); setProvisioning(true); } else toast.error("Please complete all steps correctly."); }} 
-                disabled={!canDeploy || provisioning} 
+                onClick={() => { if (canDeploy) void deploy(); else toast.error("Please complete all steps correctly."); }} 
+                disabled={!canDeploy || deploying || provisioning} 
                 className="press flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-3 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Pay & Deploy <ArrowRight size={16} weight="bold" />
+                {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={16} weight="bold" />
               </button>
               <p className="mt-3 text-center text-[10px] text-text-muted">
-                Amount will be deducted from your Wallet.
+                {plan && plan.priceNgn === 0
+                  ? "Free plan — no payment required."
+                  : payWith === "wallet"
+                    ? "Balance is debited only after the API confirms funds."
+                    : "You will complete Paystack checkout; redirect is not success."}
               </p>
             </div>
           </div>

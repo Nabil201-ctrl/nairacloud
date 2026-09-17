@@ -23,10 +23,10 @@ export class HealthController {
   @Get('ready')
   async ready() {
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
+      await this.prisma.$runCommandRaw({ ping: 1 });
       const pong = await this.redis.ping();
       if (pong !== 'PONG') throw new Error('redis down');
-      return { status: 'ok', postgres: 'up', redis: 'up' };
+      return { status: 'ok', mongodb: 'up', redis: 'up' };
     } catch {
       throw new ServiceUnavailableException({
         success: false,

@@ -21,6 +21,7 @@ import {
 import { injectRedis } from '../redis/redis.module';
 import { PaystackClient } from './paystack.client';
 import { WalletService } from './wallet.service';
+import { addMonth } from './billing-dates';
 
 @Injectable()
 export class BillingService {
@@ -299,7 +300,7 @@ export class BillingService {
 
   async listPayments(page: number, limit: number, userId?: string) {
     const where = userId ? { userId } : {};
-    const [total, items] = await this.prisma.$transaction([
+    const [total, rows] = await this.prisma.$transaction([
       this.prisma.payment.count({ where }),
       this.prisma.payment.findMany({
         where,
@@ -308,6 +309,30 @@ export class BillingService {
         take: limit,
       }),
     ]);
+    const items = rows.map((p) => {
+      const raw = (p.rawPayload ?? {}) as Record<string, any>;
+      const channel =
+        raw?.channel ??
+        raw?.data?.channel ??
+        raw?.authorization?.channel ??
+        (p.reference.startsWith('wallet_') ? 'wallet' : '—');
+      const statusMap: Record<string, string> = {
+        SUCCESS: 'Success',
+        FAILED: 'Failed',
+        PENDING: 'Pending',
+      };
+      return {
+        id: p.id,
+        reference: p.reference,
+        customerId: p.userId,
+        amount: p.amountNgn,
+        amountNgn: p.amountNgn,
+        status: statusMap[p.status] ?? p.status,
+        channel: typeof channel === 'string' ? channel : '—',
+        webhookAt: p.updatedAt.toISOString(),
+        createdAt: p.createdAt.toISOString(),
+      };
+    });
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
@@ -342,12 +367,6 @@ export class BillingService {
     await this.prisma.paymentMethod.delete({ where: { id } });
     return { message: 'Payment method removed' };
   }
-}
-
-function addMonth(from: Date): Date {
-  const d = new Date(from);
-  d.setMonth(d.getMonth() + 1);
-  return d;
 }
 
 async function nextInvoiceNumber(tx: { invoice: { count: () => Promise<number> } }): Promise<string> {

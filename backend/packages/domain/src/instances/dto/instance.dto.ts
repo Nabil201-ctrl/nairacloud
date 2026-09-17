@@ -7,6 +7,11 @@ export class CreateInstanceDto {
   @IsString()
   planId!: string;
 
+  @ApiPropertyOptional({ enum: ['wallet', 'checkout'], default: 'wallet' })
+  @IsOptional()
+  @IsIn(['wallet', 'checkout'])
+  payWith?: 'wallet' | 'checkout';
+
   @ApiPropertyOptional({ example: 'web-01' })
   @IsOptional()
   @IsString()

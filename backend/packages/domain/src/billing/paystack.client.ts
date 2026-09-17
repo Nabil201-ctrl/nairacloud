@@ -72,6 +72,7 @@ export class PaystackClient {
     reference: string;
     callbackUrl?: string;
     metadata?: Record<string, unknown>;
+    channels?: Array<'card' | 'bank' | 'ussd' | 'bank_transfer' | 'qr' | 'mobile_money'>;
   }): Promise<PaystackInitializeResponse> {
     const { data } = await this.http.post('/transaction/initialize', {
       email: params.email,
@@ -80,6 +81,7 @@ export class PaystackClient {
       currency: 'NGN',
       callback_url: params.callbackUrl,
       metadata: params.metadata,
+      channels: params.channels ?? ['card', 'bank', 'ussd', 'bank_transfer'],
     });
     if (!data.status) {
       throw new Error(data.message ?? 'Paystack initialize failed');

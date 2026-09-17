@@ -12,6 +12,6 @@
 - **Secrets:** env only. Never ship Paystack secret, JWT secrets, or agent HMAC to the SPA (`PAYSTACK_PUBLIC_KEY` is the only publishable billing key).
 - **Agent:** HMAC-SHA256 (`X-Timestamp`, `X-Signature`) over `timestamp+METHOD+path+body`. Optional mTLS (`AGENT_TLS_CERT/KEY`, `AGENT_MTLS_ENABLED`).
 - **SMTP 25:** default firewall template flag `firewall.block_smtp_25` (applied by the agent image).
-- **Backups:** nightly `pg_dump` to S3-compatible storage (see DEPLOYMENT). Off-node.
+- **Backups:** nightly `mongodump` / Atlas backups to S3-compatible storage (see DEPLOYMENT). Off-node.
 - **Headers:** Helmet. Pino redacts `authorization` and `cookie`.
 - **2FA:** `User.twoFactorEnabled` reserved; not implemented in MVP.

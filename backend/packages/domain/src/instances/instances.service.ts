@@ -13,12 +13,13 @@ import {
   paginationMeta,
   randomToken,
 } from '@nairacloud/common';
-import { InstanceStatus, PlanStatus, PrismaService } from '@nairacloud/prisma';
+import { InstanceStatus, InvoiceStatus, PlanStatus, PrismaService } from '@nairacloud/prisma';
 import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WalletService } from '../billing/wallet.service';
+import { addMonth } from '../billing/billing-dates';
 
 @Injectable()
 export class InstancesService {
@@ -41,13 +42,13 @@ export class InstancesService {
       imageType?: 'os' | 'app';
       region?: string;
       sshKeyId: string;
+      payWith?: 'wallet' | 'checkout';
     },
   ) {
     if (!ALL_IMAGES.includes(dto.image as (typeof ALL_IMAGES)[number])) {
       throw new AppError('INVALID_IMAGE', 'Image is not supported', 400);
     }
 
-    // Validate imageType consistency
     if (
       dto.imageType === 'app' &&
       !ALLOWED_APP_IMAGES.includes(dto.image as (typeof ALLOWED_APP_IMAGES)[number])
@@ -79,54 +80,20 @@ export class InstancesService {
     const clash = await this.prisma.instance.findUnique({ where: { hostname } });
     if (clash) throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
 
-    const instance = await this.prisma.instance.create({
-      data: {
-        userId,
-        organizationId: orgId,
-        planId: plan.id,
-        hostname,
-        image: dto.image,
-        sshKeyId: ssh.id,
-        status: InstanceStatus.CREATING,
-      },
-      include: { plan: true },
-    });
+    const payWith = dto.payWith ?? 'wallet';
 
     if (plan.priceNgn === 0) {
-      await this.provisioning.add(
-        JOBS.PROVISION_INSTANCE,
-        { instanceId: instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
-      );
-      return {
-        instance,
-        next: { action: 'provisioning', message: 'Free plan — provisioning started' },
-      };
-    }
-
-    const deducted = await this.wallet.deduct(
-      userId,
-      plan.priceNgn,
-      `Instance ${instance.hostname} (${plan.name})`,
-    );
-    if (deducted) {
-      await this.prisma.payment.create({
+      const instance = await this.prisma.instance.create({
         data: {
           userId,
-          instanceId: instance.id,
-          reference: `wallet_${instance.id}`,
-          amountNgn: plan.priceNgn,
-          status: 'SUCCESS',
-        },
-      });
-      await this.prisma.subscription.create({
-        data: {
-          userId,
-          instanceId: instance.id,
+          organizationId: orgId,
           planId: plan.id,
-          status: 'ACTIVE',
-          nextBillingDate: new Date(Date.now() + 30 * 86400_000),
+          hostname,
+          image: dto.image,
+          sshKeyId: ssh.id,
+          status: InstanceStatus.CREATING,
         },
+        include: { plan: true },
       });
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
@@ -135,19 +102,130 @@ export class InstancesService {
       );
       return {
         instance,
-        next: { action: 'provisioning', message: 'Wallet debit successful — provisioning started' },
+        next: { action: 'provisioning' as const, message: 'Free plan — provisioning started' },
       };
     }
 
-    return {
-      instance,
-      next: {
-        action: 'checkout',
-        message:
-          'Insufficient wallet balance — initialize payment via POST /v1/billing/checkout or fund wallet via POST /v1/billing/wallet/fund',
-        instanceId: instance.id,
-      },
-    };
+    if (payWith === 'checkout') {
+      const instance = await this.prisma.instance.create({
+        data: {
+          userId,
+          organizationId: orgId,
+          planId: plan.id,
+          hostname,
+          image: dto.image,
+          sshKeyId: ssh.id,
+          status: InstanceStatus.CREATING,
+        },
+        include: { plan: true },
+      });
+      return {
+        instance,
+        next: {
+          action: 'checkout' as const,
+          message: 'Complete Paystack checkout to provision this instance',
+          instanceId: instance.id,
+        },
+      };
+    }
+
+    // payWith === 'wallet' (default): transactional debit + markers, or roll back on insufficient.
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const instance = await tx.instance.create({
+          data: {
+            userId,
+            organizationId: orgId,
+            planId: plan.id,
+            hostname,
+            image: dto.image,
+            sshKeyId: ssh.id,
+            status: InstanceStatus.CREATING,
+          },
+          include: { plan: true },
+        });
+
+        const debitRef = `wallet_debit_${instance.id}`;
+        const debited = await this.wallet.deductInTx(tx, {
+          userId,
+          amountNgn: plan.priceNgn,
+          reference: debitRef,
+          description: `Instance ${instance.hostname} (${plan.name})`,
+        });
+        if (!debited) {
+          await tx.instance.delete({ where: { id: instance.id } });
+          return { kind: 'insufficient' as const };
+        }
+
+        const payment = await tx.payment.create({
+          data: {
+            userId,
+            instanceId: instance.id,
+            reference: `wallet_${instance.id}`,
+            amountNgn: plan.priceNgn,
+            status: 'SUCCESS',
+          },
+        });
+        const subscription = await tx.subscription.create({
+          data: {
+            userId,
+            instanceId: instance.id,
+            planId: plan.id,
+            status: 'ACTIVE',
+            nextBillingDate: addMonth(new Date()),
+          },
+        });
+        const count = await tx.invoice.count();
+        await tx.invoice.create({
+          data: {
+            userId,
+            subscriptionId: subscription.id,
+            paymentId: payment.id,
+            amountNgn: plan.priceNgn,
+            status: InvoiceStatus.PAID,
+            dueDate: new Date(),
+            paidAt: new Date(),
+            number: `NC-${String(count + 1).padStart(6, '0')}`,
+          },
+        });
+        return { kind: 'ok' as const, instance };
+      });
+
+      if (result.kind === 'insufficient') {
+        return {
+          instance: null,
+          next: {
+            action: 'fund_required' as const,
+            message:
+              'Insufficient wallet balance — fund your wallet then retry, or deploy with Paystack checkout',
+            planId: plan.id,
+            recreate: {
+              planId: plan.id,
+              hostname,
+              image: dto.image,
+              imageType: dto.imageType,
+              region: dto.region,
+              sshKeyId: dto.sshKeyId,
+            },
+          },
+        };
+      }
+
+      await this.provisioning.add(
+        JOBS.PROVISION_INSTANCE,
+        { instanceId: result.instance.id },
+        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      );
+      return {
+        instance: result.instance,
+        next: {
+          action: 'provisioning' as const,
+          message: 'Wallet debit successful — provisioning started',
+        },
+      };
+    } catch (err) {
+      throw err;
+    }
   }
 
   async list(userId: string, page: number, limit: number) {

@@ -48,7 +48,7 @@ export default function PaymentsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHead title="Payments (Wallet)" sub="Paystack wallet top-ups as they land. Pending rows mean the webhook has not verified yet." />
+      <PageHead title="Payments" sub="Paystack checkouts and wallet recognition payments. Pending rows mean the webhook has not verified yet." />
 
       <section aria-label="Filters" className="grid gap-3 rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm sm:grid-cols-2">
         <div>

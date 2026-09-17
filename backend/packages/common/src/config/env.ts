@@ -11,7 +11,10 @@ export const envSchema = z.object({
   WS_PORT: z.coerce.number().default(3002),
   API_PREFIX: z.string().default('v1'),
 
-  DATABASE_URL: z.string().min(1),
+  DATABASE_URL: z
+    .string()
+    .min(1)
+    .refine((v) => v.startsWith('mongodb'), 'DATABASE_URL must be a mongodb:// or mongodb+srv:// URI'),
   UPSTASH_REDIS_REST_URL: z.string().optional().default(''),
   UPSTASH_REDIS_REST_TOKEN: z.string().optional().default(''),
   REDIS_URL: z.string().default('redis://localhost:6379'),
@@ -63,6 +66,18 @@ export const envSchema = z.object({
 
   GRACE_PERIOD_DAYS: z.coerce.number().default(3),
   SUSPEND_DELETE_AFTER_DAYS: z.coerce.number().default(14),
+
+  /** When true, subscription renewals try wallet debit before saved-card charge. */
+  WALLET_FIRST_RENEWAL: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(false),
+
+  /** When false, log amount mismatches but still credit (ops kill-switch). Default reject. */
+  WALLET_REQUIRE_AMOUNT_MATCH: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => !(v === false || v === 'false'))
+    .default(true),
 });
 
 export type Env = z.infer<typeof envSchema>;

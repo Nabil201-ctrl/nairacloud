@@ -6,6 +6,7 @@ import {
   CurrentUser,
   PaginationQueryDto,
   Roles,
+  paginationMeta,
   type AuthenticatedUser,
 } from '@nairacloud/common';
 import { PlanStatus, PrismaService, UserStatus } from '@nairacloud/prisma';
@@ -13,6 +14,7 @@ import { NodesService } from '../nodes/nodes.service';
 import { InstancesService } from '../instances/instances.service';
 import { PlansService } from '../plans/plans.service';
 import { BillingService } from '../billing/billing.service';
+import { WalletService } from '../billing/wallet.service';
 import { StatusPageService } from '../status-page/status-page.service';
 import { AbuseService } from '../abuse/abuse.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -53,6 +55,7 @@ export class AdminController {
     private readonly instances: InstancesService,
     private readonly plans: PlansService,
     private readonly billing: BillingService,
+    private readonly wallet: WalletService,
     private readonly status: StatusPageService,
     private readonly abuse: AbuseService,
     private readonly audit: AuditLogService,
@@ -189,12 +192,19 @@ export class AdminController {
   }
 
   @Get('instances/:id/logs')
-  logs(@Param('id') id: string) {
-    return this.prisma.auditLog.findMany({
-      where: { resource: 'Instance', metadata: { path: ['params', 'id'], equals: id } },
+  async logs(@Param('id') id: string) {
+    // Mongo Prisma has no Postgres-style JSON path filter; filter in app.
+    const rows = await this.prisma.auditLog.findMany({
+      where: { resource: 'Instance' },
       orderBy: { timestamp: 'desc' },
-      take: 100,
+      take: 500,
     });
+    return rows
+      .filter((row) => {
+        const meta = row.metadata as { params?: { id?: string } } | null;
+        return meta?.params?.id === id;
+      })
+      .slice(0, 100);
   }
 
   @Get('customers')
@@ -220,11 +230,74 @@ export class AdminController {
   }
 
   @Get('customers/:id')
-  customer(@Param('id') id: string) {
-    return this.prisma.user.findUnique({
+  async customer(@Param('id') id: string) {
+    const user = await this.prisma.user.findUnique({
       where: { id },
-      include: { instances: true, subscriptions: true, payments: { take: 20 } },
+      include: { instances: true, subscriptions: true, payments: { take: 20 }, wallet: true },
     });
+    if (!user) return null;
+    return {
+      ...user,
+      walletBalance: user.wallet?.balance ?? 0,
+    };
+  }
+
+  @Get('customers/:id/wallet')
+  @ApiOperation({ summary: 'Customer wallet balance and recent ledger entries' })
+  customerWallet(@Param('id') id: string) {
+    return this.wallet.getWallet(id);
+  }
+
+  @Get('wallet-transactions')
+  @ApiOperation({ summary: 'Paginated wallet ledger' })
+  async walletTransactions(
+    @Query() q: PaginationQueryDto,
+    @Query('status') status?: string,
+    @Query('type') type?: string,
+  ) {
+    const where: Record<string, unknown> = {};
+    if (status) where.status = status.toUpperCase();
+    if (type) where.type = type.toUpperCase();
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.walletTransaction.count({ where }),
+      this.prisma.walletTransaction.findMany({
+        where,
+        include: { wallet: { select: { userId: true, user: { select: { email: true, name: true } } } } },
+        orderBy: { createdAt: 'desc' },
+        skip: (q.page - 1) * q.limit,
+        take: q.limit,
+      }),
+    ]);
+    return {
+      items: rows.map((t) => ({
+        id: t.id,
+        reference: t.reference,
+        customerId: t.wallet.userId,
+        customerEmail: t.wallet.user.email,
+        customerName: t.wallet.user.name,
+        amount: t.amount,
+        type: t.type,
+        status: t.status,
+        description: t.description,
+        createdAt: t.createdAt.toISOString(),
+      })),
+      meta: paginationMeta(q.page, q.limit, total),
+    };
+  }
+
+  @Post('wallet-transactions/:reference/retry-verify')
+  @Audit({ action: 'wallet.retry_verify', resource: 'WalletTransaction' })
+  @ApiOperation({ summary: 'Re-verify a pending wallet funding reference via Paystack' })
+  async retryWalletVerify(@Param('reference') reference: string) {
+    const tx = await this.prisma.walletTransaction.findUnique({
+      where: { reference },
+      include: { wallet: true },
+    });
+    if (!tx) return { status: 'NOT_FOUND' };
+    if (tx.status === 'SUCCESS') return { status: 'SUCCESS' };
+    await this.wallet.processWalletWebhook(reference);
+    const refreshed = await this.prisma.walletTransaction.findUnique({ where: { reference } });
+    return { status: refreshed?.status ?? 'UNKNOWN' };
   }
 
   @Post('customers/:id/suspend')
