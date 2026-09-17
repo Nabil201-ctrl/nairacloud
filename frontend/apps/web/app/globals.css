@@ -77,10 +77,36 @@ body {
 @keyframes soft-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .dot-live { animation: soft-pulse 2s ease-in-out infinite; }
 
+/* Ambient status pulse: slow 2.5s ease pulse with subtle --accent glow */
+@keyframes status-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(0, 217, 160, 0.45);
+  }
+  50% {
+    transform: scale(0.95);
+    opacity: 0.75;
+    box-shadow: 0 0 8px 2px rgba(0, 217, 160, 0.2);
+  }
+}
+.status-pulse {
+  animation: status-pulse 2.5s ease-in-out infinite;
+}
+
+/* Quiet page fade-in (250ms, calm, no bounce) */
+@keyframes page-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.page-fade {
+  animation: page-fade 250ms ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reveal { opacity: 1; }
   .reveal.is-visible { animation: none; }
-  .cursor-blink, .dot-live { animation: none; }
+  .cursor-blink, .dot-live, .status-pulse, .page-fade { animation: none; }
   .card-lift:hover { transform: none; }
   .terminal-frame::after { transition: none; }
   html { scroll-behavior: auto; }

@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { Basket, ChartBar, ClockCounterClockwise, Cloud, CreditCard, GearSix, House, SquaresFour, ShieldWarning, Stack, Users, WarningOctagon, ArrowSquareOut, Robot } from "@phosphor-icons/react";
+import Image from "next/image";
 import { cn } from "@nairacloud/ui";
 
 type Item = { href: string; label: string; icon: any };
@@ -61,8 +62,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       {/* Desktop sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-border/40 bg-[linear-gradient(180deg,var(--surface)_0%,var(--bg)_100%)] md:flex shadow-[4px_0_24px_rgba(0,0,0,0.2)] z-10 relative">
         <div className="flex h-16 items-center justify-between px-5 border-b border-border/40">
-          <a href="/" className="flex items-center gap-3 transition-opacity hover:opacity-80" aria-label="NairaCloud admin home">
-            <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-md bg-accent shadow-[0_0_15px_rgba(0,217,160,0.3)] text-lg font-black text-accent-fg">N</span>
+          <a href="/" className="flex items-center gap-2.5 transition-opacity hover:opacity-85" aria-label="NairaCloud admin home">
+            <Image
+              src="/logo.png"
+              alt="NairaCloud"
+              width={30}
+              height={30}
+              priority
+              className="h-7 w-7 object-contain shrink-0"
+            />
             <span className="text-[15px] font-bold tracking-tight uppercase">Control Plane</span>
           </a>
         </div>

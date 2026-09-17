@@ -10,6 +10,7 @@ module.exports = {
         "border-hover": "var(--border-hover)",
         text: "var(--text)",
         "text-muted": "var(--text-muted)",
+        muted: "var(--muted)",
         accent: "var(--accent)",
         "accent-hover": "var(--accent-hover)",
         "accent-fg": "var(--accent-fg)",

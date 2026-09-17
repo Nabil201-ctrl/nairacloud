@@ -14,12 +14,13 @@ interface AuthCardProps {
 
 export function AuthCard({ title, sub, badge, children }: AuthCardProps) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      className="w-full max-w-[420px]"
-    >
+    <div className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center px-4 py-12">
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full max-w-[420px]"
+      >
       {/* Logo */}
       <div className="mb-8 flex justify-center">
         <Logo />
@@ -81,6 +82,7 @@ export function AuthCard({ title, sub, badge, children }: AuthCardProps) {
         <ShieldCheck size={13} weight="fill" className="text-accent/50" />
         <span>256-bit TLS &middot; Paystack secured &middot; SOC 2</span>
       </motion.div>
-    </motion.div>
+      </motion.div>
+    </div>
   );
 }

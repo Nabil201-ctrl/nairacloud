@@ -6,10 +6,10 @@ import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { signupSchema } from "@/lib/validation";
-import { AuthCard } from "@/components/auth-card";
+import { AuthLayout } from "@/components/auth-layout";
 import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
 import { PasswordStrength } from "@/components/password-strength";
-import { WarningCircle, ArrowRight } from "@phosphor-icons/react";
+import { WarningCircle } from "@phosphor-icons/react";
 
 function SignupForm() {
   const router = useRouter();
@@ -36,7 +36,7 @@ function SignupForm() {
         password,
         ...(referralCode ? { referralCode } : {}),
       });
-      toast.success("Account created \u2014 check your inbox for the code");
+      toast.success("Account created — check your inbox for the code");
       router.push(`/verify-email?email=${encodeURIComponent(email)}`);
     } catch (err) {
       setError(
@@ -50,17 +50,18 @@ function SignupForm() {
   }
 
   return (
-    <AuthCard
-      title="Create your account"
-      sub="Deploy cloud infrastructure priced in Naira."
-      badge="FREE TIER AVAILABLE"
+    <AuthLayout
+      headline="Deploy your cloud."
+      subtext="Developer-first cloud infrastructure priced in Naira."
+      formSide="right"
+      visualTagline="Your cloud. Built for Nigeria."
     >
       <form
         onSubmit={(e) => void onSubmit(e)}
-        className="space-y-5"
+        className="space-y-4"
         noValidate
       >
-        <Field label="Email">
+        <Field label="Work Email">
           <input
             type="email"
             autoComplete="email"
@@ -73,7 +74,7 @@ function SignupForm() {
         </Field>
 
         <div className="space-y-2">
-          <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
+          <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
             Password
           </label>
           <PasswordInput
@@ -86,7 +87,7 @@ function SignupForm() {
         </div>
 
         <div className="space-y-2">
-          <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
+          <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
             Confirm password
           </label>
           <PasswordInput
@@ -98,7 +99,7 @@ function SignupForm() {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/[0.06] px-3.5 py-3 text-[12px] leading-relaxed text-red-400">
+          <div className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger/[0.06] px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
             <WarningCircle
               size={15}
               weight="fill"
@@ -108,30 +109,47 @@ function SignupForm() {
           </div>
         )}
 
-        <div className="pt-1">
+        <div className="pt-2">
           <Submit pending={pending}>
             <span>Create account</span>
-            <ArrowRight size={15} weight="bold" />
           </Submit>
         </div>
 
-        <div className="relative py-1">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-white/[0.06]" />
-          </div>
-        </div>
-
-        <p className="text-center text-[12px] text-white/35">
-          Already have an account?{" "}
+        <p className="text-[11px] leading-relaxed text-muted/65 text-center">
+          By creating an account, you agree to our{" "}
           <a
-            href="/login"
-            className="font-medium text-accent transition-colors hover:text-accent/80"
+            href="/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
           >
-            Sign in
+            Terms of Service
+          </a>{" "}
+          and{" "}
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
+          >
+            Privacy Policy
           </a>
+          .
         </p>
+
+        <div className="pt-2 text-center">
+          <p className="text-[12px] text-muted">
+            Already have an account?{" "}
+            <a
+              href="/login"
+              className="text-text hover:text-accent transition-colors hover:underline underline-offset-4 font-medium"
+            >
+              Sign in
+            </a>
+          </p>
+        </div>
       </form>
-    </AuthCard>
+    </AuthLayout>
   );
 }
 

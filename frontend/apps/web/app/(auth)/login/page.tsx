@@ -6,9 +6,9 @@ import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { loginSchema } from "@/lib/validation";
-import { AuthCard } from "@/components/auth-card";
+import { AuthLayout } from "@/components/auth-layout";
 import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
-import { WarningCircle, ArrowRight } from "@phosphor-icons/react";
+import { WarningCircle } from "@phosphor-icons/react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -47,9 +47,11 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthCard
-      title="Welcome back"
-      sub="Sign in to manage your cloud infrastructure."
+    <AuthLayout
+      headline="Welcome back."
+      subtext="Sign in to manage your cloud infrastructure."
+      formSide="left"
+      visualTagline="Your cloud. Built for Nigeria."
     >
       <form
         onSubmit={(e) => void onSubmit(e)}
@@ -70,14 +72,14 @@ export default function LoginPage() {
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
+            <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
               Password
             </label>
             <a
               href="/forgot-password"
-              className="text-[11px] text-white/30 transition-colors hover:text-accent"
+              className="text-[12px] text-muted transition-colors hover:text-text hover:underline underline-offset-4"
             >
-              Forgot?
+              Forgot password?
             </a>
           </div>
           <PasswordInput
@@ -88,7 +90,7 @@ export default function LoginPage() {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/[0.06] px-3.5 py-3 text-[12px] leading-relaxed text-red-400">
+          <div className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger/[0.06] px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
             <WarningCircle
               size={15}
               weight="fill"
@@ -98,30 +100,24 @@ export default function LoginPage() {
           </div>
         )}
 
-        <div className="pt-1">
+        <div className="pt-2">
           <Submit pending={pending}>
             <span>Sign in</span>
-            <ArrowRight size={15} weight="bold" />
           </Submit>
         </div>
 
-        {/* Divider */}
-        <div className="relative py-1">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-white/[0.06]" />
-          </div>
+        <div className="pt-3 text-center">
+          <p className="text-[12px] text-muted">
+            New to NairaCloud?{" "}
+            <a
+              href="/signup"
+              className="text-text hover:text-accent transition-colors hover:underline underline-offset-4 font-medium"
+            >
+              Create an account
+            </a>
+          </p>
         </div>
-
-        <p className="text-center text-[12px] text-white/35">
-          New to NairaCloud?{" "}
-          <a
-            href="/signup"
-            className="font-medium text-accent transition-colors hover:text-accent/80"
-          >
-            Create an account
-          </a>
-        </p>
       </form>
-    </AuthCard>
+    </AuthLayout>
   );
 }
