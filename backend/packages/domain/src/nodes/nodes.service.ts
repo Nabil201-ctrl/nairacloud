@@ -124,6 +124,7 @@ export class NodesService {
     allocatedCpu: true,
     allocatedRamMb: true,
     allocatedStorageGb: true,
+    sellPlan: true,
     status: true,
     lastHeartbeatAt: true,
     lastHeartbeatMeta: true,
