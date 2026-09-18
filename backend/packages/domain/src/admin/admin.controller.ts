@@ -10,6 +10,7 @@ import {
   type AuthenticatedUser,
 } from '@nairacloud/common';
 import { PlanStatus, PrismaService, UserStatus } from '@nairacloud/prisma';
+import { REDIS_KEYS, STATUS_CACHE_TTL_SECONDS } from '@nairacloud/common';
 import { NodesService } from '../nodes/nodes.service';
 import { NodeOnboardingService } from '../nodes/onboarding/node-onboarding.service';
 import { OnboardNodeDto } from '../nodes/onboarding/onboard-node.dto';
@@ -25,6 +26,8 @@ import { SettingsService } from '../settings/settings.service';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { ProvisioningService } from '../provisioning/provisioning.service';
+import { injectRedis } from '../redis/redis.module';
+import type Redis from 'ioredis';
 
 class MoveDto {
   @IsString()
@@ -53,6 +56,7 @@ class PlanPatchDto {
 @Controller('admin')
 export class AdminController {
   constructor(
+    @injectRedis() private readonly redis: Redis,
     private readonly prisma: PrismaService,
     private readonly nodes: NodesService,
     private readonly nodeOnboarding: NodeOnboardingService,
@@ -72,6 +76,9 @@ export class AdminController {
   @Get('overview')
   @ApiOperation({ summary: 'Control-plane snapshot for the admin home' })
   async overview() {
+    const cached = await this.redis.get(REDIS_KEYS.adminOverview);
+    if (cached) return JSON.parse(cached);
+
     const [users, instances, running, nodes, payments24h] = await Promise.all([
       this.prisma.user.count({ where: { status: 'ACTIVE' } }),
       this.prisma.instance.count({ where: { deletedAt: null, status: { not: 'DELETED' } } }),
@@ -86,7 +93,7 @@ export class AdminController {
         _count: true,
       }),
     ]);
-    return {
+    const payload = {
       users,
       instances,
       running,
@@ -100,6 +107,13 @@ export class AdminController {
       revenue24hNgn: payments24h._sum.amountNgn ?? 0,
       payments24h: payments24h._count,
     };
+    await this.redis.set(
+      REDIS_KEYS.adminOverview,
+      JSON.stringify(payload),
+      'EX',
+      STATUS_CACHE_TTL_SECONDS,
+    );
+    return payload;
   }
 
   @Get('nodes')

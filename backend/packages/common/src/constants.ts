@@ -17,6 +17,7 @@ export const REDIS_KEYS = {
   consoleToken: (token: string) => `console:token:${token}`,
   statusPage: 'cache:public:status',
   publicStats: 'cache:public:stats',
+  adminOverview: 'cache:admin:overview',
   csrf: (userId: string) => `csrf:${userId}`,
 } as const;
 
