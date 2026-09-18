@@ -364,6 +364,11 @@ export class AdminController {
     return { samples: count };
   }
 
+  @Get('incidents')
+  incidents() {
+    return this.status.incidents();
+  }
+
   @Post('incidents')
   @Audit({ action: 'incident.create', resource: 'Incident' })
   createIncident(@Body() dto: IncidentDto) {

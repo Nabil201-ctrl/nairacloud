@@ -19,7 +19,7 @@ import {
 import { PrismaService, Role, UserStatus } from '@nairacloud/prisma';
 import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
-import { otpEmail, passwordResetEmail, welcomeEmail } from '../mail/templates';
+import { otpEmail, passwordResetEmail } from '../mail/templates';
 import { ReferralService } from '../referrals/referrals.service';
 import type { SignupDto } from './dto/auth.dto';
 
@@ -128,16 +128,6 @@ export class AuthService {
       ip,
       userAgent,
     );
-
-    try {
-      const loginUrl = `${this.config.get('FRONTEND_URL')}/login`;
-      const tpl = welcomeEmail(updated.name, loginUrl);
-      await this.mail.send({ to: updated.email, ...tpl });
-    } catch (err) {
-      this.logger.warn(
-        `Welcome email failed for ${updated.email}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
 
     return {
       message: 'Email verified. You can continue.',
