@@ -74,7 +74,7 @@ export function OnboardModal({ open, onClose, onDone }: { open: boolean; onClose
         sshUser: user,
         sshPassword: password || undefined,
         sellPlan,
-        reservedCpu:  spectra === "split" ? 0 : undefined,
+        reservedCpu:  plan === "split" ? 0 : undefined,
       });
       toast.success("Node onboarded — agent installing in background");
       setIp(""); setPassword(""); setName(""); setProbe(null); setPlan(null);
