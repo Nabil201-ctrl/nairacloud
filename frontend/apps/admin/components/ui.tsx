@@ -10,6 +10,12 @@ const TONE: Record<Tone, string> = {
   muted: "border-border bg-surface text-text-muted",
 };
 
+
+
+
+
+
+
 export function Pill({ tone = "muted", children, className }: { tone?: Tone | undefined; children: React.ReactNode; className?: string }) {
   const toneKey = tone ?? "muted";
   const glow = toneKey === "accent" ? "shadow-[0_0_10px_rgba(0,217,160,0.2)]" : toneKey === "danger" ? "shadow-[0_0_10px_rgba(255,51,102,0.2)]" : toneKey === "warn" ? "shadow-[0_0_10px_rgba(255,170,0,0.2)]" : toneKey === "info" ? "shadow-[0_0_10px_rgba(0,170,255,0.2)]" : "";
