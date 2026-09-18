@@ -57,9 +57,11 @@ function nodeMeters(n: Node) {
 
 export default function NodesPage() {
   const [nodes, setNodes] = useState<Node[]>([]);
+  const [pending, setPending] = useState(true);
 
   useEffect(() => {
-    api().get("/v1/admin/nodes").then((data) => setNodes((data as Node[]) ?? [])).catch(() => undefined);
+    api().get("/v1/admin/nodes").then((data) => setNodes((data as Node[]) ?? [])).catch(() => undefined)
+      .finally(() => setPending(false));
   }, []);
 
   const [aside, setAside] = useState<{ kind: "drain" | "maintenance" | "restart"; node: Node } | null>(null);
@@ -87,7 +89,27 @@ export default function NodesPage() {
       } />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {nodes.map((n) => {
+{pending ? (
+          Array.from({ length: 4 }).map((_, i) => (
+            <article key={`psk${i}`} className="rounded-xl border border-border bg-surface/30 p-6 shadow-sm animate-pulse">
+              <div className="h-5 w-2/3 rounded bg-border/50" />
+              <div className="mt-6 grid grid-cols-3 gap-4">
+                {Array.from({ length: 3 }).map((_, j) => (
+                  <div key={`pm${i}${j}`} className="h-14 rounded-lg bg-border/40" />
+                ))}
+              </div>
+              <div className="mt-6 flex gap-2">
+                <div className="h-6 w-20 rounded bg-border/40" />
+                <div className="h-6 w-20 rounded bg-border/40" />
+              </div>
+            </article>
+          ))
+        ) : nodes.length === 0 ? (
+          <div className="col-span-full rounded-xl border border-dashed border-border/50 bg-surface/30 py-14 text-center">
+            <p className="font-mono text-sm font-semibold text-text">No nodes yet</p>
+            <p className="mt-1 text-sm text-text-muted">Onboard your first VPS to start selling capacity.</p>
+          </div>
+        ) : (
           const m = nodeMeters(n);
           return (
             <article key={n.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
@@ -125,7 +147,8 @@ export default function NodesPage() {
               </div>
             </article>
           );
-        })}
+          })}
+        )}
       </div>
 
       <Modal
