@@ -3,6 +3,9 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   output: 'standalone',
+  async rewrites() {
+    return [{ source: "/v1/:path*", destination: "https://api.nairacloud.xyz/v1/:path*" }];
+  },
   async headers() {
     return [
       {
