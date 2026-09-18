@@ -29,6 +29,7 @@ type Node = {
   allocatedStorageGb: number;
   lastHeartbeatAt?: string | null;
   lastHeartbeatMeta?: HeartbeatMeta | null;
+  sellPlan?: { mode?: string; plan?: string; slices?: number; cpuPerSlice?: number; ramMbPerSlice?: number; storageGbPerSlice?: number } | null;
   _count?: { instances?: number };
 };
 
@@ -106,6 +107,12 @@ export default function NodesPage() {
                 <p className="font-mono text-xs text-text-muted">
                   <strong className="text-text">{m.instances ?? "—"}</strong> instances · heartbeat {m.heartbeat}
                 </p>
+                {n.sellPlan ? (
+                  <p className="font-mono text-xs text-text-muted">
+                    Sell plan · <span className="text-accent">{n.sellPlan.mode ?? n.sellPlan.plan}</span>
+                    {typeof n.sellPlan.slices === "number" && n.sellPlan.slices > 1 ? ` · ${n.sellPlan.slices} slices` : " · whole box"}
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => setAside({ kind: "drain", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-accent transition-colors" disabled={n.status === "DRAINING"}>Drain</button>
                   <button type="button" onClick={() => setAside({ kind: "maintenance", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-warning transition-colors" disabled={n.status === "MAINTENANCE"}>Maintenance</button>
