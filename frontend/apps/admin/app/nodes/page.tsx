@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHead, Pill, Meter } from "@/components/ui";
 import { Modal } from "@/components/modal";
+import { OnboardModal } from "./onboard-modal";
 import { api } from "@/lib/api";
 
 type HeartbeatMeta = {
@@ -62,6 +63,7 @@ export default function NodesPage() {
   }, []);
 
   const [aside, setAside] = useState<{ kind: "drain" | "maintenance" | "restart"; node: Node } | null>(null);
+  const [onboardOpen, setOnboardOpen] = useState(false);
 
   const confirm = async () => {
     if (!aside) return;
@@ -80,7 +82,9 @@ export default function NodesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHead title="Nodes" sub="Physical capacity. Two boxes, five instances oversubscribed onto each, both in Nigeria." />
+      <PageHead title="Nodes" sub="Physical capacity. Two boxes, five instances oversubscribed onto each, both in Nigeria." actions={
+        <button type="button" onClick={() => setOnboardOpen(true)} className="press rounded-sm bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Add node</button>
+      } />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {nodes.map((n) => {
@@ -144,6 +148,14 @@ export default function NodesPage() {
           <span className="font-mono">{aside?.kind}</span> on <span className="font-mono">{aside?.node.name}</span> is recorded in the audit log.
         </p>
       </Modal>
+
+      <OnboardModal open={onboardOpen} onClose={() => setOnboardOpen(false)} onDone={async () => {
+        setOnboardOpen(false);
+        try {
+          const updated = (await api().get("/v1/admin/nodes")) as Node[];
+          setNodes(updated ?? []);
+        } catch { /* keep list */ }
+      }} />
     </div>
   );
 }
