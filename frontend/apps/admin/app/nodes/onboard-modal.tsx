@@ -80,6 +80,7 @@ export function OnboardModal({ open, onClose, onDone }: { open: boolean; onClose
         sshUser: user,
         sshPassword: password || undefined,
         sellPlan,
+        commandLog: probe.transcript,
         reservedCpu:  plan != null && (probe.plans?.[plan]?.slices?.length ?? 1) > 1 ? 0 : undefined,
       });
       toast.success("Node onboarded — agent installing in background");

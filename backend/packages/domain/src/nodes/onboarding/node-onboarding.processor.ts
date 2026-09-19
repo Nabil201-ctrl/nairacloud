@@ -12,7 +12,8 @@ import {
 import { NodeStatus, PrismaService } from '@nairacloud/prisma';
 import { RealtimePublisher } from '../../realtime/realtime.publisher';
 import { AlertsService } from '../../alerts/alerts.service';
-import { SshSession } from './ssh-executor';
+import { SshSession, type ExecResult } from './ssh-executor';
+import { pushCommandLog, type CommandLogEntry } from './command-log';
 
 type OnboardJob = { nodeId: string };
 
@@ -99,6 +100,24 @@ export class NodeOnboardingProcessor extends WorkerHost {
     const node = await this.prisma.node.findUnique({ where: { id: job.data.nodeId } });
     if (!node) throw new Error(`onboard job: node ${job.data.nodeId} not found`);
     const session = new SshSession();
+    const log: CommandLogEntry[] = [];
+    const record = async (cmd: string, timeoutMs?: number) => {
+      try {
+        const r = await session.exec(cmd, timeoutMs);
+        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: r.out.trim(), code: r.code });
+        return r;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: msg, code: -1 });
+        throw err;
+      }
+    };
+    const exec = (cmd: string, timeoutMs?: number) => session.exec(cmd, timeoutMs);
+    const mustExec = async (cmd: string, timeoutMs?: number) => {
+      const r = await record(cmd, timeoutMs);
+      if (r.code !== 0) throw new Error(`SSH command failed (${r.code}): ${cmd}\n${r.out}`);
+      return r.out;
+    };
 
     try {
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY', '');
@@ -120,11 +139,11 @@ export class NodeOnboardingProcessor extends WorkerHost {
         timeoutMs: 30_000,
       });
 
-      await this.installPrereqs(session);
+      await this.installPrereqs(exec, mustExec);
       const binary = this.resolveAgentBinary();
-      await session.mustExec('mkdir -p /opt/nairacloud');
+      await mustExec('mkdir -p /opt/nairacloud');
       await session.writeFile('/opt/nairacloud/node-agent', binary);
-      await session.mustExec('install -m 0755 /opt/nairacloud/node-agent /usr/local/bin/nairacloud-node-agent');
+      await mustExec('install -m 0755 /opt/nairacloud/node-agent /usr/local/bin/nairacloud-node-agent');
 
       const controlPlaneUrl =
         this.config.get<string>('CONTROL_PLANE_URL') ??
@@ -152,18 +171,18 @@ export class NodeOnboardingProcessor extends WorkerHost {
       });
       await session.writeFile('/etc/systemd/system/nairacloud-agent.service', unit);
 
-      this.openAgentPort(session);
+      this.openAgentPort(exec);
 
       if (this.config.get<boolean>('NODE_ONBOARD_BUILD_IMAGES', true) !== false) {
-        await this.buildBootstrapImages(session);
+        await this.buildBootstrapImages(session, exec, mustExec);
       }
 
-      await session.mustExec('systemctl daemon-reload && systemctl enable --now nairacloud-agent', 60_000);
-      await session.exec('sleep 4', 15_000);
+      await mustExec('systemctl daemon-reload && systemctl enable --now nairacloud-agent', 60_000);
+      await exec('sleep 4', 15_000);
 
-      const health = await session.mustExec('curl -fsS http://127.0.0.1:8443/agent/v1/health', 30_000);
-      await session.mustExec('curl -fsS http://127.0.0.1:8443/agent/v1/capacity', 30_000);
-      const hostname = (await session.exec('hostname')).out.trim();
+      const health = await mustExec('curl -fsS http://127.0.0.1:8443/agent/v1/health', 30_000);
+      await mustExec('curl -fsS http://127.0.0.1:8443/agent/v1/capacity', 30_000);
+      const hostname = (await exec('hostname')).out.trim();
 
       const nodeNow = await this.prisma.node.findUnique({ where: { id: node.id } });
       const keepStatus =
@@ -180,6 +199,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
           hostname: hostname || null,
           onboardedAt: new Date(),
           onboardError: null,
+          commandLog: pushCommandLog(node.commandLog, ...log),
           status: keepStatus,
         },
       });
@@ -230,44 +250,53 @@ export class NodeOnboardingProcessor extends WorkerHost {
     );
   }
 
-  private async installPrereqs(session: SshSession): Promise<void> {
-    const curlCheck = await session.exec('curl --version');
+private async installPrereqs(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    const curlCheck = await exec('curl --version');
     if (curlCheck.code !== 0) {
-      await session.mustExec('apt-get update && apt-get install -y curl', 300_000);
+      await mustExec('apt-get update && apt-get install -y curl', 300_000);
     }
-    const dockerCheck = await session.exec('docker --version');
+    const dockerCheck = await exec('docker --version');
     if (dockerCheck.code !== 0) {
       this.logger.log('docker missing — installing via get.docker.com');
-      await session.exec('curl -fsSL https://get.docker.com | sh', 600_000);
-      if ((await session.exec('docker --version')).code !== 0) {
-        await session.exec('dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo', 60_000);
-        await session.mustExec('dnf -y install docker-ce docker-ce-cli containerd.io', 600_000);
+      await exec('curl -fsSL https://get.docker.com | sh', 600_000);
+      if ((await exec('docker --version')).code !== 0) {
+        await exec('dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo', 60_000);
+        await mustExec('dnf -y install docker-ce docker-ce-cli containerd.io', 600_000);
       }
     }
-    if ((await session.exec('systemctl is-active docker')).out !== 'active') {
-      await session.mustExec('systemctl enable --now docker', 60_000);
+    if ((await exec('systemctl is-active docker')).out !== 'active') {
+      await mustExec('systemctl enable --now docker', 60_000);
     }
   }
 
-  private async openAgentPort(session: SshSession): Promise<void> {
-    await session.exec(
-      "(ufw status | grep -q 'Status: active') && ufw allow 8443/tcp", 
+  private async openAgentPort(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+  ): Promise<void> {
+    await exec(
+      "(ufw status | grep -q 'Status: active') && ufw allow 8443/tcp",
       30_000,
     );
-    await session.exec(
+    await exec(
       'command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --permanent --add-port=8443/tcp && firewall-cmd --reload',
       30_000,
     );
   }
 
-  private async buildBootstrapImages(session: SshSession): Promise<void> {
+  private async buildBootstrapImages(
+    session: SshSession,
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
     for (const img of BOOTSTRAP_IMAGES) {
       const dir = `/opt/nairacloud/bootstrap/${img.logical}`;
       this.logger.log(`node: building ${img.tag}`);
-      await session.mustExec(`mkdir -p ${dir}`);
+      await mustExec(`mkdir -p ${dir}`);
       await session.writeFile(`${dir}/Dockerfile`, bootstrapDockerfile(img));
       await session.writeFile(`${dir}/entrypoint.sh`, ENTRYPOINT_SH);
-      await session.mustExec(`docker build -q -t ${img.tag} ${dir}`, 900_000);
+      await mustExec(`docker build -q -t ${img.tag} ${dir}`, 900_000);
     }
   }
 }

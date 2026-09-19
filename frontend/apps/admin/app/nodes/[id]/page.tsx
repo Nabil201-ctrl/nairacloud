@@ -29,6 +29,7 @@ type Node = {
   allocatedStorageGb: number;
   lastHeartbeatAt?: string | null;
   lastHeartbeatMeta?: HeartbeatMeta | null;
+  commandLog?: { at?: string; stage?: string; cmd: string; out: string; code: number }[] | null;
 };
 
 type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
@@ -140,6 +141,25 @@ export default function NodeDetailPage() {
           ])}
         />
       </section>
+
+      {node.commandLog && node.commandLog.length > 0 && (
+        <section aria-label="Command log" className="rounded-md border border-border bg-surface p-6">
+          <h2 className="font-semibold">Command log</h2>
+          <p className="mt-1 text-sm text-text-muted">
+            Every command the control plane ran on this host during probe + onboarding, with exit codes.
+          </p>
+          <pre className="mt-4 max-h-[28rem] overflow-auto rounded-sm border border-border bg-surface/30 p-3 font-mono text-xs leading-relaxed text-text-muted">
+            {node.commandLog.map((e, i) => (
+              <div key={i}>
+                <span className="text-accent">{e.stage ? `[${e.stage}] ` : ""}$ </span>
+                <span className="text-text">{e.cmd}</span>
+                <span className={e.code === 0 ? "text-text-muted" : "text-danger"}>{e.out || "(no output)"}</span>
+                <span className="text-danger">{e.code !== 0 ? ` [exit ${e.code}]` : ""}</span>
+              </div>
+            ))}
+          </pre>
+        </section>
+      )}
     </div>
   );
 }

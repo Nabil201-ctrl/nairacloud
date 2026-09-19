@@ -59,4 +59,9 @@ export class OnboardNodeDto {
 
   @IsOptional()
   sellPlan?: unknown;
+
+  /** Probe transcript (cmd/out/code) captured before onboarding, persisted
+   *  on the node so the admin can audit exactly what ran. */
+  @IsOptional()
+  commandLog?: unknown;
 }

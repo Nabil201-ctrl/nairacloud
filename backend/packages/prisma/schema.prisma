@@ -278,6 +278,7 @@ model Node {
   allocatedCpu       Float             @default(0)
   allocatedRamMb     Int               @default(0)
   allocatedStorageGb Int               @default(0)
+  commandLog         Json?
   status             NodeStatus        @default(ONLINE)
   lastHeartbeatAt    DateTime?
   lastHeartbeatMeta  Json?

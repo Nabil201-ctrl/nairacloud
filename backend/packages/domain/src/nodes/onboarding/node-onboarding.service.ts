@@ -9,6 +9,7 @@ import { AlertsService } from '../../alerts/alerts.service';
 import { OnboardNodeDto } from './onboard-node.dto';
 import { ProbeNodeDto } from './probe-node.dto';
 import { SshSession } from './ssh-executor';
+import { pushCommandLog, type CommandLogEntry } from './command-log';
 
 const DEFAULT_CAPACITY = {
   totalCpu: 8,
@@ -80,6 +81,9 @@ export class NodeOnboardingService {
       reservedCpu: dto.reservedCpu ?? DEFAULT_CAPACITY.reservedCpu,
       reservedRamMb: dto.reservedRamMb ?? DEFAULT_CAPACITY.reservedRamMb,
       reservedStorageGb: dto.reservedStorageGb ?? DEFAULT_CAPACITY.reservedStorageGb,
+      commandLog: Array.isArray(dto.commandLog) && dto.commandLog.length
+        ? pushCommandLog(existing?.commandLog, ...(dto.commandLog as CommandLogEntry[]))
+        : undefined,
       status: NodeStatus.PROVISIONING,
     };
     const node = existing
