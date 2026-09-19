@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PageHead, Pill, Meter, RTable } from "@/components/ui";
+import { NodeTerminal } from "@/components/node-terminal";
 import { api } from "@/lib/api";
 
 type HeartbeatMeta = {
@@ -104,62 +105,51 @@ export default function NodeDetailPage() {
         actions={<Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>}
       />
 
-      <section aria-label="Raw metrics" className="rounded-md border border-border bg-surface p-6">
-        <h2 className="font-semibold">Raw metrics</h2>
-        <div className="mt-4 max-w-md space-y-3">
-          {cpuPct != null ? <Meter label="CPU" pct={cpuPct} /> : (
-            <p className="text-sm text-text-muted">CPU — Not reported</p>
-          )}
-          {ramPct != null ? <Meter label="RAM" pct={ramPct} /> : (
-            <p className="text-sm text-text-muted">RAM — Not reported</p>
-          )}
-          {diskPct != null ? <Meter label="Storage" pct={diskPct} /> : (
-            <p className="text-sm text-text-muted">Storage — Not reported</p>
-          )}
-        </div>
-        <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-          {extras.map(([k, v]) => (
-            <div key={k}>
-              <dt className="text-xs text-text-muted">{k}</dt>
-              <dd className="mt-0.5 font-mono tabular-nums">{v}</dd>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
+        <div className="min-w-0 space-y-8">
+          <section aria-label="Raw metrics" className="rounded-md border border-border bg-surface p-6">
+            <h2 className="font-semibold">Raw metrics</h2>
+            <div className="mt-4 max-w-md space-y-3">
+              {cpuPct != null ? <Meter label="CPU" pct={cpuPct} /> : (
+                <p className="text-sm text-text-muted">CPU — Not reported</p>
+              )}
+              {ramPct != null ? <Meter label="RAM" pct={ramPct} /> : (
+                <p className="text-sm text-text-muted">RAM — Not reported</p>
+              )}
+              {diskPct != null ? <Meter label="Storage" pct={diskPct} /> : (
+                <p className="text-sm text-text-muted">Storage — Not reported</p>
+              )}
             </div>
-          ))}
-        </dl>
-      </section>
+            <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+              {extras.map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-xs text-text-muted">{k}</dt>
+                  <dd className="mt-0.5 font-mono tabular-nums">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
 
-      <section aria-label="Instances on node">
-        <h2 className="mb-3 font-semibold">Instances on node ({onNode.length})</h2>
-        <RTable
-          head={["Hostname", "Owner", "Plan", "Status", "IP", "Created"]}
-          rows={onNode.map((i) => [
-            { v: <Link href={`/instances/${i.id}`} className="font-mono text-sm hover:text-accent">{i.hostname}</Link> },
-            { v: <span className="text-sm">{i.ownerId.replace("c_", "")}</span> },
-            { v: <span className="font-mono text-sm">{i.plan}</span> },
-            { v: <Pill tone={STATUS_TONE[i.status]}>{(i.status as string).toLowerCase()}</Pill> },
-            { v: <span className="font-mono text-sm">{i.ip}</span> },
-            { v: <span className="text-sm text-text-muted">{new Date(i.createdAt).toLocaleDateString("en-NG")}</span> },
-          ])}
-        />
-      </section>
+          <section aria-label="Instances on node">
+            <h2 className="mb-3 font-semibold">Instances on node ({onNode.length})</h2>
+            <RTable
+              head={["Hostname", "Owner", "Plan", "Status", "IP", "Created"]}
+              rows={onNode.map((i) => [
+                { v: <Link href={`/instances/${i.id}`} className="font-mono text-sm hover:text-accent">{i.hostname}</Link> },
+                { v: <span className="text-sm">{i.ownerId.replace("c_", "")}</span> },
+                { v: <span className="font-mono text-sm">{i.plan}</span> },
+                { v: <Pill tone={STATUS_TONE[i.status]}>{(i.status as string).toLowerCase()}</Pill> },
+                { v: <span className="font-mono text-sm">{i.ip}</span> },
+                { v: <span className="text-sm text-text-muted">{new Date(i.createdAt).toLocaleDateString("en-NG")}</span> },
+              ])}
+            />
+          </section>
+        </div>
 
-      {node.commandLog && node.commandLog.length > 0 && (
-        <section aria-label="Command log" className="rounded-md border border-border bg-surface p-6">
-          <h2 className="font-semibold">Command log</h2>
-          <p className="mt-1 text-sm text-text-muted">
-            Every command the control plane ran on this host during probe + onboarding, with exit codes.
-          </p>
-          <pre className="mt-4 max-h-[28rem] overflow-auto rounded-sm border border-border bg-surface/30 p-3 font-mono text-xs leading-relaxed text-text-muted">
-            {node.commandLog.map((e, i) => (
-              <div key={i}>
-                <span className="text-accent">{e.stage ? `[${e.stage}] ` : ""}$ </span>
-                <span className="text-text">{e.cmd}</span>
-                <span className={e.code === 0 ? "text-text-muted" : "text-danger"}>{e.out || "(no output)"}</span>
-                <span className="text-danger">{e.code !== 0 ? ` [exit ${e.code}]` : ""}</span>
-              </div>
-            ))}
-          </pre>
-        </section>
-      )}
+        <aside aria-label="Setup terminal" className="lg:sticky lg:top-6">
+          <NodeTerminal name={node.name} log={node.commandLog ?? null} />
+        </aside>
+      </div>
     </div>
   );
 }
