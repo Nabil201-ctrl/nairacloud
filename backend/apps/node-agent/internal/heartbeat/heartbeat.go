@@ -11,13 +11,14 @@ import (
 
 	"github.com/nairacloud/node-agent/internal/auth"
 	"github.com/nairacloud/node-agent/internal/config"
+	"github.com/nairacloud/node-agent/internal/runtime"
 )
 
-func Loop(cfg config.Config, nodeID string) {
+func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
 	client := &http.Client{Timeout: 10 * time.Second}
 	for {
 		if nodeID == "" {
-			id, err := register(client, cfg)
+			id, err := register(client, cfg, rt)
 			if err != nil {
 				log.Printf("register: %v", err)
 				time.Sleep(cfg.HeartbeatEvery)
@@ -26,19 +27,29 @@ func Loop(cfg config.Config, nodeID string) {
 			nodeID = id
 			log.Printf("registered as %s", nodeID)
 		}
-		if err := beat(client, cfg, nodeID); err != nil {
+		if err := beat(client, cfg, nodeID, rt); err != nil {
 			log.Printf("heartbeat: %v", err)
 		}
 		time.Sleep(cfg.HeartbeatEvery)
 	}
 }
 
-func register(client *http.Client, cfg config.Config) (string, error) {
+func register(client *http.Client, cfg config.Config, rt *runtime.DockerRuntime) (string, error) {
+	// Report observed usage at registration time so the control plane's
+	// sellable pool reflects what is actually running on a newly-added server
+	// (including pre-existing containers), instead of assuming zero.
+	var usedCpu float64
+	usedRamMb, usedStorageGb := 0, 0
+	if rt != nil {
+		uc, ur, us := rt.Used()
+		usedCpu, usedRamMb, usedStorageGb = uc, ur, us
+	}
 	body, _ := json.Marshal(map[string]any{
 		"name": cfg.NodeName, "provider": cfg.Provider, "region": cfg.Region,
 		"hostname": cfg.NodeName, "agentVersion": cfg.AgentVersion,
 		"totalCpu": cfg.TotalCPU, "totalRamMb": cfg.TotalRAMMb, "totalStorageGb": cfg.TotalStorageGb,
 		"reservedCpu": cfg.ReservedCPU, "reservedRamMb": cfg.ReservedRAMMb, "reservedStorageGb": cfg.ReservedStorageGb,
+		"usedCpu": usedCpu, "usedRamMb": usedRamMb, "usedStorageGb": usedStorageGb,
 	})
 	resp, err := signed(client, cfg, http.MethodPost, "/internal/nodes/register", body)
 	if err != nil {
@@ -60,8 +71,32 @@ func register(client *http.Client, cfg config.Config) (string, error) {
 	return out.ID, nil
 }
 
-func beat(client *http.Client, cfg config.Config, id string) error {
-	body, _ := json.Marshal(map[string]any{"cpuPct": 0, "ramUsedMb": 0, "diskUsedGb": 0, "instanceCount": 0})
+func beat(client *http.Client, cfg config.Config, id string, rt *runtime.DockerRuntime) error {
+	// Report real, observed usage so the control plane reconciles its
+	// sellable pool against what is actually running on the host (including
+	// pre-existing containers). Falls back to zeros if Docker isn't reachable.
+	var usedCpu float64
+	usedRamMb, usedStorageGb, instanceCount := 0, 0, 0
+	if rt != nil {
+		cs, err := rt.List()
+		if err == nil {
+			for _, c := range cs {
+				usedCpu += c.CPULimit
+				usedRamMb += c.RAMMb
+				usedStorageGb += c.StorageGb
+			}
+			instanceCount = len(cs)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{
+		"cpuPct":         0,
+		"ramUsedMb":      usedRamMb,
+		"diskUsedGb":     usedStorageGb,
+		"instanceCount":  instanceCount,
+		"usedCpu":        usedCpu,
+		"usedRamMb":      usedRamMb,
+		"usedStorageGb":  usedStorageGb,
+	})
 	resp, err := signed(client, cfg, http.MethodPost, "/internal/nodes/"+id+"/heartbeat", body)
 	if err != nil {
 		return err

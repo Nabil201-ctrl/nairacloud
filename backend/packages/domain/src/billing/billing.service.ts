@@ -22,6 +22,7 @@ import { injectRedis } from '../redis/redis.module';
 import { PaystackClient } from './paystack.client';
 import { WalletService } from './wallet.service';
 import { addMonth } from './billing-dates';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class BillingService {
@@ -35,6 +36,7 @@ export class BillingService {
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.BILLING_WEBHOOKS) private readonly webhooks: Queue,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async checkout(userId: string, instanceId: string) {
@@ -175,6 +177,12 @@ export class BillingService {
     }
 
     const auth = verified.authorization;
+    const checkoutInvoice: { number: string; hostname: string; planName: string } = {
+      number: '',
+      hostname: '',
+      planName: '',
+    };
+    let checkoutPaid = false;
     await this.prisma.$transaction(async (tx) => {
       await tx.payment.update({
         where: { id: payment.id },
@@ -242,6 +250,10 @@ export class BillingService {
               number,
             },
           });
+          checkoutInvoice.number = number;
+          checkoutInvoice.hostname = instance.hostname;
+          checkoutInvoice.planName = instance.plan.name;
+          checkoutPaid = true;
         } else if (instance?.subscription) {
           await tx.subscription.update({
             where: { id: instance.subscription.id },
@@ -264,6 +276,18 @@ export class BillingService {
         }
       }
     });
+
+    if (checkoutPaid) {
+      await this.notifications.invoicePaid({
+        userId: payment.userId,
+        number: checkoutInvoice.number,
+        amountNgn: payment.amountNgn,
+        planName: checkoutInvoice.planName,
+        hostname: checkoutInvoice.hostname,
+        paidAt: new Date(),
+        dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
+      });
+    }
 
     const refreshed = await this.prisma.payment.findUnique({ where: { id: payment.id } });
     if (refreshed?.instanceId) {

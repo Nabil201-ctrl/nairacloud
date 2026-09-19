@@ -102,3 +102,41 @@ export function welcomeEmail(name: string | null, loginUrl: string): {
     ),
   };
 }
+
+export function invoiceEmail(input: {
+  name: string | null;
+  number: string;
+  amountNgn: number;
+  currency?: string;
+  planName: string;
+  hostname: string;
+  paidAt: Date;
+  dashboardUrl: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = input.name ?? 'there';
+  const currency = input.currency ?? 'NGN';
+  const formatted = new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+  }).format(input.amountNgn);
+  const paid = input.paidAt.toUTCString();
+  return {
+    subject: `Invoice ${input.number} — NairaCloud`,
+    text: `Hi ${greeting}, you have been charged ${formatted} for ${input.planName} (${input.hostname}). Invoice ${input.number}, paid on ${paid}. View your invoice at ${input.dashboardUrl}`,
+    html: wrap(
+      `Invoice ${input.number}`,
+      `<p>Hi ${greeting},</p>
+       <p>Thank you for your payment. Here is the receipt for your recent purchase.</p>
+       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0A0A0B;border:1px solid #27272A;border-radius:8px;padding:16px;">
+         <tr><td style="padding:6px 0;color:#71717A;">Invoice number</td><td align="right" style="padding:6px 0;color:#F4F4F6;font-weight:700;">${input.number}</td></tr>
+         <tr><td style="padding:6px 0;color:#71717A;">Plan</td><td align="right" style="padding:6px 0;color:#F4F4F6;">${input.planName}</td></tr>
+         <tr><td style="padding:6px 0;color:#71717A;">Instance</td><td align="right" style="padding:6px 0;color:#F4F4F6;">${input.hostname}</td></tr>
+         <tr><td style="padding:6px 0;color:#71717A;">Amount</td><td align="right" style="padding:6px 0;color:#F4F4F6;">${formatted}</td></tr>
+         <tr><td style="padding:6px 0;color:#71717A;">Paid on</td><td align="right" style="padding:6px 0;color:#F4F4F6;">${paid}</td></tr>
+       </table>
+       <p style="padding-top:16px;">View and download all your invoices from the dashboard.</p>
+       <p style="padding-top:8px;"><a href="${input.dashboardUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:8px;">Open billing dashboard</a></p>`,
+    ),
+  };
+}

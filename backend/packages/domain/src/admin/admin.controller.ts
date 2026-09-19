@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
 import {
+  AppError,
   Audit,
   CurrentUser,
   PaginationQueryDto,
@@ -103,6 +104,7 @@ export class AdminController {
         status: n.status,
         allocatedRamMb: n.allocatedRamMb,
         totalRamMb: n.totalRamMb,
+        usedRamMb: (n.lastHeartbeatMeta as { usedRamMb?: number } | null)?.usedRamMb ?? null,
       })),
       revenue24hNgn: payments24h._sum.amountNgn ?? 0,
       payments24h: payments24h._count,
@@ -130,7 +132,6 @@ export class AdminController {
   onboard(@Body() dto: OnboardNodeDto) {
     return this.nodeOnboarding.onboard(dto);
   }
-
 
   @Post('nodes/probe')
   @ApiOperation({
@@ -162,7 +163,29 @@ export class AdminController {
   @Audit({ action: 'node.restart_agent', resource: 'Node' })
   async restartAgent(@Param('id') id: string) {
     const node = await this.prisma.node.findUnique({ where: { id } });
-    return { message: 'Agent restart requested (host-level)', nodeId: id, provider: node?.provider };
+    return {
+      message: 'Agent restart requested (host-level)',
+      nodeId: id,
+      provider: node?.provider,
+    };
+  }
+
+  @Post('nodes/:id/reconcile-containers')
+  @Audit({ action: 'node.reconcile_containers', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Ask the node agent to enumerate live containers and raise the node allocated_* counters to cover them, so the scheduler never sells capacity already consumed by pre-existing instances.',
+  })
+  async reconcileContainers(@Param('id') id: string) {
+    const node = await this.prisma.node.findUnique({ where: { id } });
+    if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
+    const adapter = this.adapters.forNode({
+      id: node.id,
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+    });
+    const containers = await adapter.listContainers();
+    return this.nodes.reconcileContainers(id, containers);
   }
 
   @Get('instances')
@@ -226,7 +249,10 @@ export class AdminController {
       return { message: 'Target node has no capacity' };
     }
     await this.prisma.instance.update({ where: { id }, data: { nodeId: dto.targetNodeId } });
-    return { message: 'Instance reassigned (live migrate is post-MVP)', targetNodeId: dto.targetNodeId };
+    return {
+      message: 'Instance reassigned (live migrate is post-MVP)',
+      targetNodeId: dto.targetNodeId,
+    };
   }
 
   @Get('instances/:id/logs')
@@ -300,7 +326,9 @@ export class AdminController {
       this.prisma.walletTransaction.count({ where }),
       this.prisma.walletTransaction.findMany({
         where,
-        include: { wallet: { select: { userId: true, user: { select: { email: true, name: true } } } } },
+        include: {
+          wallet: { select: { userId: true, user: { select: { email: true, name: true } } } },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (q.page - 1) * q.limit,
         take: q.limit,
@@ -407,9 +435,7 @@ export class AdminController {
   }
 
   @Get('audit-logs')
-  auditLogs(
-    @Query() q: PaginationQueryDto & { userId?: string; resource?: string },
-  ) {
+  auditLogs(@Query() q: PaginationQueryDto & { userId?: string; resource?: string }) {
     return this.audit.list(q.page, q.limit, { userId: q.userId, resource: q.resource });
   }
 

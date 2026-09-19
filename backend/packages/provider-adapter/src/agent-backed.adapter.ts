@@ -2,6 +2,7 @@ import type { ProviderAdapter } from './adapter.interface';
 import { AgentClient } from './agent.client';
 import type {
   ConsoleStream,
+  ContainerInfo,
   InstanceMetrics,
   InstanceSpec,
   NodeCapacity,
@@ -46,6 +47,9 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   }
   getConsole(ref: ProviderInstanceRef): Promise<ConsoleStream> {
     return this.agent.getConsole(ref);
+  }
+  listContainers(): Promise<ContainerInfo[]> {
+    return this.agent.listContainers();
   }
 
   /** Host-level. Default no-op; provider adapters override. */

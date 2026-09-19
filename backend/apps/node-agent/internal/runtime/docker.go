@@ -122,6 +122,54 @@ func (d *DockerRuntime) Metrics(id string) (Metrics, error) {
 	return Metrics{CPUPct: cpu, RAMMb: 0, DiskGb: 0, NetworkMb: 0}, nil
 }
 
+// Container describes a Docker container discovered on the host, including
+// pre-existing containers that the control plane never created. Used by the
+// capacity endpoint and heartbeat so the control plane can reconcile actual
+// usage against its sellable pool.
+type Container struct {
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Image  string  `json:"image"`
+	CPULimit float64 `json:"cpuLimit"`
+	RAMMb   int     `json:"ramMb"`
+	StorageGb int   `json:"storageGb"`
+}
+
+// List enumerates every container on the host via `docker ps -a`, returning
+// their configured resource limits. Containers the control plane never created
+// are still counted so their resources are not double-sold.
+func (d *DockerRuntime) List() ([]Container, error) {
+	out, err := exec.Command("docker", "ps", "-a", "--format",
+		"{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.MemLimit}}\t{{.CPULimit}}").Output()
+	if err != nil {
+		// `docker ps` may fail before Docker is installed; treat as empty.
+		return []Container{}, nil
+	}
+	var cs []Container
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		c := Container{ID: f[0]}
+		if len(f) > 1 {
+			c.Name = f[1]
+		}
+		if len(f) > 2 {
+			c.Image = f[2]
+		}
+		if len(f) > 3 {
+			c.RAMMb = parseMemLimitMB(f[3])
+		}
+		if len(f) > 4 {
+			c.CPULimit = parseCPULimit(f[4])
+		}
+		cs = append(cs, c)
+	}
+	return cs, nil
+}
+
 func (d *DockerRuntime) mapImage(logical string) string {
 	switch logical {
 	case "ubuntu-24.04":
@@ -133,6 +181,23 @@ func (d *DockerRuntime) mapImage(logical string) string {
 	default:
 		return d.cfg.ImageUbuntu2204
 	}
+}
+
+// Used aggregates the configured resource limits of every container on the
+// host, including pre-existing containers the control plane never created.
+// This is the "real" usage the control plane reconciles against its
+// sellable pool so a newly-added server is not double-sold.
+func (d *DockerRuntime) Used() (cpu float64, ramMb int, storageGb int) {
+	cs, err := d.List()
+	if err != nil {
+		return 0, 0, 0
+	}
+	for _, c := range cs {
+		cpu += c.CPULimit
+		ramMb += c.RAMMb
+		storageGb += c.StorageGb
+	}
+	return cpu, ramMb, storageGb
 }
 
 func inspectIP(name string) string {
@@ -149,4 +214,38 @@ func run(name string, args ...string) error {
 		return fmt.Errorf("%s %s: %s: %w", name, strings.Join(args, " "), strings.TrimSpace(string(out)), err)
 	}
 	return nil
+}
+
+// parseMemLimitMB parses Docker's MemLimit template value (e.g. "512MiB",
+// "1.5GiB", "2048m") into whole megabytes. Unknown/zero values return 0.
+func parseMemLimitMB(raw string) int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	// Docker reports e.g. "512MiB" / "1.5GiB"; fall back to plain MB.
+	if strings.HasSuffix(raw, "MiB") {
+		v, _ := strconv.ParseFloat(strings.TrimSuffix(raw, "MiB"), 64)
+		return int(v)
+	}
+	if strings.HasSuffix(raw, "GiB") {
+		v, _ := strconv.ParseFloat(strings.TrimSuffix(raw, "GiB"), 64)
+		return int(v * 1024)
+	}
+	if strings.HasSuffix(raw, "KiB") {
+		v, _ := strconv.ParseFloat(strings.TrimSuffix(raw, "KiB"), 64)
+		return int(v / 1024)
+	}
+	v, _ := strconv.Atoi(raw)
+	return v
+}
+
+// parseCPULimit parses Docker's CPULimit template value (e.g. "1.50", "2").
+func parseCPULimit(raw string) float64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	v, _ := strconv.ParseFloat(raw, 64)
+	return v
 }

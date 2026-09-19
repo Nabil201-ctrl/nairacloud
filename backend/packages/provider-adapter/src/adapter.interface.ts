@@ -1,5 +1,6 @@
 import type {
   ConsoleStream,
+  ContainerInfo,
   InstanceMetrics,
   InstanceSpec,
   NodeCapacity,
@@ -23,6 +24,7 @@ export interface ProviderAdapter {
   rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<void>;
   getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics>;
   getNodeCapacity(nodeId: string): Promise<NodeCapacity>;
+  listContainers(): Promise<ContainerInfo[]>;
   getConsole(ref: ProviderInstanceRef): Promise<ConsoleStream>;
 }
 

@@ -38,6 +38,20 @@ export type NodeCapacity = {
   usedStorageGb: number;
 };
 
+/**
+ * A Docker container discovered on a node. Includes pre-existing containers
+ * the control plane never created, so a newly-added server's sellable
+ * capacity reflects what is actually running.
+ */
+export type ContainerInfo = {
+  id: string;
+  name: string;
+  image: string;
+  cpuLimit: number;
+  ramMb: number;
+  storageGb: number;
+};
+
 export type ConsoleStream = {
   /** Agent websocket URL the gateway should proxy. */
   url: string;

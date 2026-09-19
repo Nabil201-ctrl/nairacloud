@@ -24,6 +24,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/agent/v1/health", s.health)
 	mux.HandleFunc("/agent/v1/capacity", s.capacity)
+	mux.HandleFunc("/agent/v1/containers", s.containers)
 	mux.HandleFunc("/agent/v1/instances", s.instances)
 	mux.HandleFunc("/agent/v1/instances/", s.instanceAction)
 	return auth.Middleware(s.cfg.HMACSecret)(mux)
@@ -34,10 +35,28 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) capacity(w http.ResponseWriter, _ *http.Request) {
+	usedCpu, usedRamMb, usedStorageGb := s.rt.Used()
 	writeJSON(w, 200, map[string]any{
-		"totalCpu": s.cfg.TotalCPU, "totalRamMb": s.cfg.TotalRAMMb, "totalStorageGb": s.cfg.TotalStorageGb,
-		"usedCpu": 0, "usedRamMb": 0, "usedStorageGb": 0,
+		"totalCpu":        s.cfg.TotalCPU,
+		"totalRamMb":      s.cfg.TotalRAMMb,
+		"totalStorageGb":  s.cfg.TotalStorageGb,
+		"usedCpu":         usedCpu,
+		"usedRamMb":       usedRamMb,
+		"usedStorageGb":   usedStorageGb,
 	})
+}
+
+func (s *Server) containers(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method", 405)
+		return
+	}
+	cs, err := s.rt.List()
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"containers": cs})
 }
 
 func (s *Server) instances(w http.ResponseWriter, r *http.Request) {

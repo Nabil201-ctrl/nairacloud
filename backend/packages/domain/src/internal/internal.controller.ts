@@ -19,6 +19,10 @@ class RegisterDto {
   @IsNumber() reservedCpu!: number;
   @IsNumber() reservedRamMb!: number;
   @IsNumber() reservedStorageGb!: number;
+  @IsOptional() @IsNumber() usedCpu?: number;
+  @IsOptional() @IsNumber() usedRamMb?: number;
+  @IsOptional() @IsNumber() usedStorageGb?: number;
+  @IsOptional() @IsNumber() instanceCount?: number;
 }
 
 class HeartbeatDto {
@@ -27,6 +31,9 @@ class HeartbeatDto {
   @IsOptional() @IsNumber() diskUsedGb?: number;
   @IsOptional() @IsNumber() networkMbps?: number;
   @IsOptional() @IsNumber() instanceCount?: number;
+  @IsOptional() @IsNumber() usedCpu?: number;
+  @IsOptional() @IsNumber() usedRamMb?: number;
+  @IsOptional() @IsNumber() usedStorageGb?: number;
 }
 
 class MetricsPushDto {

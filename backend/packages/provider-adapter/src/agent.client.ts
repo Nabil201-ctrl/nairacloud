@@ -2,6 +2,7 @@ import axios, { AxiosInstance } from 'axios';
 import { createHmac } from 'crypto';
 import type {
   ConsoleStream,
+  ContainerInfo,
   InstanceMetrics,
   InstanceSpec,
   NodeCapacity,
@@ -21,7 +22,10 @@ export class AgentClient {
   private readonly http: AxiosInstance;
   private readonly hmacSecret: string;
 
-  constructor(private readonly baseUrl: string, opts: AgentClientOptions) {
+  constructor(
+    private readonly baseUrl: string,
+    opts: AgentClientOptions,
+  ) {
     this.hmacSecret = opts.hmacSecret;
     this.http = axios.create({
       baseURL: baseUrl.replace(/\/$/, ''),
@@ -75,6 +79,12 @@ export class AgentClient {
   async health(): Promise<{ ok: boolean; version?: string }> {
     const { data } = await this.request('GET', '/agent/v1/health');
     return data;
+  }
+
+  /** Enumerate every container on the host, including pre-existing ones. */
+  async listContainers(): Promise<ContainerInfo[]> {
+    const { data } = await this.request('GET', '/agent/v1/containers');
+    return (data?.containers ?? []) as ContainerInfo[];
   }
 
   private async request(method: string, path: string, body?: unknown) {

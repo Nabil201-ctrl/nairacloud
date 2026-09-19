@@ -4,8 +4,24 @@ import { Queue } from 'bullmq';
 import { JOBS, QUEUES } from '@nairacloud/common';
 import { PrismaService } from '@nairacloud/prisma';
 import { MailService } from '../mail/mail.service';
-import { instanceStatusEmail, paymentFailedEmail, suspensionEmail } from '../mail/templates';
+import {
+  instanceStatusEmail,
+  invoiceEmail,
+  paymentFailedEmail,
+  suspensionEmail,
+} from '../mail/templates';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+
+export interface InvoiceEmailInput {
+  userId: string;
+  number: string;
+  amountNgn: number;
+  currency?: string;
+  planName: string;
+  hostname: string;
+  paidAt: Date;
+  dashboardUrl: string;
+}
 
 @Injectable()
 export class NotificationsService {
@@ -29,6 +45,32 @@ export class NotificationsService {
       data: { userId, type, title, body, metadata: metadata as object | undefined },
     });
     await this.realtime.alert(userId, { type, title, body });
+  }
+
+  async invoicePaid(input: InvoiceEmailInput) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: input.userId },
+      include: { notificationSettings: true },
+    });
+    if (!user) return;
+    const tpl = invoiceEmail({
+      name: user.name,
+      ...input,
+    });
+    await this.deliverInApp(
+      input.userId,
+      'billing.invoice',
+      tpl.subject,
+      `Invoice ${input.number} for ${input.amountNgn} NGN — plan ${input.planName}`,
+      { number: input.number, amountNgn: input.amountNgn, planName: input.planName, hostname: input.hostname },
+    );
+    if (user.notificationSettings?.emailBillingAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`invoice email failed for ${input.number}: ${err}`);
+      }
+    }
   }
 
   async instanceStatus(instanceId: string) {

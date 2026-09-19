@@ -164,6 +164,22 @@ export class SubscriptionsService {
           if (ok) {
             walletCharged++;
             charged++;
+            const pay = await this.prisma.payment.findUnique({
+              where: { reference: walletPaymentRef },
+              select: { id: true },
+            });
+            const inv = pay?.id
+              ? await this.prisma.invoice.findFirst({ where: { paymentId: pay.id }, select: { number: true } })
+              : null;
+            await this.notifications.invoicePaid({
+              userId: sub.userId,
+              number: inv?.number ?? `NC-${String(await this.prisma.invoice.count()).padStart(6, '0')}`,
+              amountNgn: sub.plan.priceNgn,
+              planName: sub.plan.name,
+              hostname: sub.instance.hostname,
+              paidAt: new Date(),
+              dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
+            });
             continue;
           }
         } catch (err) {
@@ -228,6 +244,22 @@ export class SubscriptionsService {
             });
           });
           charged++;
+          const pay = await this.prisma.payment.findUnique({
+            where: { reference },
+            select: { id: true },
+          });
+          const inv = pay?.id
+            ? await this.prisma.invoice.findFirst({ where: { paymentId: pay.id }, select: { number: true } })
+            : null;
+          await this.notifications.invoicePaid({
+            userId: sub.userId,
+            number: inv?.number ?? `NC-${String(await this.prisma.invoice.count()).padStart(6, '0')}`,
+            amountNgn: sub.plan.priceNgn,
+            planName: sub.plan.name,
+            hostname: sub.instance.hostname,
+            paidAt: new Date(),
+            dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
+          });
         } else {
           await this.prisma.payment.update({
             where: { reference },

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import {
@@ -23,11 +24,14 @@ import { addMonth } from '../billing/billing-dates';
 
 @Injectable()
 export class InstancesService {
+  private readonly logger = new Logger(InstancesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
     private readonly wallet: WalletService,
+    private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
   ) {}
@@ -176,6 +180,7 @@ export class InstancesService {
           },
         });
         const count = await tx.invoice.count();
+        const number = `NC-${String(count + 1).padStart(6, '0')}`;
         await tx.invoice.create({
           data: {
             userId,
@@ -185,10 +190,10 @@ export class InstancesService {
             status: InvoiceStatus.PAID,
             dueDate: new Date(),
             paidAt: new Date(),
-            number: `NC-${String(count + 1).padStart(6, '0')}`,
+            number,
           },
         });
-        return { kind: 'ok' as const, instance };
+        return { kind: 'ok' as const, instance, invoice: { number } };
       });
 
       if (result.kind === 'insufficient') {
@@ -216,6 +221,17 @@ export class InstancesService {
         { instanceId: result.instance.id },
         { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
       );
+      if (result.invoice) {
+        await this.notifications.invoicePaid({
+          userId,
+          number: result.invoice.number,
+          amountNgn: plan.priceNgn,
+          planName: plan.name,
+          hostname: result.instance.hostname,
+          paidAt: new Date(),
+          dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
+        });
+      }
       return {
         instance: result.instance,
         next: {

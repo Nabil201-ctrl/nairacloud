@@ -88,8 +88,8 @@ export default function NodesPage() {
         <button type="button" onClick={() => setOnboardOpen(true)} className="press rounded-sm bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Add node</button>
       } />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-{pending ? (
+<div className="grid gap-4 lg:grid-cols-2">
+        {pending ? (
           Array.from({ length: 4 }).map((_, i) => (
             <article key={`psk${i}`} className="rounded-xl border border-border bg-surface/30 p-6 shadow-sm animate-pulse">
               <div className="h-5 w-2/3 rounded bg-border/50" />
@@ -110,44 +110,45 @@ export default function NodesPage() {
             <p className="mt-1 text-sm text-text-muted">Onboard your first VPS to start selling capacity.</p>
           </div>
         ) : (
-          const m = nodeMeters(n);
-          return (
-            <article key={n.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-4 mb-4">
-                <div>
-                  <Link href={`/nodes/${n.id}`} className="hover:text-accent transition-colors">
-                    <h2 className="font-mono text-xl font-bold">{n.name}</h2>
-                  </Link>
-                  <p className="mt-1 font-mono text-xs text-text-muted">{n.hostname ?? n.region} · agent {n.agentVersion ?? "—"}</p>
+          nodes.map((n) => {
+            const m = nodeMeters(n);
+            return (
+              <article key={n.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-4 mb-4">
+                  <div>
+                    <Link href={`/nodes/${n.id}`} className="hover:text-accent transition-colors">
+                      <h2 className="font-mono text-xl font-bold">{n.name}</h2>
+                    </Link>
+                    <p className="mt-1 font-mono text-xs text-text-muted">{n.hostname ?? n.region} · agent {n.agentVersion ?? "—"}</p>
+                  </div>
+                  <Pill tone={n.status === "ONLINE" ? "accent" : n.status === "DEGRADED" ? "warn" : n.status === "OFFLINE" ? "danger" : "muted"}>{n.status}</Pill>
                 </div>
-                <Pill tone={n.status === "ONLINE" ? "accent" : n.status === "DEGRADED" ? "warn" : n.status === "OFFLINE" ? "danger" : "muted"}>{n.status}</Pill>
-              </div>
 
-              <div className="space-y-4">
-                {m.cpu != null ? <Meter label="CPU" pct={m.cpu} /> : <p className="text-sm text-text-muted">CPU — Not reported</p>}
-                {m.ram != null ? <Meter label="RAM" pct={m.ram} /> : <p className="text-sm text-text-muted">RAM — Not reported</p>}
-                {m.disk != null ? <Meter label="Storage" pct={m.disk} /> : <p className="text-sm text-text-muted">Storage — Not reported</p>}
-              </div>
+                <div className="space-y-4">
+                  {m.cpu != null ? <Meter label="CPU" pct={m.cpu} /> : <p className="text-sm text-text-muted">CPU — Not reported</p>}
+                  {m.ram != null ? <Meter label="RAM" pct={m.ram} /> : <p className="text-sm text-text-muted">RAM — Not reported</p>}
+                  {m.disk != null ? <Meter label="Storage" pct={m.disk} /> : <p className="text-sm text-text-muted">Storage — Not reported</p>}
+                </div>
 
-              <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/40 pt-4">
-                <p className="font-mono text-xs text-text-muted">
-                  <strong className="text-text">{m.instances ?? "—"}</strong> instances · heartbeat {m.heartbeat}
-                </p>
-                {n.sellPlan ? (
+                <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border/40 pt-4">
                   <p className="font-mono text-xs text-text-muted">
-                    Sell plan · <span className="text-accent">{n.sellPlan.mode ?? n.sellPlan.plan}</span>
-                    {typeof n.sellPlan.slices === "number" && n.sellPlan.slices > 1 ? ` · ${n.sellPlan.slices} slices` : " · whole box"}
+                    <strong className="text-text">{m.instances ?? "—"}</strong> instances · heartbeat {m.heartbeat}
                   </p>
-                ) : null}
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setAside({ kind: "drain", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-accent transition-colors" disabled={n.status === "DRAINING"}>Drain</button>
-                  <button type="button" onClick={() => setAside({ kind: "maintenance", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-warning transition-colors" disabled={n.status === "MAINTENANCE"}>Maintenance</button>
-                  <button type="button" onClick={() => setAside({ kind: "restart", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors" disabled={n.status === "OFFLINE"}>Restart Agent</button>
+                  {n.sellPlan ? (
+                    <p className="font-mono text-xs text-text-muted">
+                      Sell plan · <span className="text-accent">{n.sellPlan.mode ?? n.sellPlan.plan}</span>
+                      {typeof n.sellPlan.slices === "number" && n.sellPlan.slices > 1 ? ` · ${n.sellPlan.slices} slices` : " · whole box"}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setAside({ kind: "drain", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-accent transition-colors" disabled={n.status === "DRAINING"}>Drain</button>
+                    <button type="button" onClick={() => setAside({ kind: "maintenance", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-warning transition-colors" disabled={n.status === "MAINTENANCE"}>Maintenance</button>
+                    <button type="button" onClick={() => setAside({ kind: "restart", node: n })} className="press rounded-md border border-border bg-surface/40 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors" disabled={n.status === "OFFLINE"}>Restart Agent</button>
+                  </div>
                 </div>
-              </div>
-            </article>
-          );
-          })}
+              </article>
+            );
+          })
         )}
       </div>
 

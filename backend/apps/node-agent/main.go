@@ -18,7 +18,7 @@ func main() {
 	rt := runtime.New(cfg)
 	srv := server.New(cfg, rt)
 
-	go heartbeat.Loop(cfg, cfg.NodeID)
+	go heartbeat.Loop(cfg, cfg.NodeID, rt)
 
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,
