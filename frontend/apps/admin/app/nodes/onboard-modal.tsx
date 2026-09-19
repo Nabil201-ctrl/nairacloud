@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Modal } from "@/components/modal";
 import { api } from "@/lib/api";
 
+type ProbeStep = { cmd: string; out: string; code: number };
+
 type ProbeResult = {
   ip: string;
   cpu: number;
@@ -12,8 +14,11 @@ type ProbeResult = {
   storageGb: number;
   os?: string;
   arch?: string;
+  dockerInstalled: boolean;
+  containers: { id: string; name: string; image: string; status: string }[];
   useCase?: string;
   plans?: { label: string; slices: { cpu: number; ramMb: number; storageGb: number }[] }[];
+  transcript: ProbeStep[];
 };
 
 type SellPlan = {
@@ -31,6 +36,7 @@ export function OnboardModal({ open, onClose, onDone }: { open: boolean; onClose
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [plan, setPlan] = useState<number | null>(null);
+  const [showLog, setShowLog] = useState(false);
 
   const field = "w-full rounded-sm border border-border bg-surface px-3 py-2 text-sm font-mono focus:border-accent focus:outline-none";
 
@@ -118,7 +124,47 @@ export function OnboardModal({ open, onClose, onDone }: { open: boolean; onClose
           <p className="font-mono text-xs text-text-muted">
             {probe.cpu}vCPU · {probe.ramMb}MB · {probe.storageGb}GB · {probe.os ?? ""} {probe.arch ?? ""}
           </p>
+          <p className="text-sm text-text-muted">
+            Docker {probe.dockerInstalled ? "installed" : "not detected"}
+            {probe.containers.length > 0 ? ` · ${probe.containers.length} live container(s)` : " · no containers"}
+          </p>
           {probe.useCase && <p className="text-sm text-text-muted">{probe.useCase}</p>}
+          {probe.containers.length > 0 && (
+            <div className="rounded-sm border border-border bg-surface/30 p-3">
+              <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">
+                Live containers detected
+              </p>
+              <ul className="space-y-1 font-mono text-xs text-text">
+                {probe.containers.map((c, i) => (
+                  <li key={i} className="flex flex-wrap gap-2">
+                    <span className="text-text-muted">#{c.id.slice(0, 8)}</span>
+                    <span className="text-text">{c.name || c.image}</span>
+                    <span className="text-text-muted">{c.image}</span>
+                    <span className="text-text-muted">{c.status}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowLog((v) => !v)}
+            className="press rounded-sm border border-border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors"
+          >
+            {showLog ? "Hide probe log" : "Show probe log"}
+          </button>
+          {showLog && (
+            <pre className="max-h-64 overflow-auto rounded-sm border border-border bg-surface/30 p-3 font-mono text-xs text-text-muted">
+              {probe.transcript.map((t, i) => (
+                <div key={i}>
+                  <span className="text-accent">$ </span>
+                  <span className="text-text">{t.cmd}</span>
+                  <span className={t.code === 0 ? "text-text-muted" : "text-danger"}>{t.out || "(no output)"}</span>
+                  <span className="text-danger">{t.code !== 0 ? ` [exit ${t.code}]` : ""}</span>
+                </div>
+              ))}
+            </pre>
+          )}
           <div className="space-y-2">
             {(probe.plans ?? []).map((p, i) => (
               <label key={i} className={`flex cursor-pointer items-center gap-3 rounded-sm border p-3 transition-colors ${plan === i ? "border-accent bg-accent/5" : "border-border hover:border-border-hover"}`}>

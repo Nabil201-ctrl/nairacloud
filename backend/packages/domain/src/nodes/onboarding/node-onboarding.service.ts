@@ -19,6 +19,25 @@ const DEFAULT_CAPACITY = {
   reservedStorageGb: 50,
 } as const;
 
+type ProbeStep = { cmd: string; out: string; code: number };
+
+type ProbeResult = {
+  ip: string;
+  cpu: number;
+  ramMb: number;
+  storageGb: number;
+  os?: string;
+  arch?: string;
+  dockerInstalled: boolean;
+  containers: { id: string; name: string; image: string; status: string }[];
+  useCase?: string;
+  plans?: { label: string; slices: { cpu: number; ramMb: number; storageGb: number }[] }[];
+  transcript: ProbeStep[];
+};
+
+const DOCKER_PS =
+  "docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}'";
+
 @Injectable()
 
 export class NodeOnboardingService {
@@ -77,9 +96,17 @@ export class NodeOnboardingService {
 
   async probe(dto: ProbeNodeDto) {
     const session = new SshSession();
-    const exec = async (cmd: string): Promise<string> => {
-      const r = await session.exec(cmd, 20_000);
-      return (r as { out: string }).out.trim();
+    const transcript: ProbeStep[] = [];
+    const record = async (cmd: string): Promise<string> => {
+      try {
+        const r = await session.exec(cmd, 20_000);
+        transcript.push({ cmd, out: r.out.trim(), code: r.code });
+        return r.out.trim();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        transcript.push({ cmd, out: msg, code: -1 });
+        throw err;
+      }
     };
     try {
       await session.connect({
@@ -90,12 +117,37 @@ export class NodeOnboardingService {
         privateKey: dto.sshPrivateKey,
         timeoutMs: dto.timeoutMs ?? 20_000,
       });
-      const cpu = Math.max(1, parseInt(await exec('nproc'), 10) || 1);
-      const memKb = parseInt(await exec("grep '^MemTotal' /proc/meminfo | awk '{print $2}'"), 10) || 0;
+      const cpu = Math.max(1, parseInt(await record('nproc'), 10) || 1);
+      const memKb = parseInt(await record("grep '^MemTotal' /proc/meminfo | awk '{print $2}'"), 10) || 0;
       const ramMb = Math.max(512, Math.round(memKb / 1024));
-      const storageGb = Math.max(1, Math.round((parseInt(await exec("df -B1 / | tail -1 | awk '{print $2}'"), 10) || 0) / 1_000_000_000));
-      const os = await exec("(. /etc/os-release >/dev/null 2>&1 && echo \"$PRETTY_NAME\") || uname -o");
-      const arch = await exec('uname -m');
+      const storageGb = Math.max(1, Math.round((parseInt(await record("df -B1 / | tail -1 | awk '{print $2}'"), 10) || 0) / 1_000_000_000));
+      const os = await record("(. /etc/os-release >/dev/null 2>&1 && echo \"$PRETTY_NAME\") || uname -o");
+      const arch = await record('uname -m');
+
+      // Detect Docker and enumerate live containers so the control plane can
+      // reconcile their resource usage before selling capacity on this box.
+      let dockerInstalled = false;
+      let containers: ProbeResult['containers'] = [];
+      try {
+        const ver = await record('docker --version');
+        dockerInstalled = ver.length > 0 && !ver.toLowerCase().includes('not found');
+      } catch {
+        dockerInstalled = false;
+      }
+      if (dockerInstalled) {
+        try {
+          const raw = await record(DOCKER_PS);
+          containers = raw
+            .split('\n')
+            .filter((l) => l.trim())
+            .map((l) => {
+              const [id, name, image, status] = l.split('\t');
+              return { id: id ?? '', name: name ?? '', image: image ?? '', status: status ?? '' };
+            });
+        } catch {
+          containers = [];
+        }
+      }
 
       const even = (n: number) => (cpu % n === 0 ? n : 0);
       const plans = [
@@ -111,7 +163,7 @@ export class NodeOnboardingService {
             ? 'Two small boxes: best to split into halves'
             : 'Four small boxes: best to split into quarters';
 
-      return { ip: dto.ip, cpu, ramMb, storageGb, os, arch, useCase, plans };
+      return { ip: dto.ip, cpu, ramMb, storageGb, os, arch, dockerInstalled, containers, useCase, plans, transcript };
     } finally {
       session.end();
     }
