@@ -82,7 +82,7 @@ export default function OverviewPage() {
         <p className="text-sm text-text-muted">Global control plane for NairaCloud. All systems running in Nigeria.</p>
       </div>
 
-      <section aria-label="Key metrics" className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+      <section aria-label="Key metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
         <div className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover hover:bg-surface/60">
           <p className="text-sm font-medium text-text-muted mb-2">Total Customers</p>
           <p className="font-mono text-3xl font-bold text-text">{totalCustomers}</p>

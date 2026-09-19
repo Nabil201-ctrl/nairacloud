@@ -66,13 +66,13 @@ export function Meter({ label, pct }: { label: string; pct: number }) {
   );
 }
 
-/** Responsive table: real <table> on md+, stacked cards below. */
+/** Responsive table: real <table> on md+ with horizontal overflow scrolling, stacked cards below. */
 export function RTable({ head, colSizes, rows }: { head: string[]; colSizes?: string[]; rows: Array<Array<{ v?: React.ReactNode; label?: string }>> }) {
   return (
     <>
-      <div className="hidden overflow-hidden rounded-xl border border-border/60 bg-surface/30 shadow-sm md:block">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-border/60 bg-surface/40">
+      <div className="hidden w-full overflow-x-auto rounded-xl border border-border/60 bg-surface/30 shadow-sm md:block">
+        <table className="w-full text-left text-sm min-w-full">
+          <thead className="border-b border-border/60 bg-surface/40 whitespace-nowrap">
             <tr>
               {head.map((h, i) => (
                 <th key={h} className="px-5 py-4 font-mono text-[11px] font-bold uppercase tracking-wider text-text-muted" style={colSizes?.[i] ? { width: colSizes[i] } : undefined}>{h}</th>
@@ -92,15 +92,13 @@ export function RTable({ head, colSizes, rows }: { head: string[]; colSizes?: st
       </div>
       <div className="grid gap-4 md:hidden">
         {rows.map((r, ri) => (
-          <div key={ri} className="rounded-xl border border-border/60 bg-surface/30 p-5 shadow-sm">
-            <div className="space-y-3">
-              {r.map((c, ci) => (
-                <div key={ci} className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                  <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">{head[ci]}</span>
-                  <span className="text-right text-text">{c.v ?? c.label}</span>
-                </div>
-              ))}
-            </div>
+          <div key={ri} className="rounded-xl border border-border/60 bg-surface/30 p-5 shadow-sm space-y-3">
+            {r.map((c, ci) => (
+              <div key={ci} className="flex items-start justify-between gap-3 text-sm min-w-0">
+                <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted pt-0.5">{head[ci]}</span>
+                <div className="min-w-0 flex-1 text-right text-text break-words">{c.v ?? c.label}</div>
+              </div>
+            ))}
           </div>
         ))}
       </div>
