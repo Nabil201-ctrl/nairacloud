@@ -1,4 +1,5 @@
 import { Client, type SFTPWrapper } from 'ssh2';
+import { analyzeConsoleOutput } from './groq-console-observer';
 
 export type SshConnectOptions = {
   host: string;
@@ -15,8 +16,8 @@ export type ExecResult = {
 };
 
 /**
- * Minimal promise wrapper around ssh2 for outbound bootstrap connections.
- * Opens one connection, runs shell commands, and writes files over SFTP.
+ * Promise wrapper around ssh2 for outbound bootstrap & management connections.
+ * Enables live stream monitoring with Groq AI observer to detect and auto-answer interactive prompts.
  */
 export class SshSession {
   private conn = new Client();
@@ -50,31 +51,63 @@ export class SshSession {
     });
   }
 
-  exec(command: string, timeoutMs = 120_000): Promise<ExecResult> {
+  exec(command: string, timeoutMs = 120_000, enableGroqObserver = true): Promise<ExecResult> {
     return new Promise((resolve, reject) => {
       const out: string[] = [];
       let code = -1;
+      let promptTimer: NodeJS.Timeout | null = null;
+      let handledPrompts = 0;
+
       const timer = setTimeout(() => {
+        if (promptTimer) clearTimeout(promptTimer);
         this.conn.end();
         reject(new Error(`SSH exec timeout after ${timeoutMs}ms: ${command.slice(0, 80)}`));
       }, timeoutMs);
 
       this.conn.exec(
         command,
-        { pty: false },
+        { pty: true },
         (err, stream) => {
           if (err) {
             clearTimeout(timer);
             return reject(err);
           }
-          stream.on('data', (chunk: Buffer) => out.push(chunk.toString('utf8')));
-          stream.stderr.on('data', (chunk: Buffer) => out.push(chunk.toString('utf8')));
+
+          const processChunk = (chunk: Buffer) => {
+            const str = chunk.toString('utf8');
+            out.push(str);
+
+            if (enableGroqObserver && handledPrompts < 12) {
+              if (promptTimer) clearTimeout(promptTimer);
+              promptTimer = setTimeout(async () => {
+                const currentBuffer = out.join('');
+                try {
+                  const decision = await analyzeConsoleOutput(currentBuffer);
+                  if (decision.shouldInput && decision.inputText) {
+                    handledPrompts++;
+                    const sanitizedInput = decision.inputText.trim();
+                    const logNote = `\n[groq-ai auto-input: ${sanitizedInput || 'ENTER'}]\n`;
+                    out.push(logNote);
+                    stream.write(decision.inputText);
+                  }
+                } catch {
+                  /* continue */
+                }
+              }, 600);
+            }
+          };
+
+          stream.on('data', processChunk);
+          if (stream.stderr) stream.stderr.on('data', processChunk);
+
           stream.on('close', (exitCode: number) => {
+            if (promptTimer) clearTimeout(promptTimer);
             clearTimeout(timer);
             code = exitCode ?? 0;
             resolve({ code, out: out.join('').trim() });
           });
           stream.on('error', (serr: Error) => {
+            if (promptTimer) clearTimeout(promptTimer);
             clearTimeout(timer);
             reject(serr);
           });

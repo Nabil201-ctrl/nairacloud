@@ -82,7 +82,16 @@ export class NodeOnboardingService {
       reservedRamMb: dto.reservedRamMb ?? DEFAULT_CAPACITY.reservedRamMb,
       reservedStorageGb: dto.reservedStorageGb ?? DEFAULT_CAPACITY.reservedStorageGb,
       commandLog: Array.isArray(dto.commandLog) && dto.commandLog.length
-        ? pushCommandLog(existing?.commandLog, ...(dto.commandLog as CommandLogEntry[]))
+        ? pushCommandLog(
+            existing?.commandLog,
+            ...(dto.commandLog as any[]).map((e) => ({
+              at: e.at || new Date().toISOString(),
+              stage: e.stage || 'probe',
+              cmd: e.cmd,
+              out: e.out ?? '',
+              code: typeof e.code === 'number' ? e.code : 0,
+            }))
+          )
         : undefined,
       status: NodeStatus.PROVISIONING,
     };

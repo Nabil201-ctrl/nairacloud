@@ -190,6 +190,7 @@ export class NodesService {
     status: true,
     lastHeartbeatAt: true,
     lastHeartbeatMeta: true,
+    commandLog: true,
     createdAt: true,
     updatedAt: true,
     _count: { select: { instances: true } },
