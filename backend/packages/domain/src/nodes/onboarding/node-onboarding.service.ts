@@ -4,7 +4,7 @@ import { Queue } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
 import { AppError, JOBS, QUEUES, aes256GcmEncrypt, randomToken } from '@nairacloud/common';
 import { NodeStatus, PrismaService } from '@nairacloud/prisma';
-import { RealtimePublisher } from '../../realtime/realtime.publisher';
+import { RealtimePublisher, ProbeProgressData } from '../../realtime/realtime.publisher';
 import { AlertsService } from '../../alerts/alerts.service';
 import { OnboardNodeDto } from './onboard-node.dto';
 import { ProbeNodeDto } from './probe-node.dto';
@@ -111,9 +111,11 @@ export class NodeOnboardingService {
     const session = new SshSession();
     const transcript: ProbeStep[] = [];
     const record = async (cmd: string): Promise<string> => {
+      await this.realtime.probeProgress({ nodeId: dto.ip, step: 'exec', cmd, timestamp: new Date().toISOString() });
       try {
         const r = await session.exec(cmd, 20_000);
         transcript.push({ cmd, out: r.out.trim(), code: r.code });
+      await this.realtime.probeProgress({ nodeId: dto.ip, step: 'output', cmd, out: r.out.trim(), code: r.code, timestamp: new Date().toISOString() });
         return r.out.trim();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -122,6 +124,7 @@ export class NodeOnboardingService {
       }
     };
     try {
+      await this.realtime.probeProgress({ nodeId: dto.ip, step: 'connecting', timestamp: new Date().toISOString() });
       await session.connect({
         host: dto.ip,
         port: dto.sshPort ?? 22,
@@ -130,6 +133,7 @@ export class NodeOnboardingService {
         privateKey: dto.sshPrivateKey,
         timeoutMs: dto.timeoutMs ?? 20_000,
       });
+      await this.realtime.probeProgress({ nodeId: dto.ip, step: 'connected', timestamp: new Date().toISOString() });
       const cpu = Math.max(1, parseInt(await record('nproc'), 10) || 1);
       const memKb = parseInt(await record("grep '^MemTotal' /proc/meminfo | awk '{print $2}'"), 10) || 0;
       const ramMb = Math.max(512, Math.round(memKb / 1024));
@@ -137,31 +141,33 @@ export class NodeOnboardingService {
       const os = await record("(. /etc/os-release >/dev/null 2>&1 && echo \"$PRETTY_NAME\") || uname -o");
       const arch = await record('uname -m');
 
-      // Detect Docker and enumerate live containers so the control plane can
+            // Detect Docker and enumerate live containers so the control plane can
       // reconcile their resource usage before selling capacity on this box.
       let dockerInstalled = false;
       let containers: ProbeResult['containers'] = [];
       try {
         const ver = await record('docker --version');
         dockerInstalled = ver.length > 0 && !ver.toLowerCase().includes('not found');
+        await this.realtime.probeProgress({ nodeId: dto.ip, step: 'docker-detected', out: ver, timestamp: new Date().toISOString() });
       } catch {
         dockerInstalled = false;
       }
       if (dockerInstalled) {
         try {
+          await this.realtime.probeProgress({ nodeId: dto.ip, step: 'docker-ps', timestamp: new Date().toISOString() });
           const raw = await record(DOCKER_PS);
           containers = raw
             .split('\n')
             .filter((l) => l.trim())
-            .map((l) => {
+            .map((l: string) => {
               const [id, name, image, status] = l.split('\t');
               return { id: id ?? '', name: name ?? '', image: image ?? '', status: status ?? '' };
             });
+          await this.realtime.probeProgress({ nodeId: dto.ip, step: 'docker-ps-done', out: `${containers.length} containers found`, timestamp: new Date().toISOString() });
         } catch {
           containers = [];
         }
       }
-
       const even = (n: number) => (cpu % n === 0 ? n : 0);
       const plans = [
         { label: 'Sell whole box', slices: [{ cpu, ramMb, storageGb }] },
@@ -176,6 +182,7 @@ export class NodeOnboardingService {
             ? 'Two small boxes: best to split into halves'
             : 'Four small boxes: best to split into quarters';
 
+      await this.realtime.probeProgress({ nodeId: dto.ip, step: 'complete', timestamp: new Date().toISOString() });
       return { ip: dto.ip, cpu, ramMb, storageGb, os, arch, dockerInstalled, containers, useCase, plans, transcript };
     } finally {
       session.end();

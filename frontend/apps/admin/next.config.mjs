@@ -4,9 +4,12 @@ const nextConfig = {
   poweredByHeader: false,
   output: 'standalone',
   async rewrites() {
-    return [{ source: "/v1/:path*", destination: "https://api.nairacloud.xyz/v1/:path*" }];
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://api:3000';
+    return [{ source: "/v1/:path*", destination: `${apiUrl}/v1/:path*` }];
   },
   async headers() {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.nairacloud.xyz';
+    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'wss://api.nairacloud.xyz';
     return [
       {
         source: "/:path*",
@@ -15,10 +18,16 @@ const nextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
-            {
-              key: "Content-Security-Policy",
-              value: ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "connect-src 'self' https://api.nairacloud.xyz wss://api.nairacloud.xyz https:"].join("; "),
-            },
+          {
+            key: "Content-Security-Policy",
+            value: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline'",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data:",
+              `connect-src 'self' ${apiUrl} ${wsUrl} https:`,
+            ].join("; "),
+          },
         ],
       },
     ];

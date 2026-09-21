@@ -10,6 +10,15 @@ export type RealtimeMessage = {
   room?: string;
 };
 
+export type ProbeProgressData = {
+  nodeId: string;
+  step: string;
+  cmd?: string;
+  out?: string;
+  code?: number;
+  timestamp: string;
+};
+
 @Injectable()
 export class RealtimePublisher {
   private readonly logger = new Logger(RealtimePublisher.name);
@@ -17,7 +26,7 @@ export class RealtimePublisher {
   constructor(@injectRedis() private readonly redis: Redis) {}
 
   async emit(event: string, data: unknown, room?: string): Promise<void> {
-    const payload: RealtimeMessage = { event, data, room };
+    const payload = { event, data, room };
     await this.redis.publish(WS_CHANNEL, JSON.stringify(payload));
     this.logger.debug(`published ${event} room=${room ?? '*'}`);
   }
@@ -36,6 +45,10 @@ export class RealtimePublisher {
       { instanceId, step },
       `user:${userId}`,
     );
+  }
+
+  probeProgress(data: ProbeProgressData): Promise<void> {
+    return this.emit('node.probe.progress', data, 'admin');
   }
 
   nodeStatus(nodeId: string, status: string): Promise<void> {
