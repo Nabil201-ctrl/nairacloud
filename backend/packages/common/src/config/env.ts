@@ -68,6 +68,13 @@ export const envSchema = z.object({
     .transform((v) => v === true || v === 'true')
     .default(true),
 
+  /** Base port the node agent should listen on. Onboarding scans from here
+   *  upward when the base port is already taken on the host. */
+  AGENT_PORT: z.coerce.number().int().min(1).max(65535).default(8443),
+
+  /** How many consecutive ports to scan for a free agent port. */
+  AGENT_PORT_ATTEMPTS: z.coerce.number().int().min(1).default(50),
+
   SENTRY_DSN: z.string().optional().default(''),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
   LOG_LEVEL: z.string().default('info'),

@@ -19,6 +19,7 @@ import {
 import { PageHead, Pill, Meter, CopyBadge, LivePulse, TableSkeleton, EmptyState, btnPrimary, btnGhost } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { NodeTerminal, CommandLogEntry } from "@/components/node-terminal";
+import { ProbeAgentConsole } from "@/components/probe-agent-console";
 import { OnboardModal } from "./onboard-modal";
 import { api } from "@/lib/api";
 import { useRealtime, ProbeProgressData } from "@/hooks/use-realtime";
@@ -49,6 +50,7 @@ type Node = {
   lastHeartbeatMeta?: HeartbeatMeta | null;
   sellPlan?: { mode?: string; plan?: string; slices?: number; cpuPerSlice?: number; ramMbPerSlice?: number; storageGbPerSlice?: number } | null;
   commandLog?: CommandLogEntry[] | null;
+  onboardError?: string | null;
   _count?: { instances?: number };
 };
 
@@ -81,7 +83,7 @@ export default function NodesPage() {
   // Dialog actions
   const [actionNode, setActionNode] = useState<{ node: Node; type: "drain" | "maintenance" | "restart" | "reconcile" } | null>(null);
 
-  const { isConnected, probeProgress, clearProbeProgress } = useRealtime();
+  const { isConnected, probeProgress, error: socketError, clearProbeProgress } = useRealtime();
 
   useEffect(() => {
     if (probeProgress.length > 0) {
@@ -106,6 +108,12 @@ export default function NodesPage() {
   useEffect(() => {
     void loadNodes();
   }, []);
+
+  useEffect(() => {
+    if (!nodes.some((n) => n.status === "PROVISIONING")) return;
+    const timer = setInterval(() => { void loadNodes(); }, 4000);
+    return () => clearInterval(timer);
+  }, [nodes]);
 
   const handleDrain = async (node: Node) => {
     try {
@@ -142,6 +150,18 @@ export default function NodesPage() {
       toast.error("Failed to request agent restart");
     }
     setActionNode(null);
+  };
+
+  const handleRetryOnboard = async (node: Node) => {
+    try {
+      await api().post(`/v1/admin/nodes/${node.id}/retry-onboard`, {});
+      toast.success(`Onboard re-queued for ${node.name}`, {
+        description: "Watch the live feed and node page for the install log.",
+      });
+      await loadNodes();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to retry onboard");
+    }
   };
 
   const handleReconcile = async (node: Node) => {
@@ -211,36 +231,26 @@ export default function NodesPage() {
         }
       />
 
-      {/* Live Probe Stream Banner (if active) */}
       {probeFeed.length > 0 && (
-        <div className="rounded-xl border border-accent/30 bg-accent/5 p-4 shadow-sm backdrop-blur-sm">
-          <div className="flex items-center justify-between pb-3 border-b border-accent/20">
-            <div className="flex items-center gap-2">
-              <LivePulse status="ONLINE" />
-              <span className="font-mono text-xs font-bold text-text uppercase tracking-wider">Live SSH Probe Feed</span>
-              <span className="text-[11px] text-accent font-mono font-medium">({probeFeed.length} events received)</span>
-            </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-end">
             <button
               type="button"
               onClick={() => {
                 setProbeFeed([]);
                 clearProbeProgress();
               }}
-              className="text-xs text-text-muted hover:text-text font-mono underline"
+              className="text-xs font-mono text-text-muted underline hover:text-text"
             >
-              Dismiss
+              Dismiss live feed
             </button>
           </div>
-          <div className="mt-3 max-h-48 overflow-y-auto space-y-1.5 font-mono text-xs">
-            {probeFeed.map((p, idx) => (
-              <div key={idx} className="flex items-start gap-2 text-text/80">
-                <span className="text-text-muted/60 shrink-0">[{new Date(p.timestamp).toLocaleTimeString()}]</span>
-                <span className="text-accent font-bold">[{p.step}]</span>
-                {p.cmd && <span className="text-text font-semibold truncate">$ {p.cmd}</span>}
-                {p.out && <span className="text-text-muted truncate">— {p.out}</span>}
-              </div>
-            ))}
-          </div>
+          <ProbeAgentConsole
+            name={probeFeed[probeFeed.length - 1]?.nodeName || probeFeed[probeFeed.length - 1]?.nodeId || "host"}
+            events={probeFeed}
+            connected={isConnected}
+            connectionError={socketError}
+          />
         </div>
       )}
 
@@ -336,6 +346,12 @@ export default function NodesPage() {
                   </div>
 
                   {/* Heartbeat & Instance count info */}
+                  {node.onboardError && (
+                    <p className="mt-3 whitespace-pre-wrap rounded-md border border-danger/40 bg-danger/10 p-2 font-mono text-[11px] text-danger">
+                      Onboard failed: {node.onboardError}
+                    </p>
+                  )}
+
                   <div className="mt-4 flex items-center justify-between text-xs font-mono text-text-muted">
                     <span className="flex items-center gap-1.5">
                       <Clock size={13} className="text-text-muted/70" />
@@ -375,6 +391,19 @@ export default function NodesPage() {
                       className="press rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted hover:border-accent/50 hover:text-accent"
                     >
                       Restart Agent
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRetryOnboard(node)}
+                      disabled={statusUpper === "PROVISIONING"}
+                      title="Re-run SSH onboard using stored credentials"
+                      className={`press rounded-md border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors disabled:opacity-40 ${
+                        statusUpper === "FAILED" || node.onboardError
+                          ? "border-accent/50 bg-accent/10 text-accent hover:bg-accent/20"
+                          : "border-border/70 bg-surface/40 text-text-muted hover:border-accent/50 hover:text-accent"
+                      }`}
+                    >
+                      Retry Onboard
                     </button>
                   </div>
 
@@ -418,7 +447,15 @@ export default function NodesPage() {
           </div>
 
           {selectedNode && (
-            <NodeTerminal name={selectedNode.name} log={selectedNode.commandLog ?? []} />
+            <div className="space-y-4">
+              <ProbeAgentConsole
+                name={selectedNode.name}
+                events={probeFeed.filter((e) => e.nodeDbId === selectedNode.id || (selectedNode.ip != null && e.nodeId === selectedNode.ip))}
+                connected={isConnected}
+                connectionError={socketError}
+              />
+              <NodeTerminal name={selectedNode.name} log={selectedNode.commandLog ?? []} />
+            </div>
           )}
         </div>
       )}
@@ -467,6 +504,9 @@ export default function NodesPage() {
         open={onboardOpen}
         onClose={() => setOnboardOpen(false)}
         onDone={() => void loadNodes()}
+        liveEvents={probeFeed}
+        liveConnected={isConnected}
+        liveError={socketError}
       />
     </div>
   );

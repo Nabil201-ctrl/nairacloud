@@ -20,11 +20,33 @@ type Plan = {
   status: "ACTIVE" | "LIMITED" | "DISABLED" | string;
 };
 
+type NewPlan = {
+  name: string;
+  slug: string;
+  description: string;
+  cpu: number;
+  ramMb: number;
+  storageGb: number;
+  priceNgn: number;
+  status: Plan["status"];
+};
+
 export default function PlansPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [edit, setEdit] = useState<Plan | null>(null);
   const [draft, setDraft] = useState<Plan | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createDraft, setCreateDraft] = useState<NewPlan>({
+    name: "",
+    slug: "",
+    description: "",
+    cpu: 1,
+    ramMb: 1024,
+    storageGb: 25,
+    priceNgn: 5000,
+    status: "ACTIVE",
+  });
 
   const loadPlans = async () => {
     try {
@@ -67,6 +89,39 @@ export default function PlansPage() {
     }
   };
 
+  const createPlan = async () => {
+    if (!createDraft.name.trim()) return toast.error("Plan name is required");
+    try {
+      await api().post("/v1/admin/plans", {
+        name: createDraft.name.trim(),
+        slug: createDraft.slug.trim() || undefined,
+        description: createDraft.description.trim() || undefined,
+        cpu: Number(createDraft.cpu) || 1,
+        ramMb: Number(createDraft.ramMb) || 1024,
+        storageGb: Number(createDraft.storageGb) || 10,
+        priceNgn: Number(createDraft.priceNgn) || 0,
+        status: createDraft.status,
+      });
+      toast.success(`${createDraft.name} created`, {
+        description: "It now appears on pricing and the customer deploy wizard.",
+      });
+      setCreating(false);
+      setCreateDraft({
+        name: "",
+        slug: "",
+        description: "",
+        cpu: 1,
+        ramMb: 1024,
+        storageGb: 25,
+        priceNgn: 5000,
+        status: "ACTIVE",
+      });
+      await loadPlans();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Plan create failed");
+    }
+  };
+
   const toggleLimited = async (p: Plan) => {
     const nextStatus = p.status === "LIMITED" ? "ACTIVE" : "LIMITED";
     try {
@@ -88,17 +143,23 @@ export default function PlansPage() {
         title="Plan Matrix"
         sub="Standardized compute sizes priced in Nigerian Naira (₦). LIMITED status activates the public waitlist banner on customer deploy wizards."
         actions={
-          <button
-            type="button"
-            onClick={() => {
-              setLoading(true);
-              void loadPlans();
-            }}
-            className={btnGhost}
-          >
-            <ArrowsClockwise size={14} className={loading ? "animate-spin" : ""} />
-            <span className="hidden sm:inline">Refresh Plans</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setCreating(true)} className={btnPrimary}>
+              <Stack size={14} weight="bold" />
+              <span>New Plan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                void loadPlans();
+              }}
+              className={btnGhost}
+            >
+              <ArrowsClockwise size={14} className={loading ? "animate-spin" : ""} />
+              <span className="hidden sm:inline">Refresh Plans</span>
+            </button>
+          </div>
         }
       />
 
@@ -167,6 +228,74 @@ export default function PlansPage() {
             ];
           })}
         />
+      )}
+
+      {creating && (
+        <Modal
+          open
+          title="Create catalog plan"
+          onClose={() => setCreating(false)}
+          footer={
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCreating(false)} className={btnGhost}>
+                Cancel
+              </button>
+              <button type="button" onClick={createPlan} className={btnPrimary}>
+                Create Plan
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <Field label="Name">
+              <input
+                value={createDraft.name}
+                onChange={(e) => setCreateDraft({ ...createDraft, name: e.target.value })}
+                className={inputCls}
+                placeholder="e.g. Nano · 0.5 vCPU"
+              />
+            </Field>
+            <Field label="Slug (optional)">
+              <input
+                value={createDraft.slug}
+                onChange={(e) => setCreateDraft({ ...createDraft, slug: e.target.value })}
+                className={inputCls}
+                placeholder="auto from name if blank"
+              />
+            </Field>
+            <Field label="Description">
+              <input
+                value={createDraft.description}
+                onChange={(e) => setCreateDraft({ ...createDraft, description: e.target.value })}
+                className={inputCls}
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Price (₦ / Month)">
+                <input type="number" min={0} value={createDraft.priceNgn} onChange={(e) => setCreateDraft({ ...createDraft, priceNgn: Number(e.target.value) })} className={inputCls} />
+              </Field>
+              <Field label="vCPU Cores">
+                <input type="number" min={0.25} step={0.25} value={createDraft.cpu} onChange={(e) => setCreateDraft({ ...createDraft, cpu: Number(e.target.value) })} className={inputCls} />
+              </Field>
+              <Field label="RAM (MB)">
+                <input type="number" min={256} value={createDraft.ramMb} onChange={(e) => setCreateDraft({ ...createDraft, ramMb: Number(e.target.value) })} className={inputCls} />
+              </Field>
+              <Field label="Storage (GB NVMe)">
+                <input type="number" min={5} value={createDraft.storageGb} onChange={(e) => setCreateDraft({ ...createDraft, storageGb: Number(e.target.value) })} className={inputCls} />
+              </Field>
+            </div>
+            <Field label="Availability State">
+              <select value={createDraft.status} onChange={(e) => setCreateDraft({ ...createDraft, status: e.target.value as Plan["status"] })} className={selectCls}>
+                <option value="ACTIVE">ACTIVE (Open for provisioning)</option>
+                <option value="LIMITED">LIMITED (Shows waitlist banner)</option>
+                <option value="DISABLED">DISABLED (Hidden from customers)</option>
+              </select>
+            </Field>
+            <p className="text-xs text-text-muted">
+              New plans show on the customer pricing page and deploy wizard as soon as they are ACTIVE.
+            </p>
+          </div>
+        </Modal>
       )}
 
       {/* Edit Modal */}

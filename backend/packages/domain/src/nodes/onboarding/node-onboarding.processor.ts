@@ -2,17 +2,20 @@ import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
+import { createHmac } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import {
   JOBS,
   QUEUES,
   aes256GcmDecrypt,
+  aes256GcmEncrypt,
 } from '@nairacloud/common';
 import { NodeStatus, PrismaService } from '@nairacloud/prisma';
 import { RealtimePublisher } from '../../realtime/realtime.publisher';
 import { AlertsService } from '../../alerts/alerts.service';
-import { SshSession, type ExecResult } from './ssh-executor';
+import { SshSession, type ExecResult, type SshLiveEvent } from './ssh-executor';
+import { type ProbeProgressData } from '../../realtime/realtime.publisher';
 import { pushCommandLog, type CommandLogEntry } from './command-log';
 
 type OnboardJob = { nodeId: string };
@@ -83,6 +86,27 @@ function systemdUnit(cfg: Record<string, string>): string {
   ].join('\n');
 }
 
+/** Quote a value for a POSIX env file / shell assignment. */
+function shellQuote(v: string): string {
+  return `'${v.replace(/'/g, `'\\''`)}'`;
+}
+
+function dbusRefused(out: string): boolean {
+  return /Failed to connect to system scope bus|Connection refused/i.test(out);
+}
+
+/** GET signed the same way the control plane talks to the node agent. */
+function signedAgentGet(secret: string, path: string, port = 8443): string {
+  const ts = Math.floor(Date.now() / 1000).toString();
+  const sig = createHmac('sha256', secret).update(`${ts}GET${path}`).digest('hex');
+  return [
+    'curl -fsS',
+    `-H ${shellQuote(`X-Timestamp: ${ts}`)}`,
+    `-H ${shellQuote(`X-Signature: ${sig}`)}`,
+    `http://127.0.0.1:${port}${path}`,
+  ].join(' ');
+}
+
 @Processor(QUEUES.NODE_ONBOARDING)
 export class NodeOnboardingProcessor extends WorkerHost {
   private readonly logger = new Logger(NodeOnboardingProcessor.name);
@@ -101,20 +125,31 @@ export class NodeOnboardingProcessor extends WorkerHost {
     if (!node) throw new Error(`onboard job: node ${job.data.nodeId} not found`);
     const session = new SshSession();
     const log: CommandLogEntry[] = [];
-    const record = async (cmd: string, timeoutMs?: number) => {
+    const hostForLive = (node.ip as string) || node.id;
+    const onLive = (cmd: string, ev: SshLiveEvent) => this.publishLive(node, hostForLive, cmd, ev);
+    const exec = async (cmd: string, timeoutMs?: number): Promise<ExecResult> => {
+      this.publish(node, hostForLive, { step: 'exec', cmd });
       try {
-        const r = await session.exec(cmd, timeoutMs);
-        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: r.out.trim(), code: r.code });
+        // Avoid PTY for routine onboard commands — leftover PTY/SFTP channels
+        // on some hosts cause later "Channel open failure: open failed".
+        const r = await session.exec(cmd, timeoutMs, {
+          pty: false,
+          enableGroqObserver: false,
+          onLive: (ev) => onLive(cmd, ev),
+        });
+        const stored = r.out.trim().slice(0, 16_000);
+        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: stored, code: r.code });
+        this.publish(node, hostForLive, { step: 'output', cmd, out: stored.slice(-800), code: r.code });
         return r;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: msg, code: -1 });
+        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: msg.slice(0, 1000), code: -1 });
+        this.publish(node, hostForLive, { step: 'error', cmd, out: msg.slice(0, 500) });
         throw err;
       }
     };
-    const exec = (cmd: string, timeoutMs?: number) => session.exec(cmd, timeoutMs);
     const mustExec = async (cmd: string, timeoutMs?: number) => {
-      const r = await record(cmd, timeoutMs);
+      const r = await exec(cmd, timeoutMs);
       if (r.code !== 0) throw new Error(`SSH command failed (${r.code}): ${cmd}\n${r.out}`);
       return r.out;
     };
@@ -123,12 +158,16 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY', '');
       const password = node.sshPasswordEnc ? aes256GcmDecrypt(node.sshPasswordEnc, encKey) : undefined;
       const privateKey = node.sshKeyPrivateEnc ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey) : undefined;
-      const agentHmacSecret = node.agentHmacSecret
-        ? aes256GcmDecrypt(node.agentHmacSecret, encKey)
-        : this.config.getOrThrow<string>('AGENT_HMAC_SECRET');
+      // Agents authenticate against the control plane's global AGENT_HMAC_SECRET
+      // (see AgentHmacGuard) — the node agent calls /internal/nodes/* on the
+      // control plane, which validates with that same config value. A stale
+      // per-node copy rotates out of step when the secret changes, so always
+      // inject the current secret and refresh the stored copy below.
+      const agentHmacSecret = this.config.getOrThrow<string>('AGENT_HMAC_SECRET');
 
       const host = node.ip as string;
       this.logger.log(`onboarding node=${node.name} host=${host}`);
+      this.publish(node, host, { step: 'connecting' });
 
       await session.connect({
         host,
@@ -138,6 +177,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
         privateKey,
         timeoutMs: 30_000,
       });
+      this.publish(node, host, { step: 'connected' });
 
       await this.installPrereqs(exec, mustExec);
       const binary = this.resolveAgentBinary();
@@ -150,7 +190,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
         this.config.get<string>('APP_URL') ??
         'https://api.nairacloud.xyz';
 
-      const unit = systemdUnit({
+      const agentPort = await this.pickAgentPort(exec);
+
+      const agentEnv = {
+        AGENT_LISTEN: `:${agentPort}`,
         CONTROL_PLANE_URL: controlPlaneUrl,
         AGENT_HMAC_SECRET: agentHmacSecret,
         NODE_NAME: node.name,
@@ -168,20 +211,28 @@ export class NodeOnboardingProcessor extends WorkerHost {
         IMAGE_ALMALINUX_9: 'nairacloud/bootstrap:almalinux-9',
         SSH_PORT_START: '22000',
         HEARTBEAT_SECONDS: '15',
-      });
-      await session.writeFile('/etc/systemd/system/nairacloud-agent.service', unit);
+      };
+      await session.writeFile('/etc/systemd/system/nairacloud-agent.service', systemdUnit(agentEnv));
+      await session.writeFile(
+        '/opt/nairacloud/agent.env',
+        Object.entries(agentEnv)
+          .map(([k, v]) => `${k}=${shellQuote(v)}`)
+          .join('\n') + '\n',
+      );
 
-      this.openAgentPort(exec);
+      this.openAgentPort(exec, agentPort);
 
       if (this.config.get<boolean>('NODE_ONBOARD_BUILD_IMAGES', true) !== false) {
         await this.buildBootstrapImages(session, exec, mustExec);
       }
 
-      await mustExec('systemctl daemon-reload && systemctl enable --now nairacloud-agent', 60_000);
-      await exec('sleep 4', 15_000);
+      await this.startNodeAgent(session, exec, mustExec);
+      await exec('sleep 2', 15_000);
 
-      const health = await mustExec('curl -fsS http://127.0.0.1:8443/agent/v1/health', 30_000);
-      await mustExec('curl -fsS http://127.0.0.1:8443/agent/v1/capacity', 30_000);
+      const health = await mustExec(`curl -fsS http://127.0.0.1:${agentPort}/agent/v1/health`, 30_000);
+      // /capacity is HMAC-protected. An unsigned curl returns 401 and used to fail onboard
+      // even when the agent was already healthy.
+      await mustExec(signedAgentGet(agentHmacSecret, '/agent/v1/capacity', agentPort), 30_000);
       const hostname = (await exec('hostname')).out.trim();
 
       const nodeNow = await this.prisma.node.findUnique({ where: { id: node.id } });
@@ -194,7 +245,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
         where: { id: node.id },
         data: {
           ip: host,
-          agentUrl: `http://${host}:8443`,
+          agentUrl: `http://${host}:${agentPort}`,
+          agentHmacSecret: encKey ? aes256GcmEncrypt(agentHmacSecret, encKey) : node.agentHmacSecret,
           agentVersion: AGENT_VERSION,
           hostname: hostname || null,
           onboardedAt: new Date(),
@@ -204,6 +256,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
         },
       });
       await this.realtime.nodeStatus(node.id, keepStatus);
+      this.publish(node, host, { step: 'complete' });
       await this.alerts.admin('node.onboarded', `Node ${node.name} (${host}) onboarded`, { nodeId: node.id });
       this.logger.log(`node ${node.name} online. health=${health.slice(0, 120)}`);
 
@@ -211,12 +264,14 @@ export class NodeOnboardingProcessor extends WorkerHost {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`onboard failed node=${node.name} host=${node.ip}: ${msg}`);
+      this.publish(node, (node.ip as string) || node.id, { step: 'error', out: msg.slice(0, 500) });
       const attempts = job.opts?.attempts ?? 3;
       const summary = msg.slice(0, 1000);
+      const commandLog = pushCommandLog(node.commandLog, ...log);
       if (job.attemptsMade >= attempts - 1) {
         await this.prisma.node.update({
           where: { id: node.id },
-          data: { status: NodeStatus.FAILED, onboardError: summary },
+          data: { status: NodeStatus.FAILED, onboardError: summary, commandLog },
         });
         await this.realtime.nodeStatus(node.id, NodeStatus.FAILED);
         await this.alerts.admin('node.onboard_failed', `Node ${node.name} onboarding failed`, {
@@ -226,13 +281,58 @@ export class NodeOnboardingProcessor extends WorkerHost {
       } else {
         await this.prisma.node.update({
           where: { id: node.id },
-          data: { onboardError: summary },
+          data: { onboardError: summary, commandLog },
         });
       }
       throw err;
     } finally {
       session.end();
     }
+  }
+
+  private publish(
+    node: { id: string; name: string },
+    host: string,
+    data: Omit<ProbeProgressData, 'nodeId' | 'nodeDbId' | 'nodeName' | 'timestamp'>,
+  ): void {
+    void this.realtime
+      .probeProgress({
+        nodeId: host,
+        nodeDbId: node.id,
+        nodeName: node.name,
+        timestamp: new Date().toISOString(),
+        ...data,
+      })
+      .catch((err) => this.logger.warn(`probe progress publish failed: ${err}`));
+  }
+
+  private publishLive(
+    node: { id: string; name: string },
+    host: string,
+    cmd: string,
+    ev: SshLiveEvent,
+  ): void {
+    if (ev.kind === 'chunk') {
+      const out = ev.text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').slice(-600);
+      if (!out.trim()) return;
+      this.publish(node, host, { step: 'chunk', cmd, out });
+      return;
+    }
+    if (ev.kind === 'ai-input') {
+      this.publish(node, host, {
+        step: 'ai-input',
+        cmd,
+        aiInput: ev.input,
+        aiReason: ev.reason,
+        aiSource: ev.source,
+      });
+      return;
+    }
+    if (ev.kind === 'ai-watching') {
+      this.publish(node, host, { step: 'ai-watching', cmd, aiReason: ev.reason });
+      return;
+    }
+    this.publish(node, host, { step: 'ai-hold', cmd, aiReason: ev.reason });
   }
 
   private resolveAgentBinary(): Buffer {
@@ -250,7 +350,21 @@ export class NodeOnboardingProcessor extends WorkerHost {
     );
   }
 
-private async installPrereqs(
+  private async systemdBusUp(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+  ): Promise<boolean> {
+    const r = await exec('test -S /run/dbus/system_bus_socket && echo yes || echo no');
+    return r.out.trim().endsWith('yes');
+  }
+
+  private async dockerReady(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+  ): Promise<boolean> {
+    const info = await exec('docker info >/dev/null 2>&1; echo $?');
+    return info.out.trim().split('\n').pop() === '0';
+  }
+
+  private async installPrereqs(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
   ): Promise<void> {
@@ -267,22 +381,159 @@ private async installPrereqs(
         await mustExec('dnf -y install docker-ce docker-ce-cli containerd.io', 600_000);
       }
     }
-    if ((await exec('systemctl is-active docker')).out !== 'active') {
-      await mustExec('systemctl enable --now docker', 60_000);
+
+    // Prefer a live docker daemon check. On some hosts systemctl cannot talk to
+    // the system bus over SSH even though docker is already running.
+    if (await this.dockerReady(exec)) {
+      this.logger.log('docker daemon already reachable — skipping systemctl');
+      return;
     }
+
+    const startAttempts = [
+      ...(await this.systemdBusUp(exec) ? ['systemctl enable --now docker'] : []),
+      'service docker start',
+      'dockerd >/var/log/dockerd-nairacloud.log 2>&1 & sleep 2',
+    ];
+    for (const cmd of startAttempts) {
+      const r = await exec(cmd, 60_000);
+      if (await this.dockerReady(exec)) {
+        this.logger.log(`docker started via: ${cmd}`);
+        return;
+      }
+      if (dbusRefused(r.out)) {
+        this.logger.warn(`systemctl dbus unavailable (${cmd}); trying next start method`);
+      }
+    }
+    if (!(await this.dockerReady(exec))) {
+      throw new Error(
+        'Docker is installed but the daemon is not reachable, and systemctl/service could not start it (system bus refused). Start docker on the host, then retry onboard.',
+      );
+    }
+  }
+
+  /**
+   * Start the node agent via systemd when possible. If the system bus is down
+   * (common on some VPS/SSH setups), fall back to a nohup process with agent.env.
+   */
+  private async startNodeAgent(
+    session: SshSession,
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    if (await this.systemdBusUp(exec)) {
+      const systemd = await exec(
+        'systemctl daemon-reload && systemctl enable --now nairacloud-agent',
+        60_000,
+      );
+      if (systemd.code === 0) {
+        this.logger.log('nairacloud-agent started via systemd');
+        return;
+      }
+      this.logger.warn(`systemd start failed (${systemd.out.slice(0, 200)}); falling back to nohup`);
+    } else {
+      this.logger.warn('systemd system bus is not available; starting the agent with nohup');
+    }
+
+    // A real script avoids: (1) `pkill -f` matching the SSH command line itself,
+    // (2) `&&` / `&` precedence that writes a dead PID, (3) opaque failures with
+    // no agent.log in the error.
+    const startScript = `#!/bin/bash
+set -euo pipefail
+cd /opt/nairacloud
+mkdir -p /opt/nairacloud
+if [[ -f /opt/nairacloud/agent.pid ]]; then
+  old="$(cat /opt/nairacloud/agent.pid 2>/dev/null || true)"
+  if [[ -n "\${old}" ]] && kill -0 "\${old}" 2>/dev/null; then
+    kill "\${old}" 2>/dev/null || true
+    sleep 1
+    kill -9 "\${old}" 2>/dev/null || true
+  fi
+  rm -f /opt/nairacloud/agent.pid
+fi
+if [[ ! -x /usr/local/bin/nairacloud-node-agent ]]; then
+  echo "missing executable /usr/local/bin/nairacloud-node-agent" >&2
+  ls -la /usr/local/bin/nairacloud-node-agent /opt/nairacloud/node-agent 2>&1 || true
+  exit 1
+fi
+if [[ ! -f /opt/nairacloud/agent.env ]]; then
+  echo "missing /opt/nairacloud/agent.env" >&2
+  exit 1
+fi
+set -a
+# shellcheck disable=SC1091
+. /opt/nairacloud/agent.env
+set +a
+: > /opt/nairacloud/agent.log
+nohup /usr/local/bin/nairacloud-node-agent >>/opt/nairacloud/agent.log 2>&1 &
+echo $! > /opt/nairacloud/agent.pid
+sleep 2
+pid="$(cat /opt/nairacloud/agent.pid)"
+if ! kill -0 "\${pid}" 2>/dev/null; then
+  echo "agent pid \${pid} exited immediately; agent.log:" >&2
+  tail -n 80 /opt/nairacloud/agent.log >&2 || true
+  exit 1
+fi
+echo "agent running pid=\${pid}"
+`;
+    await session.writeFile('/opt/nairacloud/start-agent.sh', startScript);
+    await mustExec('chmod +x /opt/nairacloud/start-agent.sh', 15_000);
+    const started = await exec('bash /opt/nairacloud/start-agent.sh', 30_000);
+    if (started.code !== 0) {
+      const log = await exec('tail -n 80 /opt/nairacloud/agent.log 2>/dev/null || true');
+      throw new Error(
+        `nohup agent start failed:\n${started.out.slice(0, 800)}\n--- agent.log ---\n${log.out.slice(0, 1200)}`,
+      );
+    }
+    this.logger.log(`nairacloud-agent started via nohup fallback: ${started.out.trim()}`);
   }
 
   private async openAgentPort(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    port: number,
   ): Promise<void> {
     await exec(
-      "(ufw status | grep -q 'Status: active') && ufw allow 8443/tcp",
+      "(ufw status | grep -q 'Status: active') && ufw allow " + port + "/tcp",
       30_000,
     );
     await exec(
-      'command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --permanent --add-port=8443/tcp && firewall-cmd --reload',
+      `command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --permanent --add-port=${port}/tcp && firewall-cmd --reload`,
       30_000,
     );
+  }
+
+  /**
+   * Pick the port the node agent listens on. Starts at AGENT_PORT and scans
+   * upward for a free port so onboarding survives a host where 8443 is already
+   * taken by another process.
+   */
+  private async pickAgentPort(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+  ): Promise<number> {
+    const base = this.config.get<number>('AGENT_PORT', 8443);
+    const attempts = this.config.get<number>('AGENT_PORT_ATTEMPTS', 50);
+    for (let port = base; port < base + attempts; port++) {
+      if (!(await this.hostPortInUse(exec, port))) {
+        this.logger.log(`agent port ${port} is free — using it`);
+        return port;
+      }
+      this.logger.warn(`agent port ${port} is in use on the host; trying next`);
+    }
+    throw new Error(
+      `No free agent port found in [${base}, ${base + attempts - 1}]. Free a port or set AGENT_PORT.`,
+    );
+  }
+
+  /** True when a process on the host is already listening on `port`. */
+  private async hostPortInUse(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    port: number,
+  ): Promise<boolean> {
+    const matcher = `:${port}[[:space:]]`;
+    const r = await exec(
+      `ss -tlnH 2>/dev/null | grep -qE '${matcher}' || { command -v netstat >/dev/null 2>&1 && netstat -tln 2>/dev/null | grep -q ':${port} '; }; echo $?`,
+      15_000,
+    );
+    return r.out.trim().split('\n').pop() === '0';
   }
 
   private async buildBootstrapImages(

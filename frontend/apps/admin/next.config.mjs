@@ -9,7 +9,8 @@ const nextConfig = {
   },
   async headers() {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.nairacloud.xyz';
-    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'wss://api.nairacloud.xyz';
+    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'https://api.nairacloud.xyz';
+    const wsSecure = wsUrl.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:');
     return [
       {
         source: "/:path*",
@@ -25,7 +26,7 @@ const nextConfig = {
               "script-src 'self' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data:",
-              `connect-src 'self' ${apiUrl} ${wsUrl} https:`,
+              `connect-src 'self' ${apiUrl} ${wsUrl} ${wsSecure} https: wss:`,
             ].join("; "),
           },
         ],

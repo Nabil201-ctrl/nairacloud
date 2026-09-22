@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsNumber, IsOptional, IsString } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -49,6 +49,17 @@ class PlanPatchDto {
   @IsOptional() priceNgn?: number;
   @IsOptional() status?: PlanStatus;
   @IsOptional() @IsString() description?: string;
+}
+
+class PlanCreateDto {
+  @IsString() name!: string;
+  @IsOptional() @IsString() slug?: string;
+  @IsOptional() @IsString() description?: string;
+  @IsNumber() cpu!: number;
+  @IsNumber() ramMb!: number;
+  @IsNumber() storageGb!: number;
+  @IsNumber() priceNgn!: number;
+  @IsOptional() status?: PlanStatus;
 }
 
 @ApiTags('Admin')
@@ -168,6 +179,16 @@ export class AdminController {
       nodeId: id,
       provider: node?.provider,
     };
+  }
+
+  @Post('nodes/:id/retry-onboard')
+  @Audit({ action: 'node.retry_onboard', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Re-queue SSH onboard for an existing node using stored credentials (install Docker/agent again).',
+  })
+  retryOnboard(@Param('id') id: string) {
+    return this.nodeOnboarding.retryOnboard(id);
   }
 
   @Post('nodes/:id/reconcile-containers')
@@ -371,6 +392,19 @@ export class AdminController {
   async suspendCustomer(@Param('id') id: string) {
     await this.prisma.user.update({ where: { id }, data: { status: UserStatus.SUSPENDED } });
     return { message: 'Customer suspended' };
+  }
+
+  @Get('plans')
+  @ApiOperation({ summary: 'List all catalog plans including DISABLED' })
+  listPlans() {
+    return this.plans.adminList();
+  }
+
+  @Post('plans')
+  @Audit({ action: 'plan.create', resource: 'Plan' })
+  @ApiOperation({ summary: 'Create a catalog plan shown on customer deploy and pricing' })
+  createPlan(@Body() dto: PlanCreateDto) {
+    return this.plans.adminCreate(dto);
   }
 
   @Patch('plans/:id')

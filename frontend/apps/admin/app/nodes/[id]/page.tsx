@@ -5,7 +5,9 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PageHead, Pill, Meter, RTable } from "@/components/ui";
 import { NodeTerminal } from "@/components/node-terminal";
+import { ProbeAgentConsole } from "@/components/probe-agent-console";
 import { api } from "@/lib/api";
+import { eventMatchesNode, useRealtime } from "@/hooks/use-realtime";
 
 type HeartbeatMeta = {
   cpuPct?: number;
@@ -21,6 +23,7 @@ type Node = {
   status: string;
   region: string;
   hostname?: string | null;
+  ip?: string | null;
   agentVersion?: string | null;
   totalCpu: number;
   totalRamMb: number;
@@ -31,6 +34,7 @@ type Node = {
   lastHeartbeatAt?: string | null;
   lastHeartbeatMeta?: HeartbeatMeta | null;
   commandLog?: { at?: string; stage?: string; cmd: string; out: string; code: number }[] | null;
+  onboardError?: string | null;
 };
 
 type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
@@ -51,7 +55,11 @@ function pctOrNull(used: number | undefined, total: number | undefined): number 
 export default function NodeDetailPage() {
   const params = useParams<{ id: string }>();
   const [node, setNode] = useState<Node | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [onNode, setOnNode] = useState<Instance[]>([]);
+  const { isConnected, probeProgress, error: socketError } = useRealtime();
+  const liveEvents = node ? probeProgress.filter((e) => eventMatchesNode(e, node)) : [];
+  const completes = liveEvents.filter((e) => e.step === "complete").length;
 
   useEffect(() => {
     const load = async () => {
@@ -62,10 +70,28 @@ export default function NodeDetailPage() {
         setOnNode((insts.items ?? []).filter((i) => i.nodeId === params.id));
       } catch (err) {
         console.error("Failed to load node", err);
+      } finally {
+        setLoaded(true);
       }
     };
     void load();
-  }, [params.id]);
+  }, [params.id, completes]);
+
+  useEffect(() => {
+    if (node?.status !== "PROVISIONING") return;
+    const timer = setInterval(() => {
+      void api().get(`/v1/admin/nodes/${params.id}`).then((n) => setNode(n as Node)).catch(() => undefined);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [node?.status, params.id]);
+
+  if (!loaded) {
+    return (
+      <div className="space-y-4">
+        <PageHead title="Node" sub="Loading host…" />
+      </div>
+    );
+  }
 
   if (!node) {
     return (
@@ -146,7 +172,14 @@ export default function NodeDetailPage() {
           </section>
         </div>
 
-        <aside aria-label="Setup terminal" className="lg:sticky lg:top-6">
+        <aside aria-label="Groq probe agent" className="space-y-4 lg:sticky lg:top-6">
+          {node.onboardError && (
+            <div className="rounded-md border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
+              <p className="font-semibold">Onboard failed</p>
+              <p className="mt-1 whitespace-pre-wrap font-mono text-xs">{node.onboardError}</p>
+            </div>
+          )}
+          <ProbeAgentConsole name={node.name} events={liveEvents} connected={isConnected} connectionError={socketError} />
           <NodeTerminal name={node.name} log={node.commandLog ?? null} />
         </aside>
       </div>

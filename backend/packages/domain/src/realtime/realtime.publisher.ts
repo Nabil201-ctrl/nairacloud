@@ -11,11 +11,19 @@ export type RealtimeMessage = {
 };
 
 export type ProbeProgressData = {
+  /** SSH host (IP or hostname) the session is talking to. */
   nodeId: string;
+  /** Database id, set once the node row exists (onboard). Probe-only runs omit this. */
+  nodeDbId?: string;
+  nodeName?: string;
   step: string;
   cmd?: string;
   out?: string;
   code?: number;
+  /** Keystrokes the agent wrote into the SSH session (never a password). */
+  aiInput?: string;
+  aiReason?: string;
+  aiSource?: 'groq' | 'pattern';
   timestamp: string;
 };
 

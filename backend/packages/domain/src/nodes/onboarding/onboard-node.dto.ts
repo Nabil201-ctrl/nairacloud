@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, IsString, Matches } from 'class-validator';
+import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, Matches } from 'class-validator';
 
 export class OnboardNodeDto {
   @Matches(/^[A-Za-z0-9._-]{2,64}$/, { message: 'name must be 2-64 chars of letters/numbers/._-' })
@@ -31,7 +31,7 @@ export class OnboardNodeDto {
   sshPrivateKey?: string;
 
   @IsOptional()
-  @IsInt()
+  @IsNumber()
   cpu?: number;
 
   @IsOptional()
@@ -43,7 +43,7 @@ export class OnboardNodeDto {
   storageGb?: number;
 
   @IsOptional()
-  @IsInt()
+  @IsNumber()
   reservedCpu?: number;
 
   @IsOptional()

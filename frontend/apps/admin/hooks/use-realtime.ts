@@ -11,12 +11,26 @@ export type RealtimeEvent = {
 
 export type ProbeProgressData = {
   nodeId: string;
+  nodeDbId?: string;
+  nodeName?: string;
   step: string;
   cmd?: string;
   out?: string;
   code?: number;
+  aiInput?: string;
+  aiReason?: string;
+  aiSource?: "groq" | "pattern";
   timestamp: string;
 };
+
+export function eventMatchesNode(
+  event: ProbeProgressData,
+  node: { id: string; ip?: string | null },
+): boolean {
+  if (event.nodeDbId && event.nodeDbId === node.id) return true;
+  if (node.ip && event.nodeId === node.ip) return true;
+  return event.nodeId === node.id;
+}
 
 export function useRealtime() {
   const socketRef = useRef<Socket | null>(null);
@@ -27,19 +41,16 @@ export function useRealtime() {
   const connect = useCallback(() => {
     if (socketRef.current?.connected) return;
 
+    // nc_access is httpOnly, so JavaScript often cannot read it. The socket
+    // still authenticates: the browser sends the cookie to the API host.
     const token = document.cookie
       .split("; ")
       .find((c) => c.startsWith("nc_access="))
       ?.split("=")[1];
 
-    if (!token) {
-      setError("No auth token found");
-      return;
-    }
-
     const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "";
     const socket = io(`${wsUrl}/ws`, {
-      auth: { token },
+      ...(token ? { auth: { token } } : {}),
       transports: ["websocket", "polling"],
       withCredentials: true,
     });
@@ -58,12 +69,15 @@ export function useRealtime() {
       setIsConnected(false);
     });
 
-    socket.on("node.probe.progress", (data: any) => {
-      setProbeProgress((prev) => [...prev, data]);
+    socket.on("node.probe.progress", (data: ProbeProgressData) => {
+      setProbeProgress((prev) => {
+        const next = [...prev, data];
+        return next.length > 300 ? next.slice(-300) : next;
+      });
     });
 
-    socket.on("error", (err: any) => {
-      setError(err.message || "WebSocket error");
+    socket.on("error", (err: { message?: string } | string) => {
+      setError(typeof err === "string" ? err : err?.message || "WebSocket error");
     });
 
     socketRef.current = socket;
