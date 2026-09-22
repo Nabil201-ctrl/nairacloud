@@ -1,5 +1,5 @@
 import { SchedulerService } from './scheduler.service';
-import { NodeStatus } from '@nairacloud/prisma';
+import { NodeModel, NodeStatus } from '@nairacloud/mongoose';
 
 function node(partial: Partial<{
   allocatedRamMb: number;
@@ -29,38 +29,42 @@ function node(partial: Partial<{
     lastHeartbeatMeta: null,
     createdAt: new Date(),
     updatedAt: new Date(),
-  };
+  } as any;
 }
 
 describe('SchedulerService', () => {
   const ask = { cpu: 1, ramMb: 2048, storageGb: 40 };
 
+  const fakeDb = { runCommandRaw: jest.fn() };
+
   it('picks the node with the most remaining RAM after allocation', async () => {
     const a = node({ id: 'a', allocatedRamMb: 8000 });
     const b = node({ id: 'b', allocatedRamMb: 2000 });
-    const prisma = { node: { findMany: jest.fn().mockResolvedValue([a, b]) } };
-    const svc = new SchedulerService(prisma as any);
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([a, b] as any);
+    const svc = new SchedulerService(fakeDb as any);
     const result = await svc.selectNode(ask);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.node.id).toBe('b');
+    find.mockRestore();
   });
 
   it('returns NO_CAPACITY when nothing fits', async () => {
     const packed = node({ allocatedRamMb: 28000, allocatedCpu: 7, allocatedStorageGb: 450 });
-    const prisma = { node: { findMany: jest.fn().mockResolvedValue([packed]) } };
-    const svc = new SchedulerService(prisma as any);
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([packed] as any);
+    const svc = new SchedulerService(fakeDb as any);
     const result = await svc.selectNode(ask);
     expect(result).toEqual({ ok: false, reason: 'NO_CAPACITY' });
+    find.mockRestore();
   });
 
   it('excludes non-ONLINE nodes', async () => {
     const draining = node({ id: 'd', status: NodeStatus.DRAINING });
-    const prisma = { node: { findMany: jest.fn().mockResolvedValue([]) } };
-    prisma.node.findMany.mockResolvedValue([]);
-    const svc = new SchedulerService(prisma as any);
-    // findMany is already filtered to ONLINE by the query
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    // find is already filtered to ONLINE by the query
     const result = await svc.selectNode(ask);
     expect(result.ok).toBe(false);
     expect(draining.status).toBe(NodeStatus.DRAINING);
+    find.mockRestore();
   });
 });

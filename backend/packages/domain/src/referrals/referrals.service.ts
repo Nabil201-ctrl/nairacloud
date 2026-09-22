@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { REFERRAL_BONUS_NGN, REFERRAL_CODE_LENGTH } from '@nairacloud/common';
-import { PrismaService, ReferralStatus } from '@nairacloud/prisma';
+import {
+  ReferralHistoryModel,
+  ReferralModel,
+  ReferralStatus,
+  UserModel,
+} from '@nairacloud/mongoose';
 import { WalletService } from '../billing/wallet.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { randomBytes } from 'crypto';
@@ -10,47 +15,33 @@ export class ReferralService {
   private readonly logger = new Logger(ReferralService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
     private readonly wallet: WalletService,
     private readonly notifications: NotificationsService,
   ) {}
 
   async getReferralStats(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: { referral: true },
-    });
+    const user = await UserModel.findOne({ _id: userId });
     if (!user) {
       throw new Error('User not found');
     }
 
-    let referral = user.referral;
+    let referral = await ReferralModel.findOne({ userId });
     if (!referral) {
       referral = await this.createReferral(user.id);
     }
 
-    const totalSignups = await this.prisma.user.count({
-      where: { referredByUserId: user.id },
-    });
+    const totalSignups = await UserModel.countDocuments({ referredByUserId: user.id });
 
-    const paidCount = await this.prisma.referralHistory.count({
-      where: { referral: { userId }, status: ReferralStatus.PAID_OUT },
+    const paidCount = await ReferralHistoryModel.countDocuments({
+      referralId: referral.id,
+      status: ReferralStatus.PAID_OUT,
     });
 
     const conversionRate = totalSignups > 0 ? Math.round((paidCount / totalSignups) * 100) : 0;
 
-    const history = await this.prisma.referralHistory.findMany({
-      where: { referral: { userId } },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-      select: {
-        id: true,
-        email: true,
-        amount: true,
-        status: true,
-        createdAt: true,
-      },
-    });
+    const history = await ReferralHistoryModel.find({ referralId: referral.id })
+      .sort({ createdAt: -1 })
+      .limit(50);
 
     const formattedHistory = history.map((h) => ({
       id: h.id,
@@ -73,9 +64,7 @@ export class ReferralService {
 
   private async createReferral(userId: string) {
     const code = await this.generateUniqueCode();
-    return this.prisma.referral.create({
-      data: { userId, code },
-    });
+    return ReferralModel.create({ userId, code });
   }
 
   private async generateUniqueCode(): Promise<string> {
@@ -86,7 +75,7 @@ export class ReferralService {
       for (let i = 0; i < REFERRAL_CODE_LENGTH; i++) {
         code += pool[bytes[i] % pool.length];
       }
-      const exists = await this.prisma.referral.findUnique({ where: { code } });
+      const exists = await ReferralModel.findOne({ code });
       if (!exists) return code;
     }
     // Fallback: use randomBytes directly as hex
@@ -94,42 +83,33 @@ export class ReferralService {
   }
 
   async validateReferralCode(code: string) {
-    return this.prisma.referral.findUnique({
-      where: { code },
-      include: { user: { select: { id: true, email: true, name: true } } },
-    });
+    const referral = await ReferralModel.findOne({ code });
+    if (!referral) return null;
+    const user = await UserModel.findOne({ _id: referral.userId });
+    return {
+      ...referral.toJSON(),
+      user: user ? { id: user.id, email: user.email, name: user.name ?? null } : null,
+    };
   }
 
   async processReferralSignup(userId: string, referralCode?: string) {
     if (!referralCode) return;
 
-    const referral = await this.prisma.referral.findUnique({
-      where: { code: referralCode },
-      include: { user: true },
-    });
+    const referral = await ReferralModel.findOne({ code: referralCode });
     if (!referral || referral.userId === userId) return;
 
-    const referredUser = await this.prisma.user.findUnique({ where: { id: userId } });
+    const referredUser = await UserModel.findOne({ _id: userId });
     if (!referredUser) return;
 
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { referredByUserId: referral.userId },
-    });
+    await UserModel.updateOne({ _id: userId }, { $set: { referredByUserId: referral.userId } });
 
-    await this.prisma.referral.update({
-      where: { id: referral.id },
-      data: {
-        totalSignups: { increment: 1 },
-        history: {
-          create: {
-            referredId: userId,
-            email: referredUser.email,
-            amount: REFERRAL_BONUS_NGN,
-            status: ReferralStatus.PENDING,
-          },
-        },
-      },
+    await ReferralModel.updateOne({ _id: referral.id }, { $inc: { totalSignups: 1 } });
+    await ReferralHistoryModel.create({
+      referralId: referral.id,
+      referredId: userId,
+      email: referredUser.email,
+      amount: REFERRAL_BONUS_NGN,
+      status: ReferralStatus.PENDING,
     });
 
     await this.notifications.enqueueInApp(
@@ -142,13 +122,12 @@ export class ReferralService {
   }
 
   async creditReferral(userId: string) {
-    const referral = await this.prisma.referral.findUnique({
-      where: { userId },
-      include: { history: { where: { status: ReferralStatus.PENDING } } },
-    });
-    if (!referral || referral.history.length === 0) return;
+    const referral = await ReferralModel.findOne({ userId });
+    if (!referral) return;
+    const history = await ReferralHistoryModel.find({ referralId: referral.id, status: ReferralStatus.PENDING });
+    if (history.length === 0) return;
 
-    for (const entry of referral.history) {
+    for (const entry of history) {
       const ref = `referral_credit_${entry.id}`;
       await this.wallet.creditToUser(
         userId,
@@ -158,20 +137,14 @@ export class ReferralService {
       );
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      for (const entry of referral.history) {
-        await tx.referralHistory.update({
-          where: { id: entry.id },
-          data: { status: ReferralStatus.PAID_OUT },
-        });
-      }
-      await tx.referral.update({
-        where: { id: referral.id },
-        data: {
-          totalEarned: { increment: REFERRAL_BONUS_NGN * referral.history.length },
-        },
-      });
-    });
+    await ReferralHistoryModel.updateMany(
+      { referralId: referral.id, status: ReferralStatus.PENDING },
+      { $set: { status: ReferralStatus.PAID_OUT } },
+    );
+    await ReferralModel.updateOne(
+      { _id: referral.id },
+      { $inc: { totalEarned: REFERRAL_BONUS_NGN * history.length } },
+    );
   }
 }
 

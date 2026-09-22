@@ -21,7 +21,7 @@ module.exports = (options, webpack) => {
       alias: {
         ...(options.resolve && options.resolve.alias),
         '@nairacloud/common': path.resolve(__dirname, 'packages/common/src'),
-        '@nairacloud/prisma': path.resolve(__dirname, 'packages/prisma/src'),
+        '@nairacloud/mongoose': path.resolve(__dirname, 'packages/mongoose/src'),
         '@nairacloud/provider-adapter': path.resolve(
           __dirname,
           'packages/provider-adapter/src',

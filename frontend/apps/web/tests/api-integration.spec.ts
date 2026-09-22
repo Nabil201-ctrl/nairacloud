@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { generateTestEmail, generateTestHostname, TEST_SSH_KEY } from './utils';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3001';
@@ -9,11 +9,13 @@ interface TestUser {
   password: string;
   token?: string;
   userId?: string;
+  sshKeyId?: string;
+  instanceId?: string;
 }
 
 let testUser: TestUser;
 
-async function signupUser(page: test.Page, user: TestUser) {
+async function signupUser(page: Page, user: TestUser) {
   const response = await page.request.post(`${API_URL}/auth/signup`, {
     data: {
       email: user.email,
@@ -27,7 +29,7 @@ async function signupUser(page: test.Page, user: TestUser) {
   user.userId = data.user.id;
 }
 
-async function loginUser(page: test.Page, user: TestUser) {
+async function loginUser(page: Page, user: TestUser) {
   const response = await page.request.post(`${API_URL}/auth/login`, {
     data: {
       email: user.email,
@@ -39,7 +41,7 @@ async function loginUser(page: test.Page, user: TestUser) {
   user.token = data.accessToken;
 }
 
-async function createInstanceViaAPI(page: test.Page, user: TestUser, instance: { planId: string; hostname: string; sshKeyId: string }) {
+async function createInstanceViaAPI(page: Page, user: TestUser, instance: { planId: string; hostname: string; sshKeyId: string }) {
   const response = await page.request.post(`${API_URL}/instances`, {
     headers: {
       Authorization: `Bearer ${user.token}`,
@@ -149,7 +151,7 @@ test.describe('Complete VPS Provisioning Flow (API + UI)', () => {
     
     await page.evaluate((token) => {
       localStorage.setItem('auth_token', token);
-    }, testUser.token);
+    }, testUser.token!);
     
     await page.reload();
     await page.waitForLoadState('networkidle');
@@ -189,7 +191,7 @@ test.describe('Multi-User VPS Provisioning', () => {
     }
 
     const plansResponse = await request.get(`${API_URL}/plans`, {
-      headers: { Authorization: `Bearer ${users[0].token}` },
+      headers: { Authorization: `Bearer ${users[0]!.token}` },
     });
     const plans = await plansResponse.json();
     const plan = plans[0];

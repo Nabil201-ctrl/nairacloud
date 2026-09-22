@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AppError } from '@nairacloud/common';
-import { PlanStatus, PrismaService } from '@nairacloud/prisma';
+import { PlanModel, PlanStatus } from '@nairacloud/mongoose';
 
 function slugify(name: string): string {
   return name
@@ -12,21 +12,16 @@ function slugify(name: string): string {
 
 @Injectable()
 export class PlansService {
-  constructor(private readonly prisma: PrismaService) {}
-
   listPublic() {
-    return this.prisma.plan.findMany({
-      where: { status: { not: PlanStatus.DISABLED } },
-      orderBy: { sortOrder: 'asc' },
-    });
+    return PlanModel.find({ status: { $ne: PlanStatus.DISABLED } }).sort({ sortOrder: 1 });
   }
 
   adminList() {
-    return this.prisma.plan.findMany({ orderBy: { sortOrder: 'asc' } });
+    return PlanModel.find().sort({ sortOrder: 1 });
   }
 
   async get(id: string) {
-    const plan = await this.prisma.plan.findUnique({ where: { id } });
+    const plan = await PlanModel.findById(id);
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('NOT_FOUND', 'Plan not found', 404);
     }
@@ -49,23 +44,19 @@ export class PlansService {
     if (!/^[a-z0-9-]{2,48}$/.test(slug)) {
       throw new AppError('VALIDATION_ERROR', 'Slug must be 2-48 chars of a-z, 0-9, and -', 400);
     }
-    const clash = await this.prisma.plan.findFirst({
-      where: { OR: [{ name }, { slug }] },
-    });
+    const clash = await PlanModel.findOne({ $or: [{ name }, { slug }] });
     if (clash) throw new AppError('PLAN_EXISTS', 'A plan with that name or slug already exists', 409);
-    const maxSort = await this.prisma.plan.aggregate({ _max: { sortOrder: true } });
-    return this.prisma.plan.create({
-      data: {
-        name,
-        slug,
-        description: input.description?.trim() || null,
-        cpu: input.cpu,
-        ramMb: input.ramMb,
-        storageGb: input.storageGb,
-        priceNgn: input.priceNgn,
-        status: input.status ?? PlanStatus.ACTIVE,
-        sortOrder: (maxSort._max.sortOrder ?? 0) + 10,
-      },
+    const max = await PlanModel.findOne().sort({ sortOrder: -1 }).select({ sortOrder: 1 });
+    return PlanModel.create({
+      name,
+      slug,
+      description: input.description?.trim() || null,
+      cpu: input.cpu,
+      ramMb: input.ramMb,
+      storageGb: input.storageGb,
+      priceNgn: input.priceNgn,
+      status: input.status ?? PlanStatus.ACTIVE,
+      sortOrder: (max?.sortOrder ?? 0) + 10,
     });
   }
 
@@ -81,8 +72,9 @@ export class PlansService {
       description: string;
     }>,
   ) {
-    const plan = await this.prisma.plan.findUnique({ where: { id } });
+    const plan = await PlanModel.findById(id);
     if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
-    return this.prisma.plan.update({ where: { id }, data: patch });
+    await PlanModel.updateOne({ _id: id }, patch);
+    return PlanModel.findById(id);
   }
 }

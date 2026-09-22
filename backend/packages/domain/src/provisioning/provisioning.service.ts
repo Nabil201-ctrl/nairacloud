@@ -1,7 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppError, aes256GcmDecrypt } from '@nairacloud/common';
-import { InstanceStatus, PaymentStatus, PrismaService } from '@nairacloud/prisma';
+import {
+  InstanceModel,
+  InstanceStatus,
+  NodeModel,
+  PaymentModel,
+  PaymentStatus,
+  PlanModel,
+  SshKeyModel,
+  SubscriptionModel,
+  UserModel,
+  WaitlistEntryModel,
+} from '@nairacloud/mongoose';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
@@ -12,7 +23,6 @@ export class ProvisioningService {
   private readonly logger = new Logger(ProvisioningService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
     private readonly scheduler: SchedulerService,
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
@@ -21,15 +31,19 @@ export class ProvisioningService {
   ) {}
 
   async provision(instanceId: string): Promise<void> {
-    const instance = await this.prisma.instance.findUnique({
-      where: { id: instanceId },
-      include: { plan: true, sshKey: true, user: true },
-    });
+    const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    const [plan, sshKey, user] = await Promise.all([
+      PlanModel.findOne({ _id: instance.planId }),
+      SshKeyModel.findOne({ _id: instance.sshKeyId }),
+      UserModel.findOne({ _id: instance.userId }),
+    ]);
+    if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
 
-    if (instance.plan.priceNgn > 0) {
-      const paid = await this.prisma.payment.findFirst({
-        where: { instanceId, status: PaymentStatus.SUCCESS },
+    if (plan.priceNgn > 0) {
+      const paid = await PaymentModel.findOne({
+        instanceId,
+        status: PaymentStatus.SUCCESS,
       });
       if (!paid) {
         throw new AppError('PAYMENT_REQUIRED', 'Payment has not succeeded', 402);
@@ -38,25 +52,28 @@ export class ProvisioningService {
 
     await this.progress(instance.id, instance.userId, 'scheduling');
     const ask = {
-      cpu: instance.plan.cpu,
-      ramMb: instance.plan.ramMb,
-      storageGb: instance.plan.storageGb,
+      cpu: plan.cpu,
+      ramMb: plan.ramMb,
+      storageGb: plan.storageGb,
     };
     const selected = await this.scheduler.selectNode(ask);
     if (!selected.ok) {
-      await this.prisma.instance.update({
-        where: { id: instance.id },
-        data: { status: InstanceStatus.WAITLISTED },
-      });
-      await this.prisma.waitlistEntry.upsert({
-        where: { instanceId: instance.id },
-        update: { status: 'waiting' },
-        create: {
-          userId: instance.userId,
-          instanceId: instance.id,
-          planId: instance.planId,
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        { $set: { status: InstanceStatus.WAITLISTED } },
+      );
+      await WaitlistEntryModel.findOneAndUpdate(
+        { instanceId: instance.id },
+        {
+          $set: { status: 'waiting' },
+          $setOnInsert: {
+            userId: instance.userId,
+            instanceId: instance.id,
+            planId: instance.planId,
+          },
         },
-      });
+        { upsert: true, new: true },
+      );
       await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.WAITLISTED);
       this.logger.warn(`instance ${instance.id} waitlisted (NO_CAPACITY)`);
       return;
@@ -69,112 +86,117 @@ export class ProvisioningService {
     }
 
     try {
-      await this.prisma.instance.update({
-        where: { id: instance.id },
-        data: { nodeId: selected.node.id, status: InstanceStatus.BOOTING },
-      });
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        { $set: { nodeId: selected.node.id, status: InstanceStatus.BOOTING } },
+      );
       await this.progress(instance.id, instance.userId, 'creating-runtime');
 
-      const adapter = this.adapterFor(selected.node);
+      const adapter = this.adapterFor(selected.node as any);
       const ref = await adapter.createInstance({
         instanceId: instance.id,
         hostname: instance.hostname,
         image: instance.image,
-        cpu: instance.plan.cpu,
-        ramMb: instance.plan.ramMb,
-        storageGb: instance.plan.storageGb,
-        sshPublicKey: instance.sshKey.publicKey,
+        cpu: plan.cpu,
+        ramMb: plan.ramMb,
+        storageGb: plan.storageGb,
+        sshPublicKey: sshKey?.publicKey ?? '',
         nodeId: selected.node.id,
       });
 
-      await this.prisma.instance.update({
-        where: { id: instance.id },
-        data: {
-          status: InstanceStatus.RUNNING,
-          ip: ref.ip ?? undefined,
-          sshPort: ref.sshPort ?? undefined,
-          providerRef: ref.externalId,
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        {
+          $set: {
+            status: InstanceStatus.RUNNING,
+            ip: ref.ip ?? undefined,
+            sshPort: ref.sshPort ?? undefined,
+            providerRef: ref.externalId,
+          },
         },
-      });
-      await this.prisma.waitlistEntry.updateMany({
-        where: { instanceId: instance.id },
-        data: { status: 'fulfilled', fulfilledAt: new Date() },
-      });
+      );
+      await WaitlistEntryModel.updateMany(
+        { instanceId: instance.id },
+        { $set: { status: 'fulfilled', fulfilledAt: new Date() } },
+      );
       await this.progress(instance.id, instance.userId, 'running');
-      await this.notifications.instanceStatus(instance.id);
+      if (user) await this.notifications.instanceStatus(instance.id);
     } catch (err) {
       this.logger.error(err);
       await this.scheduler.releaseCapacity(selected.node.id, ask);
-      await this.prisma.instance.update({
-        where: { id: instance.id },
-        data: {
-          status: InstanceStatus.ERROR,
-          errorMessage: err instanceof Error ? err.message : String(err),
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        {
+          $set: {
+            status: InstanceStatus.ERROR,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          },
         },
-      });
+      );
       await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.ERROR);
       throw err;
     }
   }
 
   async destroy(instanceId: string): Promise<void> {
-    const instance = await this.prisma.instance.findUnique({
-      where: { id: instanceId },
-      include: { plan: true, node: true },
-    });
+    const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) return;
-    if (instance.node && instance.providerRef) {
+    const node = instance.nodeId ? await this.NodeById(instance.nodeId) : null;
+    const plan = await PlanModel.findOne({ _id: instance.planId });
+    if (node && instance.providerRef && plan) {
       try {
-        const adapter = this.adapterFor(instance.node);
+        const adapter = this.adapterFor(node as any);
         await adapter.deleteInstance({
           instanceId: instance.id,
-          nodeId: instance.node.id,
-          provider: instance.node.provider,
+          nodeId: node.id,
+          provider: node.provider,
           externalId: instance.providerRef,
         });
       } catch (err) {
         this.logger.warn(`deleteInstance failed: ${err}`);
       }
-      await this.scheduler.releaseCapacity(instance.node.id, {
-        cpu: instance.plan.cpu,
-        ramMb: instance.plan.ramMb,
-        storageGb: instance.plan.storageGb,
+      await this.scheduler.releaseCapacity(node.id, {
+        cpu: plan.cpu,
+        ramMb: plan.ramMb,
+        storageGb: plan.storageGb,
       });
     }
-    await this.prisma.instance.update({
-      where: { id: instance.id },
-      data: { status: InstanceStatus.DELETED, deletedAt: new Date() },
-    });
-    await this.prisma.subscription.updateMany({
-      where: { instanceId: instance.id, status: { not: 'CANCELLED' } },
-      data: { status: 'CANCELLED', cancelledAt: new Date() },
-    });
+    await InstanceModel.updateOne(
+      { _id: instance.id },
+      { $set: { status: InstanceStatus.DELETED, deletedAt: new Date() } },
+    );
+    await SubscriptionModel.updateMany(
+      { instanceId: instance.id, status: { $ne: 'CANCELLED' } },
+      { $set: { status: 'CANCELLED', cancelledAt: new Date() } },
+    );
     await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.DELETED);
   }
 
   async rebuild(instanceId: string, image: string): Promise<void> {
-    const instance = await this.prisma.instance.findUnique({
-      where: { id: instanceId },
-      include: { node: true },
-    });
-    if (!instance?.node || !instance.providerRef) {
+    const instance = await InstanceModel.findOne({ _id: instanceId });
+    const node = instance?.nodeId ? await this.NodeById(instance.nodeId) : null;
+    if (!instance || !node || !instance.providerRef) {
       throw new AppError('NOT_PROVISIONED', 'Instance is not provisioned', 409);
     }
-    const adapter = this.adapterFor(instance.node);
+    const adapter = this.adapterFor(node as any);
     await adapter.rebuildInstance(
       {
         instanceId: instance.id,
-        nodeId: instance.node.id,
-        provider: instance.node.provider,
+        nodeId: node.id,
+        provider: node.provider,
         externalId: instance.providerRef,
       },
       image,
     );
-    await this.prisma.instance.update({
-      where: { id: instance.id },
-      data: { status: InstanceStatus.RUNNING, image },
-    });
+    await InstanceModel.updateOne(
+      { _id: instance.id },
+      { $set: { status: InstanceStatus.RUNNING, image } },
+    );
     await this.notifications.instanceStatus(instance.id);
+  }
+
+  private async NodeById(id: string) {
+    return (await NodeModel.findOne({ _id: id }).lean()) as any;
   }
 
   private async progress(instanceId: string, userId: string, step: string) {

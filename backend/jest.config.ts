@@ -10,7 +10,7 @@ const config: Config = {
   testEnvironment: 'node',
   moduleNameMapper: {
     '^@nairacloud/common(.*)$': '<rootDir>/packages/common/src$1',
-    '^@nairacloud/prisma(.*)$': '<rootDir>/packages/prisma/src$1',
+    '^@nairacloud/mongoose(.*)$': '<rootDir>/packages/mongoose/src$1',
     '^@nairacloud/provider-adapter(.*)$': '<rootDir>/packages/provider-adapter/src$1',
     '^@nairacloud/domain(.*)$': '<rootDir>/packages/domain/src$1',
   },

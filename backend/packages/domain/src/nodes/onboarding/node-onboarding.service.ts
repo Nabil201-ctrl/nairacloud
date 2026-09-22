@@ -3,7 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
 import { AppError, JOBS, QUEUES, aes256GcmEncrypt, randomToken } from '@nairacloud/common';
-import { NodeStatus, PrismaService } from '@nairacloud/prisma';
+import { NodeModel, NodeStatus } from '@nairacloud/mongoose';
 import { RealtimePublisher, ProbeProgressData } from '../../realtime/realtime.publisher';
 import { AlertsService } from '../../alerts/alerts.service';
 import { OnboardNodeDto } from './onboard-node.dto';
@@ -116,7 +116,6 @@ export class NodeOnboardingService {
   private readonly logger = new Logger(NodeOnboardingService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly realtime: RealtimePublisher,
     private readonly alerts: AlertsService,
@@ -124,7 +123,7 @@ export class NodeOnboardingService {
   ) {}
 
   async onboard(dto: OnboardNodeDto) {
-    const existing = await this.prisma.node.findUnique({ where: { name: dto.name } });
+    const existing = await NodeModel.findOne({ name: dto.name });
     const active =
       existing &&
       (existing.status === NodeStatus.PROVISIONING);
@@ -173,8 +172,8 @@ export class NodeOnboardingService {
     let node;
     try {
       node = existing
-        ? await this.prisma.node.update({ where: { id: existing.id }, data })
-        : await this.prisma.node.create({ data });
+        ? await NodeModel.findOneAndUpdate({ _id: existing.id }, { $set: data }, { new: true })
+        : await NodeModel.create(data);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`onboard persist failed: ${msg}`);
@@ -200,7 +199,7 @@ export class NodeOnboardingService {
    * on the node record (no password re-entry).
    */
   async retryOnboard(nodeId: string) {
-    const node = await this.prisma.node.findUnique({ where: { id: nodeId } });
+    const node = await NodeModel.findOne({ _id: nodeId });
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
     if (!node.ip) throw new AppError('VALIDATION_ERROR', 'Node has no IP/hostname to SSH into', 400);
     if (!node.sshPasswordEnc && !node.sshKeyPrivateEnc) {
@@ -211,13 +210,12 @@ export class NodeOnboardingService {
       );
     }
 
-    const updated = await this.prisma.node.update({
-      where: { id: node.id },
-      data: {
-        status: NodeStatus.PROVISIONING,
-        onboardError: null,
-      },
-    });
+    const updated = await NodeModel.findOneAndUpdate(
+      { _id: node.id },
+      { $set: { status: NodeStatus.PROVISIONING, onboardError: null } },
+      { new: true },
+    );
+    if (!updated) throw new AppError('NOT_FOUND', 'Node not found', 404);
     await this.realtime.nodeStatus(updated.id, NodeStatus.PROVISIONING);
     await this.queue.add(
       JOBS.NODE_ONBOARD,

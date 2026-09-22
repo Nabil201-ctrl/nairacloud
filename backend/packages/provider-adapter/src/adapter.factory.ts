@@ -3,6 +3,7 @@ import type { ProviderAdapter } from './adapter.interface';
 import { AgentClient } from './agent.client';
 import { ContaboAdapter } from './contabo.adapter';
 import { InterServerAdapter } from './interserver.adapter';
+import { ManualAdapter } from './manual.adapter';
 
 export type NodeEndpoint = {
   id: string;
@@ -57,6 +58,8 @@ export class AdapterRegistry {
         return new InterServerAdapter(agent);
       case 'contabo':
         return new ContaboAdapter(agent);
+      case 'manual':
+        return new ManualAdapter(agent);
       default:
         // Future: 'libvirt' | 'kvm' registers here without control-plane changes.
         throw new AppError(

@@ -23,8 +23,8 @@
     "paths": {
       "@nairacloud/common": ["packages/common/src"],
       "@nairacloud/common/*": ["packages/common/src/*"],
-      "@nairacloud/prisma": ["packages/prisma/src"],
-      "@nairacloud/prisma/*": ["packages/prisma/src/*"],
+      "@nairacloud/mongoose": ["packages/mongoose/src"],
+      "@nairacloud/mongoose/*": ["packages/mongoose/src/*"],
       "@nairacloud/provider-adapter": ["packages/provider-adapter/src"],
       "@nairacloud/provider-adapter/*": ["packages/provider-adapter/src/*"],
       "@nairacloud/domain": ["packages/domain/src"],

@@ -10,7 +10,20 @@ import {
   paginationMeta,
   type AuthenticatedUser,
 } from '@nairacloud/common';
-import { PlanStatus, PrismaService, UserStatus } from '@nairacloud/prisma';
+import {
+  AuditLogModel,
+  InstanceModel,
+  NodeModel,
+  PaymentModel,
+  PlanModel,
+  PlanStatus,
+  SubscriptionModel,
+  UsageMetricModel,
+  UserModel,
+  UserStatus,
+  WalletModel,
+  WalletTransactionModel,
+} from '@nairacloud/mongoose';
 import { REDIS_KEYS, STATUS_CACHE_TTL_SECONDS } from '@nairacloud/common';
 import { NodesService } from '../nodes/nodes.service';
 import { NodeOnboardingService } from '../nodes/onboarding/node-onboarding.service';
@@ -69,7 +82,6 @@ class PlanCreateDto {
 export class AdminController {
   constructor(
     @injectRedis() private readonly redis: Redis,
-    private readonly prisma: PrismaService,
     private readonly nodes: NodesService,
     private readonly nodeOnboarding: NodeOnboardingService,
     private readonly instances: InstancesService,
@@ -91,34 +103,45 @@ export class AdminController {
     const cached = await this.redis.get(REDIS_KEYS.adminOverview);
     if (cached) return JSON.parse(cached);
 
-    const [users, instances, running, nodes, payments24h] = await Promise.all([
-      this.prisma.user.count({ where: { status: 'ACTIVE' } }),
-      this.prisma.instance.count({ where: { deletedAt: null, status: { not: 'DELETED' } } }),
-      this.prisma.instance.count({ where: { status: 'RUNNING' } }),
-      this.prisma.node.findMany(),
-      this.prisma.payment.aggregate({
-        where: {
-          status: 'SUCCESS',
-          createdAt: { gte: new Date(Date.now() - 86400_000) },
-        },
-        _sum: { amountNgn: true },
-        _count: true,
-      }),
+    const [users, instances, running, nodes, payments] = await Promise.all([
+      UserModel.countDocuments({ status: 'ACTIVE' }),
+      InstanceModel.countDocuments({ deletedAt: null, status: { $ne: 'DELETED' } }),
+      InstanceModel.countDocuments({ status: 'RUNNING' }),
+      (await NodeModel.find().lean()) as any[],
+      PaymentModel.aggregate(
+        [
+          {
+            $match: {
+              status: 'SUCCESS',
+              createdAt: { $gte: new Date(Date.now() - 86400_000) },
+            },
+          },
+          {
+            $group: {
+              _id: null as string | null,
+              sum: { $sum: '$amountNgn' },
+              count: { $sum: 1 },
+            },
+          },
+        ],
+        { auto: true },
+      ),
     ]);
+    const agg = payments[0] as { sum?: number; count?: number } | undefined;
     const payload = {
       users,
       instances,
       running,
       nodes: nodes.map((n) => ({
-        id: n.id,
+        id: n._id,
         name: n.name,
         status: n.status,
         allocatedRamMb: n.allocatedRamMb,
         totalRamMb: n.totalRamMb,
         usedRamMb: (n.lastHeartbeatMeta as { usedRamMb?: number } | null)?.usedRamMb ?? null,
       })),
-      revenue24hNgn: payments24h._sum.amountNgn ?? 0,
-      payments24h: payments24h._count,
+      revenue24hNgn: agg?.sum ?? 0,
+      payments24h: agg?.count ?? 0,
     };
     await this.redis.set(
       REDIS_KEYS.adminOverview,
@@ -173,7 +196,7 @@ export class AdminController {
   @Post('nodes/:id/restart-agent')
   @Audit({ action: 'node.restart_agent', resource: 'Node' })
   async restartAgent(@Param('id') id: string) {
-    const node = await this.prisma.node.findUnique({ where: { id } });
+    const node = (await NodeModel.findOne({ _id: id }).lean()) as any;
     return {
       message: 'Agent restart requested (host-level)',
       nodeId: id,
@@ -198,29 +221,43 @@ export class AdminController {
       'Ask the node agent to enumerate live containers and raise the node allocated_* counters to cover them, so the scheduler never sells capacity already consumed by pre-existing instances.',
   })
   async reconcileContainers(@Param('id') id: string) {
-    const node = await this.prisma.node.findUnique({ where: { id } });
+    const node = (await NodeModel.findOne({ _id: id }).lean()) as any;
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
     const adapter = this.adapters.forNode({
-      id: node.id,
+      id: String(node._id),
       provider: node.provider,
       agentUrl: node.agentUrl ?? undefined,
     });
     const containers = await adapter.listContainers();
-    return this.nodes.reconcileContainers(id, containers);
+    return this.nodes.reconcileContainers(String(node._id), containers);
   }
 
   @Get('instances')
   async adminInstances(@Query() q: PaginationQueryDto) {
-    const [total, items] = await this.prisma.$transaction([
-      this.prisma.instance.count({ where: { deletedAt: null } }),
-      this.prisma.instance.findMany({
-        where: { deletedAt: null },
-        include: { plan: true, user: { select: { email: true } }, node: true },
-        orderBy: { createdAt: 'desc' },
-        skip: (q.page - 1) * q.limit,
-        take: q.limit,
-      }),
+    const [total, rows] = await Promise.all([
+      InstanceModel.countDocuments({ deletedAt: null }),
+      (await InstanceModel.find({ deletedAt: null })
+        .sort({ createdAt: -1 })
+        .skip((q.page - 1) * q.limit)
+        .limit(q.limit)
+        .lean()) as any[],
     ]);
+    const items = await Promise.all(
+      rows.map(async (i: any) => {
+        const [plan, user, node] = await Promise.all([
+          (await PlanModel.findOne({ _id: i.planId }).lean()) as any,
+          (await UserModel.findOne({ _id: i.userId }).select({ email: 1 }).lean()) as any,
+          (await NodeModel.findOne({ _id: i.nodeId }).lean()) as any,
+        ]);
+        return {
+          ...i,
+          id: String(i._id),
+          plan: plan ? { ...plan, id: String(plan._id) } : null,
+          user: user ? { email: user.email } : null,
+          node: node ? { ...node, id: String(node._id) } : null,
+        };
+      }),
+    );
     return { items, meta: { page: q.page, limit: q.limit, total } };
   }
 
@@ -232,44 +269,47 @@ export class AdminController {
   @Post('instances/:id/suspend')
   @Audit({ action: 'instance.suspend', resource: 'Instance' })
   async suspend(@Param('id') id: string) {
-    await this.prisma.instance.update({ where: { id }, data: { status: 'SUSPENDED' } });
+    await InstanceModel.updateOne({ _id: id }, { $set: { status: 'SUSPENDED' } });
     return { message: 'Instance suspended' };
   }
 
   @Post('instances/:id/resume')
   @Audit({ action: 'instance.resume', resource: 'Instance' })
   async resume(@Param('id') id: string) {
-    await this.prisma.instance.update({ where: { id }, data: { status: 'STOPPED' } });
+    await InstanceModel.updateOne({ _id: id }, { $set: { status: 'STOPPED' } });
     return { message: 'Instance resumed (stopped). Customer can start it.' };
   }
 
   @Post('instances/:id/move')
   @Audit({ action: 'instance.move', resource: 'Instance' })
   async move(@Param('id') id: string, @Body() dto: MoveDto) {
-    const instance = await this.prisma.instance.findUnique({
-      where: { id },
-      include: { plan: true, node: true },
-    });
-    if (!instance?.node) return { message: 'Instance has no node' };
-    await this.scheduler.releaseCapacity(instance.node.id, {
-      cpu: instance.plan.cpu,
-      ramMb: instance.plan.ramMb,
-      storageGb: instance.plan.storageGb,
+    const instance = (await InstanceModel.findOne({ _id: id }).lean()) as any;
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    const [plan, node] = await Promise.all([
+      (await PlanModel.findOne({ _id: instance.planId }).lean()) as any,
+      (await NodeModel.findOne({ _id: instance.nodeId }).lean()) as any,
+    ]);
+    if (!node) return { message: 'Instance has no node' };
+    if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
+    await this.scheduler.releaseCapacity(String(node._id), {
+      cpu: plan.cpu,
+      ramMb: plan.ramMb,
+      storageGb: plan.storageGb,
     });
     const ok = await this.scheduler.reserveCapacity(dto.targetNodeId, {
-      cpu: instance.plan.cpu,
-      ramMb: instance.plan.ramMb,
-      storageGb: instance.plan.storageGb,
+      cpu: plan.cpu,
+      ramMb: plan.ramMb,
+      storageGb: plan.storageGb,
     });
     if (!ok) {
-      await this.scheduler.reserveCapacity(instance.node.id, {
-        cpu: instance.plan.cpu,
-        ramMb: instance.plan.ramMb,
-        storageGb: instance.plan.storageGb,
+      await this.scheduler.reserveCapacity(String(node._id), {
+        cpu: plan.cpu,
+        ramMb: plan.ramMb,
+        storageGb: plan.storageGb,
       });
       return { message: 'Target node has no capacity' };
     }
-    await this.prisma.instance.update({ where: { id }, data: { nodeId: dto.targetNodeId } });
+    await InstanceModel.updateOne({ _id: id }, { $set: { nodeId: dto.targetNodeId } });
     return {
       message: 'Instance reassigned (live migrate is post-MVP)',
       targetNodeId: dto.targetNodeId,
@@ -278,52 +318,64 @@ export class AdminController {
 
   @Get('instances/:id/logs')
   async logs(@Param('id') id: string) {
-    // Mongo Prisma has no Postgres-style JSON path filter; filter in app.
-    const rows = await this.prisma.auditLog.findMany({
-      where: { resource: 'Instance' },
-      orderBy: { timestamp: 'desc' },
-      take: 500,
-    });
+    const rows = (await AuditLogModel.find({ resource: 'Instance' })
+      .sort({ timestamp: -1 })
+      .limit(500)
+      .lean()) as any[];
     return rows
       .filter((row) => {
         const meta = row.metadata as { params?: { id?: string } } | null;
         return meta?.params?.id === id;
       })
-      .slice(0, 100);
+      .slice(0, 100)
+      .map((row) => ({ ...row, id: String(row._id) }));
   }
 
   @Get('customers')
   async customers(@Query() q: PaginationQueryDto) {
-    const [total, items] = await this.prisma.$transaction([
-      this.prisma.user.count({ where: { role: 'CUSTOMER' } }),
-      this.prisma.user.findMany({
-        where: { role: 'CUSTOMER' },
-        orderBy: { createdAt: 'desc' },
-        skip: (q.page - 1) * q.limit,
-        take: q.limit,
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          status: true,
-          createdAt: true,
-          _count: { select: { instances: true } },
-        },
-      }),
+    const [total, rows] = await Promise.all([
+      UserModel.countDocuments({ role: 'CUSTOMER' }),
+      (await UserModel.find({ role: 'CUSTOMER' })
+        .sort({ createdAt: -1 })
+        .skip((q.page - 1) * q.limit)
+        .limit(q.limit)
+        .select({ id: true, email: true, name: true, status: true, createdAt: true })
+        .lean()) as any[],
     ]);
+    const counts = await InstanceModel.aggregate<{ _id: string; count: number }>([
+      { $match: { userId: { $in: rows.map((r) => String(r._id)) } } },
+      { $group: { _id: '$userId', count: { $sum: 1 } } },
+    ]);
+    const countMap = new Map(counts.map((c) => [c._id, c.count]));
+    const items = rows.map((r) => ({
+      id: String(r._id),
+      email: r.email,
+      name: r.name,
+      status: r.status,
+      createdAt: r.createdAt,
+      _count: { instances: countMap.get(String(r._id)) ?? 0 },
+    }));
     return { items, meta: { page: q.page, limit: q.limit, total } };
   }
 
   @Get('customers/:id')
   async customer(@Param('id') id: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      include: { instances: true, subscriptions: true, payments: { take: 20 }, wallet: true },
-    });
+    const user = (await UserModel.findOne({ _id: id }).lean()) as any;
     if (!user) return null;
+    const [instances, subscriptions, payments, wallet] = await Promise.all([
+      (await InstanceModel.find({ userId: id }).sort({ createdAt: -1 }).lean()) as any[],
+      (await SubscriptionModel.find({ userId: id }).sort({ createdAt: -1 }).lean()) as any[],
+      (await PaymentModel.find({ userId: id }).sort({ createdAt: -1 }).limit(20).lean()) as any[],
+      (await WalletModel.findOne({ userId: id }).lean()) as any,
+    ]);
     return {
       ...user,
-      walletBalance: user.wallet?.balance ?? 0,
+      _id: String(user._id),
+      instances: instances.map((i) => ({ ...i, id: String(i._id) })),
+      subscriptions: subscriptions.map((s) => ({ ...s, id: String(s._id) })),
+      payments: payments.map((p) => ({ ...p, id: String(p._id) })),
+      wallet: wallet ? { ...wallet, id: String(wallet._id) } : null,
+      walletBalance: wallet?.balance ?? 0,
     };
   }
 
@@ -343,31 +395,39 @@ export class AdminController {
     const where: Record<string, unknown> = {};
     if (status) where.status = status.toUpperCase();
     if (type) where.type = type.toUpperCase();
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.walletTransaction.count({ where }),
-      this.prisma.walletTransaction.findMany({
-        where,
-        include: {
-          wallet: { select: { userId: true, user: { select: { email: true, name: true } } } },
-        },
-        orderBy: { createdAt: 'desc' },
-        skip: (q.page - 1) * q.limit,
-        take: q.limit,
-      }),
+    const [total, rows] = await Promise.all([
+      WalletTransactionModel.countDocuments(where),
+      (await WalletTransactionModel.find(where)
+        .sort({ createdAt: -1 })
+        .skip((q.page - 1) * q.limit)
+        .limit(q.limit)
+        .lean()) as any[],
     ]);
+    const walletIds = [...new Set(rows.map((t) => String(t.walletId)))];
+    const wallets = (await WalletModel.find({ _id: { $in: walletIds } }).lean()) as any[];
+    const walletMap = new Map(wallets.map((w) => [String(w._id), w]));
+    const userIds = [...new Set(wallets.map((w) => w.userId))];
+    const users = (await UserModel.find({ _id: { $in: userIds } })
+      .select({ email: 1, name: 1 })
+      .lean()) as any[];
+    const userMap = new Map(users.map((u) => [String(u._id), u]));
     return {
-      items: rows.map((t) => ({
-        id: t.id,
-        reference: t.reference,
-        customerId: t.wallet.userId,
-        customerEmail: t.wallet.user.email,
-        customerName: t.wallet.user.name,
-        amount: t.amount,
-        type: t.type,
-        status: t.status,
-        description: t.description,
-        createdAt: t.createdAt.toISOString(),
-      })),
+      items: rows.map((t) => {
+        const wallet = walletMap.get(String(t.walletId));
+        const u = wallet ? userMap.get(wallet.userId) : undefined;
+        return {
+          id: String(t._id),
+          reference: t.reference,
+          customerId: wallet?.userId,
+          customerEmail: u?.email,
+          customerName: u?.name,
+          amount: t.amount,
+          type: t.type,
+          status: t.status,
+          description: t.description,
+          createdAt: t.createdAt?.toISOString?.() ?? String(t.createdAt),
+        };
+      }),
       meta: paginationMeta(q.page, q.limit, total),
     };
   }
@@ -376,21 +436,18 @@ export class AdminController {
   @Audit({ action: 'wallet.retry_verify', resource: 'WalletTransaction' })
   @ApiOperation({ summary: 'Re-verify a pending wallet funding reference via Paystack' })
   async retryWalletVerify(@Param('reference') reference: string) {
-    const tx = await this.prisma.walletTransaction.findUnique({
-      where: { reference },
-      include: { wallet: true },
-    });
+    const tx = (await WalletTransactionModel.findOne({ reference }).lean()) as any;
     if (!tx) return { status: 'NOT_FOUND' };
     if (tx.status === 'SUCCESS') return { status: 'SUCCESS' };
     await this.wallet.processWalletWebhook(reference);
-    const refreshed = await this.prisma.walletTransaction.findUnique({ where: { reference } });
+    const refreshed = (await WalletTransactionModel.findOne({ reference }).lean()) as any;
     return { status: refreshed?.status ?? 'UNKNOWN' };
   }
 
   @Post('customers/:id/suspend')
   @Audit({ action: 'customer.suspend', resource: 'User' })
   async suspendCustomer(@Param('id') id: string) {
-    await this.prisma.user.update({ where: { id }, data: { status: UserStatus.SUSPENDED } });
+    await UserModel.updateOne({ _id: id }, { $set: { status: UserStatus.SUSPENDED } });
     return { message: 'Customer suspended' };
   }
 
@@ -425,18 +482,40 @@ export class AdminController {
   }
 
   @Get('subscriptions')
-  subscriptions(@Query() q: PaginationQueryDto) {
-    return this.prisma.subscription.findMany({
-      include: { user: { select: { email: true } }, plan: true, instance: true },
-      orderBy: { createdAt: 'desc' },
-      skip: (q.page - 1) * q.limit,
-      take: q.limit,
-    });
+  async subscriptions(@Query() q: PaginationQueryDto) {
+    const rows = (await SubscriptionModel.find()
+      .sort({ createdAt: -1 })
+      .skip((q.page - 1) * q.limit)
+      .limit(q.limit)
+      .lean()) as any[];
+    const [users, plans, instances] = await Promise.all([
+      (await UserModel.find({ _id: { $in: [...new Set(rows.map((s) => s.userId))] } })
+        .select({ email: 1 })
+        .lean()) as any[],
+      (await PlanModel.find({ _id: { $in: [...new Set(rows.map((s) => s.planId))] } }).lean()) as any[],
+      (await InstanceModel.find({ _id: { $in: [...new Set(rows.map((s) => s.instanceId))] } }).lean()) as any[],
+    ]);
+    const userMap = new Map(users.map((u) => [String(u._id), u]));
+    const planMap = new Map(plans.map((p) => [String(p._id), p]));
+    const instanceMap = new Map(instances.map((i) => [String(i._id), i]));
+    return rows.map((s) => ({
+      ...s,
+      id: String(s._id),
+      user: userMap.get(s.userId)
+        ? { email: userMap.get(s.userId)!.email }
+        : null,
+      plan: planMap.get(s.planId)
+        ? { ...planMap.get(s.planId)!, id: String(planMap.get(s.planId)!._id) }
+        : null,
+      instance: instanceMap.get(s.instanceId)
+        ? { ...instanceMap.get(s.instanceId)!, id: String(instanceMap.get(s.instanceId)!._id) }
+        : null,
+    }));
   }
 
   @Get('usage/aggregate')
   async usageAgg() {
-    const count = await this.prisma.usageMetric.count();
+    const count = await UsageMetricModel.countDocuments();
     return { samples: count };
   }
 

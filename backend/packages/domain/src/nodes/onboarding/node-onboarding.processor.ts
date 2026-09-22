@@ -11,7 +11,7 @@ import {
   aes256GcmDecrypt,
   aes256GcmEncrypt,
 } from '@nairacloud/common';
-import { NodeStatus, PrismaService } from '@nairacloud/prisma';
+import { NodeModel, NodeStatus } from '@nairacloud/mongoose';
 import { RealtimePublisher } from '../../realtime/realtime.publisher';
 import { AlertsService } from '../../alerts/alerts.service';
 import { SshSession, type ExecResult, type SshLiveEvent } from './ssh-executor';
@@ -112,7 +112,6 @@ export class NodeOnboardingProcessor extends WorkerHost {
   private readonly logger = new Logger(NodeOnboardingProcessor.name);
 
   constructor(
-    private readonly prisma: PrismaService,
     private readonly realtime: RealtimePublisher,
     private readonly alerts: AlertsService,
     private readonly config: ConfigService,
@@ -121,7 +120,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
   }
 
   async process(job: Job<OnboardJob>): Promise<{ ok: boolean; ip?: string }> {
-    const node = await this.prisma.node.findUnique({ where: { id: job.data.nodeId } });
+    const node = await NodeModel.findOne({ _id: job.data.nodeId });
     if (!node) throw new Error(`onboard job: node ${job.data.nodeId} not found`);
     const session = new SshSession();
     const log: CommandLogEntry[] = [];
@@ -235,26 +234,28 @@ export class NodeOnboardingProcessor extends WorkerHost {
       await mustExec(signedAgentGet(agentHmacSecret, '/agent/v1/capacity', agentPort), 30_000);
       const hostname = (await exec('hostname')).out.trim();
 
-      const nodeNow = await this.prisma.node.findUnique({ where: { id: node.id } });
+      const nodeNow = await NodeModel.findOne({ _id: node.id });
       const keepStatus =
         nodeNow?.status === NodeStatus.PROVISIONING || nodeNow?.status === NodeStatus.FAILED
           ? NodeStatus.ONLINE
           : (nodeNow?.status ?? NodeStatus.ONLINE);
 
-      await this.prisma.node.update({
-        where: { id: node.id },
-        data: {
-          ip: host,
-          agentUrl: `http://${host}:${agentPort}`,
-          agentHmacSecret: encKey ? aes256GcmEncrypt(agentHmacSecret, encKey) : node.agentHmacSecret,
-          agentVersion: AGENT_VERSION,
-          hostname: hostname || null,
-          onboardedAt: new Date(),
-          onboardError: null,
-          commandLog: pushCommandLog(node.commandLog, ...log),
-          status: keepStatus,
+      await NodeModel.updateOne(
+        { _id: node.id },
+        {
+          $set: {
+            ip: host,
+            agentUrl: `http://${host}:${agentPort}`,
+            agentHmacSecret: encKey ? aes256GcmEncrypt(agentHmacSecret, encKey) : node.agentHmacSecret,
+            agentVersion: AGENT_VERSION,
+            hostname: hostname || null,
+            onboardedAt: new Date(),
+            onboardError: null,
+            commandLog: pushCommandLog(node.commandLog, ...log),
+            status: keepStatus,
+          },
         },
-      });
+      );
       await this.realtime.nodeStatus(node.id, keepStatus);
       this.publish(node, host, { step: 'complete' });
       await this.alerts.admin('node.onboarded', `Node ${node.name} (${host}) onboarded`, { nodeId: node.id });
@@ -269,20 +270,20 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const summary = msg.slice(0, 1000);
       const commandLog = pushCommandLog(node.commandLog, ...log);
       if (job.attemptsMade >= attempts - 1) {
-        await this.prisma.node.update({
-          where: { id: node.id },
-          data: { status: NodeStatus.FAILED, onboardError: summary, commandLog },
-        });
+        await NodeModel.updateOne(
+          { _id: node.id },
+          { $set: { status: NodeStatus.FAILED, onboardError: summary, commandLog } },
+        );
         await this.realtime.nodeStatus(node.id, NodeStatus.FAILED);
         await this.alerts.admin('node.onboard_failed', `Node ${node.name} onboarding failed`, {
           nodeId: node.id,
           error: summary,
         });
       } else {
-        await this.prisma.node.update({
-          where: { id: node.id },
-          data: { onboardError: summary, commandLog },
-        });
+        await NodeModel.updateOne(
+          { _id: node.id },
+          { $set: { onboardError: summary, commandLog } },
+        );
       }
       throw err;
     } finally {

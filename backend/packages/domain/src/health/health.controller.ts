@@ -1,7 +1,7 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Public } from '@nairacloud/common';
-import { PrismaService } from '@nairacloud/prisma';
+import { MongooseService } from '@nairacloud/mongoose';
 import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
 
@@ -9,7 +9,7 @@ import { injectRedis } from '../redis/redis.module';
 @Controller()
 export class HealthController {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: MongooseService,
     @injectRedis() private readonly redis: Redis,
   ) {}
 
@@ -23,7 +23,7 @@ export class HealthController {
   @Get('ready')
   async ready() {
     try {
-      await this.prisma.$runCommandRaw({ ping: 1 });
+      await this.db.runCommandRaw({ ping: 1 });
       const pong = await this.redis.ping();
       if (pong !== 'PONG') throw new Error('redis down');
       return { status: 'ok', mongodb: 'up', redis: 'up' };

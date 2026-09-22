@@ -1,11 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { paginationMeta } from '@nairacloud/common';
-import { PrismaService } from '@nairacloud/prisma';
+import { AuditLogModel } from '@nairacloud/mongoose';
 
 @Injectable()
 export class AuditLogService {
-  constructor(private readonly prisma: PrismaService) {}
-
   write(entry: {
     userId?: string | null;
     action: string;
@@ -14,7 +12,7 @@ export class AuditLogService {
     ip?: string;
     userAgent?: string;
   }) {
-    return this.prisma.auditLog.create({ data: entry });
+    return AuditLogModel.create(entry);
   }
 
   async list(page: number, limit: number, q?: { userId?: string; resource?: string }) {
@@ -22,14 +20,9 @@ export class AuditLogService {
       ...(q?.userId ? { userId: q.userId } : {}),
       ...(q?.resource ? { resource: q.resource } : {}),
     };
-    const [total, items] = await this.prisma.$transaction([
-      this.prisma.auditLog.count({ where }),
-      this.prisma.auditLog.findMany({
-        where,
-        orderBy: { timestamp: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
+    const [total, items] = await Promise.all([
+      AuditLogModel.countDocuments(where),
+      AuditLogModel.find(where).sort({ timestamp: 'desc' }).skip((page - 1) * limit).limit(limit),
     ]);
     return { items, meta: paginationMeta(page, limit, total) };
   }

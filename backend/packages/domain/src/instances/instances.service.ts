@@ -14,7 +14,20 @@ import {
   paginationMeta,
   randomToken,
 } from '@nairacloud/common';
-import { InstanceStatus, InvoiceStatus, PlanStatus, PrismaService } from '@nairacloud/prisma';
+import {
+  InstanceModel,
+  InstanceStatus,
+  InvoiceModel,
+  InvoiceStatus,
+  MongooseService,
+  NodeModel,
+  PaymentModel,
+  PlanModel,
+  PlanStatus,
+  SshKeyModel,
+  SubscriptionModel,
+  UsageMetricModel,
+} from '@nairacloud/mongoose';
 import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
@@ -27,7 +40,7 @@ export class InstancesService {
   private readonly logger = new Logger(InstancesService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: MongooseService,
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
     private readonly wallet: WalletService,
@@ -73,31 +86,28 @@ export class InstancesService {
         400,
       );
     }
-    const plan = await this.prisma.plan.findUnique({ where: { id: dto.planId } });
+    const plan = await PlanModel.findOne({ _id: dto.planId });
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('PLAN_UNAVAILABLE', 'Plan is not available', 400);
     }
-    const ssh = await this.prisma.sshKey.findFirst({ where: { id: dto.sshKeyId, userId } });
+    const ssh = await SshKeyModel.findOne({ _id: dto.sshKeyId, userId });
     if (!ssh) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
 
     const hostname = dto.hostname ?? `vm-${randomToken(4)}`;
-    const clash = await this.prisma.instance.findUnique({ where: { hostname } });
+    const clash = await InstanceModel.findOne({ hostname });
     if (clash) throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
 
     const payWith = dto.payWith ?? 'wallet';
 
     if (plan.priceNgn === 0) {
-      const instance = await this.prisma.instance.create({
-        data: {
-          userId,
-          organizationId: orgId,
-          planId: plan.id,
-          hostname,
-          image: dto.image,
-          sshKeyId: ssh.id,
-          status: InstanceStatus.CREATING,
-        },
-        include: { plan: true },
+      const instance = await InstanceModel.create({
+        userId,
+        organizationId: orgId,
+        planId: plan.id,
+        hostname,
+        image: dto.image,
+        sshKeyId: ssh.id,
+        status: InstanceStatus.CREATING,
       });
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
@@ -111,17 +121,14 @@ export class InstancesService {
     }
 
     if (payWith === 'checkout') {
-      const instance = await this.prisma.instance.create({
-        data: {
-          userId,
-          organizationId: orgId,
-          planId: plan.id,
-          hostname,
-          image: dto.image,
-          sshKeyId: ssh.id,
-          status: InstanceStatus.CREATING,
-        },
-        include: { plan: true },
+      const instance = await InstanceModel.create({
+        userId,
+        organizationId: orgId,
+        planId: plan.id,
+        hostname,
+        image: dto.image,
+        sshKeyId: ssh.id,
+        status: InstanceStatus.CREATING,
       });
       return {
         instance,
@@ -135,65 +142,79 @@ export class InstancesService {
 
     // payWith === 'wallet' (default): transactional debit + markers, or roll back on insufficient.
     try {
-      const result = await this.prisma.$transaction(async (tx) => {
-        const instance = await tx.instance.create({
-          data: {
-            userId,
-            organizationId: orgId,
-            planId: plan.id,
-            hostname,
-            image: dto.image,
-            sshKeyId: ssh.id,
-            status: InstanceStatus.CREATING,
-          },
-          include: { plan: true },
-        });
+      const result = await this.db.withTransaction(async (tx) => {
+        const instance = await InstanceModel.create(
+          [
+            {
+              userId,
+              organizationId: orgId,
+              planId: plan.id,
+              hostname,
+              image: dto.image,
+              sshKeyId: ssh.id,
+              status: InstanceStatus.CREATING,
+            },
+          ],
+          { session: tx },
+        );
+        const inst = Array.isArray(instance) ? instance[0] : instance;
 
-        const debitRef = `wallet_debit_${instance.id}`;
+        const debitRef = `wallet_debit_${inst.id}`;
         const debited = await this.wallet.deductInTx(tx, {
           userId,
           amountNgn: plan.priceNgn,
           reference: debitRef,
-          description: `Instance ${instance.hostname} (${plan.name})`,
+          description: `Instance ${inst.hostname} (${plan.name})`,
         });
         if (!debited) {
-          await tx.instance.delete({ where: { id: instance.id } });
+          await InstanceModel.deleteOne({ _id: inst.id }).session(tx);
           return { kind: 'insufficient' as const };
         }
 
-        const payment = await tx.payment.create({
-          data: {
-            userId,
-            instanceId: instance.id,
-            reference: `wallet_${instance.id}`,
-            amountNgn: plan.priceNgn,
-            status: 'SUCCESS',
-          },
-        });
-        const subscription = await tx.subscription.create({
-          data: {
-            userId,
-            instanceId: instance.id,
-            planId: plan.id,
-            status: 'ACTIVE',
-            nextBillingDate: addMonth(new Date()),
-          },
-        });
-        const count = await tx.invoice.count();
+        const payment = await PaymentModel.create(
+          [
+            {
+              userId,
+              instanceId: inst.id,
+              reference: `wallet_${inst.id}`,
+              amountNgn: plan.priceNgn,
+              status: 'SUCCESS',
+            },
+          ],
+          { session: tx },
+        );
+        const pmt = Array.isArray(payment) ? payment[0] : payment;
+        const subscription = await SubscriptionModel.create(
+          [
+            {
+              userId,
+              instanceId: inst.id,
+              planId: plan.id,
+              status: 'ACTIVE',
+              nextBillingDate: addMonth(new Date()),
+            },
+          ],
+          { session: tx },
+        );
+        const sub = Array.isArray(subscription) ? subscription[0] : subscription;
+        const count = await InvoiceModel.countDocuments().session(tx);
         const number = `NC-${String(count + 1).padStart(6, '0')}`;
-        await tx.invoice.create({
-          data: {
-            userId,
-            subscriptionId: subscription.id,
-            paymentId: payment.id,
-            amountNgn: plan.priceNgn,
-            status: InvoiceStatus.PAID,
-            dueDate: new Date(),
-            paidAt: new Date(),
-            number,
-          },
-        });
-        return { kind: 'ok' as const, instance, invoice: { number } };
+        await InvoiceModel.create(
+          [
+            {
+              userId,
+              subscriptionId: sub.id,
+              paymentId: pmt.id,
+              amountNgn: plan.priceNgn,
+              status: InvoiceStatus.PAID,
+              dueDate: new Date(),
+              paidAt: new Date(),
+              number,
+            },
+          ],
+          { session: tx },
+        );
+        return { kind: 'ok' as const, instance: inst, invoice: { number } };
       });
 
       if (result.kind === 'insufficient') {
@@ -245,30 +266,49 @@ export class InstancesService {
   }
 
   async list(userId: string, page: number, limit: number) {
-    const where = { userId, deletedAt: null, status: { not: InstanceStatus.DELETED } };
-    const [total, items] = await this.prisma.$transaction([
-      this.prisma.instance.count({ where }),
-      this.prisma.instance.findMany({
-        where,
-        include: { plan: true, node: { select: { name: true, region: true, provider: true } } },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
+    const where = { userId, deletedAt: null, status: { $ne: InstanceStatus.DELETED } };
+    const [total, rows] = await Promise.all([
+      InstanceModel.countDocuments(where),
+      InstanceModel.find(where)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
     ]);
+    const items = await Promise.all(
+      rows.map(async (i) => {
+        const [plan, node] = await Promise.all([
+          PlanModel.findOne({ _id: i.planId }),
+          i.nodeId
+            ? NodeModel.findOne({ _id: i.nodeId }).select({ name: 1, region: 1, provider: 1 })
+            : null,
+        ]);
+        return {
+          ...i.toJSON(),
+          plan: plan?.toJSON() ?? null,
+          node: node ? { name: node.name, region: node.region, provider: node.provider } : null,
+        };
+      }),
+    );
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
   async get(userId: string, id: string, role?: string) {
-    const instance = await this.prisma.instance.findUnique({
-      where: { id },
-      include: { plan: true, node: true, subscription: true },
-    });
+    const instance = await InstanceModel.findOne({ _id: id });
     if (!instance || instance.deletedAt) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
       throw new AppError('NOT_FOUND', 'Instance not found', 404);
     }
-    return instance;
+    const [plan, node, subscription] = await Promise.all([
+      PlanModel.findOne({ _id: instance.planId }),
+      instance.nodeId ? NodeModel.findOne({ _id: instance.nodeId }) : null,
+      SubscriptionModel.findOne({ instanceId: instance.id, status: { $ne: 'CANCELLED' } }),
+    ]);
+    return {
+      ...(instance.toJSON() as any),
+      plan: plan?.toJSON() ?? null,
+      node: node?.toJSON() ?? null,
+      subscription: subscription?.toJSON() ?? null,
+    };
   }
 
   async start(userId: string, id: string, role?: string) {
@@ -294,10 +334,10 @@ export class InstancesService {
       InstanceStatus.RUNNING,
       InstanceStatus.STOPPED,
     ]);
-    await this.prisma.instance.update({
-      where: { id },
-      data: { status: InstanceStatus.REBUILDING, image },
-    });
+    await InstanceModel.updateOne(
+      { _id: id },
+      { $set: { status: InstanceStatus.REBUILDING, image } },
+    );
     await this.provisioning.add(
       JOBS.REBUILD_INSTANCE,
       { instanceId: id, image },
@@ -346,7 +386,7 @@ export class InstancesService {
           400,
         );
       }
-      const clash = await this.prisma.instance.findUnique({ where: { hostname: patch.hostname } });
+      const clash = await InstanceModel.findOne({ hostname: patch.hostname });
       if (clash && clash.id !== id) {
         throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
       }
@@ -358,12 +398,15 @@ export class InstancesService {
     if (Object.keys(data).length === 0) {
       throw new AppError('BAD_REQUEST', 'No updatable fields provided', 400);
     }
-    const updated = await this.prisma.instance.update({
-      where: { id },
-      data,
-      include: { plan: true },
-    });
-    return { message: 'Instance updated', instance: updated };
+    const updated = await InstanceModel.findOneAndUpdate(
+      { _id: id },
+      { $set: data, $setOnInsert: {} },
+      { new: true },
+    );
+    return {
+      message: 'Instance updated',
+      instance: updated ? { ...updated.toJSON(), plan: (await PlanModel.findOne({ _id: updated.planId }))?.toJSON() ?? null } : null,
+    };
   }
 
   async remove(userId: string, id: string, role?: string) {
@@ -371,10 +414,10 @@ export class InstancesService {
     if (instance.status === InstanceStatus.DELETED) {
       throw new AppError('ALREADY_DELETED', 'Instance already deleted', 409);
     }
-    await this.prisma.instance.update({
-      where: { id },
-      data: { status: InstanceStatus.DELETING },
-    });
+    await InstanceModel.updateOne(
+      { _id: id },
+      { $set: { status: InstanceStatus.DELETING } },
+    );
     await this.provisioning.add(
       JOBS.DELETE_INSTANCE,
       { instanceId: id },
@@ -387,11 +430,10 @@ export class InstancesService {
     await this.get(userId, id, role);
     const hours = range === '1h' ? 1 : range === '24h' ? 24 : 168;
     const since = new Date(Date.now() - hours * 3600 * 1000);
-    const points = await this.prisma.usageMetric.findMany({
-      where: { instanceId: id, timestamp: { gte: since } },
-      orderBy: { timestamp: 'asc' },
-      take: 2000,
-    });
+    const points = await UsageMetricModel.find({
+      instanceId: id,
+      timestamp: { $gte: since },
+    }).sort({ timestamp: 1 }).limit(2000);
     return { range, points };
   }
 
@@ -448,19 +490,19 @@ export class InstancesService {
     next: InstanceStatus,
   ) {
     const node =
-      instance.node ?? (await this.prisma.node.findUnique({ where: { id: instance.nodeId! } }));
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
-    const adapter = this.adapters.forProvider(node.provider, instance.nodeId!);
+    const adapter = this.adapters.forProvider((node as any).provider, instance.nodeId!);
     const ref = {
       instanceId: instance.id,
       nodeId: instance.nodeId!,
-      provider: node.provider,
+      provider: (node as any).provider,
       externalId: instance.providerRef ?? instance.id,
     };
     if (op === 'start') await adapter.startInstance(ref);
     if (op === 'stop') await adapter.stopInstance(ref);
     if (op === 'restart') await adapter.restartInstance(ref);
-    await this.prisma.instance.update({ where: { id: instance.id }, data: { status: next } });
+    await InstanceModel.updateOne({ _id: instance.id }, { $set: { status: next } });
     await this.notifications.instanceStatus(instance.id);
   }
 }

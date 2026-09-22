@@ -16,5 +16,5 @@ export { ReferralService } from './referrals/referrals.service';
 export { ReferralsModule } from './referrals/referrals.module';
 export { NotificationsModule } from './notifications/notifications.module';
 export { MailModule } from './mail/mail.module';
-export { PrismaModule } from '@nairacloud/prisma';
+export { MongooseModule } from '@nairacloud/mongoose';
 export { ProviderAdapterModule } from '@nairacloud/provider-adapter';

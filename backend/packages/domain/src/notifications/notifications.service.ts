@@ -2,7 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { JOBS, QUEUES } from '@nairacloud/common';
-import { PrismaService } from '@nairacloud/prisma';
+import {
+  InstanceModel,
+  NotificationModel,
+  NotificationSettingsModel,
+  UserModel,
+} from '@nairacloud/mongoose';
 import { MailService } from '../mail/mail.service';
 import {
   instanceStatusEmail,
@@ -28,7 +33,6 @@ export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly realtime: RealtimePublisher,
     @InjectQueue(QUEUES.NOTIFICATIONS) private readonly queue: Queue,
@@ -39,20 +43,25 @@ export class NotificationsService {
   }
 
   async deliverInApp(userId: string, type: string, title: string, body: string, metadata?: object) {
-    const settings = await this.prisma.notificationSettings.findUnique({ where: { userId } });
+    const settings = await NotificationSettingsModel.findOne({ userId });
     if (settings && !settings.inAppAlerts) return;
-    await this.prisma.notification.create({
-      data: { userId, type, title, body, metadata: metadata as object | undefined },
+    await NotificationModel.create({
+      userId,
+      type,
+      title,
+      body,
+      metadata: metadata as object | undefined,
     });
     await this.realtime.alert(userId, { type, title, body });
   }
 
   async invoicePaid(input: InvoiceEmailInput) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: input.userId },
-      include: { notificationSettings: true },
-    });
+    const [user, settings] = await Promise.all([
+      UserModel.findOne({ _id: input.userId }),
+      NotificationSettingsModel.findOne({ userId: input.userId }),
+    ]);
     if (!user) return;
+    (user as any).notificationSettings = settings ?? null;
     const tpl = invoiceEmail({
       name: user.name,
       ...input,
@@ -64,7 +73,7 @@ export class NotificationsService {
       `Invoice ${input.number} for ${input.amountNgn} NGN — plan ${input.planName}`,
       { number: input.number, amountNgn: input.amountNgn, planName: input.planName, hostname: input.hostname },
     );
-    if (user.notificationSettings?.emailBillingAlerts !== false) {
+    if (settings?.emailBillingAlerts !== false) {
       try {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
@@ -74,27 +83,24 @@ export class NotificationsService {
   }
 
   async instanceStatus(instanceId: string) {
-    const instance = await this.prisma.instance.findUnique({
-      where: { id: instanceId },
-      include: { user: { include: { notificationSettings: true } } },
-    });
+    const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) return;
+    const user = await UserModel.findOne({ _id: instance.userId });
+    const settings = user ? await NotificationSettingsModel.findOne({ userId: user.id }) : null;
     await this.realtime.instanceStatus(instance.id, instance.userId, instance.status);
     const tpl = instanceStatusEmail(instance.hostname, instance.status);
     await this.deliverInApp(instance.userId, 'instance.status', tpl.subject, tpl.text);
-    if (instance.user.notificationSettings?.emailInstanceAlerts !== false) {
-      await this.mail.send({ to: instance.user.email, ...tpl });
+    if (settings?.emailInstanceAlerts !== false && user) {
+      await this.mail.send({ to: user.email, ...tpl });
     }
   }
 
   async paymentFailed(userId: string, hostname: string, graceEndsAt: Date) {
     const tpl = paymentFailedEmail(hostname, graceEndsAt);
     await this.deliverInApp(userId, 'billing.failed', tpl.subject, tpl.text);
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: { notificationSettings: true },
-    });
-    if (user?.notificationSettings?.emailBillingAlerts !== false && user) {
+    const user = await UserModel.findOne({ _id: userId });
+    const settings = user ? await NotificationSettingsModel.findOne({ userId: user.id }) : null;
+    if (settings?.emailBillingAlerts !== false && user) {
       await this.mail.send({ to: user.email, ...tpl });
     }
   }
@@ -102,23 +108,21 @@ export class NotificationsService {
   async suspended(userId: string, hostname: string) {
     const tpl = suspensionEmail(hostname);
     await this.deliverInApp(userId, 'instance.suspended', tpl.subject, tpl.text);
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await UserModel.findOne({ _id: userId });
     if (user) await this.mail.send({ to: user.email, ...tpl });
   }
 
   async list(userId: string, unreadOnly = false) {
-    return this.prisma.notification.findMany({
-      where: { userId, ...(unreadOnly ? { readAt: null } : {}) },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-    });
+    return NotificationModel.find({
+      userId,
+      ...(unreadOnly ? { readAt: null } : {}),
+    })
+      .sort({ createdAt: -1 })
+      .limit(50);
   }
 
   async markRead(userId: string, id: string) {
-    await this.prisma.notification.updateMany({
-      where: { id, userId },
-      data: { readAt: new Date() },
-    });
+    await NotificationModel.updateMany({ _id: id, userId }, { $set: { readAt: new Date() } });
     return { message: 'ok' };
   }
 }

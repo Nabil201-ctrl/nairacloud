@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { 
   BookOpen, ChartBar, Cloud, CreditCard, GearSix, 
   House, Key, Lifebuoy, Receipt, TerminalWindow, 
-  Wallet, List, X, Bell, MagnifyingGlass, Gift
+  Wallet, List, X, Bell, MagnifyingGlass, Gift, SignOut
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
+import { api } from "@/lib/api";
 import { Logo } from "./logo";
 
 type Item = { href?: string; label: string; icon: typeof House };
@@ -52,9 +54,33 @@ const TITLES: Record<string, string> = {
   "/dashboard/settings": "Settings",
 };
 
-export function DashboardShell({ name, children }: { name: string | null; children: React.ReactNode }) {
+export function DashboardShell({ name, email, children }: { name: string | null; email?: string | null; children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [profileOpen]);
+
+  async function signOut() {
+    try {
+      await api().post("/v1/auth/logout");
+    } catch {
+      // Session cookies are gone either way; still send the user home.
+    }
+    setProfileOpen(false);
+    toast.success("You've been signed out");
+    router.push("/login");
+    router.refresh();
+  }
   
   const initial = (name?.trim()?.[0] ?? "N").toUpperCase();
   const title = TITLES[pathname] ?? (pathname.startsWith("/dashboard/instances/") ? "Instance" : pathname.startsWith("/dashboard/support/") ? "Support" : "Dashboard");
@@ -123,8 +149,12 @@ export function DashboardShell({ name, children }: { name: string | null; childr
             <nav className="flex-1 overflow-y-auto px-3 py-6">
               <NavLinks />
             </nav>
-            <div className="border-t border-border p-4">
+            <div className="space-y-2 border-t border-border p-4">
               <a href="/dashboard/instances/new" className="press flex w-full items-center justify-center rounded-md bg-accent px-4 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">+ Deploy Instance</a>
+              <button type="button" onClick={() => void signOut()} className="group flex w-full items-center justify-center gap-2 rounded-md border border-border px-4 py-2.5 text-sm font-medium text-text-muted hover:bg-surface-hover/50 hover:text-text transition-colors">
+                <SignOut size={16} className="group-hover:translate-x-0.5 transition-transform" />
+                Sign out
+              </button>
             </div>
           </aside>
         </div>
@@ -135,8 +165,12 @@ export function DashboardShell({ name, children }: { name: string | null; childr
         <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-4 py-6">
           <NavLinks />
         </nav>
-        <div className="border-t border-border p-4">
+        <div className="space-y-2 border-t border-border p-4">
           <a href="/dashboard/instances/new" className="press flex w-full items-center justify-center rounded-md bg-accent px-4 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">+ Deploy Instance</a>
+          <button type="button" onClick={() => void signOut()} className="group flex w-full items-center justify-center gap-2 rounded-md border border-border px-4 py-2.5 text-sm font-medium text-text-muted hover:bg-surface-hover/50 hover:text-text transition-colors">
+            <SignOut size={16} className="group-hover:translate-x-0.5 transition-transform" />
+            Sign out
+          </button>
         </div>
       </aside>
       
@@ -170,7 +204,37 @@ export function DashboardShell({ name, children }: { name: string | null; childr
               <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger"></span>
             </button>
 
-            <span aria-label={`Signed in as ${name ?? "customer"}`} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-sm font-bold text-text hover:border-accent hover:text-accent transition-colors select-none">{initial}</span>
+            <div className="relative" ref={profileRef}>
+              <button
+                type="button"
+                onClick={() => setProfileOpen((o) => !o)}
+                aria-haspopup="menu"
+                aria-expanded={profileOpen}
+                aria-label={`Account menu for ${name ?? "customer"}`}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface text-sm font-bold text-text hover:border-accent hover:text-accent transition-colors select-none"
+              >
+                {initial}
+              </button>
+              {profileOpen && (
+                <div role="menu" className="absolute right-0 top-11 z-50 w-60 overflow-hidden rounded-md border border-border bg-surface shadow-2xl">
+                  <div className="border-b border-border px-4 py-3">
+                    <p className="truncate text-sm font-semibold text-text">{name ?? "Customer"}</p>
+                    <p className="truncate text-xs text-text-muted">{email ?? "Signed in"}</p>
+                  </div>
+                  <div className="p-2">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void signOut()}
+                      className="group flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-text-muted hover:bg-danger/10 hover:text-danger transition-colors"
+                    >
+                      <SignOut size={16} className="group-hover:-translate-x-0.5 transition-transform" />
+                      Sign out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

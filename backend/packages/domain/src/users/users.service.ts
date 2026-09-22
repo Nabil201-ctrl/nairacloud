@@ -1,12 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { AppError } from '@nairacloud/common';
-import { PrismaService, UserStatus } from '@nairacloud/prisma';
+import {
+  ApiKeyModel,
+  InstanceModel,
+  MongooseService,
+  NotificationSettingsModel,
+  RefreshTokenModel,
+  UserModel,
+  UserStatus,
+} from '@nairacloud/mongoose';
 import { AuthService } from '../auth/auth.service';
 
 @Injectable()
 export class UsersService {
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: MongooseService,
     private readonly auth: AuthService,
   ) {}
 
@@ -15,19 +23,17 @@ export class UsersService {
   }
 
   async updateMe(userId: string, patch: { name?: string }) {
-    const user = await this.prisma.user.update({
-      where: { id: userId },
-      data: { name: patch.name },
-    });
-    return { id: user.id, email: user.email, name: user.name };
+    await UserModel.updateOne({ _id: userId }, { $set: { name: patch.name } });
+    const user = await UserModel.findOne({ _id: userId });
+    return { id: user!.id, email: user!.email, name: user!.name };
   }
 
   async getNotificationSettings(userId: string) {
-    return this.prisma.notificationSettings.upsert({
-      where: { userId },
-      update: {},
-      create: { userId },
-    });
+    return NotificationSettingsModel.findOneAndUpdate(
+      { userId },
+      { $setOnInsert: { userId } },
+      { upsert: true, new: true },
+    );
   }
 
   async updateNotificationSettings(
@@ -40,12 +46,15 @@ export class UsersService {
     }>,
   ) {
     await this.getNotificationSettings(userId);
-    return this.prisma.notificationSettings.update({ where: { userId }, data: patch });
+    await NotificationSettingsModel.updateOne({ userId }, { $set: patch });
+    return NotificationSettingsModel.findOne({ userId });
   }
 
   async deleteMe(userId: string) {
-    const active = await this.prisma.instance.count({
-      where: { userId, deletedAt: null, status: { notIn: ['DELETED', 'DELETING'] } },
+    const active = await InstanceModel.countDocuments({
+      userId,
+      deletedAt: null,
+      status: { $nin: ['DELETED', 'DELETING'] },
     });
     if (active > 0) {
       throw new AppError(
@@ -54,19 +63,13 @@ export class UsersService {
         409,
       );
     }
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id: userId },
-        data: { status: UserStatus.DELETED, deletedAt: new Date(), email: `deleted+${userId}@invalid` },
-      }),
-      this.prisma.refreshToken.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-      this.prisma.apiKey.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
+    await Promise.all([
+      UserModel.updateOne(
+        { _id: userId },
+        { $set: { status: UserStatus.DELETED, deletedAt: new Date(), email: `deleted+${userId}@invalid` } },
+      ),
+      RefreshTokenModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } }),
+      ApiKeyModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } }),
     ]);
     return { message: 'Account deleted' };
   }

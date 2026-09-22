@@ -3,7 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { LoggerModule } from 'nestjs-pino';
 import { validateEnv } from '@nairacloud/common';
-import { PrismaModule } from '@nairacloud/prisma';
+import { MongooseModule } from '@nairacloud/mongoose';
 import { RedisModule } from '@nairacloud/domain';
 import { EventsGateway } from './events.gateway';
 import { ConsoleProxyService } from './console-proxy.service';
@@ -24,7 +24,7 @@ import { ConsoleProxyService } from './console-proxy.service';
             : { target: 'pino-pretty', options: { singleLine: true } },
       },
     }),
-    PrismaModule,
+    MongooseModule,
     RedisModule,
     JwtModule.registerAsync({
       useFactory: (config: ConfigService) => ({

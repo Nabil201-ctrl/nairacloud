@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppError } from '@nairacloud/common';
-import { NodeStatus, PrismaService, type Node } from '@nairacloud/prisma';
+import { MongooseService, NodeModel, NodeStatus, type Node } from '@nairacloud/mongoose';
 
 export type ResourceAsk = { cpu: number; ramMb: number; storageGb: number };
 
@@ -12,16 +12,14 @@ export type ScheduleResult =
 export class SchedulerService {
   private readonly logger = new Logger(SchedulerService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly db: MongooseService) {}
 
   /**
    * Best-fit: ONLINE nodes with enough free capacity, pick the one with the
    * most remaining RAM after allocation (reduces fragmentation).
    */
   async selectNode(ask: ResourceAsk): Promise<ScheduleResult> {
-    const nodes = await this.prisma.node.findMany({
-      where: { status: NodeStatus.ONLINE },
-    });
+    const nodes = await NodeModel.find({ status: NodeStatus.ONLINE });
     const fitting = nodes.filter((n) => this.fits(n, ask));
     if (fitting.length === 0) {
       this.logger.warn(`NO_CAPACITY cpu=${ask.cpu} ram=${ask.ramMb} disk=${ask.storageGb}`);
@@ -36,7 +34,7 @@ export class SchedulerService {
    * Uses a Mongo aggregation-pipeline update ($expr) so free-capacity math is atomic.
    */
   async reserveCapacity(nodeId: string, ask: ResourceAsk): Promise<boolean> {
-    const result = (await this.prisma.$runCommandRaw({
+    const result = (await this.db.runCommandRaw({
       update: 'Node',
       updates: [
         {
@@ -92,7 +90,7 @@ export class SchedulerService {
   }
 
   async releaseCapacity(nodeId: string, ask: ResourceAsk): Promise<void> {
-    await this.prisma.$runCommandRaw({
+    await this.db.runCommandRaw({
       update: 'Node',
       updates: [
         {

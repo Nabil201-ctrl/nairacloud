@@ -12,15 +12,22 @@ import {
   randomToken,
 } from '@nairacloud/common';
 import {
+  InstanceModel,
   InstanceStatus,
   InvoiceStatus,
+  InvoiceModel,
+  MongooseService,
+  PaymentMethodModel,
+  PaymentModel,
   PaymentStatus,
-  PrismaService,
-  SubStatus,
-} from '@nairacloud/prisma';
+  PlanModel,
+  SubscriptionModel,
+  UserModel,
+  WalletTransactionModel,
+} from '@nairacloud/mongoose';
 import { injectRedis } from '../redis/redis.module';
 import { PaystackClient } from './paystack.client';
-import { WalletService } from './wallet.service';
+import { WalletService, type Tx } from './wallet.service';
 import { addMonth } from './billing-dates';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -29,7 +36,7 @@ export class BillingService {
   private readonly logger = new Logger(BillingService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: MongooseService,
     private readonly paystack: PaystackClient,
     private readonly wallet: WalletService,
     private readonly config: ConfigService,
@@ -40,35 +47,34 @@ export class BillingService {
   ) {}
 
   async checkout(userId: string, instanceId: string) {
-    const instance = await this.prisma.instance.findFirst({
-      where: { id: instanceId, userId },
-      include: { plan: true, user: true },
-    });
+    const instance = await InstanceModel.findOne({ _id: instanceId, userId });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
-    if (instance.plan.priceNgn === 0) {
+    const user = await UserModel.findOne({ _id: instance.userId });
+    const plan = await PlanModel.findOne({ _id: instance.planId });
+    if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
+    if (plan.priceNgn === 0) {
       throw new AppError('NO_PAYMENT_NEEDED', 'Free plan does not require checkout', 400);
     }
-    const existingPaid = await this.prisma.payment.findFirst({
-      where: { instanceId, status: PaymentStatus.SUCCESS },
+    const existingPaid = await PaymentModel.findOne({
+      instanceId,
+      status: PaymentStatus.SUCCESS,
     });
     if (existingPaid) {
       throw new AppError('ALREADY_PAID', 'This instance is already paid', 409);
     }
 
     const reference = `nc_${randomToken(12)}`;
-    await this.prisma.payment.create({
-      data: {
-        userId,
-        instanceId,
-        reference,
-        amountNgn: instance.plan.priceNgn,
-        status: PaymentStatus.PENDING,
-      },
+    await PaymentModel.create({
+      userId,
+      instanceId,
+      reference,
+      amountNgn: plan.priceNgn,
+      status: PaymentStatus.PENDING,
     });
 
     const init = await this.paystack.initialize({
-      email: instance.user.email,
-      amountKobo: instance.plan.priceNgn * 100,
+      email: user?.email ?? '',
+      amountKobo: plan.priceNgn * 100,
       reference,
       callbackUrl: `${this.config.get('FRONTEND_URL')}/billing/callback`,
       metadata: { instanceId, userId, planId: instance.planId },
@@ -111,9 +117,7 @@ export class BillingService {
     }
     try {
       if (payload.event === 'charge.success') {
-        const walletTx = await this.prisma.walletTransaction.findUnique({
-          where: { reference },
-        });
+        const walletTx = await WalletTransactionModel.findOne({ reference });
         if (walletTx) {
           await this.wallet.processWalletWebhook(reference);
           return;
@@ -123,9 +127,7 @@ export class BillingService {
         payload.event === 'charge.failed' ||
         payload.data?.status === 'failed'
       ) {
-        const walletTx = await this.prisma.walletTransaction.findUnique({
-          where: { reference },
-        });
+        const walletTx = await WalletTransactionModel.findOne({ reference });
         if (walletTx) {
           await this.wallet.failFunding(reference);
           return;
@@ -138,12 +140,12 @@ export class BillingService {
   }
 
   async onChargeSuccess(reference: string, data: Record<string, any>) {
-    const payment = await this.prisma.payment.findUnique({ where: { reference } });
+    const payment = await PaymentModel.findOne({ reference });
     if (!payment) {
       this.logger.error(`payment not found for reference ${reference}`);
       return;
     }
-    if (payment.status === PaymentStatus.SUCCESS) return;
+    if (payment.status === 'SUCCESS') return;
 
     const verified = await this.paystack.verify(reference);
     if (verified.status !== 'success') {
@@ -158,21 +160,23 @@ export class BillingService {
       this.logger.error(
         `payment.amount_mismatch ref=${reference} expected=${expectedKobo} paid=${verified.amount} currency=${verified.currency}`,
       );
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: PaymentStatus.FAILED,
-          rawPayload: {
-            ...(typeof data === 'object' && data ? data : {}),
-            amount_mismatch: {
-              reason: 'amount_mismatch',
-              expectedKobo,
-              paidKobo: verified.amount,
-              currency: verified.currency ?? null,
+      await PaymentModel.updateOne(
+        { _id: payment.id },
+        {
+          $set: {
+            status: 'FAILED',
+            rawPayload: {
+              ...(typeof data === 'object' && data ? data : {}),
+              amount_mismatch: {
+                reason: 'amount_mismatch',
+                expectedKobo,
+                paidKobo: verified.amount,
+                currency: verified.currency ?? null,
+              },
             },
           },
         },
-      });
+      );
       return;
     }
 
@@ -183,95 +187,111 @@ export class BillingService {
       planName: '',
     };
     let checkoutPaid = false;
-    await this.prisma.$transaction(async (tx) => {
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: PaymentStatus.SUCCESS,
-          rawPayload: data,
-          authorizationCode: auth?.authorization_code,
+    await this.db.withTransaction(async (tx) => {
+      await PaymentModel.updateOne(
+        { _id: payment.id },
+        {
+          $set: {
+            status: 'SUCCESS',
+            rawPayload: data,
+            authorizationCode: auth?.authorization_code,
+          },
         },
-      });
+      ).session(tx);
 
       if (auth?.authorization_code && auth.reusable) {
-        const existing = await tx.paymentMethod.findFirst({
-          where: { userId: payment.userId, authorizationCode: auth.authorization_code },
-        });
+        const existing = await PaymentMethodModel.findOne({
+          userId: payment.userId,
+          authorizationCode: auth.authorization_code,
+        }).session(tx);
         if (!existing) {
-          await tx.paymentMethod.updateMany({
-            where: { userId: payment.userId, isDefault: true },
-            data: { isDefault: false },
-          });
-          await tx.paymentMethod.create({
-            data: {
-              userId: payment.userId,
-              authorizationCode: auth.authorization_code,
-              last4: auth.last4 ?? '0000',
-              cardType: auth.card_type ?? 'unknown',
-              bank: auth.bank,
-              expMonth: auth.exp_month,
-              expYear: auth.exp_year,
-              reusable: true,
-              isDefault: true,
-            },
-          });
+          await PaymentMethodModel.updateMany(
+            { userId: payment.userId, isDefault: true },
+            { $set: { isDefault: false } },
+          ).session(tx);
+          await PaymentMethodModel.create(
+            [
+              {
+                userId: payment.userId,
+                authorizationCode: auth.authorization_code,
+                last4: auth.last4 ?? '0000',
+                cardType: auth.card_type ?? 'unknown',
+                bank: auth.bank,
+                expMonth: auth.exp_month,
+                expYear: auth.exp_year,
+                reusable: true,
+                isDefault: true,
+              },
+            ],
+            { session: tx },
+          );
         }
       }
 
       if (payment.instanceId) {
-        const instance = await tx.instance.findUnique({
-          where: { id: payment.instanceId },
-          include: { plan: true, subscription: true },
-        });
-        if (instance && !instance.subscription) {
-          const sub = await tx.subscription.create({
-            data: {
-              userId: payment.userId,
-              instanceId: instance.id,
-              planId: instance.planId,
-              status: SubStatus.ACTIVE,
-              nextBillingDate: addMonth(new Date()),
-            },
-          });
-          await tx.payment.update({
-            where: { id: payment.id },
-            data: { subscriptionId: sub.id },
-          });
+        const instance = await InstanceModel.findOne({ _id: payment.instanceId }).session(tx);
+        const subscription = instance
+          ? await SubscriptionModel.findOne({ instanceId: instance.id }).session(tx)
+          : null;
+        if (instance && !subscription) {
+          const sub = await SubscriptionModel.create(
+            [
+              {
+                userId: payment.userId,
+                instanceId: instance.id,
+                planId: instance.planId,
+                status: 'ACTIVE',
+                nextBillingDate: addMonth(new Date()),
+              },
+            ],
+            { session: tx },
+          );
+          const subDoc = Array.isArray(sub) ? sub[0] : sub;
+          await PaymentModel.updateOne(
+            { _id: payment.id },
+            { $set: { subscriptionId: subDoc.id } },
+          ).session(tx);
           const number = await nextInvoiceNumber(tx);
-          await tx.invoice.create({
-            data: {
-              userId: payment.userId,
-              subscriptionId: sub.id,
-              paymentId: payment.id,
-              amountNgn: payment.amountNgn,
-              status: InvoiceStatus.PAID,
-              dueDate: new Date(),
-              paidAt: new Date(),
-              number,
-            },
-          });
+          await InvoiceModel.create(
+            [
+              {
+                userId: payment.userId,
+                subscriptionId: subDoc.id,
+                paymentId: payment.id,
+                amountNgn: payment.amountNgn,
+                status: InvoiceStatus.PAID,
+                dueDate: new Date(),
+                paidAt: new Date(),
+                number,
+              },
+            ],
+            { session: tx },
+          );
           checkoutInvoice.number = number;
           checkoutInvoice.hostname = instance.hostname;
-          checkoutInvoice.planName = instance.plan.name;
+          const plan = await InstanceModel.findOne({ _id: instance.planId }).then((p) => p);
+          checkoutInvoice.planName = plan?.name ?? 'Plan';
           checkoutPaid = true;
-        } else if (instance?.subscription) {
-          await tx.subscription.update({
-            where: { id: instance.subscription.id },
-            data: {
-              status: SubStatus.ACTIVE,
-              nextBillingDate: addMonth(instance.subscription.nextBillingDate),
-              graceEndsAt: null,
+        } else if (instance && subscription) {
+          await SubscriptionModel.updateOne(
+            { _id: subscription.id },
+            {
+              $set: {
+                status: 'ACTIVE',
+                nextBillingDate: addMonth(subscription.nextBillingDate),
+                graceEndsAt: null,
+              },
             },
-          });
-          await tx.payment.update({
-            where: { id: payment.id },
-            data: { subscriptionId: instance.subscription.id },
-          });
+          ).session(tx);
+          await PaymentModel.updateOne(
+            { _id: payment.id },
+            { $set: { subscriptionId: subscription.id } },
+          ).session(tx);
           if (instance.status === InstanceStatus.SUSPENDED) {
-            await tx.instance.update({
-              where: { id: instance.id },
-              data: { status: InstanceStatus.STOPPED },
-            });
+            await InstanceModel.updateOne(
+              { _id: instance.id },
+              { $set: { status: InstanceStatus.STOPPED } },
+            ).session(tx);
           }
         }
       }
@@ -289,11 +309,9 @@ export class BillingService {
       });
     }
 
-    const refreshed = await this.prisma.payment.findUnique({ where: { id: payment.id } });
+    const refreshed = await PaymentModel.findOne({ _id: payment.id });
     if (refreshed?.instanceId) {
-      const instance = await this.prisma.instance.findUnique({
-        where: { id: refreshed.instanceId },
-      });
+      const instance = await InstanceModel.findOne({ _id: refreshed.instanceId });
       if (instance && instance.status === InstanceStatus.CREATING) {
         await this.provisioning.add(
           JOBS.PROVISION_INSTANCE,
@@ -305,12 +323,12 @@ export class BillingService {
   }
 
   async onChargeFailed(reference: string, data: Record<string, any>) {
-    const payment = await this.prisma.payment.findUnique({ where: { reference } });
-    if (!payment || payment.status === PaymentStatus.SUCCESS) return;
-    await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: { status: PaymentStatus.FAILED, rawPayload: data },
-    });
+    const payment = await PaymentModel.findOne({ reference });
+    if (!payment || payment.status === 'SUCCESS') return;
+    await PaymentModel.updateOne(
+      { _id: payment.id },
+      { $set: { status: 'FAILED', rawPayload: data } },
+    );
   }
 
   async retryVerification(reference: string) {
@@ -324,14 +342,9 @@ export class BillingService {
 
   async listPayments(page: number, limit: number, userId?: string) {
     const where = userId ? { userId } : {};
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.payment.count({ where }),
-      this.prisma.payment.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
+    const [total, rows] = await Promise.all([
+      PaymentModel.countDocuments(where),
+      PaymentModel.find(where).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
     ]);
     const items = rows.map((p) => {
       const raw = (p.rawPayload ?? {}) as Record<string, any>;
@@ -353,28 +366,25 @@ export class BillingService {
         amountNgn: p.amountNgn,
         status: statusMap[p.status] ?? p.status,
         channel: typeof channel === 'string' ? channel : '—',
-        webhookAt: p.updatedAt.toISOString(),
-        createdAt: p.createdAt.toISOString(),
+        webhookAt: p.updatedAt?.toISOString?.() ?? new Date().toISOString(),
+        createdAt: p.createdAt?.toISOString?.() ?? new Date().toISOString(),
       };
     });
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
   async listPaymentMethods(userId: string) {
-    return this.prisma.paymentMethod.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        last4: true,
-        cardType: true,
-        bank: true,
-        expMonth: true,
-        expYear: true,
-        isDefault: true,
-        createdAt: true,
-      },
-    });
+    const rows = await PaymentMethodModel.find({ userId }).sort({ createdAt: -1 });
+    return rows.map((pm) => ({
+      id: pm.id,
+      last4: pm.last4,
+      cardType: pm.cardType,
+      bank: pm.bank,
+      expMonth: pm.expMonth,
+      expYear: pm.expYear,
+      isDefault: pm.isDefault,
+      createdAt: pm.createdAt?.toISOString?.() ?? null,
+    }));
   }
 
   async addPaymentMethodPlaceholder() {
@@ -386,14 +396,16 @@ export class BillingService {
   }
 
   async deletePaymentMethod(userId: string, id: string) {
-    const pm = await this.prisma.paymentMethod.findFirst({ where: { id, userId } });
+    const pm = await PaymentMethodModel.findOne({ _id: id, userId });
     if (!pm) throw new AppError('NOT_FOUND', 'Payment method not found', 404);
-    await this.prisma.paymentMethod.delete({ where: { id } });
+    await PaymentMethodModel.deleteOne({ _id: id });
     return { message: 'Payment method removed' };
   }
 }
 
-async function nextInvoiceNumber(tx: { invoice: { count: () => Promise<number> } }): Promise<string> {
-  const count = await tx.invoice.count();
+export async function nextInvoiceNumber(session?: Tx): Promise<string> {
+  const count = await (session
+    ? InvoiceModel.countDocuments().session(session)
+    : InvoiceModel.countDocuments());
   return `NC-${String(count + 1).padStart(6, '0')}`;
 }

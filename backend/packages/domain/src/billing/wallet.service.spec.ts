@@ -1,150 +1,132 @@
 import { ConfigService } from '@nestjs/config';
 import { MIN_WALLET_FUND_NGN } from '@nairacloud/common';
+import { UserModel, WalletModel, WalletTransactionModel } from '@nairacloud/mongoose';
+import { MongooseService } from '@nairacloud/mongoose';
 import { WalletService } from './wallet.service';
 import type { PaystackClient } from './paystack.client';
 
-function makePrismaMock() {
-  const state = {
-    wallets: new Map<string, { userId: string; balance: number }>(),
-    txs: new Map<
-      string,
-      {
-        id: string;
-        reference: string;
-        amount: number;
-        type: 'CREDIT' | 'DEBIT';
-        status: 'PENDING' | 'SUCCESS' | 'FAILED';
-        userId: string;
-        metadata?: unknown;
-      }
-    >,
-  };
+type Row = {
+  id: string;
+  walletId: string;
+  userId?: string;
+  reference: string;
+  amount: number;
+  type: 'CREDIT' | 'DEBIT';
+  status: 'PENDING' | 'SUCCESS' | 'FAILED';
+  description?: string;
+  metadata?: unknown;
+};
 
-  const txClient = {
-    wallet: {
-      upsert: jest.fn(async ({ where, create }: any) => {
-        if (!state.wallets.has(where.userId)) {
-          state.wallets.set(where.userId, { userId: where.userId, balance: create?.balance ?? 0 });
-        }
-        return state.wallets.get(where.userId);
-      }),
-      update: jest.fn(async ({ where, data }: any) => {
-        const w = state.wallets.get(where.userId)!;
-        if (data.balance?.increment != null) w.balance += data.balance.increment;
-        if (data.balance?.decrement != null) w.balance -= data.balance.decrement;
-        return w;
-      }),
-      updateMany: jest.fn(async ({ where, data }: any) => {
-        const w = state.wallets.get(where.userId);
-        if (!w) return { count: 0 };
-        const minBal = where.balance?.gte;
-        if (minBal != null && w.balance < minBal) return { count: 0 };
-        if (data.balance?.decrement != null) w.balance -= data.balance.decrement;
-        if (data.balance?.increment != null) w.balance += data.balance.increment;
-        return { count: 1 };
-      }),
-      findUnique: jest.fn(async ({ where }: any) => state.wallets.get(where.userId) ?? null),
-    },
-    walletTransaction: {
-      findUnique: jest.fn(async ({ where }: any) => {
-        const row = state.txs.get(where.reference);
-        if (!row) return null;
-        return { ...row, wallet: { userId: row.userId } };
-      }),
-      findUniqueOrThrow: jest.fn(async ({ where }: any) => {
-        const row = state.txs.get(where.reference);
-        if (!row) throw new Error('not found');
-        return { ...row, wallet: { userId: row.userId } };
-      }),
-      updateMany: jest.fn(async ({ where, data }: any) => {
-        const row = state.txs.get(where.reference);
-        if (!row || row.status !== where.status) return { count: 0 };
-        row.status = data.status;
-        if (data.metadata !== undefined) row.metadata = data.metadata;
-        if (data.description !== undefined) (row as any).description = data.description;
-        return { count: 1 };
-      }),
-      create: jest.fn(async ({ data }: any) => {
-        const userId = data.wallet.connect.userId;
-        const row = {
-          id: `id_${data.reference}`,
-          reference: data.reference,
-          amount: data.amount,
-          type: data.type,
-          status: data.status,
-          userId,
-          metadata: data.metadata,
-        };
-        if (state.txs.has(data.reference)) {
-          const err: any = new Error('Unique constraint');
-          err.code = 'P2002';
-          err.name = 'PrismaClientKnownRequestError';
-          // Use a plain object that instanceof won't match; tests covering P2002
-          // go through deductInTx with real Prisma error shape below when needed.
-          throw Object.assign(err, { constructor: { name: 'PrismaClientKnownRequestError' } });
-        }
-        state.txs.set(data.reference, row);
-        return row;
-      }),
-    },
-  };
+type Wallet = { id: string; userId: string; balance: number };
 
-  const prisma = {
-    ...txClient,
-    user: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        where.id === 'u1' ? { id: 'u1', email: 'u1@example.com' } : null,
-      ),
-    },
-    walletTransaction: {
-      ...txClient.walletTransaction,
-      findFirst: jest.fn(async ({ where }: any) => {
-        const row = state.txs.get(where.reference);
-        if (!row) return null;
-        if (where.wallet?.userId && row.userId !== where.wallet.userId) return null;
-        return row;
-      }),
-      findUnique: txClient.walletTransaction.findUnique,
-      update: jest.fn(async ({ where, data }: any) => {
-        const row = state.txs.get(where.reference);
-        if (!row) return null;
-        Object.assign(row, data);
-        return row;
-      }),
-      updateMany: txClient.walletTransaction.updateMany,
-      create: txClient.walletTransaction.create,
-    },
-    wallet: {
-      ...txClient.wallet,
-      upsert: jest.fn(async (args: any) => {
-        const userId = args.where.userId;
-        if (!state.wallets.has(userId)) {
-          state.wallets.set(userId, { userId, balance: args.create?.balance ?? 0 });
-        }
-        const w = state.wallets.get(userId)!;
-        return {
-          ...w,
-          transactions: [...state.txs.values()]
-            .filter((t) => t.userId === userId)
-            .map((t) => ({ ...t, createdAt: new Date() })),
-        };
-      }),
-    },
-    $transaction: jest.fn(async (fn: (tx: typeof txClient) => Promise<unknown>) => fn(txClient)),
-    __state: state,
-    __tx: txClient,
-  };
-
-  return prisma;
+/** Thenable query stub that supports `.session()` / `.select()` chaining. */
+function query<T>(val: T): any {
+  const p = Promise.resolve(val);
+  const obj: any = p;
+  obj.session = () => obj;
+  obj.select = () => obj;
+  obj.sort = () => obj;
+  obj.skip = () => obj;
+  obj.limit = () => obj;
+  return obj;
 }
 
 describe('WalletService', () => {
-  let prisma: ReturnType<typeof makePrismaMock>;
+  let state: { wallets: Wallet[]; txs: Map<string, Row>; seq: number };
   let paystack: jest.Mocked<Pick<PaystackClient, 'initialize' | 'verify'>>;
   let service: WalletService;
 
+  const resetModelSpies = () => {
+    jest.restoreAllMocks();
+  };
+
   beforeEach(() => {
-    prisma = makePrismaMock();
+    state = {
+      wallets: [],
+      txs: new Map(),
+      seq: 0,
+    };
+
+    const walletById = (id: string) => state.wallets.find((w) => w.id === id);
+    const walletByUser = (userId: string) => state.wallets.find((w) => w.userId === userId);
+
+    jest.spyOn(WalletModel, 'findOneAndUpdate').mockImplementation((filter: any) => {
+      const userId = filter?.userId;
+      let wallet = walletByUser(userId);
+      if (!wallet) {
+        wallet = { id: `w_${++state.seq}`, userId, balance: 0 };
+        state.wallets.push(wallet);
+      }
+      return query(wallet);
+    });
+
+    jest.spyOn(WalletModel, 'findOne').mockImplementation((filter: any) => {
+      let wallet: Wallet | null = null;
+      if (filter?._id) wallet = walletById(filter._id) ?? null;
+      if (filter?.userId) wallet = walletByUser(filter.userId) ?? null;
+      return query(wallet);
+    });
+
+    jest.spyOn(WalletModel, 'updateOne').mockImplementation(((filter: any, update: any) => {
+      const wallet = filter?.userId
+        ? walletByUser(filter.userId)
+        : filter?._id
+          ? walletById(filter._id)
+          : null;
+      if (!wallet) return query({ matchedCount: 0, modifiedCount: 0 });
+      const minBal = filter?.balance?.$gte;
+      if (minBal != null && wallet.balance < minBal) {
+        return query({ matchedCount: 0, modifiedCount: 0 });
+      }
+      const inc = update?.$inc?.balance;
+      if (inc != null) wallet.balance += inc;
+      return query({ matchedCount: 1, modifiedCount: inc === 0 ? 0 : 1 });
+    }) as any);
+
+    jest.spyOn(WalletTransactionModel, 'findOne').mockImplementation((filter: any) => {
+      const row = state.txs.get(filter?.reference) ?? null;
+      return query(row);
+    });
+
+    jest.spyOn(WalletTransactionModel, 'updateMany').mockImplementation((filter: any, update: any) => {
+      const row = state.txs.get(filter?.reference);
+      if (!row || row.status !== filter?.status) {
+        return query({ matchedCount: 0, modifiedCount: 0 });
+      }
+      row.status = update?.$set?.status;
+      if (update?.$set?.metadata !== undefined) row.metadata = update.$set.metadata;
+      if (update?.$set?.description !== undefined) row.description = update.$set.description;
+      return query({ matchedCount: 1, modifiedCount: 1 });
+    });
+
+    jest.spyOn(WalletTransactionModel, 'create').mockImplementation((async (docs: any) => {
+      const list = Array.isArray(docs) ? docs : [docs];
+      return list.map((d) => {
+        if (state.txs.has(d.reference)) {
+          const err: any = new Error('Duplicate key');
+          err.code = 11000;
+          throw err;
+        }
+        const row: Row = {
+          id: `tx_${++state.seq}`,
+          walletId: d.walletId,
+          userId: d.userId,
+          reference: d.reference,
+          amount: d.amount,
+          type: d.type,
+          status: d.status,
+          description: d.description,
+          metadata: d.metadata,
+        };
+        state.txs.set(d.reference, row);
+        return row;
+      });
+    }) as any);
+
+    jest.spyOn(UserModel, 'findOne').mockImplementation((filter: any) =>
+      query(filter?._id === 'u1' ? { id: 'u1', email: 'u1@example.com' } : null),
+    );
+
     paystack = {
       initialize: jest.fn(),
       verify: jest.fn(),
@@ -157,8 +139,11 @@ describe('WalletService', () => {
       },
     } as unknown as ConfigService;
 
-    service = new WalletService(prisma as any, paystack as any, config);
+    const db = { withTransaction: jest.fn((run: (s: any) => Promise<unknown>) => run({})) as never } as unknown as MongooseService;
+    service = new WalletService(db, paystack as any, config);
   });
+
+  afterEach(() => resetModelSpies());
 
   it(`rejects funding below ₦${MIN_WALLET_FUND_NGN}`, async () => {
     await expect(service.fundWallet('u1', MIN_WALLET_FUND_NGN - 1)).rejects.toMatchObject({
@@ -167,19 +152,19 @@ describe('WalletService', () => {
   });
 
   it('deduct is atomic: insufficient balance returns false without writing a DEBIT', async () => {
-    prisma.__state.wallets.set('u1', { userId: 'u1', balance: 500 });
+    state.wallets.push({ id: 'w1', userId: 'u1', balance: 500 });
     const ok = await service.deduct('u1', 1000, 'test');
     expect(ok).toBe(false);
-    expect(prisma.__state.wallets.get('u1')!.balance).toBe(500);
-    expect(prisma.__state.txs.size).toBe(0);
+    expect(state.wallets.find((w) => w.userId === 'u1')!.balance).toBe(500);
+    expect(state.txs.size).toBe(0);
   });
 
   it('deduct succeeds when balance covers amount', async () => {
-    prisma.__state.wallets.set('u1', { userId: 'u1', balance: 5000 });
+    state.wallets.push({ id: 'w1', userId: 'u1', balance: 5000 });
     const ok = await service.deduct('u1', 1500, 'instance');
     expect(ok).toBe(true);
-    expect(prisma.__state.wallets.get('u1')!.balance).toBe(3500);
-    expect([...prisma.__state.txs.values()][0]).toMatchObject({
+    expect(state.wallets.find((w) => w.userId === 'u1')!.balance).toBe(3500);
+    expect([...state.txs.values()][0]).toMatchObject({
       type: 'DEBIT',
       status: 'SUCCESS',
       amount: 1500,
@@ -187,9 +172,11 @@ describe('WalletService', () => {
   });
 
   it('deductInTx is idempotent for an existing SUCCESS debit reference', async () => {
-    prisma.__state.wallets.set('u1', { userId: 'u1', balance: 2000 });
-    prisma.__state.txs.set('wallet_debit_renew_sub_202609', {
+    state.wallets.push({ id: 'w1', userId: 'u1', balance: 2000 });
+    const wallet = state.wallets[0];
+    state.txs.set('wallet_debit_renew_sub_202609', {
       id: 't1',
+      walletId: wallet.id,
       reference: 'wallet_debit_renew_sub_202609',
       amount: 1000,
       type: 'DEBIT',
@@ -197,21 +184,24 @@ describe('WalletService', () => {
       userId: 'u1',
     });
 
-    const ok = await service.deductInTx(prisma.__tx as any, {
+    const updateOne = jest.spyOn(WalletModel, 'updateOne');
+    const ok = await service.deductInTx({} as never, {
       userId: 'u1',
       amountNgn: 1000,
       reference: 'wallet_debit_renew_sub_202609',
       description: 'renew',
     });
     expect(ok).toBe(true);
-    expect(prisma.__state.wallets.get('u1')!.balance).toBe(2000);
-    expect(prisma.__tx.wallet.updateMany).not.toHaveBeenCalled();
+    expect(state.wallets.find((w) => w.userId === 'u1')!.balance).toBe(2000);
+    expect(updateOne).not.toHaveBeenCalled();
   });
 
   it('concurrent creditFromPending credits balance only once', async () => {
-    prisma.__state.wallets.set('u1', { userId: 'u1', balance: 0 });
-    prisma.__state.txs.set('wallet_fund_abc', {
+    state.wallets.push({ id: 'w1', userId: 'u1', balance: 0 });
+    const wallet = state.wallets[0];
+    state.txs.set('wallet_fund_abc', {
       id: 't1',
+      walletId: wallet.id,
       reference: 'wallet_fund_abc',
       amount: 2000,
       type: 'CREDIT',
@@ -224,21 +214,23 @@ describe('WalletService', () => {
       amount: 2000 * 100,
       currency: 'NGN',
       reference: 'wallet_fund_abc',
-    });
+    } as any);
 
     await Promise.all([
       service.processWalletWebhook('wallet_fund_abc'),
       service.processWalletWebhook('wallet_fund_abc'),
     ]);
 
-    expect(prisma.__state.wallets.get('u1')!.balance).toBe(2000);
-    expect(prisma.__state.txs.get('wallet_fund_abc')!.status).toBe('SUCCESS');
+    expect(state.wallets.find((w) => w.userId === 'u1')!.balance).toBe(2000);
+    expect(state.txs.get('wallet_fund_abc')!.status).toBe('SUCCESS');
   });
 
   it('amount mismatch marks FAILED and does not credit', async () => {
-    prisma.__state.wallets.set('u1', { userId: 'u1', balance: 0 });
-    prisma.__state.txs.set('wallet_fund_mm', {
+    state.wallets.push({ id: 'w1', userId: 'u1', balance: 0 });
+    const wallet = state.wallets[0];
+    state.txs.set('wallet_fund_mm', {
       id: 't1',
+      walletId: wallet.id,
       reference: 'wallet_fund_mm',
       amount: 2000,
       type: 'CREDIT',
@@ -251,12 +243,12 @@ describe('WalletService', () => {
       amount: 100 * 100,
       currency: 'NGN',
       reference: 'wallet_fund_mm',
-    });
+    } as any);
 
     await service.processWalletWebhook('wallet_fund_mm');
-    expect(prisma.__state.wallets.get('u1')!.balance).toBe(0);
-    expect(prisma.__state.txs.get('wallet_fund_mm')!.status).toBe('FAILED');
-    expect(prisma.__state.txs.get('wallet_fund_mm')!.metadata).toMatchObject({
+    expect(state.wallets.find((w) => w.userId === 'u1')!.balance).toBe(0);
+    expect(state.txs.get('wallet_fund_mm')!.status).toBe('FAILED');
+    expect(state.txs.get('wallet_fund_mm')!.metadata).toMatchObject({
       reason: 'amount_mismatch',
       expectedKobo: 200000,
       paidKobo: 10000,
@@ -264,9 +256,11 @@ describe('WalletService', () => {
   });
 
   it('async pending verify leaves PENDING and returns PENDING', async () => {
-    prisma.__state.wallets.set('u1', { userId: 'u1', balance: 0 });
-    prisma.__state.txs.set('wallet_fund_p', {
+    state.wallets.push({ id: 'w1', userId: 'u1', balance: 0 });
+    const wallet = state.wallets[0];
+    state.txs.set('wallet_fund_p', {
       id: 't1',
+      walletId: wallet.id,
       reference: 'wallet_fund_p',
       amount: 2000,
       type: 'CREDIT',
@@ -278,17 +272,19 @@ describe('WalletService', () => {
       status: 'ongoing',
       amount: 2000 * 100,
       reference: 'wallet_fund_p',
-    });
+    } as any);
 
     const result = await service.verifyFunding('u1', 'wallet_fund_p');
     expect(result.status).toBe('PENDING');
-    expect(prisma.__state.txs.get('wallet_fund_p')!.status).toBe('PENDING');
+    expect(state.txs.get('wallet_fund_p')!.status).toBe('PENDING');
   });
 
   it('terminal failed verify marks FAILED', async () => {
-    prisma.__state.wallets.set('u1', { userId: 'u1', balance: 0 });
-    prisma.__state.txs.set('wallet_fund_f', {
+    state.wallets.push({ id: 'w1', userId: 'u1', balance: 0 });
+    const wallet = state.wallets[0];
+    state.txs.set('wallet_fund_f', {
       id: 't1',
+      walletId: wallet.id,
       reference: 'wallet_fund_f',
       amount: 2000,
       type: 'CREDIT',
@@ -300,11 +296,11 @@ describe('WalletService', () => {
       status: 'abandoned',
       amount: 2000 * 100,
       reference: 'wallet_fund_f',
-    });
+    } as any);
 
     await expect(service.verifyFunding('u1', 'wallet_fund_f')).rejects.toMatchObject({
       code: 'FUNDING_FAILED',
     });
-    expect(prisma.__state.txs.get('wallet_fund_f')!.status).toBe('FAILED');
+    expect(state.txs.get('wallet_fund_f')!.status).toBe('FAILED');
   });
 });

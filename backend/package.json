@@ -25,18 +25,10 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:e2e": "jest --config ./apps/api/test/jest-e2e.json",
-    "prisma:generate": "prisma generate --schema packages/prisma/schema.prisma",
-    "prisma:push": "prisma db push --schema packages/prisma/schema.prisma",
-    "prisma:seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' packages/prisma/seed.ts",
-    "prisma:studio": "prisma studio --schema packages/prisma/schema.prisma",
     "openapi:dump": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/dump-openapi.ts",
     "docker:up": "echo 'No local Mongo/Redis — use Atlas + Upstash from .env'",
     "docker:obs": "docker compose --profile obs up -d",
     "docker:down": "docker compose down"
-  },
-  "prisma": {
-    "schema": "packages/prisma/schema.prisma",
-    "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} packages/prisma/seed.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^11.0.3",
@@ -52,7 +44,6 @@
     "@nestjs/terminus": "^11.0.0",
     "@nestjs/throttler": "^6.4.0",
     "@nestjs/websockets": "^11.1.3",
-    "@prisma/client": "^6.10.1",
     "@sentry/node": "^9.22.0",
     "@willsoto/nestjs-prometheus": "^6.0.2",
     "argon2": "^0.43.0",
@@ -64,6 +55,7 @@
     "cookie-parser": "^1.4.7",
     "helmet": "^8.1.0",
     "ioredis": "^5.6.1",
+    "mongoose": "^8.24.4",
     "ms": "^2.1.3",
     "nestjs-pino": "^4.4.0",
     "passport": "^0.7.0",
@@ -98,7 +90,6 @@
     "eslint-plugin-prettier": "^5.4.0",
     "jest": "^29.7.0",
     "prettier": "^3.5.3",
-    "prisma": "^6.10.1",
     "source-map-support": "^0.5.21",
     "supertest": "^7.1.1",
     "ts-jest": "^29.3.4",

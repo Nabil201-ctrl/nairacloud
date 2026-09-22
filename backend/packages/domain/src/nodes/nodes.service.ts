@@ -1,5 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { NodeStatus, PrismaService } from '@nairacloud/prisma';
+import {
+  InstanceModel,
+  MongooseService,
+  NodeModel,
+  NodeStatus,
+} from '@nairacloud/mongoose';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { AlertsService } from '../alerts/alerts.service';
 
@@ -33,7 +38,7 @@ export class NodesService {
   private readonly logger = new Logger(NodesService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: MongooseService,
     private readonly realtime: RealtimePublisher,
     private readonly alerts: AlertsService,
   ) {}
@@ -55,38 +60,21 @@ export class NodesService {
     usedStorageGb?: number;
     instanceCount?: number;
   }) {
-    const node = await this.prisma.node.upsert({
-      where: { name: dto.name },
-      update: {
-        provider: dto.provider,
-        region: dto.region,
-        hostname: dto.hostname,
-        agentVersion: dto.agentVersion,
-        totalCpu: dto.totalCpu,
-        totalRamMb: dto.totalRamMb,
-        totalStorageGb: dto.totalStorageGb,
-        reservedCpu: dto.reservedCpu,
-        reservedRamMb: dto.reservedRamMb,
-        reservedStorageGb: dto.reservedStorageGb,
-        lastHeartbeatAt: new Date(),
-        status: NodeStatus.ONLINE,
-      },
-      create: {
-        name: dto.name,
-        provider: dto.provider,
-        region: dto.region,
-        hostname: dto.hostname,
-        agentVersion: dto.agentVersion,
-        totalCpu: dto.totalCpu,
-        totalRamMb: dto.totalRamMb,
-        totalStorageGb: dto.totalStorageGb,
-        reservedCpu: dto.reservedCpu,
-        reservedRamMb: dto.reservedRamMb,
-        reservedStorageGb: dto.reservedStorageGb,
-        lastHeartbeatAt: new Date(),
-        status: NodeStatus.ONLINE,
-      },
-    });
+    const set = {
+      provider: dto.provider,
+      region: dto.region,
+      hostname: dto.hostname ?? null,
+      agentVersion: dto.agentVersion ?? null,
+      totalCpu: dto.totalCpu,
+      totalRamMb: dto.totalRamMb,
+      totalStorageGb: dto.totalStorageGb,
+      reservedCpu: dto.reservedCpu,
+      reservedRamMb: dto.reservedRamMb,
+      reservedStorageGb: dto.reservedStorageGb,
+      lastHeartbeatAt: new Date(),
+      status: NodeStatus.ONLINE,
+    };
+    const node = await NodeModel.findOneAndUpdate({ name: dto.name }, { $set: set }, { upsert: true, new: true });
     // Newly-added server: raise allocated_* to observed usage so the
     // scheduler never sells capacity that is already consumed by live
     // instances (including pre-existing containers).
@@ -107,18 +95,15 @@ export class NodesService {
       usedStorageGb?: number;
     },
   ) {
-    const node = await this.prisma.node.findUnique({ where: { id } });
+    const node = await NodeModel.findOne({ _id: id });
     if (!node) return null;
     const keep = node.status === NodeStatus.DRAINING || node.status === NodeStatus.MAINTENANCE;
     const next = keep ? node.status : NodeStatus.ONLINE;
-    const updated = await this.prisma.node.update({
-      where: { id },
-      data: {
-        lastHeartbeatAt: new Date(),
-        lastHeartbeatMeta: snapshot,
-        status: next,
-      },
-    });
+    await NodeModel.updateOne(
+      { _id: id },
+      { lastHeartbeatAt: new Date(), lastHeartbeatMeta: snapshot, status: next },
+    );
+    const updated = await NodeModel.findOne({ _id: id });
     // Reconcile allocated_* to observed usage so the scheduler never sells
     // capacity already consumed by live instances (incl. pre-existing ones).
     await this.reconcileCapacity(id, snapshot);
@@ -133,29 +118,21 @@ export class NodesService {
 
   async watchdog(): Promise<{ degraded: number; offline: number }> {
     const now = Date.now();
-    const nodes = await this.prisma.node.findMany({
-      where: { status: { in: [NodeStatus.ONLINE, NodeStatus.DEGRADED] } },
-    });
+    const nodes = await NodeModel.find({ status: { $in: [NodeStatus.ONLINE, NodeStatus.DEGRADED] } });
     let degraded = 0;
     let offline = 0;
     for (const node of nodes) {
       if (!node.lastHeartbeatAt) continue;
       const age = now - node.lastHeartbeatAt.getTime();
       if (age > 5 * 60_000 && node.status !== NodeStatus.OFFLINE) {
-        await this.prisma.node.update({
-          where: { id: node.id },
-          data: { status: NodeStatus.OFFLINE },
-        });
+        await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.OFFLINE });
         await this.realtime.nodeStatus(node.id, NodeStatus.OFFLINE);
         await this.alerts.admin('node.offline', `Node ${node.name} is OFFLINE`, {
           nodeId: node.id,
         });
         offline++;
       } else if (age > 60_000 && node.status === NodeStatus.ONLINE) {
-        await this.prisma.node.update({
-          where: { id: node.id },
-          data: { status: NodeStatus.DEGRADED },
-        });
+        await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.DEGRADED });
         await this.realtime.nodeStatus(node.id, NodeStatus.DEGRADED);
         await this.alerts.admin('node.degraded', `Node ${node.name} is DEGRADED`, {
           nodeId: node.id,
@@ -166,66 +143,74 @@ export class NodesService {
     return { degraded, offline };
   }
 
-  private readonly safeSelect = {
-    id: true,
-    name: true,
-    provider: true,
-    region: true,
-    hostname: true,
-    agentVersion: true,
-    ip: true,
-    agentUrl: true,
-    onboardError: true,
-    onboardedAt: true,
-    totalCpu: true,
-    totalRamMb: true,
-    totalStorageGb: true,
-    reservedCpu: true,
-    reservedRamMb: true,
-    reservedStorageGb: true,
-    allocatedCpu: true,
-    allocatedRamMb: true,
-    allocatedStorageGb: true,
-    sellPlan: true,
-    status: true,
-    lastHeartbeatAt: true,
-    lastHeartbeatMeta: true,
-    commandLog: true,
-    createdAt: true,
-    updatedAt: true,
-    _count: { select: { instances: true } },
-  } as const;
+  private readonly safeSelect = [
+    'id',
+    'name',
+    'provider',
+    'region',
+    'hostname',
+    'agentVersion',
+    'ip',
+    'agentUrl',
+    'onboardError',
+    'onboardedAt',
+    'totalCpu',
+    'totalRamMb',
+    'totalStorageGb',
+    'reservedCpu',
+    'reservedRamMb',
+    'reservedStorageGb',
+    'allocatedCpu',
+    'allocatedRamMb',
+    'allocatedStorageGb',
+    'sellPlan',
+    'status',
+    'lastHeartbeatAt',
+    'lastHeartbeatMeta',
+    'commandLog',
+    'createdAt',
+    'updatedAt',
+  ] as const;
 
-  list() {
-    return this.prisma.node.findMany({ select: this.safeSelect, orderBy: { name: 'asc' } });
+  async list() {
+    const nodes = await NodeModel.find().sort({ name: 1 });
+    const nodeIds = nodes.map((n) => n.id);
+    const counts = await InstanceModel.aggregate([
+      { $match: { nodeId: { $in: nodeIds }, deletedAt: null } },
+      { $group: { _id: '$nodeId', n: { $sum: 1 } } },
+    ]);
+    const countByNode = new Map(counts.map((c) => [c._id, c.n]));
+    return nodes.map((n) => ({
+      ...this.toSafe(n),
+      _count: { instances: countByNode.get(n.id) ?? 0 },
+    }));
   }
 
-  get(id: string) {
-    return this.prisma.node.findUnique({
-      where: { id },
-      select: {
-        ...this.safeSelect,
-        instances: {
-          select: { id: true, hostname: true, image: true, status: true, ip: true },
-          orderBy: { id: 'asc' },
-        },
-      },
-    });
+  async get(id: string) {
+    const node = await NodeModel.findOne({ _id: id });
+    if (!node) return null;
+    const instances = await InstanceModel.find({ nodeId: id }).sort({ id: 1 });
+    return {
+      ...this.toSafe(node),
+      instances: instances.map((i) => ({
+        id: i.id,
+        hostname: i.hostname,
+        image: i.image,
+        status: i.status,
+        ip: i.ip,
+      })),
+    };
   }
 
   async drain(id: string) {
-    const updated = await this.prisma.node.update({
-      where: { id },
-      data: { status: NodeStatus.DRAINING },
-    });
+    await NodeModel.updateOne({ _id: id }, { status: NodeStatus.DRAINING });
+    const updated = await NodeModel.findOne({ _id: id });
     return this.toSafe(updated);
   }
 
   async maintenance(id: string) {
-    const updated = await this.prisma.node.update({
-      where: { id },
-      data: { status: NodeStatus.MAINTENANCE },
-    });
+    await NodeModel.updateOne({ _id: id }, { status: NodeStatus.MAINTENANCE });
+    const updated = await NodeModel.findOne({ _id: id });
     return this.toSafe(updated);
   }
 
@@ -242,9 +227,9 @@ export class NodesService {
     return { nodeId, containers: containers.length, cpu, ramMb: ram, storageGb: storage };
   }
 
-  private toSafe(node: Record<string, unknown>) {
+  private toSafe(node: { id: string; [k: string]: unknown }) {
     const out: Record<string, unknown> = {};
-    for (const key of Object.keys(this.safeSelect)) out[key] = node[key];
+    for (const key of this.safeSelect) out[key] = node[key];
     return out;
   }
 
@@ -262,7 +247,7 @@ export class NodesService {
     const ram = Math.max(0, usage.usedRamMb ?? 0);
     const storage = Math.max(0, usage.usedStorageGb ?? 0);
     if (cpu === 0 && ram === 0 && storage === 0) return;
-    await this.prisma.$runCommandRaw({
+    await this.db.runCommandRaw({
       update: 'Node',
       updates: [
         {

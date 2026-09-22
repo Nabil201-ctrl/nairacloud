@@ -16,7 +16,16 @@ import {
   type AuthenticatedUser,
   type JwtPayload,
 } from '@nairacloud/common';
-import { PrismaService, Role, UserStatus } from '@nairacloud/prisma';
+import {
+  MongooseService,
+  NotificationSettingsModel,
+  OrganizationMemberModel,
+  OrganizationModel,
+  RefreshTokenModel,
+  Role,
+  UserModel,
+  UserStatus,
+} from '@nairacloud/mongoose';
 import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
 import { otpEmail, passwordResetEmail } from '../mail/templates';
@@ -30,7 +39,7 @@ export class AuthService {
   private readonly logger = new Logger(AuthService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: MongooseService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly mail: MailService,
@@ -47,7 +56,7 @@ export class AuthService {
       throw new AppError('RATE_LIMITED', 'Too many signups from this IP', 429);
     }
 
-    const existing = await this.prisma.user.findUnique({ where: { email } });
+    const existing = await UserModel.findOne({ email });
     if (existing) {
       // Do not leak whether the email is registered.
       this.logger.warn(`signup collision for ${email}`);
@@ -55,26 +64,32 @@ export class AuthService {
     }
 
     const passwordHash = await argon2.hash(dto.password, ARGON_OPTS);
-    const user = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({
-        data: {
-          email,
-          passwordHash,
-          name: dto.name,
-          role: Role.CUSTOMER,
-          status: UserStatus.PENDING_VERIFICATION,
-          notificationSettings: { create: {} },
-        },
-      });
-      await tx.organization.create({
-        data: {
-          name: `${dto.name ?? email.split('@')[0]}'s workspace`,
-          ownerId: created.id,
-          members: { create: { userId: created.id, role: 'owner' } },
-        },
-      });
-      return created;
+    let userId = '';
+    await this.db.withTransaction(async (session) => {
+      const [created] = await UserModel.create(
+        [
+          {
+            email,
+            passwordHash,
+            name: dto.name,
+            role: Role.CUSTOMER,
+            status: UserStatus.PENDING_VERIFICATION,
+          },
+        ],
+        { session },
+      );
+      userId = created.id;
+      await NotificationSettingsModel.create([{ userId: created.id }], { session });
+      const [org] = await OrganizationModel.create(
+        [{ name: `${dto.name ?? email.split('@')[0]}'s workspace`, ownerId: created.id }],
+        { session },
+      );
+      await OrganizationMemberModel.create(
+        [{ organizationId: org.id, userId: created.id, role: 'owner' }],
+        { session },
+      );
     });
+    const user = await UserModel.findOne({ _id: userId });
 
     await this.issueAndSendOtp(user.email, user.name);
 
@@ -102,22 +117,20 @@ export class AuthService {
       throw new AppError('OTP_INVALID', 'Invalid verification code', 400);
     }
 
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await UserModel.findOne({ email });
     if (!user) throw new AppError('NOT_FOUND', 'Account not found', 404);
     if (user.status === UserStatus.SUSPENDED) {
       throw new AppError('ACCOUNT_SUSPENDED', 'Account is suspended', 403);
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: user.id },
-      data: { emailVerifiedAt: new Date(), status: UserStatus.ACTIVE, lastLoginAt: new Date(), lastLoginIp: ip },
-    });
+    await UserModel.updateOne(
+      { _id: user.id },
+      { $set: { emailVerifiedAt: new Date(), status: UserStatus.ACTIVE, lastLoginAt: new Date(), lastLoginIp: ip } },
+    );
+    const updated = await UserModel.findOne({ _id: user.id });
     await this.redis.del(key, attemptsKey);
 
-    const org = await this.prisma.organizationMember.findFirst({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'asc' },
-    });
+    const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
     const tokens = await this.issueTokens(
       {
         id: updated.id,
@@ -138,7 +151,7 @@ export class AuthService {
 
   async resendVerification(emailRaw: string) {
     const email = emailRaw.toLowerCase().trim();
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await UserModel.findOne({ email });
     if (!user || user.emailVerifiedAt) {
       return { message: 'If the account exists and is unverified, a code was sent.' };
     }
@@ -150,7 +163,7 @@ export class AuthService {
     const email = emailRaw.toLowerCase().trim();
     await this.assertNotLocked(email, ip);
 
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await UserModel.findOne({ email });
     const ok = user ? await argon2.verify(user.passwordHash, password) : false;
     if (!user || !ok) {
       await this.recordFailedLogin(email, ip);
@@ -164,15 +177,12 @@ export class AuthService {
     }
 
     await this.clearLoginAttempts(email, ip);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date(), lastLoginIp: ip },
-    });
+    await UserModel.updateOne(
+      { _id: user.id },
+      { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
+    );
 
-    const org = await this.prisma.organizationMember.findFirst({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'asc' },
-    });
+    const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
     const tokens = await this.issueTokens(
       {
         id: user.id,
@@ -192,10 +202,10 @@ export class AuthService {
 
   async logout(refreshToken: string | undefined) {
     if (refreshToken) {
-      await this.prisma.refreshToken.updateMany({
-        where: { hashedToken: sha256(refreshToken), revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await RefreshTokenModel.updateMany(
+        { hashedToken: sha256(refreshToken), revokedAt: null },
+        { $set: { revokedAt: new Date() } },
+      );
     }
     return { message: 'Logged out' };
   }
@@ -215,17 +225,12 @@ export class AuthService {
     if (payload.typ !== 'refresh') {
       throw new AppError('UNAUTHORIZED', 'Invalid token type', 401);
     }
-    const stored = await this.prisma.refreshToken.findUnique({
-      where: { hashedToken: sha256(refreshToken) },
-    });
+    const stored = await RefreshTokenModel.findOne({ hashedToken: sha256(refreshToken) });
     if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
       throw new AppError('UNAUTHORIZED', 'Refresh token revoked', 401);
     }
-    await this.prisma.refreshToken.update({
-      where: { id: stored.id },
-      data: { revokedAt: new Date() },
-    });
-    const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
+    await RefreshTokenModel.updateOne({ _id: stored.id }, { $set: { revokedAt: new Date() } });
+    const user = await UserModel.findOne({ _id: payload.sub });
     if (!user || user.status !== UserStatus.ACTIVE) {
       throw new AppError('UNAUTHORIZED', 'Account is not active', 401);
     }
@@ -238,7 +243,7 @@ export class AuthService {
 
   async forgotPassword(emailRaw: string) {
     const email = emailRaw.toLowerCase().trim();
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await UserModel.findOne({ email });
     if (user && user.status === UserStatus.ACTIVE) {
       const token = randomToken(32);
       await this.redis.set(REDIS_KEYS.passwordReset(token), user.id, 'EX', 30 * 60);
@@ -255,38 +260,43 @@ export class AuthService {
       throw new AppError('RESET_EXPIRED', 'Reset link is invalid or expired', 400);
     }
     const passwordHash = await argon2.hash(password, ARGON_OPTS);
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
-      this.prisma.refreshToken.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
+    await Promise.all([
+      UserModel.updateOne({ _id: userId }, { $set: { passwordHash } }),
+      RefreshTokenModel.updateMany(
+        { userId, revokedAt: null },
+        { $set: { revokedAt: new Date() } },
+      ),
     ]);
     await this.redis.del(REDIS_KEYS.passwordReset(token));
     return { message: 'Password updated. You can now log in.' };
   }
 
   async me(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: { organizations: { include: { organization: true } } },
-    });
+    const user = await UserModel.findOne({ _id: userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
-    const orgId = user.organizations[0]?.organizationId ?? '';
+    const members = await OrganizationMemberModel.find({ userId }).sort({ createdAt: 1 });
+    const orgIds = members.map((m) => m.organizationId);
+    const orgs = await OrganizationModel.find({ _id: { $in: orgIds } });
+    const orgById = new Map(orgs.map((o) => [o.id, o]));
+    const organizations = members.map((m) => ({
+      organizationId: m.organizationId,
+      organization: orgById.get(m.organizationId),
+    }));
+    const orgId = organizations[0]?.organizationId ?? '';
     return this.safeUser(user, orgId);
   }
 
   async changePassword(userId: string, current: string, next: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await UserModel.findOne({ _id: userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
     const ok = await argon2.verify(user.passwordHash, current);
     if (!ok) throw new AppError('INVALID_CREDENTIALS', 'Current password is wrong', 400);
     const passwordHash = await argon2.hash(next, ARGON_OPTS);
-    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
-    await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    await UserModel.updateOne({ _id: userId }, { $set: { passwordHash } });
+    await RefreshTokenModel.updateMany(
+      { userId, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+    );
     return { message: 'Password updated' };
   }
 
@@ -312,14 +322,12 @@ export class AuthService {
       expiresIn: this.config.get('JWT_REFRESH_TTL', '7d'),
     });
     const csrf = randomToken(24);
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        hashedToken: sha256(refresh),
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        ip,
-        userAgent,
-      },
+    await RefreshTokenModel.create({
+      userId: user.id,
+      hashedToken: sha256(refresh),
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      ip,
+      userAgent,
     });
     return { access, refresh, csrf };
   }

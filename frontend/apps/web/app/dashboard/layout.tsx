@@ -18,5 +18,5 @@ export default async function DashboardLayout({ children }: { children: React.Re
   if (user.status === "PENDING_VERIFICATION") redirect("/verify-email");
   if (user.status !== "ACTIVE") redirect("/login");
   if (!cookies().get("nc_onboarded") && user.role === "CUSTOMER") redirect("/onboarding");
-  return <DashboardShell name={user.name}>{children}</DashboardShell>;
+  return <DashboardShell name={user.name} email={user.email}>{children}</DashboardShell>;
 }

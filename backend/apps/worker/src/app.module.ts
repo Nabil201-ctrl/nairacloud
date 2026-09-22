@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from '@nairacloud/common';
-import { PrismaModule } from '@nairacloud/prisma';
+import { MongooseModule } from '@nairacloud/mongoose';
 import { ProviderAdapterModule } from '@nairacloud/provider-adapter';
 import {
   MailModule,
@@ -20,7 +20,7 @@ import {
       validate: validateEnv,
       envFilePath: ['.env', '../../.env'],
     }),
-    PrismaModule,
+    MongooseModule,
     RedisModule,
     MailModule,
     QueueModule,

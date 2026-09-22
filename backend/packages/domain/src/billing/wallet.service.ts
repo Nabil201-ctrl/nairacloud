@@ -6,13 +6,14 @@ import {
   WALLET_PENDING_EXPIRY_HOURS,
   randomToken,
 } from '@nairacloud/common';
-import { Prisma, PrismaService } from '@nairacloud/prisma';
+import type { ClientSession } from '@nairacloud/mongoose';
+import { MongooseService, UserModel, WalletModel, WalletTransactionModel } from '@nairacloud/mongoose';
 import { PaystackClient, type PaystackVerifyResult } from './paystack.client';
 
 const TERMINAL_FAIL_STATUSES = new Set(['failed', 'abandoned', 'reversed']);
 const ASYNC_PENDING_STATUSES = new Set(['pending', 'ongoing', 'processing', 'queued']);
 
-type TxClient = Prisma.TransactionClient;
+export type Tx = ClientSession;
 
 export type DeductInTxParams = {
   userId: string;
@@ -21,30 +22,31 @@ export type DeductInTxParams = {
   description: string;
 };
 
+const isDuplicateKey = (err: unknown): boolean =>
+  typeof err === 'object' && err !== null && (err as { code?: number | string }).code === 11000;
+
 @Injectable()
 export class WalletService {
   private readonly logger = new Logger(WalletService.name);
 
   constructor(
-    private readonly prisma: PrismaService,
+    private readonly db: MongooseService,
     private readonly paystack: PaystackClient,
     private readonly config: ConfigService,
   ) {}
 
   async getWallet(userId: string) {
-    const wallet = await this.prisma.wallet.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, balance: 0 },
-      include: {
-        transactions: {
-          orderBy: { createdAt: 'desc' },
-          take: 50,
-        },
-      },
-    });
+    const wallet = await WalletModel.findOneAndUpdate(
+      { userId },
+      { $setOnInsert: { userId, balance: 0 } },
+      { upsert: true, new: true },
+    );
 
-    const transactions = wallet.transactions.map((tx) => ({
+    const txs = await WalletTransactionModel.find({ walletId: wallet.id })
+      .sort({ createdAt: -1 })
+      .limit(50);
+
+    const transactions = txs.map((tx) => ({
       id: tx.id,
       amount: tx.amount,
       type: tx.type,
@@ -69,28 +71,31 @@ export class WalletService {
       );
     }
 
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await UserModel.findOne({ _id: userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
 
     const reference = `wallet_fund_${randomToken(8)}`;
     const amountKobo = amountNgn * 100;
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.wallet.upsert({
-        where: { userId },
-        update: {},
-        create: { userId, balance: 0 },
-      });
-      await tx.walletTransaction.create({
-        data: {
-          wallet: { connect: { userId } },
-          amount: amountNgn,
-          type: 'CREDIT',
-          status: 'PENDING',
-          reference,
-          description: 'Wallet funding',
-        },
-      });
+    await this.db.withTransaction(async (session) => {
+      const wallet = await WalletModel.findOneAndUpdate(
+        { userId },
+        { $setOnInsert: { userId, balance: 0 } },
+        { upsert: true, new: true, session },
+      );
+      await WalletTransactionModel.create(
+        [
+          {
+            walletId: wallet.id,
+            amount: amountNgn,
+            type: 'CREDIT',
+            status: 'PENDING',
+            reference,
+            description: 'Wallet funding',
+          },
+        ],
+        { session },
+      );
     });
 
     const init = await this.paystack.initialize({
@@ -108,10 +113,12 @@ export class WalletService {
   }
 
   async verifyFunding(userId: string, reference: string) {
-    const tx = await this.prisma.walletTransaction.findFirst({
-      where: { reference, wallet: { userId } },
-    });
+    const tx = await WalletTransactionModel.findOne({ reference });
     if (!tx) throw new AppError('NOT_FOUND', 'Funding transaction not found', 404);
+    const wallet = await WalletModel.findOne({ _id: tx.walletId });
+    if (!wallet || wallet.userId !== userId) {
+      throw new AppError('NOT_FOUND', 'Funding transaction not found', 404);
+    }
     if (tx.status === 'SUCCESS') {
       return { status: 'SUCCESS' as const, balance: await this.currentBalance(userId) };
     }
@@ -131,10 +138,7 @@ export class WalletService {
   }
 
   async processWalletWebhook(reference: string) {
-    const tx = await this.prisma.walletTransaction.findUnique({
-      where: { reference },
-      include: { wallet: true },
-    });
+    const tx = await WalletTransactionModel.findOne({ reference });
     if (!tx) {
       this.logger.warn(`wallet webhook: no tx for reference ${reference}`);
       return;
@@ -146,39 +150,31 @@ export class WalletService {
   }
 
   async failFunding(reference: string) {
-    const tx = await this.prisma.walletTransaction.findUnique({
-      where: { reference },
-    });
+    const tx = await WalletTransactionModel.findOne({ reference });
     if (!tx) {
       this.logger.warn(`failFunding: no tx for reference ${reference}`);
       return;
     }
     if (tx.status !== 'PENDING') return;
-    await this.prisma.walletTransaction.update({
-      where: { reference },
-      data: { status: 'FAILED' },
-    });
+    await WalletTransactionModel.updateOne({ reference }, { $set: { status: 'FAILED' } });
   }
 
   /** Mark stale PENDING wallet_fund_* rows as FAILED (24h default). */
   async expirePendingFunding(olderThanHours = WALLET_PENDING_EXPIRY_HOURS): Promise<number> {
     const cutoff = new Date(Date.now() - olderThanHours * 3600_000);
-    const result = await this.prisma.walletTransaction.updateMany({
-      where: {
+    const result = await WalletTransactionModel.updateMany(
+      {
         status: 'PENDING',
         type: 'CREDIT',
-        reference: { startsWith: 'wallet_fund_' },
-        createdAt: { lt: cutoff },
+        reference: { $regex: /^wallet_fund_/ },
+        createdAt: { $lt: cutoff },
       },
-      data: {
-        status: 'FAILED',
-        metadata: { reason: 'expired' } as Prisma.InputJsonValue,
-      },
-    });
-    if (result.count > 0) {
-      this.logger.log(`wallet.expire_pending count=${result.count} olderThanHours=${olderThanHours}`);
+      { $set: { status: 'FAILED', metadata: { reason: 'expired' } } },
+    );
+    if (result.modifiedCount > 0) {
+      this.logger.log(`wallet.expire_pending count=${result.modifiedCount} olderThanHours=${olderThanHours}`);
     }
-    return result.count;
+    return result.modifiedCount;
   }
 
   /**
@@ -186,47 +182,47 @@ export class WalletService {
    */
   async creditToUser(userId: string, amountNgn: number, reference: string, description: string) {
     if (amountNgn <= 0) return;
-    await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.walletTransaction.findUnique({ where: { reference } });
-      if (existing?.status === 'SUCCESS') return;
+    await this.db.withTransaction(async (session) => {
+        const existing = await WalletTransactionModel.findOne({ reference }).session(session);
+        if (existing?.status === 'SUCCESS') return;
 
-      await tx.wallet.upsert({
-        where: { userId },
-        update: {},
-        create: { userId, balance: 0 },
-      });
+        const wallet = await WalletModel.findOneAndUpdate(
+          { userId },
+          { $setOnInsert: { userId, balance: 0 } },
+          { upsert: true, new: true, session },
+        );
 
-      if (existing) {
-        const flipped = await tx.walletTransaction.updateMany({
-          where: { reference, status: 'PENDING' },
-          data: { status: 'SUCCESS', description },
-        });
-        if (flipped.count !== 1) return;
-      } else {
-        try {
-          await tx.walletTransaction.create({
-            data: {
-              wallet: { connect: { userId } },
-              amount: amountNgn,
-              type: 'CREDIT',
-              status: 'SUCCESS',
-              reference,
-              description,
-            },
-          });
-        } catch (err) {
-          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-            return;
+        if (existing) {
+          const flipped = await WalletTransactionModel.updateMany(
+            { reference, status: 'PENDING' },
+            { $set: { status: 'SUCCESS', description } },
+          ).session(session);
+          if (flipped.modifiedCount !== 1) return;
+        } else {
+          try {
+            await WalletTransactionModel.create(
+              [
+                {
+                  walletId: wallet.id,
+                  amount: amountNgn,
+                  type: 'CREDIT',
+                  status: 'SUCCESS',
+                  reference,
+                  description,
+                },
+              ],
+              { session },
+            );
+          } catch (err) {
+            if (isDuplicateKey(err)) {
+              return;
+            }
+            throw err;
           }
-          throw err;
         }
-      }
 
-      await tx.wallet.update({
-        where: { userId },
-        data: { balance: { increment: amountNgn } },
+        await WalletModel.updateOne({ userId }, { $inc: { balance: amountNgn } }).session(session);
       });
-    });
   }
 
   /**
@@ -235,8 +231,8 @@ export class WalletService {
   async deduct(userId: string, amountNgn: number, description: string): Promise<boolean> {
     if (amountNgn <= 0) return false;
     const reference = `wallet_debit_${randomToken(8)}`;
-    return this.prisma.$transaction((tx) =>
-      this.deductInTx(tx, { userId, amountNgn, reference, description }),
+    return this.db.withTransaction((session) =>
+      this.deductInTx(session, { userId, amountNgn, reference, description }),
     );
   }
 
@@ -244,11 +240,11 @@ export class WalletService {
    * Conditional debit inside an outer transaction. Deterministic `reference` makes
    * renewals/create idempotent (SUCCESS with same ref → true, no second decrement).
    */
-  async deductInTx(tx: TxClient, params: DeductInTxParams): Promise<boolean> {
+  async deductInTx(session: Tx, params: DeductInTxParams): Promise<boolean> {
     const { userId, amountNgn, reference, description } = params;
     if (amountNgn <= 0) return false;
 
-    const existing = await tx.walletTransaction.findUnique({ where: { reference } });
+    const existing = await WalletTransactionModel.findOne({ reference }).session(session);
     if (existing?.status === 'SUCCESS' && existing.type === 'DEBIT') {
       return true;
     }
@@ -257,32 +253,35 @@ export class WalletService {
       return false;
     }
 
-    await tx.wallet.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, balance: 0 },
-    });
+    const wallet = await WalletModel.findOneAndUpdate(
+      { userId },
+      { $setOnInsert: { userId, balance: 0 } },
+      { upsert: true, new: true, session },
+    );
 
     // Atomic conditional debit (Mongo-safe): only succeeds when balance >= amount.
-    const updated = await tx.wallet.updateMany({
-      where: { userId, balance: { gte: amountNgn } },
-      data: { balance: { decrement: amountNgn } },
-    });
-    if (updated.count !== 1) return false;
+    const updated = await WalletModel.updateOne(
+      { userId, balance: { $gte: amountNgn } },
+      { $inc: { balance: -amountNgn } },
+    ).session(session);
+    if (updated.modifiedCount !== 1) return false;
 
     try {
-      await tx.walletTransaction.create({
-        data: {
-          wallet: { connect: { userId } },
-          amount: amountNgn,
-          type: 'DEBIT',
-          status: 'SUCCESS',
-          reference,
-          description,
-        },
-      });
+      await WalletTransactionModel.create(
+        [
+          {
+            walletId: wallet.id,
+            amount: amountNgn,
+            type: 'DEBIT',
+            status: 'SUCCESS',
+            reference,
+            description,
+          },
+        ],
+        { session },
+      );
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (isDuplicateKey(err)) {
         // Concurrent insert with same deterministic ref — treat as already debited.
         return true;
       }
@@ -363,25 +362,22 @@ export class WalletService {
     reference: string,
     metadata: Record<string, unknown>,
   ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
-      const flipped = await tx.walletTransaction.updateMany({
-        where: { reference, status: 'PENDING' },
-        data: {
-          status: 'SUCCESS',
-          metadata: metadata as Prisma.InputJsonValue,
-        },
-      });
-      if (flipped.count !== 1) return;
+    await this.db.withTransaction(async (session) => {
+      const flipped = await WalletTransactionModel.updateMany(
+        { reference, status: 'PENDING' },
+        { $set: { status: 'SUCCESS', metadata } },
+      ).session(session);
+      if (flipped.modifiedCount !== 1) return;
 
-      const row = await tx.walletTransaction.findUniqueOrThrow({
-        where: { reference },
-        include: { wallet: true },
-      });
+      const row = await WalletTransactionModel.findOne({ reference }).session(session);
+      if (!row) return;
+      const wallet = await WalletModel.findOne({ _id: row.walletId }).session(session);
+      if (!wallet) return;
 
-      await tx.wallet.update({
-        where: { userId: row.wallet.userId },
-        data: { balance: { increment: row.amount } },
-      });
+      await WalletModel.updateOne(
+        { _id: wallet.id },
+        { $inc: { balance: row.amount } },
+      ).session(session);
     });
   }
 
@@ -389,20 +385,14 @@ export class WalletService {
     reference: string,
     metadata: Record<string, unknown>,
   ): Promise<void> {
-    await this.prisma.walletTransaction.updateMany({
-      where: { reference, status: 'PENDING' },
-      data: {
-        status: 'FAILED',
-        metadata: metadata as Prisma.InputJsonValue,
-      },
-    });
+    await WalletTransactionModel.updateMany(
+      { reference, status: 'PENDING' },
+      { $set: { status: 'FAILED', metadata } },
+    );
   }
 
   private async currentBalance(userId: string): Promise<number> {
-    const wallet = await this.prisma.wallet.findUnique({
-      where: { userId },
-      select: { balance: true },
-    });
+    const wallet = await WalletModel.findOne({ userId }).select({ balance: 1 });
     return wallet?.balance ?? 0;
   }
 }

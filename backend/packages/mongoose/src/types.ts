@@ -1,0 +1,375 @@
+import {
+  AbuseStatus,
+  AgentJobStatus,
+  InstanceStatus,
+  InvoiceStatus,
+  NodeStatus,
+  OrgMemberRole,
+  PaymentStatus,
+  PlanStatus,
+  ReferralStatus,
+  Role,
+  SubStatus,
+  UserStatus,
+  WalletTxnStatus,
+  WalletTxnType,
+} from './enums';
+
+export interface User {
+  id: string;
+  email: string;
+  passwordHash: string;
+  name?: string | null;
+  role: Role;
+  status: UserStatus;
+  emailVerifiedAt?: Date | null;
+  twoFactorEnabled: boolean;
+  twoFactorSecret?: string | null;
+  lastLoginAt?: Date | null;
+  lastLoginIp?: string | null;
+  referredByUserId?: string | null;
+  deletedAt?: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface RefreshToken {
+  id: string;
+  userId: string;
+  hashedToken: string;
+  expiresAt: Date;
+  revokedAt?: Date | null;
+  userAgent?: string | null;
+  ip?: string | null;
+  createdAt: Date;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  ownerId: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrganizationMember {
+  id: string;
+  organizationId: string;
+  userId: string;
+  role: OrgMemberRole;
+  createdAt: Date;
+}
+
+export interface SshKey {
+  id: string;
+  userId: string;
+  name: string;
+  publicKey: string;
+  fingerprint: string;
+  createdAt: Date;
+}
+
+export interface ApiKey {
+  id: string;
+  userId: string;
+  name: string;
+  prefix: string;
+  hashedKey: string;
+  lastUsedAt?: Date | null;
+  revokedAt?: Date | null;
+  createdAt: Date;
+}
+
+export interface Plan {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  cpu: number;
+  ramMb: number;
+  storageGb: number;
+  priceNgn: number;
+  status: PlanStatus;
+  sortOrder: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Node {
+  id: string;
+  name: string;
+  provider: string;
+  region: string;
+  hostname?: string | null;
+  agentVersion?: string | null;
+  ip?: string | null;
+  agentUrl?: string | null;
+  agentHmacSecret?: string | null;
+  sshUser?: string | null;
+  sshPort?: number | null;
+  sshPasswordEnc?: string | null;
+  sshKeyPrivateEnc?: string | null;
+  onboardError?: string | null;
+  onboardedAt?: Date | null;
+  totalCpu: number;
+  totalRamMb: number;
+  totalStorageGb: number;
+  reservedCpu: number;
+  reservedRamMb: number;
+  reservedStorageGb: number;
+  sellPlan?: any;
+  allocatedCpu: number;
+  allocatedRamMb: number;
+  allocatedStorageGb: number;
+  commandLog?: any;
+  status: NodeStatus;
+  lastHeartbeatAt?: Date | null;
+  lastHeartbeatMeta?: any;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Instance {
+  id: string;
+  userId: string;
+  organizationId: string;
+  nodeId?: string | null;
+  planId: string;
+  hostname: string;
+  ip?: string | null;
+  sshPort?: number | null;
+  image: string;
+  sshKeyId: string;
+  status: InstanceStatus;
+  providerRef?: string | null;
+  errorMessage?: string | null;
+  autoRenew: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt?: Date | null;
+}
+
+export interface WaitlistEntry {
+  id: string;
+  userId: string;
+  instanceId: string;
+  planId: string;
+  status: string;
+  createdAt: Date;
+  fulfilledAt?: Date | null;
+}
+
+export interface AgentJob {
+  id: string;
+  nodeId: string;
+  instanceId?: string | null;
+  type: string;
+  payload: any;
+  status: AgentJobStatus;
+  attempts: number;
+  error?: string | null;
+  createdAt: Date;
+  ackedAt?: Date | null;
+  completedAt?: Date | null;
+}
+
+export interface Subscription {
+  id: string;
+  userId: string;
+  instanceId: string;
+  planId: string;
+  status: SubStatus;
+  nextBillingDate: Date;
+  graceEndsAt?: Date | null;
+  cancelledAt?: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Payment {
+  id: string;
+  userId: string;
+  subscriptionId?: string | null;
+  instanceId?: string | null;
+  provider: string;
+  reference: string;
+  amountNgn: number;
+  currency: string;
+  status: PaymentStatus;
+  authorizationCode?: string | null;
+  rawPayload?: any;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Invoice {
+  id: string;
+  userId: string;
+  subscriptionId?: string | null;
+  paymentId?: string | null;
+  amountNgn: number;
+  currency: string;
+  status: InvoiceStatus;
+  dueDate: Date;
+  paidAt?: Date | null;
+  pdfUrl?: string | null;
+  number: string;
+  createdAt: Date;
+}
+
+export interface PaymentMethod {
+  id: string;
+  userId: string;
+  provider: string;
+  authorizationCode: string;
+  last4: string;
+  cardType: string;
+  bank?: string | null;
+  expMonth?: string | null;
+  expYear?: string | null;
+  reusable: boolean;
+  isDefault: boolean;
+  createdAt: Date;
+}
+
+export interface Wallet {
+  id: string;
+  userId: string;
+  balance: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface WalletTransaction {
+  id: string;
+  walletId: string;
+  amount: number;
+  type: WalletTxnType;
+  status: WalletTxnStatus;
+  reference: string;
+  description?: string | null;
+  metadata?: any;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Referral {
+  id: string;
+  userId: string;
+  code: string;
+  totalSignups: number;
+  totalEarned: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ReferralHistory {
+  id: string;
+  referralId: string;
+  referredId?: string | null;
+  email?: string | null;
+  amount: number;
+  status: ReferralStatus;
+  createdAt: Date;
+}
+
+export interface UsageMetric {
+  id: string;
+  instanceId: string;
+  cpuPct: number;
+  ramMb: number;
+  diskGb: number;
+  networkMb: number;
+  timestamp: Date;
+}
+
+export interface UsageRollup {
+  id: string;
+  instanceId: string;
+  period: string;
+  periodStart: Date;
+  avgCpuPct: number;
+  avgRamMb: number;
+  avgDiskGb: number;
+  avgNetworkMb: number;
+  samples: number;
+}
+
+export interface AuditLog {
+  id: string;
+  userId?: string | null;
+  action: string;
+  resource: string;
+  metadata?: any;
+  ip?: string | null;
+  userAgent?: string | null;
+  timestamp: Date;
+}
+
+export interface SupportTicket {
+  id: string;
+  userId: string;
+  category: string;
+  subject: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SupportMessage {
+  id: string;
+  ticketId: string;
+  authorId: string;
+  body: string;
+  createdAt: Date;
+}
+
+export interface Incident {
+  id: string;
+  title: string;
+  component: string;
+  status: string;
+  message?: string | null;
+  startedAt: Date;
+  resolvedAt?: Date | null;
+  updatedAt: Date;
+}
+
+export interface Notification {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  readAt?: Date | null;
+  metadata?: any;
+  createdAt: Date;
+}
+
+export interface NotificationSettings {
+  id: string;
+  userId: string;
+  emailInstanceAlerts: boolean;
+  emailBillingAlerts: boolean;
+  emailMarketing: boolean;
+  inAppAlerts: boolean;
+}
+
+export interface AbuseCase {
+  id: string;
+  instanceId?: string | null;
+  userId?: string | null;
+  reason: string;
+  status: AbuseStatus;
+  evidence?: any;
+  createdAt: Date;
+  resolvedAt?: Date | null;
+  resolvedBy?: string | null;
+}
+
+export interface SystemSetting {
+  id: string;
+  key: string;
+  value: any;
+  updatedAt: Date;
+}

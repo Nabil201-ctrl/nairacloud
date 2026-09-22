@@ -3,7 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { validateEnv } from '@nairacloud/common';
-import { PrismaModule } from '@nairacloud/prisma';
+import { MongooseModule } from '@nairacloud/mongoose';
 import { ProviderAdapterModule } from '@nairacloud/provider-adapter';
 import { RolesGuard } from '@nairacloud/common';
 import { AdminModule } from './admin/admin.module';
@@ -47,7 +47,7 @@ import { AbuseModule } from './abuse/abuse.module';
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: 60 }],
     }),
-    PrismaModule,
+    MongooseModule,
     RedisModule,
     MailModule,
     QueueModule,

@@ -2,7 +2,7 @@ import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { IsNumber, IsOptional, IsString } from 'class-validator';
 import { Public, SkipCsrf } from '@nairacloud/common';
-import { AgentJobStatus, PrismaService } from '@nairacloud/prisma';
+import { AgentJobModel, AgentJobStatus } from '@nairacloud/mongoose';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
 import { AgentHmacGuard } from './agent-hmac.guard';
@@ -53,7 +53,6 @@ export class InternalController {
   constructor(
     private readonly nodes: NodesService,
     private readonly usage: UsageService,
-    private readonly prisma: PrismaService,
   ) {}
 
   @Post('nodes/register')
@@ -74,32 +73,34 @@ export class InternalController {
 
   @Post('jobs/:jobId/ack')
   async ack(@Param('jobId') jobId: string) {
-    await this.prisma.agentJob.update({
-      where: { id: jobId },
-      data: { status: AgentJobStatus.ACKED, ackedAt: new Date() },
-    });
+    await AgentJobModel.updateOne(
+      { _id: jobId },
+      { $set: { status: AgentJobStatus.ACKED, ackedAt: new Date() } },
+    );
     return { ok: true };
   }
 
   @Post('jobs/:jobId/complete')
   async complete(@Param('jobId') jobId: string, @Body() body: Record<string, unknown>) {
-    await this.prisma.agentJob.update({
-      where: { id: jobId },
-      data: {
-        status: AgentJobStatus.COMPLETED,
-        completedAt: new Date(),
-        payload: body as object,
+    await AgentJobModel.updateOne(
+      { _id: jobId },
+      {
+        $set: {
+          status: AgentJobStatus.COMPLETED,
+          completedAt: new Date(),
+          payload: body as object,
+        },
       },
-    });
+    );
     return { ok: true };
   }
 
   @Post('jobs/:jobId/fail')
   async fail(@Param('jobId') jobId: string, @Body() body: { error?: string }) {
-    await this.prisma.agentJob.update({
-      where: { id: jobId },
-      data: { status: AgentJobStatus.FAILED, error: body.error },
-    });
+    await AgentJobModel.updateOne(
+      { _id: jobId },
+      { $set: { status: AgentJobStatus.FAILED, error: body.error } },
+    );
     return { ok: true };
   }
 }
