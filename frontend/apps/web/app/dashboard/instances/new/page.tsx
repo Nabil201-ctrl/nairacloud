@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { PriceTag, CapacityBanner } from "@nairacloud/ui";
 import { toast } from "sonner";
 import { Check, ArrowRight, ArrowLeft, Plus, Globe, Ghost, Drop, Database } from "@phosphor-icons/react";
+import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 
@@ -190,8 +191,9 @@ export default function DeployWizard() {
       setPollInstanceId(instanceId);
       setProgress(0);
       setProvisioning(true);
-    } catch {
-      toast.error("Deployment failed");
+    } catch (err) {
+      const detail = err instanceof ApiError ? `${err.message}${err.code ? ` (${err.code})` : ""}` : "Unexpected error";
+      toast.error(`Deployment failed: ${detail}`);
     } finally {
       setDeploying(false);
     }

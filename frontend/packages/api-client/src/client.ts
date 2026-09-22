@@ -65,6 +65,18 @@ export function createClient(base: string) {
       await doRefresh(base);
       return request<T>(path, init, true);
     }
+    // Cross-origin setups can lose the readable CSRF cookie (or the in-memory
+    // token) after a full navigation. /v1/auth/refresh issues a fresh token in
+    // both the cookie and X-CSRF-Token header, so retry the call with it.
+    if (
+      res.status === 403 &&
+      code === "CSRF_REJECTED" &&
+      !retried &&
+      MUTATING.has(method)
+    ) {
+      await doRefresh(base);
+      return request<T>(path, init, true);
+    }
     throw new ApiError(code, (body && !body.success ? body.error.message : res.statusText) || "Request failed", (body?.requestId ?? ""));
   }
   return {
