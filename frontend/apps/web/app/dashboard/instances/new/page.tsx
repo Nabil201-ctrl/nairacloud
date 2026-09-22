@@ -50,6 +50,8 @@ export default function DeployWizard() {
   const [payWith, setPayWith] = useState<"wallet" | "checkout">("wallet");
   const [deploying, setDeploying] = useState(false);
   const [pollInstanceId, setPollInstanceId] = useState<string | null>(null);
+  const [waitlisted, setWaitlisted] = useState(false);
+  const [longWait, setLongWait] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -96,8 +98,11 @@ export default function DeployWizard() {
       return () => clearTimeout(t);
     }
     let cancelled = false;
+    let polls = 0;
     const tick = async () => {
       try {
+        polls += 1;
+        if (polls === 10) setLongWait(true);
         const inst = (await api().get(`/v1/instances/${pollInstanceId}`)) as { status: string };
         if (cancelled) return;
         const s = (inst.status ?? "").toUpperCase();
@@ -109,6 +114,11 @@ export default function DeployWizard() {
         }
         if (s === "ERROR") {
           toast.error("Provisioning failed");
+          setProvisioning(false);
+          return;
+        }
+        if (s === "WAITLISTED") {
+          setWaitlisted(true);
           setProvisioning(false);
           return;
         }
@@ -210,10 +220,32 @@ export default function DeployWizard() {
     }
   };
 
+  if (waitlisted) {
+    return (
+      <section className="mx-auto max-w-xl pt-12">
+        <div className="rounded-md border border-border bg-surface/30 p-8">
+          <h2 className="text-xl font-medium tracking-tight text-text">Instance waitlisted</h2>
+          <p className="mt-3 text-sm leading-relaxed text-text-muted">
+            Every node is at capacity right now, so <span className="font-mono text-accent">{hostname.trim()}</span> was added to the
+            waitlist. It will be provisioned automatically the moment a node frees up — you&apos;ll get an email when it boots.
+          </p>
+          <a href="/dashboard/instances" className="press mt-6 inline-flex items-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium hover:border-border-hover transition-colors">
+            Back to instances
+          </a>
+        </div>
+      </section>
+    );
+  }
+
   if (provisioning) {
     return (
       <section className="mx-auto max-w-xl pt-12">
         <Provisioning progress={progress} hostname={hostname.trim()} />
+        {longWait && (
+          <p className="mt-4 text-center text-sm text-text-muted">
+            This is taking a little longer than usual — your instance is still being created.
+          </p>
+        )}
       </section>
     );
   }

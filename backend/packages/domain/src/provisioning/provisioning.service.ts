@@ -143,7 +143,7 @@ export class ProvisioningService {
     if (!instance) return;
     const node = instance.nodeId ? await this.NodeById(instance.nodeId) : null;
     const plan = await PlanModel.findOne({ _id: instance.planId });
-    if (node && instance.providerRef && plan) {
+    if (node && instance.providerRef) {
       try {
         const adapter = this.adapterFor(node as any);
         await adapter.deleteInstance({
@@ -155,6 +155,11 @@ export class ProvisioningService {
       } catch (err) {
         this.logger.warn(`deleteInstance failed: ${err}`);
       }
+    }
+    if (node && plan) {
+      // Capacity is released even when providerRef is missing: allocation was
+      // reserved when the instance booted, so it must be returned regardless
+      // of whether the external runtime still exists.
       await this.scheduler.releaseCapacity(node.id, {
         cpu: plan.cpu,
         ramMb: plan.ramMb,
