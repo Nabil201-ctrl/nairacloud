@@ -350,11 +350,23 @@ export class NodeOnboardingProcessor extends WorkerHost {
     );
   }
 
+  /**
+   * True when systemd's system bus is actually reachable. A leftover
+   * /run/dbus/system_bus_socket file is NOT proof the bus works — on many VPS
+   * images the daemon is dead and `systemctl` fails with "Connection refused".
+   * So probe the bus directly instead of checking for the socket file.
+   */
   private async systemdBusUp(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
   ): Promise<boolean> {
-    const r = await exec('test -S /run/dbus/system_bus_socket && echo yes || echo no');
-    return r.out.trim().endsWith('yes');
+    const r = await exec(
+      'timeout 10 systemctl is-system-running 2>&1 || true',
+      20_000,
+    );
+    const out = r.out.toLowerCase();
+    return !/(failed to connect|connection refused|system bus.*(not found|unavailable)|cannot connect)/.test(
+      out,
+    );
   }
 
   private async dockerReady(
