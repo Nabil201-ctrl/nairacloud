@@ -2,114 +2,256 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PageHead, Pill, inputCls, btnPrimary } from "@/components/ui";
+import { GearSix, CheckCircle, Warning, ShieldCheck, ArrowsClockwise } from "@phosphor-icons/react";
+import { PageHead, Pill, Field, inputCls, selectCls, btnGhost, btnPrimary } from "@/components/ui";
 import { api } from "@/lib/api";
 
-type Settings = Record<string, unknown>;
+function normalizeSettings(data: unknown): Record<string, unknown> {
+  if (!data) return {};
+  if (Array.isArray(data)) {
+    const obj: Record<string, unknown> = {};
+    for (const item of data) {
+      if (item && typeof item === "object" && "key" in item) {
+        obj[item.key] = item.value;
+      }
+    }
+    return obj;
+  }
+  return data as Record<string, unknown>;
+}
 
 export default function SettingsPage() {
-  const [settings, setSettings] = useState<Settings>({});
+  const [settings, setSettings] = useState<Record<string, unknown>>({});
+  const [loading, setLoading] = useState(true);
+
+  const loadSettings = async () => {
+    try {
+      const data = await api().get("/v1/admin/settings");
+      setSettings(normalizeSettings(data));
+    } catch (err) {
+      console.error("Failed to load settings", err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await api().get("/v1/admin/settings") as Settings;
-        setSettings(data ?? {});
-      } catch (err) {
-        console.error("Failed to load settings", err);
-      }
-    };
-    void load();
+    void loadSettings();
   }, []);
 
-  const maintenanceBanner = (settings.maintenanceBanner as boolean) ?? false;
-  const maintenanceMessage = (settings.maintenanceMessage as string) ?? "";
-  const freeTierSignup = (settings.freeTierSignup as boolean) ?? true;
-  const capacityReservePct = (settings.capacityReservePct as number) ?? 10;
+  const maintenanceMode =
+    Boolean(settings.maintenance_mode) || Boolean(settings.maintenanceBanner);
+  const maintenanceMessage =
+    (settings.maintenanceMessage as string) ||
+    (settings.maintenance_message as string) ||
+    "Scheduled infrastructure maintenance in progress. VM provisioning will resume shortly.";
+  const freeTierSignup =
+    settings.freeTierSignup !== undefined
+      ? Boolean(settings.freeTierSignup)
+      : settings.free_tier_signup !== undefined
+      ? Boolean(settings.free_tier_signup)
+      : true;
+  const capacityReservePct =
+    Number(settings.capacityReservePct ?? settings.capacity_reserve_pct ?? 10);
 
   const [maintenanceMsg, setMaintenanceMsg] = useState(maintenanceMessage);
-  const [reserve, setReserve] = useState(capacityReservePct);
+  const [reservePct, setReservePct] = useState(capacityReservePct);
 
-  const save = async (patch: Record<string, unknown>, msg: string) => {
+  useEffect(() => {
+    setMaintenanceMsg(maintenanceMessage);
+  }, [maintenanceMessage]);
+
+  useEffect(() => {
+    setReservePct(capacityReservePct);
+  }, [capacityReservePct]);
+
+  const savePatch = async (patch: Record<string, unknown>, label: string) => {
     try {
       await api().patch("/v1/admin/settings", patch);
-      setSettings((s) => ({ ...s, ...patch }));
-      toast.success(msg, { description: "Applied globally and written to the audit log." });
+      setSettings((prev) => ({ ...prev, ...patch }));
+      toast.success(label, {
+        description: "Configuration synchronized across cluster control plane.",
+      });
     } catch (err) {
-      toast.error("Save failed");
+      toast.error("Failed to save configuration switch");
     }
   };
 
   return (
     <div className="space-y-6">
-      <PageHead title="Settings" sub="Global switches that shape what customers see and where provisioning stops." />
+      <PageHead
+        title="Global Control Switches"
+        sub="Global cluster configuration. Toggles here directly dictate customer provisioning capacity, marketing banners, and cluster-wide reservation buffers."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              void loadSettings();
+            }}
+            className={btnGhost}
+          >
+            <ArrowsClockwise size={14} className={loading ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        }
+      />
 
-      <section aria-label="Maintenance mode" className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/40 pb-5 mb-5">
-          <div>
-            <h2 className="font-bold text-text text-lg">Maintenance Mode Banner</h2>
-            <p className="mt-1 max-w-prose text-sm text-text-muted">Shows a banner on the marketing site and blocks new instance deploys. Good for the two-node Twitter-style windows.</p>
-          </div>
-          <div className="flex items-center gap-4">
-            {maintenanceBanner && <Pill tone="warn">LIVE ON WEB</Pill>}
+      <div className="space-y-6">
+        {/* Maintenance Mode */}
+        <section
+          aria-label="Maintenance mode"
+          className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/50 pb-5 mb-5">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <h2 className="font-bold text-text text-base">Cluster Maintenance Mode</h2>
+                {maintenanceMode && (
+                  <Pill tone="warn" dot>
+                    ACTIVE ON PRODUCTION
+                  </Pill>
+                )}
+              </div>
+              <p className="max-w-2xl text-xs text-text-muted leading-relaxed">
+                Renders the global maintenance banner on customer apps and temporarily blocks new VM provisionings.
+                Existing VMs remain running without disruption.
+              </p>
+            </div>
+
             <button
               type="button"
               role="switch"
-              aria-checked={maintenanceBanner}
+              aria-checked={maintenanceMode}
               onClick={() => {
-                void save(
-                  { maintenanceBanner: !maintenanceBanner },
-                  maintenanceBanner ? "Maintenance banner off" : "Maintenance banner on",
+                const nextVal = !maintenanceMode;
+                void savePatch(
+                  { maintenance_mode: nextVal, maintenanceBanner: nextVal },
+                  nextVal ? "Maintenance mode activated" : "Maintenance mode deactivated"
                 );
               }}
-              className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${maintenanceBanner ? "bg-accent" : "bg-border/60"}`}
+              className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner cursor-pointer ${
+                maintenanceMode ? "bg-accent" : "bg-border/80"
+              }`}
             >
-              <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${maintenanceBanner ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+              <span
+                aria-hidden
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${
+                  maintenanceMode ? "translate-x-[22px]" : "translate-x-0.5"
+                }`}
+              />
             </button>
           </div>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-          <input value={maintenanceMsg} onChange={(e) => setMaintenanceMsg(e.target.value)} placeholder="Scheduled maintenance 2026-09-14 03:00–04:00 WAT" className={inputCls} />
-          <button type="button" onClick={() => save({ maintenanceMessage: maintenanceMsg }, "Maintenance message saved")} className="press rounded-md border border-border/60 bg-surface/30 px-5 py-2 text-sm font-semibold hover:border-border-hover hover:bg-surface transition-colors">Save message</button>
-        </div>
-      </section>
 
-      <section aria-label="Free tier" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover">
-        <div>
-          <h2 className="font-bold text-text text-lg">Free Tier Signup</h2>
-          <p className="mt-1 max-w-prose text-sm text-text-muted">FREE plan availability for new customers. Off = signup still works, but only paid plans are offered; free customers keep existing instances.</p>
-        </div>
-        <div className="flex items-center gap-4">
-          {!freeTierSignup && <Pill tone="warn">OFF</Pill>}
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+            <div>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                Public Announcement Banner Text
+              </label>
+              <input
+                value={maintenanceMsg}
+                onChange={(e) => setMaintenanceMsg(e.target.value)}
+                placeholder="Scheduled hardware maintenance..."
+                className={inputCls}
+              />
+            </div>
+            <div className="sm:self-end">
+              <button
+                type="button"
+                onClick={() =>
+                  void savePatch(
+                    { maintenanceMessage: maintenanceMsg, maintenance_message: maintenanceMsg },
+                    "Maintenance message saved"
+                  )
+                }
+                className={btnPrimary}
+              >
+                Save Announcement
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Free Tier Switch */}
+        <section
+          aria-label="Free tier switch"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm"
+        >
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <h2 className="font-bold text-text text-base">Free Tier Sandbox Signups</h2>
+              {!freeTierSignup && <Pill tone="warn">DISABLED</Pill>}
+            </div>
+            <p className="max-w-2xl text-xs text-text-muted leading-relaxed">
+              When toggled off, new user signups only present paid plans (Starter, Pro, Ultra). Existing free tier
+              instances will remain online.
+            </p>
+          </div>
+
           <button
             type="button"
             role="switch"
             aria-checked={freeTierSignup}
             onClick={() => {
-              void save(
-                { freeTierSignup: !freeTierSignup },
-                freeTierSignup ? "Free tier signup disabled" : "Free tier signup enabled",
+              const nextVal = !freeTierSignup;
+              void savePatch(
+                { freeTierSignup: nextVal, free_tier_signup: nextVal },
+                nextVal ? "Free tier signups enabled" : "Free tier signups restricted"
               );
             }}
-            className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner ${freeTierSignup ? "bg-accent" : "bg-border/60"}`}
+            className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner cursor-pointer ${
+              freeTierSignup ? "bg-accent" : "bg-border/80"
+            }`}
           >
-            <span aria-hidden className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${freeTierSignup ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+            <span
+              aria-hidden
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${
+                freeTierSignup ? "translate-x-[22px]" : "translate-x-0.5"
+              }`}
+            />
           </button>
-        </div>
-      </section>
+        </section>
 
-      <section aria-label="Capacity reserve" className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-5 mb-5">
-          <h2 className="font-bold text-text text-lg">Capacity Reserve</h2>
-          <p className="font-mono text-lg font-bold text-text tabular-nums bg-surface-hover px-3 py-1 rounded-md">{reserve}%</p>
-        </div>
-        <p className="mt-1 max-w-prose text-sm text-text-muted mb-6">Provisioning stops once allocated + reserve hits the node ceiling. This is the knob that turned PRO into LIMITED.</p>
-        <input type="range" min={5} max={40} step={5} value={reserve} onChange={(e) => setReserve(Number(e.target.value))} className="w-full h-2 bg-border/50 rounded-full appearance-none cursor-pointer accent-accent" aria-label="Capacity reserve percent" />
-        <div className="mt-8 flex flex-wrap items-center gap-4 border-t border-border/40 pt-5">
-          <button type="button" onClick={() => save({ capacityReservePct: reserve }, `Capacity reserve set to ${reserve}%`)} className={btnPrimary}>Save reserve</button>
-          <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">CURRENT USAGE {Math.round(reserve / 2)}%–{reserve * 2}% HEADROOM DEPENDING ON TENANT MIX.</p>
-        </div>
-      </section>
+        {/* Hardware Capacity Reserve */}
+        <section
+          aria-label="Capacity buffer"
+          className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm"
+        >
+          <div className="border-b border-border/50 pb-4 mb-4">
+            <h2 className="font-bold text-text text-base">Cluster RAM Safety Headroom</h2>
+            <p className="max-w-2xl text-xs text-text-muted leading-relaxed mt-1">
+              Reserve buffer of node physical memory that scheduler will never allocate to customer workloads. Protects
+              kernel and node agent processes.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="w-48">
+              <input
+                type="number"
+                min={5}
+                max={30}
+                value={reservePct}
+                onChange={(e) => setReservePct(Number(e.target.value))}
+                className={inputCls}
+              />
+            </div>
+            <span className="font-mono text-xs text-text-muted">% of total host RAM</span>
+            <button
+              type="button"
+              onClick={() =>
+                void savePatch(
+                  { capacityReservePct: reservePct, capacity_reserve_pct: reservePct },
+                  `RAM safety buffer set to ${reservePct}%`
+                )
+              }
+              className={btnPrimary}
+            >
+              Update Buffer
+            </button>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

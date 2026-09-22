@@ -1,14 +1,30 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-// Edge can only fail-closed on session presence. Role=ADMIN is enforced
-// server-side per page via GET /v1/auth/me (see SOURCE_OF_TRUTH §7).
 export function middleware(req: NextRequest) {
-  if (req.nextUrl.pathname.startsWith("/_next") || req.nextUrl.pathname.includes(".")) return NextResponse.next();
-  if (!req.cookies.get("nc_access")) {
-    const login = new URL("/login", process.env.NEXT_PUBLIC_WEB_URL ?? "http://localhost:3001");
-    return NextResponse.redirect(login);
+  const { pathname } = req.nextUrl;
+
+  // Skip static assets, Next.js internal files, and favicon
+  if (pathname.startsWith("/_next") || pathname.includes(".")) {
+    return NextResponse.next();
   }
+
+  const hasAccessCookie = Boolean(req.cookies.get("nc_access"));
+
+  // Standalone Admin Login route
+  if (pathname === "/login") {
+    if (hasAccessCookie) {
+      return NextResponse.redirect(new URL("/", req.url));
+    }
+    return NextResponse.next();
+  }
+
+  // All other admin routes require nc_access session cookie
+  if (!hasAccessCookie) {
+    const loginUrl = new URL("/login", req.url);
+    return NextResponse.redirect(loginUrl);
+  }
+
   return NextResponse.next();
 }
 

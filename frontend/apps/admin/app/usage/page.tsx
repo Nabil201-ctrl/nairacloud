@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PageHead, Meter } from "@/components/ui";
+import { ChartBar, Cpu, HardDrives, ArrowsClockwise } from "@phosphor-icons/react";
+import { PageHead, Meter, StatCard, TableSkeleton, btnGhost } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Node = {
@@ -48,7 +49,8 @@ function normalizeSamples(samples: unknown): ChartPoint[] {
     const row = s as Record<string, unknown>;
     const label =
       (typeof row.month === "string" && row.month) ||
-      (typeof row.periodStart === "string" && new Date(row.periodStart).toLocaleDateString("en-NG", { month: "short", day: "numeric" })) ||
+      (typeof row.periodStart === "string" &&
+        new Date(row.periodStart).toLocaleDateString("en-NG", { month: "short", day: "numeric" })) ||
       (typeof row.label === "string" && row.label) ||
       `#${i + 1}`;
     const cpuAlloc = Number(row.cpuAlloc ?? row.avgCpuPct ?? row.cpuPct ?? 0);
@@ -61,21 +63,31 @@ function normalizeSamples(samples: unknown): ChartPoint[] {
 export default function UsagePage() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [points, setPoints] = useState<ChartPoint[]>([]);
+  const [sampleCount, setSampleCount] = useState<number>(0);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = async () => {
+    try {
+      const [nodeData, usage] = await Promise.all([
+        api().get("/v1/admin/nodes") as Promise<Node[]>,
+        api().get("/v1/admin/usage/aggregate") as Promise<{ samples: unknown }>,
+      ]);
+      setNodes(nodeData ?? []);
+      if (typeof usage?.samples === "number") {
+        setSampleCount(usage.samples);
+      } else if (Array.isArray(usage?.samples)) {
+        setPoints(normalizeSamples(usage.samples));
+        setSampleCount(usage.samples.length);
+      }
+    } catch (err) {
+      console.error("Failed to load usage metrics", err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const [nodeData, usage] = await Promise.all([
-          api().get("/v1/admin/nodes") as Promise<Node[]>,
-          api().get("/v1/admin/usage/aggregate") as Promise<{ samples: unknown }>,
-        ]);
-        setNodes(nodeData ?? []);
-        setPoints(normalizeSamples(usage?.samples));
-      } catch (err) {
-        console.error("Failed to load usage", err);
-      }
-    };
-    void load();
+    void loadData();
   }, []);
 
   const capPct = capacityPct(nodes);
@@ -83,100 +95,143 @@ export default function UsagePage() {
   const memoryVals = nodes.map(nodeRamPct).filter((v): v is number => v != null);
   const memory = memoryVals.length ? memoryVals.reduce((a, v) => a + v, 0) / memoryVals.length : null;
 
-  const Chart = ({ points: pts }: { points: ChartPoint[] }) => (
-    <div className="mt-4">
-      <div className="flex h-36 items-end gap-2">
-        {pts.map((p) => (
-          <div key={p.label} className="flex flex-1 flex-col items-center gap-1">
-            <span className="font-mono text-[10px] text-text-muted">{p.cpuAlloc}%</span>
-            <div className="w-full rounded-sm bg-border" style={{ height: `${Math.max(p.cpuAlloc, 2)}%` }}>
-              <div className="h-full w-full rounded-sm bg-accent opacity-90" />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="mt-1 flex gap-2">
-        {pts.map((p) => (
-          <span key={p.label} className="flex-1 text-center font-mono text-[10px] text-text-muted">{p.label}</span>
-        ))}
-      </div>
-    </div>
-  );
-
   return (
     <div className="space-y-8">
-      <PageHead title="Usage" sub="How much of the two nodes is sold. The reserve sits above 100% so provisioning never runs the box dry." />
+      <PageHead
+        title="Fleet Usage & Saturation"
+        sub="Cluster-wide physical memory allocation and hardware capacity trends across sovereign nodes in Nigeria."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              void loadData();
+            }}
+            className={btnGhost}
+          >
+            <ArrowsClockwise size={14} className={loading ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">Refresh Metrics</span>
+          </button>
+        }
+      />
 
-      <section aria-label="Capacity" className="rounded-md border border-border bg-surface p-6">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <h2 className="font-semibold">Capacity allocated vs total</h2>
-          <p className="font-mono text-sm tabular-nums">{capPct == null ? "—" : `${capPct}% used`}</p>
+      {/* KPI Metrics */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard
+          label="Cluster Saturation"
+          value={capPct == null ? "—" : `${capPct}%`}
+          hint={<span>AGGREGATE ALLOCATION</span>}
+          tone={capPct != null && capPct >= 80 ? "danger" : capPct != null && capPct >= 70 ? "warn" : "accent"}
+          icon={<Cpu size={20} />}
+        />
+        <StatCard
+          label="Physical Hosts"
+          value={`${nodes.length}`}
+          hint={<span>ACTIVE REGISTRATION</span>}
+          tone="info"
+          icon={<HardDrives size={20} />}
+        />
+        <StatCard
+          label="Telemetry Samples"
+          value={sampleCount.toLocaleString()}
+          hint={<span>RECORDED DATA POINTS</span>}
+          tone="accent"
+          icon={<ChartBar size={20} />}
+        />
+      </div>
+
+      {/* Cluster Capacity Bar */}
+      <section
+        aria-label="Capacity"
+        className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border/50 pb-4 mb-4">
+          <div>
+            <h2 className="text-base font-bold text-text">Fleet Capacity Allocation vs Total</h2>
+            <p className="text-xs text-text-muted mt-0.5">Physical host RAM committed to customer workloads</p>
+          </div>
+          <p className="font-mono text-sm font-bold text-accent tabular-nums">
+            {capPct == null ? "—" : `${capPct}% committed`}
+          </p>
         </div>
+
         {capPct == null ? (
-          <p className="mt-4 text-sm text-text-muted">Capacity not reported.</p>
+          <p className="text-sm text-text-muted py-4">Capacity telemetry not yet reported.</p>
         ) : (
-          <>
-            <div aria-hidden className="mt-4 flex h-3 w-full overflow-hidden rounded-sm bg-border">
-              <div className="h-full bg-warning" style={{ width: `${capPct}%` }} title="Allocated" />
-              {nodes.map((n, i) => {
-                const freeMb = Math.max(0, (n.totalRamMb ?? 0) - (n.allocatedRamMb ?? 0));
-                const freePct = totalRam > 0 ? (freeMb / totalRam) * 100 : 0;
-                return (
-                  <div
-                    key={n.id}
-                    className="h-full border-r border-bg"
-                    style={{ width: `${freePct}%`, background: i === 0 ? "var(--accent)" : "rgba(0,217,160,0.6)" }}
-                    title={`${n.name} free headroom`}
+          <div className="space-y-4">
+            <div aria-hidden className="flex h-3 w-full overflow-hidden rounded-full bg-border/60 shadow-inner">
+              <div
+                className={`h-full transition-all duration-500 ${
+                  capPct >= 85 ? "bg-danger" : capPct >= 75 ? "bg-warning" : "bg-accent"
+                }`}
+                style={{ width: `${capPct}%` }}
+                title="Allocated RAM"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs font-mono text-text-muted">
+              <span className="flex items-center gap-2">
+                <span
+                  aria-hidden
+                  className={`h-2 w-2 rounded-full ${
+                    capPct >= 85 ? "bg-danger" : capPct >= 75 ? "bg-warning" : "bg-accent"
+                  }`}
+                />
+                <span>Allocated ({capPct}%)</span>
+              </span>
+              <span className="flex items-center gap-2">
+                <span aria-hidden className="h-2 w-2 rounded-full bg-text-muted/40" />
+                <span>Available Headroom ({Math.max(0, 100 - capPct)}%)</span>
+              </span>
+            </div>
+
+            <p className="text-xs text-text-muted leading-relaxed">
+              Combined RAM pressure is <span className="font-mono font-bold text-text">{memory == null ? "—" : `${Math.round(memory)}%`}</span>.{" "}
+              {memory == null
+                ? ""
+                : memory >= 75
+                ? "Review memory headroom on hot nodes to avoid overcommit paging."
+                : "Comfortable headroom for the current tenant mix."}
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Per Node Hardware Status */}
+      <section aria-label="Per-node metrics" className="space-y-4">
+        <h2 className="text-base font-bold text-text">Per-Node Saturation</h2>
+        <div className="grid gap-6 md:grid-cols-2">
+          {nodes.map((n) => {
+            const ram = nodeRamPct(n);
+            const cpu = nodeCpuPct(n);
+            const count = n.lastHeartbeatMeta?.instanceCount ?? n.instanceCount ?? n._count?.instances ?? 0;
+
+            return (
+              <div
+                key={n.id}
+                className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm space-y-4"
+              >
+                <div className="flex items-center justify-between border-b border-border/50 pb-3">
+                  <span className="font-mono text-sm font-bold text-text">{n.name}</span>
+                  <span className="font-mono text-xs text-text-muted">{count} instances allocated</span>
+                </div>
+
+                <div className="space-y-3">
+                  <Meter
+                    label="CPU ALLOCATION"
+                    pct={cpu ?? 0}
+                    totalText={`${n.allocatedCpu ?? 0} / ${n.totalCpu ?? "—"} vCPU`}
                   />
-                );
-              })}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-text-muted">
-              <span><span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-sm bg-warning" />Allocated ({capPct}%)</span>
-              {nodes.map((n, i) => (
-                <span key={n.id}><span aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-sm ${i === 0 ? "bg-accent" : "bg-accent/60"}`} />{n.name} free headroom</span>
-              ))}
-            </div>
-          </>
-        )}
-        <p className="mt-4 text-sm text-text-muted">
-          Combined RAM pressure is{" "}
-          <span className="font-mono">{memory == null ? "—" : `${Math.round(memory)}%`}</span>
-          {memory == null ? "." : memory >= 75 ? ". Watch memory headroom on hot nodes." : ". Comfortable for the current tenant mix."}
-        </p>
-      </section>
-
-      <section aria-label="Usage trend" className="rounded-md border border-border bg-surface p-6">
-        <h2 className="font-semibold">Usage aggregate</h2>
-        <p className="mt-1 text-xs text-text-muted">From /v1/admin/usage/aggregate</p>
-        {points.length === 0 ? (
-          <p className="mt-4 text-sm text-text-muted">No usage samples to chart yet.</p>
-        ) : (
-          <Chart points={points} />
-        )}
-      </section>
-
-      <section aria-label="Per-node" className="grid gap-4 lg:grid-cols-2">
-        {nodes.map((n) => {
-          const ram = nodeRamPct(n);
-          const cpu = nodeCpuPct(n);
-          const count = n.lastHeartbeatMeta?.instanceCount ?? n.instanceCount ?? n._count?.instances;
-          return (
-            <div key={n.id} className="rounded-md border border-border bg-surface p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="font-mono text-sm font-semibold">{n.name}</h2>
-                <span className="font-mono text-xs text-text-muted">{count == null ? "—" : `${count} instances`}</span>
+                  <Meter
+                    label="RAM ALLOCATION"
+                    pct={ram ?? 0}
+                    totalText={`${n.allocatedRamMb ?? 0} / ${n.totalRamMb ?? "—"} MB`}
+                  />
+                </div>
               </div>
-              <div className="mt-4 space-y-3">
-                {cpu != null ? <Meter label="CPU" pct={cpu} /> : <p className="text-sm text-text-muted">CPU — Not reported</p>}
-                {ram != null ? <Meter label="RAM" pct={ram} /> : <p className="text-sm text-text-muted">RAM — Not reported</p>}
-              </div>
-              <p className="mt-3 font-mono text-xs text-text-muted">
-                {n.allocatedRamMb ?? 0} / {n.totalRamMb ?? "—"} MB RAM · {n.allocatedCpu ?? 0} / {n.totalCpu ?? "—"} CPU
-              </p>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </section>
     </div>
   );

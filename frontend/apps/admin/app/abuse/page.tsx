@@ -3,83 +3,207 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PageHead, Pill } from "@/components/ui";
+import { ShieldWarning, CheckCircle, ArrowsClockwise, User, Cloud } from "@phosphor-icons/react";
+import { PageHead, Pill, CopyBadge, TableSkeleton, EmptyState, btnGhost, btnPrimary, btnDanger } from "@/components/ui";
 import { api } from "@/lib/api";
 
-type AbuseFlag = { id: string; kind: string; targetLabel: string; customerId: string; severity: string; status: string; flaggedAt: string; evidence: string };
-
-const SEV_TONE: Record<string, "danger" | "warn" | "muted"> = { high: "danger", medium: "warn", low: "muted" };
-const STATUS_TONE: Record<string, "danger" | "muted" | "warn"> = { open: "danger", suspended: "warn", reviewed: "muted" };
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) + " · " + new Date(iso).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
-}
+type AbuseFlag = {
+  id: string;
+  instanceId?: string;
+  userId?: string;
+  customerId?: string;
+  targetLabel?: string;
+  kind?: string;
+  reason?: string;
+  severity?: string;
+  status: string;
+  createdAt?: string;
+  flaggedAt?: string;
+  resolvedAt?: string | null;
+  resolvedBy?: string | null;
+  evidence?: any;
+};
 
 export default function AbusePage() {
   const [flags, setFlags] = useState<AbuseFlag[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadFlags = async () => {
+    try {
+      const data = (await api().get("/v1/admin/abuse-queue")) as {
+        items: AbuseFlag[];
+        meta?: { page: number; limit: number; total: number };
+      };
+      setFlags(data.items ?? []);
+    } catch (err) {
+      toast.error("Failed to load abuse cases");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await api().get("/v1/admin/abuse-queue") as { items: AbuseFlag[]; meta: { page: number; limit: number; total: number } };
-        setFlags(data.items ?? []);
-      } catch (err) {
-        console.error("Failed to load abuse queue", err);
-      }
-    };
-    void load();
+    void loadFlags();
   }, []);
 
-  const act = async (f: AbuseFlag, status: string, msg: string) => {
+  const handleResolve = async (id: string, reason: string) => {
     try {
-      await api().post(`/v1/admin/abuse-queue/${f.id}/resolve`, {});
-      toast.success(`Flag ${status === "suspended" ? "suspended" : status === "reviewed" ? "dismissed" : "escalated"}: ${f.targetLabel}`, { description: msg });
-      const updated = await api().get("/v1/admin/abuse-queue") as { items: AbuseFlag[]; meta: { page: number; limit: number; total: number } };
-      setFlags(updated.items ?? []);
+      await api().post(`/v1/admin/abuse-queue/${id}/resolve`, {});
+      toast.success(`Abuse case resolved: ${reason}`);
+      await loadFlags();
     } catch (err) {
-      toast.error("Action failed");
+      toast.error("Failed to resolve abuse case");
+    }
+  };
+
+  const handleSuspendInstance = async (instanceId: string) => {
+    try {
+      await api().post(`/v1/admin/instances/${instanceId}/suspend`, {});
+      toast.success(`Target instance ${instanceId} suspended`);
+      await loadFlags();
+    } catch {
+      toast.error("Failed to suspend instance");
     }
   };
 
   return (
     <div className="space-y-6">
-      <PageHead title="Abuse queue" sub="What automated detection flagged. Confirm before suspending — false positives get an engineer reply." />
+      <PageHead
+        title="SecOps & Abuse Queue"
+        sub="Automated threat monitoring, port scans, outbound volumetric floods, and mining heuristics detected by node daemons."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              void loadFlags();
+            }}
+            className={btnGhost}
+          >
+            <ArrowsClockwise size={14} className={loading ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">Refresh Queue</span>
+          </button>
+        }
+      />
 
-      <div className="space-y-3">
-        {flags.map((f) => {
-          const isOpen = f.status === "open";
-          return (
-            <article key={f.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover">
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/40 pb-4 mb-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted bg-surface-hover px-2 py-0.5 rounded-full">{f.kind}</span>
-                    <h2 className="font-mono text-base font-bold text-text">{f.targetLabel}</h2>
-                    <Link href={`/customers/${f.customerId}`} className="text-xs font-semibold text-text-muted hover:text-accent transition-colors">{f.customerId}</Link>
+      {loading ? (
+        <TableSkeleton rows={3} cols={4} />
+      ) : flags.length === 0 ? (
+        <EmptyState
+          icon={<CheckCircle size={36} className="text-accent" />}
+          title="Abuse queue is clean"
+          description="Zero flagged virtual machines or suspicious traffic incidents detected by node heuristics."
+        />
+      ) : (
+        <div className="space-y-4">
+          {flags.map((f) => {
+            const isOpen = (f.status ?? "").toUpperCase() === "OPEN";
+            const dateStr = f.createdAt ?? f.flaggedAt;
+            const targetInstance = f.instanceId ?? f.targetLabel;
+            const targetUser = f.userId ?? f.customerId;
+            const reason = f.reason ?? f.kind ?? "Suspicious network pattern";
+
+            // Evidence parsing
+            const evidenceStr =
+              typeof f.evidence === "string"
+                ? f.evidence
+                : f.evidence?.report
+                ? JSON.stringify(f.evidence.report, null, 2)
+                : f.evidence
+                ? JSON.stringify(f.evidence, null, 2)
+                : "No telemetry payload attached.";
+
+            return (
+              <article
+                key={f.id}
+                className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-4 mb-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="font-mono text-xs font-bold uppercase tracking-wider text-danger bg-danger/10 border border-danger/30 px-2 py-0.5 rounded">
+                        {f.severity || "HIGH PRIORITY"}
+                      </span>
+                      <h2 className="text-base font-bold text-text font-mono">{reason}</h2>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-text-muted mt-2">
+                      {targetInstance && (
+                        <div className="flex items-center gap-1">
+                          <Cloud size={13} />
+                          <span>VM:</span>
+                          <Link href={`/instances/${targetInstance}`} className="text-accent hover:underline">
+                            {targetInstance}
+                          </Link>
+                        </div>
+                      )}
+                      {targetUser && (
+                        <div className="flex items-center gap-1">
+                          <User size={13} />
+                          <span>User:</span>
+                          <Link href={`/customers/${targetUser}`} className="text-accent hover:underline">
+                            {targetUser}
+                          </Link>
+                        </div>
+                      )}
+                      {dateStr && (
+                        <span>
+                          FLAGGED: {new Date(dateStr).toLocaleString("en-NG")}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <p className="mt-2 font-mono text-[10px] text-text-muted uppercase tracking-wider">FLAGGED {formatDateTime(f.flaggedAt)}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Pill tone={SEV_TONE[f.severity] ?? "muted"}>{f.severity}</Pill>
-                  <Pill tone={STATUS_TONE[f.status] ?? "muted"}>{f.status}</Pill>
-                </div>
-              </div>
 
-              <blockquote className="border-l-2 border-danger/50 bg-danger/5 pl-4 pr-3 py-3 rounded-r-md font-mono text-xs leading-relaxed text-text/80 mb-4">{f.evidence}</blockquote>
-
-              {isOpen ? (
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-border/40">
-                  <button type="button" onClick={() => act(f, "suspended", "Target suspended; account review queued.")} className="press rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-danger hover:bg-danger/20 transition-colors">Suspend</button>
-                  <button type="button" onClick={() => act(f, "open", "Escalated to an engineer for manual review.")} className="press rounded-md border border-warning/50 bg-warning/10 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-warning hover:bg-warning/20 transition-colors">Escalate</button>
-                  <button type="button" onClick={() => act(f, "reviewed", "Stored with note; no action taken.")} className="press rounded-md border border-border/60 bg-surface/40 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-text-muted hover:bg-surface hover:text-text transition-colors">Dismiss</button>
+                  <div className="flex items-center gap-2">
+                    <Pill tone={isOpen ? "danger" : "accent"} dot>
+                      {f.status}
+                    </Pill>
+                  </div>
                 </div>
-              ) : (
-                <p className="pt-2 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">{f.status === "reviewed" ? "Reviewed and filed. Target remains active." : "Suspended. Instance stopped, auth blocked."}</p>
-              )}
-            </article>
-          );
-        })}
-      </div>
+
+                {/* Evidence snippet */}
+                <div className="space-y-1.5 mb-4">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                    Automated Detection Evidence:
+                  </span>
+                  <pre className="rounded-lg border border-border/60 bg-bg p-3.5 font-mono text-xs text-text-muted leading-relaxed overflow-x-auto whitespace-pre-wrap">
+                    {evidenceStr}
+                  </pre>
+                </div>
+
+                {/* Actions Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/40">
+                  {isOpen ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {targetInstance && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSuspendInstance(targetInstance)}
+                          className="press rounded-md border border-danger/50 bg-danger/10 px-3.5 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-danger hover:bg-danger/20 transition-colors"
+                        >
+                          Suspend Target VM
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleResolve(f.id, reason)}
+                        className="press rounded-md border border-border/70 bg-surface/40 px-3.5 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-text hover:border-accent/40 hover:text-accent transition-colors"
+                      >
+                        Dismiss / Mark Resolved
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="font-mono text-[11px] text-accent font-semibold flex items-center gap-1.5">
+                      <CheckCircle size={14} weight="fill" />
+                      <span>Case marked resolved in audit records.</span>
+                    </p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

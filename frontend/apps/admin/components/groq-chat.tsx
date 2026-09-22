@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { cn } from "@nairacloud/ui";
-import { X, RobotIcon, StarIcon, ArrowRightIcon, SparkleIcon, Terminal } from "@phosphor-icons/react";
+import { X, Terminal } from "@phosphor-icons/react";
 
 interface Command {
   id: string;

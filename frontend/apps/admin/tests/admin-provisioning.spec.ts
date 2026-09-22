@@ -38,7 +38,7 @@ test.describe('Plan Management', () => {
 
   test('should edit existing plan', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'plans');
-    await adminPage.click('[data-testid="edit-plan"], button:has-text("Edit")').first();
+    await adminPage.locator('[data-testid="edit-plan"], button:has-text("Edit")').first().click();
     await adminPage.fill('input[name="priceNgn"]', '6000');
     await adminPage.click('button[type="submit"]');
     await waitForToast(adminPage, 'Plan updated');
@@ -46,7 +46,7 @@ test.describe('Plan Management', () => {
 
   test('should disable a plan', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'plans');
-    await adminPage.click('[data-testid="disable-plan"], button:has-text("Disable")').first();
+    await adminPage.locator('[data-testid="disable-plan"], button:has-text("Disable")').first().click();
     await adminPage.click('button:has-text("Confirm")');
     await waitForToast(adminPage, 'Plan disabled');
   });
@@ -78,21 +78,21 @@ test.describe('Node Management', () => {
 
   test('should show node details and metrics', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'nodes');
-    await adminPage.click('[data-testid="view-node"], a[href*="/nodes/"]').first();
+    await adminPage.locator('[data-testid="view-node"], a[href*="/nodes/"]').first().click();
     await expect(adminPage.locator('[data-testid="node-details"], .node-details')).toBeVisible();
     await expect(adminPage.locator('text=CPU, text=RAM, text=Storage')).toBeVisible();
   });
 
   test('should put node in maintenance mode', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'nodes');
-    await adminPage.click('[data-testid="maintenance-node"], button:has-text("Maintenance")').first();
+    await adminPage.locator('[data-testid="maintenance-node"], button:has-text("Maintenance")').first().click();
     await adminPage.click('button:has-text("Confirm")');
     await waitForToast(adminPage, 'Node set to maintenance');
   });
 
   test('should drain node', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'nodes');
-    await adminPage.click('[data-testid="drain-node"], button:has-text("Drain")').first();
+    await adminPage.locator('[data-testid="drain-node"], button:has-text("Drain")').first().click();
     await adminPage.click('button:has-text("Confirm")');
     await waitForToast(adminPage, 'Node draining');
   });
@@ -114,7 +114,7 @@ test.describe('Instance Management (Admin)', () => {
 
   test('should view instance details', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'instances');
-    await adminPage.click('[data-testid="view-instance"], a[href*="/instances/"]').first();
+    await adminPage.locator('[data-testid="view-instance"], a[href*="/instances/"]').first().click();
     await expect(adminPage.locator('[data-testid="instance-details"], .instance-details')).toBeVisible();
   });
 
@@ -148,7 +148,7 @@ test.describe('Customer Management', () => {
 
   test('should view customer details', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'customers');
-    await adminPage.click('[data-testid="view-customer"], a[href*="/customers/"]').first();
+    await adminPage.locator('[data-testid="view-customer"], a[href*="/customers/"]').first().click();
     await expect(adminPage.locator('[data-testid="customer-details"], .customer-details')).toBeVisible();
   });
 
@@ -219,7 +219,7 @@ test.describe('Abuse Management', () => {
 
   test('should resolve abuse case', async ({ adminPage }) => {
     await navigateToAdminSection(adminPage, 'abuse');
-    await adminPage.click('[data-testid="resolve-abuse"], button:has-text("Resolve")').first();
+    await adminPage.locator('[data-testid="resolve-abuse"], button:has-text("Resolve")').first().click();
     await adminPage.fill('textarea[name="resolution"]', 'Resolved via automated test');
     await adminPage.click('button[type="submit"]');
     await waitForToast(adminPage, 'Abuse case resolved');

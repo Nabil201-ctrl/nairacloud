@@ -2,54 +2,60 @@
 
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
+import Link from "next/link";
 import {
-  Basket,
-  ChartBar,
-  ClockCounterClockwise,
-  Cloud,
-  CreditCard,
-  GearSix,
   House,
   SquaresFour,
-  ShieldWarning,
+  Cloud,
   Stack,
   Users,
+  CreditCard,
+  Receipt,
+  ChartBar,
   WarningOctagon,
+  ShieldWarning,
+  ClockCounterClockwise,
+  GearSix,
   ArrowSquareOut,
-  Robot,
+  List,
   X,
   CaretLeft,
-  CaretRight
+  CaretRight,
+  MagnifyingGlass,
+  Command as CommandIcon,
+  Pulse,
+  Broadcast,
 } from "@phosphor-icons/react";
-import Image from "next/image";
 import { cn } from "@nairacloud/ui";
+import { SecurityBadge, LivePulse } from "./ui";
 import { GroqAgent } from "./groq-chat";
+import { useRealtime } from "@/hooks/use-realtime";
 
-type Item = { href: string; label: string; icon: any };
+type Item = { href: string; label: string; icon: any; badge?: string };
 type NavGroup = { group: string; items: Item[] };
 
-const NAV_GROUPS = [
+const NAV_GROUPS: NavGroup[] = [
   {
     group: "Overview",
     items: [
       { href: "/", label: "Dashboard", icon: House },
-    ]
+    ],
   },
   {
     group: "Infrastructure",
     items: [
-      { href: "/nodes", label: "Nodes", icon: SquaresFour },
+      { href: "/nodes", label: "Nodes Hub", icon: SquaresFour },
       { href: "/instances", label: "Instances", icon: Cloud },
-      { href: "/plans", label: "Plans", icon: Stack },
-    ]
+      { href: "/plans", label: "Plan Matrix", icon: Stack },
+    ],
   },
   {
-    group: "Business",
+    group: "Commercial",
     items: [
       { href: "/customers", label: "Customers", icon: Users },
-      { href: "/payments", label: "Payments", icon: CreditCard },
-      { href: "/transactions", label: "Ledger", icon: Basket },
-    ]
+      { href: "/transactions", label: "Wallet Ledger", icon: Receipt },
+      { href: "/payments", label: "Paystack Stream", icon: CreditCard },
+    ],
   },
   {
     group: "System & SecOps",
@@ -57,10 +63,10 @@ const NAV_GROUPS = [
       { href: "/usage", label: "Usage Metrics", icon: ChartBar },
       { href: "/incidents", label: "Incidents", icon: WarningOctagon },
       { href: "/abuse", label: "Abuse Queue", icon: ShieldWarning },
-      { href: "/audit-logs", label: "Audit Logs", icon: ClockCounterClockwise },
-      { href: "/settings", label: "Settings", icon: GearSix },
-    ]
-  }
+      { href: "/audit-logs", label: "Audit Trail", icon: ClockCounterClockwise },
+      { href: "/settings", label: "Global Settings", icon: GearSix },
+    ],
+  },
 ];
 
 const WEB_URL = (process.env.NEXT_PUBLIC_WEB_URL ?? "http://localhost:3001").replace(/\/$/, "");
@@ -69,6 +75,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const { isConnected } = useRealtime();
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -85,64 +92,71 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     };
   }, [mobileMenuOpen]);
 
-  let title = "Admin";
-  let groupTitle = "Control Plane";
+  // Determine page title & section
+  let title = "Command Center";
+  let section = "Overview";
   if (pathname === "/") {
     title = "Command Center";
-    groupTitle = "Overview";
+    section = "Overview";
   } else {
     for (const g of NAV_GROUPS) {
-      const match = g.items.find(i => pathname.startsWith(i.href) && i.href !== "/");
+      const match = g.items.find((i) => pathname.startsWith(i.href) && i.href !== "/");
       if (match) {
         title = match.label;
-        groupTitle = g.group;
+        section = g.group;
         break;
       }
     }
   }
 
-  const isNodesPage = pathname.startsWith("/nodes");
-
   const navContent = (isMobile = false) => (
-    <nav aria-label="Admin Navigation" className="flex-1 space-y-6 overflow-y-auto px-4 py-6 scrollbar-none">
+    <nav aria-label="Admin Navigation" className="flex-1 space-y-6 overflow-y-auto px-3 py-4 scrollbar-none">
       {NAV_GROUPS.map((group) => (
         <div key={group.group}>
           {(!collapsed || isMobile) && (
-            <h3 className="mb-2 px-2 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted/60">{group.group}</h3>
+            <h3 className="mb-2 px-3 font-mono text-[10px] font-bold uppercase tracking-widest text-text-muted/60">
+              {group.group}
+            </h3>
           )}
-          {collapsed && !isMobile && <div className="my-2 border-t border-border/30" />}
+          {collapsed && !isMobile && <div className="my-2 border-t border-border/40" />}
           <div className="space-y-1">
             {group.items.map((it) => {
               const active = it.href === "/" ? pathname === "/" : pathname.startsWith(it.href);
+              const Icon = it.icon;
               return (
-                <a
+                <Link
                   key={it.label}
                   href={it.href}
                   aria-current={active ? "page" : undefined}
                   title={collapsed && !isMobile ? it.label : undefined}
                   className={cn(
-                    "group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200",
+                    "group relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all duration-150",
                     active
-                      ? "bg-surface border border-border/60 text-text shadow-sm"
-                      : "text-text-muted border border-transparent hover:bg-surface-hover/50 hover:text-text",
+                      ? "bg-surface/90 border border-border/80 text-text shadow-sm shadow-black/20"
+                      : "text-text-muted border border-transparent hover:bg-surface/50 hover:text-text",
                     collapsed && !isMobile && "justify-center px-0"
                   )}
                 >
-                  <it.icon
+                  <Icon
                     weight={active ? "fill" : "regular"}
-                    size={20}
-                    className={cn("shrink-0 transition-colors", active ? "text-accent" : "text-text-muted group-hover:text-text")}
-                    aria-hidden
+                    size={18}
+                    className={cn(
+                      "shrink-0 transition-colors",
+                      active ? "text-accent" : "text-text-muted group-hover:text-text"
+                    )}
+                    aria-hidden="true"
                   />
                   {(!collapsed || isMobile) && (
                     <>
                       <span className="truncate">{it.label}</span>
                       {active && (
-                        <div className="ml-auto h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_8px_rgba(0,217,160,0.8)]" />
+                        <div className="ml-auto flex items-center">
+                          <span className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_8px_rgba(0,217,160,0.9)]" />
+                        </div>
                       )}
                     </>
                   )}
-                </a>
+                </Link>
               );
             })}
           </div>
@@ -152,142 +166,215 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 
   const footerContent = (isMobile = false) => (
-    <div className="border-t border-border/40 p-4 bg-surface/20">
+    <div className="border-t border-border/60 p-3 bg-surface/30">
       {(!collapsed || isMobile) ? (
-        <>
-          <div className="mb-4 flex items-center gap-3 px-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface border border-border/60">
-              <span className="text-[12px] font-bold text-accent">RA</span>
+        <div className="space-y-3">
+          <div className="flex items-center gap-3 px-2 py-1">
+            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface border border-border/80 shadow-inner">
+              <span className="font-mono text-xs font-bold text-accent">NC</span>
+              <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-accent border border-bg" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-xs font-bold text-text truncate">Root Admin</span>
-              <span className="text-[10px] font-mono text-accent">SECLEVEL 9</span>
+              <span className="text-xs font-semibold text-text truncate">Control Plane</span>
+              <span className="font-mono text-[10px] text-accent tracking-wider font-semibold">SECLEVEL 9</span>
             </div>
           </div>
           <a
             href={WEB_URL}
-            className="flex items-center justify-center gap-2 rounded-md border border-border/60 bg-surface/30 py-2 text-xs font-semibold text-text-muted transition-colors hover:bg-surface hover:text-text"
+            target="_blank"
+            rel="noreferrer"
+            className="flex w-full items-center justify-center gap-2 rounded-md border border-border/70 bg-surface/40 py-2 text-xs font-semibold text-text-muted transition-colors hover:border-accent/40 hover:bg-surface hover:text-text"
           >
-            <span>CLIENT PORTAL</span>
+            <span>Client Portal</span>
+            <ArrowSquareOut size={13} className="text-text-muted" />
           </a>
-        </>
+        </div>
       ) : (
-        <a
-          href={WEB_URL}
-          title="Client Portal"
-          className="flex items-center justify-center rounded-md border border-border/60 bg-surface/30 p-2 text-text-muted transition-colors hover:bg-surface hover:text-text"
-        >
-          <span>CP</span>
-        </a>
+        <div className="flex flex-col items-center gap-2">
+          <a
+            href={WEB_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="Open Client Portal"
+            className="flex items-center justify-center rounded-md border border-border/70 bg-surface/40 p-2 text-text-muted transition-colors hover:border-accent/40 hover:text-accent"
+          >
+            <ArrowSquareOut size={16} />
+          </a>
+        </div>
       )}
     </div>
   );
 
+  if (pathname === "/login") {
+    return <div className="min-h-screen w-full bg-bg text-text antialiased">{children}</div>;
+  }
+
   return (
     <div className="flex min-h-screen w-full bg-bg text-text antialiased">
-      {/* Mobile Sidebar Drawer Overlay */}
+      {/* Mobile Drawer Overlay */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm transition-opacity md:hidden"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm transition-opacity md:hidden"
           onClick={() => setMobileMenuOpen(false)}
           aria-hidden="true"
         />
       )}
 
-      {/* Mobile Sidebar Drawer Panel */}
+      {/* Mobile Sidebar Drawer */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border/40 bg-surface shadow-2xl transition-transform duration-300 ease-in-out md:hidden",
+          "fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border/70 bg-surface shadow-2xl transition-transform duration-300 ease-in-out md:hidden",
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="flex h-16 items-center justify-between px-5 border-b border-border/40">
-          <a href="/" className="flex items-center gap-2.5" aria-label="NairaCloud admin home">
-            <span className="text-[15px] font-bold tracking-tight uppercase">Control Plane</span>
-          </a>
+        <div className="flex h-16 items-center justify-between px-5 border-b border-border/60 bg-surface/50">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent/15 border border-accent/30 text-accent font-mono font-bold text-xs">
+              ₦
+            </div>
+            <span className="font-mono text-xs font-bold tracking-wider uppercase text-text">NairaCloud Admin</span>
+          </div>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            aria-label="Close menu"
-            className="press rounded-md border border-border/60 p-1.5 text-text-muted hover:bg-surface-hover hover:text-text"
+            aria-label="Close navigation"
+            className="press rounded-md border border-border/70 p-1.5 text-text-muted hover:bg-surface-hover hover:text-text"
           >
-            <span>×</span>
+            <X size={16} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto scrollbar-none">
+        <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col justify-between">
           {navContent(true)}
-          <div className="border-t border-border/40 p-4 bg-surface/20">
-            <div className="mb-4 flex items-center gap-3 px-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface border border-border/60">
-                <span className="text-[12px] font-bold text-accent">RA</span>
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs font-bold text-text truncate">Root Admin</span>
-                <span className="text-[10px] font-mono text-accent">SECLEVEL 9</span>
-              </div>
-            </div>
-            <a
-              href={WEB_URL}
-              className="flex items-center justify-center gap-2 rounded-md border border-border/60 bg-surface/30 py-2 text-xs font-semibold text-text-muted transition-colors hover:bg-surface hover:text-text"
-            >
-              CLIENT PORTAL
-            </a>
-          </div>
+          {footerContent(true)}
         </div>
       </aside>
 
-      {/* Desktop Sidebar - single sidebar, full height, scrollable */}
+      {/* Desktop Sidebar */}
       <aside
         className={cn(
-          "hidden shrink-0 flex-col border-r border-border/40 bg-[linear-gradient(180deg,var(--surface)_0%,var(--bg)_100%)] md:flex shadow-[4px_0_24px_rgba(0,0,0,0.2)] z-20 transition-all duration-300 h-screen sticky top-0",
-          collapsed ? "w-20" : "w-64"
+          "hidden shrink-0 flex-col border-r border-border/60 bg-[linear-gradient(180deg,var(--surface)_0%,var(--bg)_100%)] md:flex shadow-[4px_0_24px_rgba(0,0,0,0.3)] z-20 transition-all duration-200 h-screen sticky top-0",
+          collapsed ? "w-16" : "w-60"
         )}
       >
-        <div className="flex h-16 items-center justify-between px-4 border-b border-border/40">
-          <a href="/" className="flex items-center gap-2.5 overflow-hidden transition-opacity hover:opacity-85" aria-label="NairaCloud admin home">
-            <span className="text-[15px] font-bold tracking-tight uppercase whitespace-nowrap">Control Plane</span>
-          </a>
+        <div className="flex h-14 items-center justify-between px-4 border-b border-border/60">
+          {!collapsed && (
+            <Link href="/" className="flex items-center gap-2.5 overflow-hidden transition-opacity hover:opacity-85">
+              <div className="flex h-6 w-6 items-center justify-center rounded bg-accent/15 border border-accent/40 text-accent font-mono font-bold text-xs shadow-[0_0_8px_rgba(0,217,160,0.3)]">
+                ₦
+              </div>
+              <div className="flex flex-col">
+                <span className="font-mono text-xs font-bold tracking-tight uppercase text-text">NairaCloud</span>
+              </div>
+            </Link>
+          )}
+          {collapsed && (
+            <div className="mx-auto flex h-7 w-7 items-center justify-center rounded bg-accent/15 border border-accent/40 text-accent font-mono font-bold text-xs">
+              ₦
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setCollapsed(!collapsed)}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="press rounded-md border border-border/60 p-1 text-text-muted hover:bg-surface-hover hover:text-text"
+            className={cn(
+              "press rounded-md border border-border/70 p-1 text-text-muted hover:border-border-hover hover:bg-surface hover:text-text",
+              collapsed && "hidden"
+            )}
           >
-            {collapsed ? ( <span>›</span> ) : ( <span>‹</span> )}
+            <CaretLeft size={14} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto scrollbar-none">
-          {navContent(false)}
-          <div className="border-t border-border/40 p-4 bg-surface/20">
-            <div className="mb-4 flex items-center gap-3 px-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface border border-border/60">
-                <span className="text-[12px] font-bold text-accent">RA</span>
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs font-bold text-text truncate">Root Admin</span>
-                <span className="text-[10px] font-mono text-accent">SECLEVEL 9</span>
-              </div>
-            </div>
-            <a
-              href={WEB_URL}
-              className="flex items-center justify-center gap-2 rounded-md border border-border/60 bg-surface/30 py-2 text-xs font-semibold text-text-muted transition-colors hover:bg-surface hover:text-text"
+        {collapsed && (
+          <div className="p-2 border-b border-border/40 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              aria-label="Expand sidebar"
+              className="press rounded-md border border-border/70 p-1.5 text-text-muted hover:border-border-hover hover:bg-surface hover:text-text"
             >
-              CLIENT PORTAL
-            </a>
+              <CaretRight size={14} />
+            </button>
           </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col justify-between">
+          {navContent(false)}
+          {footerContent(false)}
         </div>
       </aside>
 
-      {/* Main Container - no topbar */}
+      {/* Main Column */}
       <div className="min-w-0 flex-1 flex flex-col min-h-screen relative">
-        <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 sm:py-8 min-w-0 overflow-y-auto">
+        {/* Global SaaS Topbar */}
+        <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-border/60 bg-bg/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* Mobile Hamburger */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open mobile menu"
+              className="press rounded-md border border-border/70 p-1.5 text-text-muted hover:bg-surface hover:text-text md:hidden"
+            >
+              <List size={18} />
+            </button>
+
+            {/* Breadcrumbs */}
+            <div className="flex items-center gap-2 text-xs font-medium text-text-muted">
+              <span className="hidden sm:inline-block font-mono text-[11px] uppercase tracking-wider text-text-muted/60">{section}</span>
+              <span className="hidden sm:inline-block text-text-muted/40">/</span>
+              <span className="font-semibold text-text truncate">{title}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Command Palette Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                const event = new KeyboardEvent("keydown", {
+                  key: "k",
+                  metaKey: true,
+                  bubbles: true,
+                });
+                document.dispatchEvent(event);
+              }}
+              className="group flex items-center gap-2 rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 text-xs text-text-muted transition-all hover:border-accent/40 hover:bg-surface hover:text-text"
+            >
+              <MagnifyingGlass size={13} className="text-text-muted group-hover:text-accent transition-colors" />
+              <span className="hidden md:inline font-mono text-[11px]">Command Palette</span>
+              <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded bg-surface border border-border/80 px-1.5 py-0.2 font-mono text-[10px] text-text-muted">
+                ⌘K
+              </kbd>
+            </button>
+
+            {/* Realtime Socket Status */}
+            <div
+              className={cn(
+                "hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider",
+                isConnected
+                  ? "border-accent/30 bg-accent/10 text-accent"
+                  : "border-warning/30 bg-warning/10 text-warning"
+              )}
+              title={isConnected ? "WebSocket stream connected" : "WebSocket disconnected (polling active)"}
+            >
+              <span className={cn("h-1.5 w-1.5 rounded-full", isConnected ? "bg-accent shadow-[0_0_6px_rgba(0,217,160,0.8)] animate-pulse" : "bg-warning")} />
+              <span>{isConnected ? "WS: LIVE" : "POLLING"}</span>
+            </div>
+
+            {/* Red Admin Security Badge */}
+            <SecurityBadge level="9" label="ADMIN" />
+          </div>
+        </header>
+
+        {/* Main Content Area */}
+        <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 sm:py-8 min-w-0">
           {children}
         </main>
 
-        {/* Groq Chat - only on nodes pages */}
-        {isNodesPage && <GroqAgent />}
+        {/* Universal Groq / Command Agent accessible everywhere */}
+        <GroqAgent />
       </div>
     </div>
   );

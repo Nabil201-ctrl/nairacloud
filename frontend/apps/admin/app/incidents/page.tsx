@@ -2,61 +2,86 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PageHead, Pill, Field, inputCls, btnGhost, btnPrimary } from "@/components/ui";
+import { WarningOctagon, Plus, CheckCircle, ArrowsClockwise } from "@phosphor-icons/react";
+import { PageHead, Pill, Field, TableSkeleton, EmptyState, inputCls, selectCls, btnGhost, btnPrimary } from "@/components/ui";
 import { Modal } from "@/components/modal";
 import { api } from "@/lib/api";
 
-type Incident = { id: string; title: string; status: string; component: string; severity: "low" | "medium" | "high"; createdAt: string; updatedAt: string; summary: string };
+type Incident = {
+  id: string;
+  title: string;
+  status: string;
+  component: string;
+  severity?: "low" | "medium" | "high";
+  createdAt?: string;
+  startedAt?: string;
+  updatedAt?: string;
+  resolvedAt?: string | null;
+  message?: string;
+  summary?: string;
+};
 
-const STATUS_TONE: Record<string, "warn" | "info" | "accent"> = { Open: "warn", Investigating: "info", Resolved: "accent" };
-const SEV_TONE: Record<string, "danger" | "warn" | "muted"> = { high: "danger", medium: "warn", low: "muted" };
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) + " · " + new Date(iso).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
-}
+const STATUS_TONE: Record<string, "warn" | "info" | "accent" | "muted"> = {
+  open: "warn",
+  Open: "warn",
+  investigating: "info",
+  Investigating: "info",
+  resolved: "accent",
+  Resolved: "accent",
+};
 
 export default function IncidentsPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
-
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await api().get("/v1/admin/incidents") as Incident[];
-        setIncidents(data ?? []);
-      } catch (err) {
-        console.error("Failed to load incidents", err);
-      }
-    };
-    void load();
-  }, []);
-
+  const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+
+  // Form fields
   const [title, setTitle] = useState("");
   const [component, setComponent] = useState("compute");
   const [severity, setSeverity] = useState<"low" | "medium" | "high">("medium");
-  const [summary, setSummary] = useState("");
+  const [message, setMessage] = useState("");
 
-  const create = async () => {
-    if (!title.trim()) return;
+  const loadIncidents = async () => {
     try {
-      await api().post("/v1/admin/incidents", { title: title.trim(), component, status: "Open", message: summary.trim() });
-      toast.success("Incident created", { description: `Live on the public status page (${component} · ${severity}).` });
-      const updated = await api().get("/v1/admin/incidents") as Incident[];
-      setIncidents(updated ?? []);
-      setCreating(false);
-      setTitle("");
-      setSummary("");
+      const data = (await api().get("/v1/admin/incidents")) as Incident[];
+      setIncidents(data ?? []);
     } catch (err) {
-      toast.error("Create failed");
+      toast.error("Failed to load incidents");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const resolve = async (id: string, title: string) => {
+  useEffect(() => {
+    void loadIncidents();
+  }, []);
+
+  const handleCreate = async () => {
+    if (!title.trim()) return toast.error("Title is required");
     try {
-      await api().patch(`/v1/admin/incidents/${id}`, { status: "Resolved" });
-      toast.success(`Resolved: ${title}`);
-      const updated = await api().get("/v1/admin/incidents") as Incident[];
-      setIncidents(updated ?? []);
+      await api().post("/v1/admin/incidents", {
+        title: title.trim(),
+        component,
+        status: "investigating",
+        message: message.trim(),
+      });
+      toast.success("Incident published", {
+        description: `Live on the public status page (${component}).`,
+      });
+      await loadIncidents();
+      setCreating(false);
+      setTitle("");
+      setMessage("");
+    } catch (err) {
+      toast.error("Failed to create incident");
+    }
+  };
+
+  const handleResolve = async (id: string, incidentTitle: string) => {
+    try {
+      await api().patch(`/v1/admin/incidents/${id}`, { status: "resolved" });
+      toast.success(`Resolved: ${incidentTitle}`);
+      await loadIncidents();
     } catch (err) {
       toast.error("Resolve failed");
     }
@@ -65,72 +90,161 @@ export default function IncidentsPage() {
   return (
     <div className="space-y-6">
       <PageHead
-        title="Incidents"
-        sub="Internal incidents from provisioning failures, node alerts, and payment webhook gaps. Open ones show on the public status page."
-        actions={<button type="button" onClick={() => setCreating(true)} className={btnPrimary}>+ New Incident</button>}
+        title="Incident Operations"
+        sub="System disruptions, degraded nodes, and scheduled maintenance. Active incidents automatically sync with the public status page."
+        actions={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                void loadIncidents();
+              }}
+              className={btnGhost}
+            >
+              <ArrowsClockwise size={14} className={loading ? "animate-spin" : ""} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+            <button type="button" onClick={() => setCreating(true)} className={btnPrimary}>
+              <Plus size={14} weight="bold" />
+              <span>New Incident</span>
+            </button>
+          </div>
+        }
       />
 
-      <div className="space-y-4">
-        {incidents.map((i) => (
-          <article key={i.id} className="rounded-xl border border-border bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/40 pb-4 mb-4">
-              <div>
-                <h2 className="font-bold text-text text-lg">{i.title}</h2>
-                <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-text-muted"><span className="bg-surface-hover px-2 py-0.5 rounded-full font-bold mr-2">{i.component}</span> OPENED {formatDateTime(i.createdAt)}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Pill tone={SEV_TONE[i.severity]}>{i.severity}</Pill>
-                <Pill tone={STATUS_TONE[i.status]}>{i.status}</Pill>
-                {i.status !== "Resolved" && (
-                  <button type="button" onClick={() => resolve(i.id, i.title)} className="press ml-2 rounded-md border border-accent/50 bg-accent/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-accent hover:bg-accent/20 transition-colors">Resolve</button>
-                )}
-              </div>
-            </div>
-            <p className="max-w-3xl text-sm leading-relaxed text-text/90 mb-4">{i.summary}</p>
-            <div className="pt-3 border-t border-border/40">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">UPDATED {formatDateTime(i.updatedAt)}</p>
-            </div>
-          </article>
-        ))}
-      </div>
+      {loading ? (
+        <TableSkeleton rows={4} cols={4} />
+      ) : incidents.length === 0 ? (
+        <EmptyState
+          icon={<CheckCircle size={36} className="text-accent" />}
+          title="All systems operational"
+          description="Zero incidents currently recorded. Broadcast an incident when nodes, APIs, or billing experience service degradation."
+          action={
+            <button type="button" onClick={() => setCreating(true)} className={btnPrimary}>
+              <Plus size={14} weight="bold" />
+              <span>Broadcast Incident</span>
+            </button>
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {incidents.map((i) => {
+            const isResolved = (i.status ?? "").toLowerCase() === "resolved";
+            const tone = STATUS_TONE[i.status] ?? "warn";
+            const dateStr = i.startedAt ?? i.createdAt;
 
+            return (
+              <article
+                key={i.id}
+                className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all hover:border-border-hover"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-4 mb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-text">{i.title}</h2>
+                    <p className="mt-1.5 font-mono text-[10px] uppercase tracking-wider text-text-muted">
+                      <span className="bg-surface-hover px-2 py-0.5 rounded border border-border/60 font-bold mr-2 text-text">
+                        {i.component}
+                      </span>
+                      {dateStr ? `OPENED ${new Date(dateStr).toLocaleString("en-NG")}` : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Pill tone={tone} dot>
+                      {i.status}
+                    </Pill>
+                    {!isResolved && (
+                      <button
+                        type="button"
+                        onClick={() => void handleResolve(i.id, i.title)}
+                        className="press rounded-md border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-accent hover:bg-accent/20 transition-colors"
+                      >
+                        Resolve
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <p className="max-w-3xl text-sm leading-relaxed text-text/90 mb-4">
+                  {i.message || i.summary || "No description provided."}
+                </p>
+
+                <div className="pt-3 border-t border-border/40 font-mono text-[10px] text-text-muted flex justify-between">
+                  <span>
+                    UPDATED: {i.updatedAt ? new Date(i.updatedAt).toLocaleString("en-NG") : "—"}
+                  </span>
+                  {i.resolvedAt && (
+                    <span className="text-accent font-semibold">
+                      RESOLVED: {new Date(i.resolvedAt).toLocaleString("en-NG")}
+                    </span>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* New Incident Modal */}
       <Modal
         open={creating}
-        title="New incident"
+        title="Broadcast System Incident"
         onClose={() => setCreating(false)}
         footer={
-          <>
-            <button type="button" onClick={() => setCreating(false)} className={btnGhost}>Cancel</button>
-            <button type="button" onClick={create} disabled={!title.trim()} className={btnPrimary + " disabled:opacity-40"}>Create & publish</button>
-          </>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setCreating(false)} className={btnGhost}>
+              Cancel
+            </button>
+            <button type="button" onClick={handleCreate} className={btnPrimary}>
+              Publish Incident
+            </button>
+          </div>
         }
       >
-        <Field label="Title">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="node-02 network latency spike" className={inputCls} />
-        </Field>
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Component">
-            <select value={component} onChange={(e) => setComponent(e.target.value)} className={inputCls}>
-              <option value="control-plane">Control plane</option>
-              <option value="api">API</option>
-              <option value="payments">Payments</option>
-              <option value="compute">Compute</option>
-              <option value="networking">Networking</option>
-              <option value="dashboard">Dashboard</option>
-            </select>
+        <div className="space-y-4">
+          <Field label="Incident Headline">
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Node-01 Agent Latency Spike"
+              className={inputCls}
+            />
           </Field>
-          <Field label="Severity">
-            <select value={severity} onChange={(e) => setSeverity(e.target.value as "low" | "medium" | "high")} className={inputCls}>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-            </select>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Component Affected">
+              <select value={component} onChange={(e) => setComponent(e.target.value)} className={selectCls}>
+                <option value="compute">Compute Nodes (VMs)</option>
+                <option value="api">Control Plane API</option>
+                <option value="billing">Paystack & Wallet Billing</option>
+                <option value="networking">Bridge Networking</option>
+              </select>
+            </Field>
+
+            <Field label="Severity">
+              <select
+                value={severity}
+                onChange={(e) => setSeverity(e.target.value as any)}
+                className={selectCls}
+              >
+                <option value="low">Low (Minor Impact)</option>
+                <option value="medium">Medium (Degraded Performance)</option>
+                <option value="high">High (Outage / Disruption)</option>
+              </select>
+            </Field>
+          </div>
+
+          <Field label="Public Status Description">
+            <textarea
+              rows={4}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="Explain the incident, engineering response actions, and estimated resolution timeline..."
+              className={inputCls}
+            />
           </Field>
         </div>
-        <Field label="Summary">
-          <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={3} placeholder="What is happening, who is affected, what is being done." className={inputCls + " resize-y"} />
-        </Field>
-        <p className="text-xs text-text-muted">Publishing also degrades the matching component on the public status page.</p>
       </Modal>
     </div>
   );

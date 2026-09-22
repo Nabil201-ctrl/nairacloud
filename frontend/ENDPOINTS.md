@@ -1,0 +1,317 @@
+# NairaCloud Admin Platform - API Endpoints
+
+**Base URL:** `https://api.nairacloud.xyz/v1`  
+**WebSocket:** `wss://api.nairacloud.xyz/ws`  
+**Admin Frontend:** `https://admin.nairacloud.xyz`
+
+---
+
+## Authentication (`/v1/auth`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/auth/signup` | Register new user |
+| `POST` | `/v1/auth/verify-email` | Verify email with token |
+| `POST` | `/v1/auth/resend-verification` | Resend verification email |
+| `POST` | `/v1/auth/login` | Login (returns JWT + refresh cookies) |
+| `POST` | `/v1/auth/logout` | Logout (clears cookies) |
+| `POST` | `/v1/auth/refresh` | Refresh access token |
+| `POST` | `/v1/auth/forgot-password` | Request password reset |
+| `POST` | `/v1/auth/reset-password` | Reset password with token |
+| `GET` | `/v1/auth/me` | Get current user profile |
+
+---
+
+## User Management (`/v1/users`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/users/me` | Get current user profile |
+| `PATCH` | `/v1/users/me` | Update profile |
+| `PATCH` | `/v1/users/me/password` | Change password |
+| `DELETE` | `/v1/users/me` | Delete account |
+| `GET` | `/v1/users/me/notifications-settings` | Get notification settings |
+| `PATCH` | `/v1/users/me/notifications-settings` | Update notification settings |
+
+---
+
+## Admin API (`/v1/admin`) — *Admin only*
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/admin/overview` | Dashboard overview stats |
+| `GET` | `/v1/admin/nodes` | List all nodes |
+| `POST` | `/v1/admin/nodes/onboard` | Onboard new node |
+| `POST` | `/v1/admin/nodes/probe` | Probe node via SSH |
+| `GET` | `/v1/admin/nodes/:id` | Get node details |
+
+---
+
+## Nodes (Customer) (`/v1/nodes`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/nodes` | List user's nodes |
+| `GET` | `/v1/nodes/:id` | Get node details |
+
+---
+
+## Instances (`/v1/instances`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/instances` | Create instance |
+| `GET` | `/v1/instances` | List instances |
+| `GET` | `/v1/instances/:id` | Get instance details |
+| `POST` | `/v1/instances/:id/action` | Perform action |
+| `PATCH` | `/v1/instances/:id` | Update instance |
+| `POST` | `/v1/instances/:id/start` | Start instance |
+| `POST` | `/v1/instances/:id/stop` | Stop instance |
+| `POST` | `/v1/instances/:id/restart` | Restart instance |
+| `POST` | `/v1/instances/:id/rebuild` | Rebuild instance |
+| `DELETE` | `/v1/instances/:id` | Delete instance |
+| `GET` | `/v1/instances/:id/metrics` | Instance metrics |
+| `GET` | `/v1/instances/:id/console-token` | Get console WebSocket token |
+
+---
+
+## Plans (`/v1/plans`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/plans` | List available plans |
+| `GET` | `/v1/plans/:id` | Get plan details |
+
+---
+
+## SSH Keys (`/v1/ssh-keys`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/ssh-keys` | Add SSH key |
+| `GET` | `/v1/ssh-keys` | List SSH keys |
+| `DELETE` | `/v1/ssh-keys/:id` | Delete SSH key |
+
+---
+
+## API Keys (`/v1/api-keys`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/api-keys` | Create API key |
+| `GET` | `/v1/api-keys` | List API keys |
+| `DELETE` | `/v1/api-keys/:id` | Delete API key |
+
+---
+
+## Billing (`/v1/billing`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/billing/wallet` | Get wallet balance |
+| `POST` | `/v1/billing/wallet/fund` | Fund wallet |
+| `POST` | `/v1/billing/wallet/verify` | Verify funding |
+| `POST` | `/v1/billing/checkout` | Create checkout session |
+| `POST` | `/v1/billing/webhooks/paystack` | Paystack webhook |
+| `GET` | `/v1/billing/subscriptions` | List subscriptions |
+| `PATCH` | `/v1/billing/subscriptions/:id` | Update subscription |
+| `GET` | `/v1/billing/invoices` | List invoices |
+| `GET` | `/v1/billing/invoices/:id/pdf` | Download invoice PDF |
+| `GET` | `/v1/billing/payment-methods` | List payment methods |
+| `POST` | `/v1/billing/payment-methods` | Add payment method |
+| `DELETE` | `/v1/billing/payment-methods/:id` | Delete payment method |
+
+---
+
+## Support (`/v1/support`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/support` | Create ticket |
+| `GET` | `/v1/support` | List tickets |
+| `GET` | `/v1/support/:id` | Get ticket details |
+| `POST` | `/v1/support/:id/reply` | Reply to ticket |
+| `POST` | `/v1/support/:id/messages` | Add message to ticket |
+| `PATCH` | `/v1/support/:id` | Update ticket |
+
+---
+
+## Referrals (`/v1/referrals`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/referrals` | Get referral info |
+
+---
+
+## Usage (`/v1/usage`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/usage/summary` | Usage summary |
+| `GET` | `/v1/usage/history` | Usage history |
+
+---
+
+## Internal / Node Agent (`/v1/internal`) — *Node agent only*
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/internal/nodes/register` | Register node |
+| `POST` | `/v1/internal/nodes/:id/heartbeat` | Node heartbeat |
+| `POST` | `/v1/internal/nodes/:id/metrics` | Submit metrics |
+| `POST` | `/v1/internal/jobs/:jobId/ack` | Acknowledge job |
+| `POST` | `/v1/internal/jobs/:jobId/complete` | Complete job |
+| `POST` | `/v1/internal/jobs/:jobId/fail` | Fail job |
+
+---
+
+## Status Page (`/v1/status-page`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/status-page/status` | System status |
+| `GET` | `/v1/status-page/incidents` | Incidents |
+| `GET` | `/v1/status-page/stats` | Stats |
+
+---
+
+## Health (`/v1/health`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/health/health` | Health check |
+| `GET` | `/v1/health/ready` | Readiness check |
+
+---
+
+## SSH Keys (`/v1/ssh-keys`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/ssh-keys` | Add SSH key |
+| `GET` | `/v1/ssh-keys` | List SSH keys |
+| `DELETE` | `/v1/ssh-keys/:id` | Delete SSH key |
+
+---
+
+## API Keys (`/v1/api-keys`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/v1/api-keys` | Create API key |
+| `GET` | `/v1/api-keys` | List API keys |
+| `DELETE` | `/v1/api-keys/:id` | Delete API key |
+
+---
+
+## Referrals (`/v1/referrals`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/referrals` | Get referral info |
+
+---
+
+## Usage (`/v1/usage`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/usage/summary` | Usage summary |
+| `GET` | `/v1/usage/history` | Usage history |
+
+---
+
+## WebSocket (`wss://api.nairacloud.xyz/ws`)
+
+| Event | Direction | Description |
+|-------|-----------|-------------|
+| `connect` | Client → Server | Authenticate with `nc_access` cookie |
+| `node.probe.progress` | Server → Client | Real-time probe progress |
+| `instance.status.changed` | Server → Client | Instance status updates |
+| `alert.new` | Server → Client | Alert notifications |
+
+---
+
+## Frontend Admin Routes (`https://admin.nairacloud.xyz`)
+
+| Route | Description |
+|-------|-------------|
+| `/` | Dashboard |
+| `/nodes` | Nodes list (with probe progress) |
+| `/nodes/:id` | Node detail |
+| `/instances` | Instances list |
+| `/instances/:id` | Instance detail |
+| `/payments` | Billing |
+| `/ssh-keys` | SSH keys |
+| `/settings` | Settings |
+
+---
+
+## Groq AI Agent (Admin Frontend)
+
+- **Command Palette:** `⌘K` (global shortcut)
+- **Chat Widget:** Floating chat on `/nodes` page
+- **API Endpoint:** `POST /api/groq` (proxied via admin frontend)
+- **Model:** `openai/gpt-oss-20b`
+- **Features:** Command palette with shortcuts, floating chat widget on `/nodes` page, proactive AI agent
+
+---
+
+## WebSocket Events (`wss://api.nairacloud.xyz/ws`)
+
+| Event | Direction | Description |
+|-------|-----------|-------------|
+| `connect` | Client → Server | Authenticate with `nc_access` cookie |
+| `node.probe.progress` | Server → Client | Real-time probe progress |
+| `instance.status.changed` | Server → Client | Instance status updates |
+| `alert.new` | Server → Client | Alert notifications |
+
+---
+
+## Admin API Probe Progress Events
+
+The probe endpoint (`POST /v1/admin/nodes/probe`) emits real-time events via WebSocket:
+
+| Step | Description |
+|------|-------------|
+| `connecting` | Connecting via SSH |
+| `connected` | SSH connected |
+| `exec` | Executing command |
+| `output` | Command output received |
+| `docker-detected` | Docker detected |
+| `docker-ps` | Listing Docker containers |
+| `docker-ps-done` | Docker containers listed |
+| `complete` | Probe complete |
+
+---
+
+## Admin Frontend Routes (`https://admin.nairacloud.xyz`)
+
+| Route | Description |
+|-------|-------------|
+| `/` | Dashboard |
+| `/nodes` | Nodes list (with probe progress) |
+| `/nodes/:id` | Node detail |
+| `/instances` | Instances list |
+| `/instances/:id` | Instance detail |
+| `/payments` | Billing |
+| `/ssh-keys` | SSH keys |
+| `/settings` | Settings |
+
+---
+
+## Global Authentication
+
+All endpoints (except `/v1/health/*` and `/v1/auth/*`) require the `nc_access` cookie (JWT) for authentication. The cookie is set on the `.nairacloud.xyz` domain and shared across subdomains.
+
+**Cookie attributes:**
+- `HttpOnly: true`
+- `Secure: true`
+- `SameSite: Lax`
+- `Domain: .nairacloud.xyz`
+
+---
+
+**Generated:** 2026-09-21
+**API Version:** v1
