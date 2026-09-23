@@ -13,6 +13,9 @@ import {
   CONSOLE_TOKEN_TTL_SECONDS,
   paginationMeta,
   randomToken,
+  randomPassword,
+  aes256GcmEncrypt,
+  aes256GcmDecrypt,
 } from '@nairacloud/common';
 import {
   InstanceModel,
@@ -34,6 +37,13 @@ import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WalletService } from '../billing/wallet.service';
 import { addMonth } from '../billing/billing-dates';
+
+function sanitizeInstance(doc: unknown): unknown {
+  const json = (doc as any)?.toJSON ? (doc as any).toJSON() : doc;
+  const out = { ...(json as Record<string, unknown>) };
+  delete out.rootPasswordEnc;
+  return out;
+}
 
 @Injectable()
 export class InstancesService {
@@ -58,7 +68,9 @@ export class InstancesService {
       image: string;
       imageType?: 'os' | 'app';
       region?: string;
-      sshKeyId: string;
+      sshKeyId?: string;
+      authMethod?: 'ssh-key' | 'password';
+      rootPassword?: string;
       payWith?: 'wallet' | 'checkout';
     },
   ) {
@@ -90,8 +102,22 @@ export class InstancesService {
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('PLAN_UNAVAILABLE', 'Plan is not available', 400);
     }
-    const ssh = await SshKeyModel.findOne({ _id: dto.sshKeyId, userId });
-    if (!ssh) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
+    const authMethod = dto.authMethod ?? 'ssh-key';
+    let ssh = null;
+    let rootPassword: string | undefined;
+    let rootPasswordEnc: string | undefined;
+    if (authMethod === 'password') {
+      rootPassword = dto.rootPassword && dto.rootPassword.length >= 16 ? dto.rootPassword : randomPassword();
+      const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+      if (!encKey) throw new AppError('NOT_CONFIGURED', 'Credential encryption key not set', 500);
+      rootPasswordEnc = aes256GcmEncrypt(rootPassword, encKey);
+    } else {
+      if (!dto.sshKeyId) {
+        throw new AppError('SSH_KEY_REQUIRED', 'An SSH key is required when authMethod is ssh-key', 400);
+      }
+      ssh = await SshKeyModel.findOne({ _id: dto.sshKeyId, userId });
+      if (!ssh) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
+    }
 
     const hostname = dto.hostname ?? `vm-${randomToken(4)}`;
     const clash = await InstanceModel.findOne({ hostname });
@@ -106,7 +132,9 @@ export class InstancesService {
         planId: plan.id,
         hostname,
         image: dto.image,
-        sshKeyId: ssh.id,
+        sshKeyId: ssh?.id ?? null,
+        authMethod,
+        rootPasswordEnc,
         status: InstanceStatus.CREATING,
       });
       await this.provisioning.add(
@@ -115,7 +143,8 @@ export class InstancesService {
         { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
       );
       return {
-        instance,
+        instance: sanitizeInstance(instance),
+        rootPassword: authMethod === 'password' ? rootPassword : undefined,
         next: { action: 'provisioning' as const, message: 'Free plan — provisioning started' },
       };
     }
@@ -127,11 +156,14 @@ export class InstancesService {
         planId: plan.id,
         hostname,
         image: dto.image,
-        sshKeyId: ssh.id,
+        sshKeyId: ssh?.id ?? null,
+        authMethod,
+        rootPasswordEnc,
         status: InstanceStatus.CREATING,
       });
       return {
-        instance,
+        instance: sanitizeInstance(instance),
+        rootPassword: authMethod === 'password' ? rootPassword : undefined,
         next: {
           action: 'checkout' as const,
           message: 'Complete Paystack checkout to provision this instance',
@@ -151,7 +183,9 @@ export class InstancesService {
               planId: plan.id,
               hostname,
               image: dto.image,
-              sshKeyId: ssh.id,
+              sshKeyId: ssh?.id ?? null,
+              authMethod,
+              rootPasswordEnc,
               status: InstanceStatus.CREATING,
             },
           ],
@@ -232,6 +266,8 @@ export class InstancesService {
               imageType: dto.imageType,
               region: dto.region,
               sshKeyId: dto.sshKeyId,
+              authMethod,
+              rootPassword,
             },
           },
         };
@@ -254,7 +290,8 @@ export class InstancesService {
         });
       }
       return {
-        instance: result.instance,
+        instance: sanitizeInstance(result.instance),
+        rootPassword: authMethod === 'password' ? rootPassword : undefined,
         next: {
           action: 'provisioning' as const,
           message: 'Wallet debit successful — provisioning started',
@@ -279,13 +316,15 @@ export class InstancesService {
         const [plan, node] = await Promise.all([
           PlanModel.findOne({ _id: i.planId }),
           i.nodeId
-            ? NodeModel.findOne({ _id: i.nodeId }).select({ name: 1, region: 1, provider: 1 })
+            ? NodeModel.findOne({ _id: i.nodeId }).select({ name: 1, region: 1, provider: 1, ip: 1 })
             : null,
         ]);
+        const row = i.toJSON() as any;
+        delete row.rootPasswordEnc;
         return {
-          ...i.toJSON(),
+          ...row,
           plan: plan?.toJSON() ?? null,
-          node: node ? { name: node.name, region: node.region, provider: node.provider } : null,
+          node: node ? { name: node.name, region: node.region, provider: node.provider, ip: node.ip } : null,
         };
       }),
     );
@@ -303,8 +342,23 @@ export class InstancesService {
       instance.nodeId ? NodeModel.findOne({ _id: instance.nodeId }) : null,
       SubscriptionModel.findOne({ instanceId: instance.id, status: { $ne: 'CANCELLED' } }),
     ]);
+    const json = (instance.toJSON() as any);
+    const isOwner = instance.userId === userId;
+    let rootPassword: string | undefined;
+    if (isOwner && json.authMethod === 'password' && json.rootPasswordEnc) {
+      const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+      if (encKey) {
+        try {
+          rootPassword = aes256GcmDecrypt(json.rootPasswordEnc, encKey);
+        } catch {
+          this.logger.warn(`Could not decrypt root password for instance ${instance.id}`);
+        }
+      }
+    }
+    delete json.rootPasswordEnc;
     return {
-      ...(instance.toJSON() as any),
+      ...json,
+      rootPassword,
       plan: plan?.toJSON() ?? null,
       node: node?.toJSON() ?? null,
       subscription: subscription?.toJSON() ?? null,

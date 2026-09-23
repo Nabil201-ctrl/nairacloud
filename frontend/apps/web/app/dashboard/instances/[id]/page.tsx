@@ -15,12 +15,16 @@ type Instance = {
   status: string;
   plan: string;
   ip: string;
+  sshHost: string;
+  sshPort: number;
   node: string;
   region: string;
   os: string;
   createdAt: string;
   expiresAt: string;
   autoRenew: boolean;
+  authMethod: "ssh-key" | "password";
+  rootPassword?: string;
   usage: { cpu: number; ram: number; disk: number };
 };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
@@ -45,27 +49,40 @@ type Tab = (typeof TABS)[number]["id"];
 
 function normalizeInstance(raw: Record<string, unknown>): Instance {
   const plan = raw.plan;
-  const node = raw.node;
+  const node = raw.node as { name?: string; region?: string; ip?: string } | null | undefined;
   const subscription = raw.subscription as { nextBillingDate?: string } | null | undefined;
   const usage = raw.usage as Instance["usage"] | undefined;
+  const sshPort = Number(raw.sshPort ?? 22) || 22;
+  const privateIp = String(raw.ip ?? "");
+  const sshHost = node?.ip || privateIp || "";
   return {
     id: String(raw.id ?? ""),
     hostname: String(raw.hostname ?? ""),
     status: String(raw.status ?? ""),
-    plan: typeof plan === "string" ? plan : String((plan as { name?: string } | null)?.name ?? ""),
-    ip: String(raw.ip ?? ""),
-    node: typeof node === "string" ? node : String((node as { name?: string } | null)?.name ?? ""),
-    region: String(raw.region ?? (node as { region?: string } | null)?.region ?? ""),
+    plan: typeof raw.plan === "string" ? raw.plan : String((raw.plan as { name?: string } | null)?.name ?? ""),
+    ip: privateIp,
+    sshHost,
+    sshPort,
+    node: typeof node === "string" ? node : String(node?.name ?? ""),
+    region: String(raw.region ?? node?.region ?? ""),
     os: String(raw.os ?? raw.image ?? ""),
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? subscription?.nextBillingDate ?? ""),
     autoRenew: Boolean(raw.autoRenew ?? true),
+    authMethod: raw.authMethod === "password" ? "password" : "ssh-key",
+    rootPassword: String(raw.rootPassword ?? ""),
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
   };
 }
 
 function isRunningStatus(status: string): boolean {
   return status === "Running" || status === "RUNNING";
+}
+
+function sshCommand(host: string, port: number): string | null {
+  if (!host) return null;
+  const base = `ssh root@${host}`;
+  return port && port !== 22 ? `${base} -p ${port}` : base;
 }
 
 export default function InstanceDetailPage() {
@@ -201,9 +218,9 @@ function InstanceDetailInner() {
 
       <div className="pt-8 pb-12">
         {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} />}
-        {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.ip} hostname={instance.hostname} status={instance.status} />}
+        {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
         {tab === "Metrics" && <MetricsTab id={instance.id} planName={instance.plan} plan={plan ?? null} />}
-        {tab === "Networking" && <NetworkingTab ip={instance.ip} />}
+        {tab === "Networking" && <NetworkingTab ip={instance.sshHost} />}
         {tab === "Backups" && <BackupsTab planName={instance.plan} />}
         {tab === "Settings" && (
           <SettingsTab
@@ -236,9 +253,13 @@ function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null
 
         <section>
           <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-text-muted">Connection</h2>
-          <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex-1"><CopyField value={instance.ip || "—"} label="IP Address" /></div>
-            <div className="flex-1"><CopyField value={instance.ip ? `ssh root@${instance.ip}` : "—"} label="SSH Command" /></div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
+            <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
+            <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
+            {instance.authMethod === "password" && instance.rootPassword ? (
+              <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
+            ) : null}
           </div>
         </section>
 

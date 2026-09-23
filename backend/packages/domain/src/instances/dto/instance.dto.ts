@@ -37,9 +37,26 @@ export class CreateInstanceDto {
   @IsString()
   region?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional({
+    enum: ['ssh-key', 'password'],
+    default: 'ssh-key',
+    description: 'How to authenticate to the instance: an SSH key or a root password.',
+  })
+  @IsOptional()
+  @IsIn(['ssh-key', 'password'])
+  authMethod?: 'ssh-key' | 'password' = 'ssh-key';
+
+  @ApiPropertyOptional({ description: 'Root password (required when authMethod is password). Omit to generate one.' })
+  @IsOptional()
   @IsString()
-  sshKeyId!: string;
+  @MinLength(16)
+  @MaxLength(128)
+  rootPassword?: string;
+
+  @ApiPropertyOptional({ description: 'SSH key id (required when authMethod is ssh-key).' })
+  @IsOptional()
+  @IsString()
+  sshKeyId?: string;
 }
 
 export class RebuildInstanceDto {

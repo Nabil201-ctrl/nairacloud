@@ -38,11 +38,25 @@ const BOOTSTRAP_IMAGES: BootstrapImage[] = [
 
 const ENTRYPOINT_SH = `#!/bin/sh
 set -e
-mkdir -p /root/.ssh && chmod 700 /root/.ssh
+mkdir -p /run/sshd /run/nairacloud /root/.ssh && chmod 700 /root/.ssh
+if [ -f /run/nairacloud/credentials.conf ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /run/nairacloud/credentials.conf
+  set +a
+fi
 if [ -n "$SSH_PUBLIC_KEY" ]; then
   printf '%s\\n' "$SSH_PUBLIC_KEY" > /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
 fi
+mkdir -p /etc/ssh/sshd_config.d
+if [ -n "$ROOT_PASSWORD" ]; then
+  printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
+  printf 'PermitRootLogin yes\\nPasswordAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
+else
+  printf 'PermitRootLogin prohibit-password\\nPasswordAuthentication no\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
+fi
+printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 3\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
 exec /usr/sbin/sshd -D
 `;
 
@@ -245,7 +259,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
         {
           $set: {
             ip: host,
-            agentUrl: `http://${host}:${agentPort}`,
+            agentUrl: `${this.config.get<string>('NODE_AGENT_SCHEME', 'http')}://${host}:${agentPort}`,
             agentHmacSecret: encKey ? aes256GcmEncrypt(agentHmacSecret, encKey) : node.agentHmacSecret,
             agentVersion: AGENT_VERSION,
             hostname: hostname || null,

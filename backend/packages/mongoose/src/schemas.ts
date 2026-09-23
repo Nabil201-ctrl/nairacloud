@@ -189,6 +189,12 @@ const instanceSchema = new Schema(
     sshPort: { type: Number },
     image: { type: String },
     sshKeyId: { type: String },
+    authMethod: {
+      type: String,
+      enum: ['ssh-key', 'password'],
+      default: 'ssh-key',
+    },
+    rootPasswordEnc: { type: String },
     status: { type: String, enum: Object.values(InstanceStatus), default: InstanceStatus.CREATING },
     providerRef: { type: String },
     errorMessage: { type: String },

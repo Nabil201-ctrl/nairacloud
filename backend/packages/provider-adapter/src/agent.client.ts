@@ -1,5 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { createHmac } from 'crypto';
+import https from 'https';
+import type { Agent } from 'https';
 import type {
   ConsoleStream,
   ContainerInfo,
@@ -12,6 +14,10 @@ import type {
 export type AgentClientOptions = {
   hmacSecret: string;
   timeoutMs?: number;
+  /** PEM of the (self-signed) CA the node agent's TLS cert is pinned to. */
+  tlsCa?: string;
+  /** Trust self-signed certificates without a pinned CA. */
+  tlsSkipVerify?: boolean;
 };
 
 /**
@@ -27,9 +33,19 @@ export class AgentClient {
     opts: AgentClientOptions,
   ) {
     this.hmacSecret = opts.hmacSecret;
+    const agentOpts: https.AgentOptions = {};
+    if (opts.tlsCa) {
+      agentOpts.ca = [opts.tlsCa];
+      agentOpts.rejectUnauthorized = true;
+    } else if (opts.tlsSkipVerify) {
+      agentOpts.rejectUnauthorized = false;
+    }
+    const isHttps = baseUrl.trim().startsWith('https://');
+    const adapter: Agent = isHttps ? new https.Agent(agentOpts) : (undefined as any);
     this.http = axios.create({
       baseURL: baseUrl.replace(/\/$/, ''),
       timeout: opts.timeoutMs ?? 30_000,
+      ...(adapter ? { httpsAgent: adapter } : {}),
     });
   }
 

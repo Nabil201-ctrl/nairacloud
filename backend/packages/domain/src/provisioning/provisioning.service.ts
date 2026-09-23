@@ -93,6 +93,17 @@ export class ProvisioningService {
       await this.progress(instance.id, instance.userId, 'creating-runtime');
 
       const adapter = this.adapterFor(selected.node as any);
+      let rootPassword: string | undefined;
+      if (instance.authMethod === 'password' && instance.rootPasswordEnc) {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        if (encKey) {
+          try {
+            rootPassword = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
+          } catch (err) {
+            this.logger.error(`Could not decrypt root password for ${instance.id}: ${err}`);
+          }
+        }
+      }
       const ref = await adapter.createInstance({
         instanceId: instance.id,
         hostname: instance.hostname,
@@ -100,7 +111,8 @@ export class ProvisioningService {
         cpu: plan.cpu,
         ramMb: plan.ramMb,
         storageGb: plan.storageGb,
-        sshPublicKey: sshKey?.publicKey ?? '',
+        sshPublicKey: instance.authMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
+        rootPassword,
         nodeId: selected.node.id,
       });
 

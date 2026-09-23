@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,9 +17,10 @@ type Spec struct {
 	Hostname     string `json:"hostname"`
 	Image        string `json:"image"`
 	CPU          float64 `json:"cpu"`
-	RAMMb        int    `json:"ramMb"`
-	StorageGb    int    `json:"storageGb"`
+	RAMMb        int     `json:"ramMb"`
+	StorageGb    int     `json:"storageGb"`
 	SSHPublicKey string `json:"sshPublicKey"`
+	RootPassword string `json:"rootPassword"`
 	NodeID       string `json:"nodeId"`
 }
 
@@ -43,13 +46,83 @@ type DockerRuntime struct {
 	mu    sync.Mutex
 	ports map[string]int
 	next  int
+	// secretsBase is the host directory that holds per-instance credential
+	// files. Each instance writes <secretsBase>/<instanceId>/credentials.conf
+	// (mode 0600) which is mounted read-only into the container as
+	// /run/nairacloud/credentials.conf so ssh keys and root passwords never
+	// appear in `docker inspect` or the process environment.
+	secretsBase string
 }
 
 func New(cfg config.Config) *DockerRuntime {
-	return &DockerRuntime{cfg: cfg, ports: map[string]int{}, next: cfg.SSHPortStart}
+	return &DockerRuntime{
+		cfg:         cfg,
+		ports:       map[string]int{},
+		next:        cfg.SSHPortStart,
+		secretsBase: envDefault("NAIRACLOUD_SECRETS_DIR", "/var/lib/nairacloud"),
+	}
 }
 
 func (d *DockerRuntime) Name(id string) string { return "nc-" + id }
+
+// writeCredentials writes SSH_PUBLIC_KEY / ROOT_PASSWORD for an instance into a
+// 0600 file owned by the current user and returns the host path. Setting a root
+// password only makes sense on its own; the entrypoint applies whichever are
+// present.
+func (d *DockerRuntime) writeCredentials(id string, key, password string) (string, error) {
+	dir := filepath.Join(d.secretsBase, id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	if password != "" {
+		sb.WriteString("ROOT_PASSWORD=")
+		sb.WriteString(shellEscape(password))
+		sb.WriteString("\n")
+	}
+	if key != "" {
+		sb.WriteString("SSH_PUBLIC_KEY=")
+		sb.WriteString(shellEscape(key))
+		sb.WriteString("\n")
+	}
+	p := filepath.Join(dir, "credentials.conf")
+	if err := os.WriteFile(p, []byte(sb.String()), 0o600); err != nil {
+		return "", err
+	}
+	if err := os.Chown(p, os.Getuid(), os.Getgid()); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+func (d *DockerRuntime) removeCredentials(id string) {
+	_ = os.RemoveAll(filepath.Join(d.secretsBase, id))
+}
+
+// readCredentials parses the on-disk credentials.conf for an existing
+// instance. Rebuild uses it so re-imaging an instance never loses SSH access.
+func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword string) {
+	b, err := os.ReadFile(filepath.Join(d.secretsBase, id, "credentials.conf"))
+	if err != nil {
+		return "", ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "SSH_PUBLIC_KEY="):
+			sshKey = unquoteShell(line[len("SSH_PUBLIC_KEY="):])
+		case strings.HasPrefix(line, "ROOT_PASSWORD="):
+			rootPassword = unquoteShell(line[len("ROOT_PASSWORD="):])
+		}
+	}
+	return sshKey, rootPassword
+}
+
+func unquoteShell(s string) string {
+	s = strings.TrimPrefix(s, "'")
+	s = strings.TrimSuffix(s, "'")
+	return strings.ReplaceAll(s, `'\''`, "'")
+}
 
 func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	d.mu.Lock()
@@ -61,16 +134,37 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	image := d.mapImage(spec.Image)
 	name := d.Name(spec.InstanceID)
 	_ = exec.Command("docker", "rm", "-f", name).Run()
+	creds, err := d.writeCredentials(spec.InstanceID, spec.SSHPublicKey, spec.RootPassword)
+	if err != nil {
+		return Ref{}, fmt.Errorf("write credentials: %w", err)
+	}
 
 	args := []string{
 		"run", "-d",
 		"--name", name,
 		"--hostname", spec.Hostname,
 		"--restart", "unless-stopped",
+		"--init",
 		"--memory", fmt.Sprintf("%dm", spec.RAMMb),
 		"--cpus", fmt.Sprintf("%.2f", spec.CPU),
+		"--pids-limit", "1024",
+		"--security-opt", "no-new-privileges",
+		"--cap-drop", "ALL",
+		"--cap-add", "CHOWN",
+		"--cap-add", "DAC_OVERRIDE",
+		"--cap-add", "FOWNER",
+		"--cap-add", "FSETID",
+		"--cap-add", "KILL",
+		"--cap-add", "SETGID",
+		"--cap-add", "SETPCAP",
+		"--cap-add", "SETUID",
+		"--cap-add", "NET_BIND_SERVICE",
+		"--cap-add", "NET_RAW",
+		"--cap-add", "SYS_CHROOT",
+		"--cap-add", "AUDIT_WRITE",
+		"--mount", "type=tmpfs,destination=/tmp",
 		"-p", fmt.Sprintf("%d:22", port),
-		"-e", "SSH_PUBLIC_KEY=" + spec.SSHPublicKey,
+		"-v", creds + ":/run/nairacloud/credentials.conf:ro",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
 		image,
 	}
@@ -91,7 +185,9 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 }
 
 func (d *DockerRuntime) Delete(id string) error {
-	return run("docker", "rm", "-f", d.Name(id))
+	err := run("docker", "rm", "-f", d.Name(id))
+	d.removeCredentials(id)
+	return err
 }
 func (d *DockerRuntime) Start(id string) error {
 	return run("docker", "start", d.Name(id))
@@ -103,6 +199,17 @@ func (d *DockerRuntime) Restart(id string) error {
 	return run("docker", "restart", d.Name(id))
 }
 func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
+	// Rebuilds must never lose the instance's SSH access: carry forward the
+	// stored credentials when the caller did not supply fresh ones.
+	if spec.SSHPublicKey == "" || spec.RootPassword == "" {
+		oldKey, oldPass := d.readCredentials(id)
+		if spec.SSHPublicKey == "" {
+			spec.SSHPublicKey = oldKey
+		}
+		if spec.RootPassword == "" {
+			spec.RootPassword = oldPass
+		}
+	}
 	_ = d.Delete(id)
 	spec.Image = image
 	return d.Create(spec)
@@ -139,8 +246,7 @@ type Container struct {
 // their configured resource limits. Containers the control plane never created
 // are still counted so their resources are not double-sold.
 func (d *DockerRuntime) List() ([]Container, error) {
-	out, err := exec.Command("docker", "ps", "-a", "--format",
-		"{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.MemLimit}}\t{{.CPULimit}}").Output()
+	out, err := exec.Command("docker", "ps", "-a", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}").Output()
 	if err != nil {
 		// `docker ps` may fail before Docker is installed; treat as empty.
 		return []Container{}, nil
@@ -159,11 +265,20 @@ func (d *DockerRuntime) List() ([]Container, error) {
 		if len(f) > 2 {
 			c.Image = f[2]
 		}
-		if len(f) > 3 {
-			c.RAMMb = parseMemLimitMB(f[3])
-		}
-		if len(f) > 4 {
-			c.CPULimit = parseCPULimit(f[4])
+		// Memory/CPU limits are not available as `docker ps` template fields;
+		// inspect each container individually.
+		insp, err := exec.Command("docker", "inspect", "-f",
+			"{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}", c.ID).Output()
+		if err == nil {
+			lim := strings.Split(strings.TrimSpace(string(insp)), "|")
+			if len(lim) == 2 {
+				if m, err := strconv.ParseInt(strings.TrimSpace(lim[0]), 10, 64); err == nil && m > 0 {
+					c.RAMMb = int(m / (1024 * 1024))
+				}
+				if n, err := strconv.ParseInt(strings.TrimSpace(lim[1]), 10, 64); err == nil && n > 0 {
+					c.CPULimit = float64(n) / 1_000_000_000.0
+				}
+			}
 		}
 		cs = append(cs, c)
 	}
@@ -216,36 +331,16 @@ func run(name string, args ...string) error {
 	return nil
 }
 
-// parseMemLimitMB parses Docker's MemLimit template value (e.g. "512MiB",
-// "1.5GiB", "2048m") into whole megabytes. Unknown/zero values return 0.
-func parseMemLimitMB(raw string) int {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0
+func envDefault(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
 	}
-	// Docker reports e.g. "512MiB" / "1.5GiB"; fall back to plain MB.
-	if strings.HasSuffix(raw, "MiB") {
-		v, _ := strconv.ParseFloat(strings.TrimSuffix(raw, "MiB"), 64)
-		return int(v)
-	}
-	if strings.HasSuffix(raw, "GiB") {
-		v, _ := strconv.ParseFloat(strings.TrimSuffix(raw, "GiB"), 64)
-		return int(v * 1024)
-	}
-	if strings.HasSuffix(raw, "KiB") {
-		v, _ := strconv.ParseFloat(strings.TrimSuffix(raw, "KiB"), 64)
-		return int(v / 1024)
-	}
-	v, _ := strconv.Atoi(raw)
-	return v
+	return d
 }
 
-// parseCPULimit parses Docker's CPULimit template value (e.g. "1.50", "2").
-func parseCPULimit(raw string) float64 {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0
-	}
-	v, _ := strconv.ParseFloat(raw, 64)
-	return v
+// shellEscape single-quotes a value for use inside a sourced shell file.
+// Simple single-quote wrapping is safe for the credential values we write;
+// the entrypoint only ever does `SSH_PUBLIC_KEY='...'`.
+func shellEscape(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

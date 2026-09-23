@@ -6,6 +6,7 @@ export type InstanceSpec = {
   ramMb: number;
   storageGb: number;
   sshPublicKey: string;
+  rootPassword?: string;
   nodeId: string;
   metadata?: Record<string, string>;
 };

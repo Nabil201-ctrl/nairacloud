@@ -139,7 +139,9 @@ export interface Instance {
   ip?: string | null;
   sshPort?: number | null;
   image: string;
-  sshKeyId: string;
+  sshKeyId?: string | null;
+  authMethod?: 'ssh-key' | 'password';
+  rootPasswordEnc?: string | null;
   status: InstanceStatus;
   providerRef?: string | null;
   errorMessage?: string | null;

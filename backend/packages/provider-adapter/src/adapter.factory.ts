@@ -1,9 +1,20 @@
 import { AppError } from '@nairacloud/common';
+import { readFileSync } from 'fs';
 import type { ProviderAdapter } from './adapter.interface';
 import { AgentClient } from './agent.client';
 import { ContaboAdapter } from './contabo.adapter';
 import { InterServerAdapter } from './interserver.adapter';
 import { ManualAdapter } from './manual.adapter';
+
+function resolveAgentCa(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  if (raw.includes('BEGIN CERTIFICATE') || raw.includes('BEGIN PRIVATE')) return raw;
+  try {
+    return readFileSync(raw, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
 
 export type NodeEndpoint = {
   id: string;
@@ -46,6 +57,8 @@ export class AdapterRegistry {
     const endpoint = this.resolveEndpoint(provider, nodeId);
     const agent = new AgentClient(endpoint.agentUrl, {
       hmacSecret: hmacSecret ?? endpoint.hmacSecret ?? this.hmacSecret,
+      tlsCa: resolveAgentCa(process.env.AGENT_TLS_CA),
+      tlsSkipVerify: process.env.AGENT_TLS_SKIP_VERIFY === '1',
     });
     const adapter = this.instantiate(provider, agent);
     this.cache.set(key, adapter);

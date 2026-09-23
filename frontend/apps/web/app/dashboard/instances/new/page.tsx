@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PriceTag, CapacityBanner } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Ghost, Drop, Database } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Ghost, Drop, Database, LockKey, Key, Copy } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
@@ -27,6 +27,34 @@ const APP_SLUG: Record<string, string> = {
 };
 const PROVISION_STEPS = ["Payment verified", "Node assigned", "Instance booting", "Network configured", "Ready"];
 
+function generateRootPassword(length = 20): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "!@#$%^&*";
+  const all = upper + lower + digits;
+  const bytes = crypto.getRandomValues(new Uint8Array(length + 8));
+  const charAt = (s: string, i: number) => s.charAt(bytes[i] as number % s.length);
+  const chars: string[] = [
+    charAt(upper, 0),
+    charAt(lower, 1),
+    charAt(digits, 2),
+    charAt(symbols, 3),
+  ];
+  let i = 4;
+  for (let n = 4; n < length; n += 1) {
+    const b = bytes[i++ % bytes.length] as number;
+    chars.push(n % 7 === 0 ? charAt(symbols, b) : charAt(all, b));
+  }
+  for (let n = chars.length - 1; n > 0; n -= 1) {
+    const j = (bytes[(i++ + n) % bytes.length] as number) % (n + 1);
+    const tmp = chars[n] as string;
+    chars[n] = chars[j] as string;
+    chars[j] = tmp;
+  }
+  return chars.join("");
+}
+
 type CreateNext = {
   action: "provisioning" | "fund_required" | "checkout";
   message?: string;
@@ -42,6 +70,9 @@ export default function DeployWizard() {
   const [planId, setPlanId] = useState<string | null>(null);
   const [imageType, setImageType] = useState<"os" | "app">("os");
   const [os, setOs] = useState<string | null>(null);
+  const [authMethod, setAuthMethod] = useState<"ssh-key" | "password">("ssh-key");
+  const [rootPassword, setRootPassword] = useState("");
+  const [passwordCopied, setPasswordCopied] = useState(false);
   const [keyId, setKeyId] = useState<string | null>(null);
   const [hostname, setHostname] = useState("");
   const [showKeyModal, setShowKeyModal] = useState(false);
@@ -75,12 +106,13 @@ export default function DeployWizard() {
   const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
   const plan = planById(planId ?? "");
 
-  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && keyId !== null && !hostnameInvalid;
+  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 16 : keyId !== null) && !hostnameInvalid;
 
   const missingStep = (): string | null => {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
     if (os === null) return "Choose an operating system to continue.";
-    if (keyId === null) return "Add or select an SSH key to continue.";
+    if (authMethod === "ssh-key" && keyId === null) return "Add or select an SSH key to continue.";
+    if (authMethod === "password" && rootPassword.length < 16) return "Generate your root password to continue.";
     if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
     return null;
   };
@@ -147,7 +179,9 @@ export default function DeployWizard() {
         hostname: hostname.trim(),
         image,
         imageType,
-        sshKeyId: keyId,
+        authMethod,
+        sshKeyId: authMethod === "ssh-key" ? keyId : undefined,
+        rootPassword: authMethod === "password" ? rootPassword : undefined,
         payWith: plan.priceNgn === 0 ? undefined : payWith,
       })) as { instance?: { id: string } | null; next?: CreateNext };
 
@@ -165,7 +199,9 @@ export default function DeployWizard() {
             hostname: hostname.trim(),
             image,
             imageType,
-            sshKeyId: keyId,
+            authMethod,
+            sshKeyId: authMethod === "ssh-key" ? keyId : undefined,
+            rootPassword: authMethod === "password" ? rootPassword : undefined,
             payWith: "wallet",
           }),
         );
@@ -312,25 +348,80 @@ export default function DeployWizard() {
           </StepSection>
 
           <StepSection title="3. Configure access">
-            <div className="space-y-3">
-              <p className="text-xs text-text-muted">
-                An SSH key is required — we never ship instances with password auth.
-              </p>
-
-              {sshKeys.map((k) => (
-                <label key={k.id} className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${keyId === k.id ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
-                  <input type="radio" name="sshkey" checked={keyId === k.id} onChange={() => setKeyId(k.id)} className="h-4 w-4 accent-accent cursor-pointer" />
-                  <span className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between">
-                    <span className="block text-sm font-medium">{k.name}</span>
-                    <span className="block truncate font-mono text-xs text-text-muted mt-1 sm:mt-0">{k.fingerprint}</span>
-                  </span>
-                </label>
-              ))}
-              
-              <button type="button" onClick={() => setShowKeyModal(true)} className="press inline-flex items-center gap-2 rounded-md border border-dashed border-border/70 bg-surface/10 px-5 py-3 text-sm font-medium hover:border-accent hover:text-accent transition-colors w-full sm:w-auto">
-                <Plus size={16} /> Generate or add SSH key
+            <div className="mb-5 flex rounded-md border border-border bg-surface/30 p-1">
+              <button
+                type="button"
+                onClick={() => setAuthMethod("password")}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-sm px-3 py-2.5 text-sm font-medium transition-colors ${authMethod === "password" ? "bg-accent text-accent-fg" : "text-text-muted hover:text-text"}`}
+              >
+                <LockKey size={15} weight="bold" /> Root password
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthMethod("ssh-key")}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-sm px-3 py-2.5 text-sm font-medium transition-colors ${authMethod === "ssh-key" ? "bg-accent text-accent-fg" : "text-text-muted hover:text-text"}`}
+              >
+                <Key size={15} weight="bold" /> SSH key
               </button>
             </div>
+
+            {authMethod === "password" ? (
+              <div className="space-y-3">
+                <div className="rounded-md border border-border bg-surface/30 p-4">
+                  <p className="mb-1 text-xs text-text-muted">Your root password</p>
+                  <div className="flex items-center gap-2">
+                    <code className="min-w-0 flex-1 truncate rounded-sm border border-border bg-bg px-3 py-2 font-mono text-sm text-accent">{rootPassword || "…"}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!rootPassword) return;
+                        void navigator.clipboard.writeText(rootPassword).then(() => {
+                          setPasswordCopied(true);
+                          setTimeout(() => setPasswordCopied(false), 1500);
+                        });
+                      }}
+                      className="press inline-flex items-center gap-1.5 rounded-sm border border-border px-3 py-2 text-xs font-semibold hover:border-border-hover"
+                    >
+                      <Copy size={13} /> {passwordCopied ? "Copied" : "Copy"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRootPassword(generateRootPassword());
+                        setPasswordCopied(false);
+                      }}
+                      className="press inline-flex items-center gap-1.5 rounded-sm border border-border px-3 py-2 text-xs font-semibold hover:border-border-hover"
+                    >
+                      Regenerate
+                    </button>
+                  </div>
+                  <p className="mt-3 text-text-muted text-xs leading-relaxed">
+                    Save this password somewhere safe — it will be shown on the instance page after boot so you can copy it again. You&apos;ll connect with{" "}
+                    <code className="font-mono text-text">ssh root@&lt;public-ip&gt; -p &lt;port&gt;</code>.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-text-muted">
+                  Add a public key and we never store the private half, or switch to a root password above.
+                </p>
+
+                {sshKeys.map((k) => (
+                  <label key={k.id} className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${keyId === k.id ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
+                    <input type="radio" name="sshkey" checked={keyId === k.id} onChange={() => setKeyId(k.id)} className="h-4 w-4 accent-accent cursor-pointer" />
+                    <span className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between">
+                      <span className="block text-sm font-medium">{k.name}</span>
+                      <span className="block truncate font-mono text-xs text-text-muted mt-1 sm:mt-0">{k.fingerprint}</span>
+                    </span>
+                  </label>
+                ))}
+
+                <button type="button" onClick={() => setShowKeyModal(true)} className="press inline-flex items-center gap-2 rounded-md border border-dashed border-border/70 bg-surface/10 px-5 py-3 text-sm font-medium hover:border-accent hover:text-accent transition-colors w-full sm:w-auto">
+                  <Plus size={16} /> Generate or add SSH key
+                </button>
+              </div>
+            )}
           </StepSection>
 
           <StepSection title="4. Configure hostname">

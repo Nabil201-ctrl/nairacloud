@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
-type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; sshHost: string; sshPort: number; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 const STATUS_FILTERS = ["All", "Running", "Stopped", "Error", "Suspended"] as const;
@@ -23,10 +23,18 @@ export default function InstancesPage() {
     const load = async () => {
       try {
         const [insts, pl] = await Promise.all([
-          api().get("/v1/instances") as Promise<{ items: Instance[]; meta: { page: number; limit: number; total: number } }>,
+          api().get("/v1/instances") as Promise<{ items: (Instance & { node?: { ip?: string } | null })[];
+            meta: { page: number; limit: number; total: number };
+          }>,
           api().get("/v1/plans") as Promise<Plan[]>,
         ]);
-        setInstances(insts.items ?? []);
+        setInstances(
+          (insts.items ?? []).map((i) => ({
+            ...i,
+            sshHost: i.node?.ip || i.ip,
+            sshPort: Number(i.sshPort ?? 22) || 22,
+          })),
+        );
         setPlans(pl ?? []);
       } catch (err) {
         console.error("Failed to load instances", err);
@@ -158,7 +166,7 @@ export default function InstancesPage() {
                       <p className="mt-0.5 font-mono text-[10px] text-text-muted">{i.os}</p>
                     </td>
                     <td className="px-4 py-4 font-mono text-xs">{i.plan}</td>
-                    <td className="px-4 py-4 font-mono text-xs text-text-muted/80">{i.ip}</td>
+                    <td className="px-4 py-4 font-mono text-xs text-text-muted/80">{i.sshHost || i.ip}</td>
                     <td className="px-4 py-4 text-xs text-text-muted">{i.region}</td>
                     <td className="px-4 py-4 font-mono text-[11px] text-text-muted/80">
                       {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}g / ${plan.storageGb}g` : "-"}
