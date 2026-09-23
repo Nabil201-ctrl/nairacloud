@@ -1,8 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NotificationModel, UserModel } from '@nairacloud/mongoose';
+import { AlertEmailCooldownModel, NotificationModel, UserModel } from '@nairacloud/mongoose';
 import { MailService } from '../mail/mail.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+
+/**
+ * Email cadence for a single alert episode: the first mail goes out
+ * immediately, then at most one resend after 30 minutes, 3 hours and a
+ * further 3 hours while the issue persists. `resolved()` clears the state
+ * so the next episode starts with an immediate email again.
+ */
+const RESEND_DELAYS = [30 * 60_000, 3 * 3_600_000, 3 * 3_600_000];
+const MAX_SENDS = RESEND_DELAYS.length + 1;
+// If an alert stays silent for this long, a new trigger starts a new episode.
+const RESET_AFTER = 24 * 3_600_000;
 
 @Injectable()
 export class AlertsService {
@@ -27,6 +38,7 @@ export class AlertsService {
         metadata: metadata as object,
       });
     }
+    if (!(await this.emailDue(type, metadata))) return;
     const override = this.config.get<string>('ADMIN_ALERT_EMAIL');
     const recipients = override ? [override] : admins.map((a) => a.email);
     for (const email of recipients) {
@@ -43,5 +55,37 @@ export class AlertsService {
         this.logger.error(`Failed to send ADMIN ALERT email to ${email}: ${(err as Error).message}`);
       }
     }
+  }
+
+  async resolved(type: string, metadata?: object) {
+    await AlertEmailCooldownModel.deleteOne({ key: this.cooldownKey(type, metadata) }).catch(() => undefined);
+  }
+
+  private cooldownKey(type: string, metadata?: object): string {
+    const nodeId = (metadata as { nodeId?: string } | undefined)?.nodeId;
+    return nodeId ? `${type}:${nodeId}` : type;
+  }
+
+  /** Returns true when an email should go out for this alert episode. */
+  private async emailDue(type: string, metadata?: object): Promise<boolean> {
+    const key = this.cooldownKey(type, metadata);
+    const now = Date.now();
+    const state = await AlertEmailCooldownModel.findOne({ key }).catch(() => null);
+    if (!state || now - (state.lastSentAt?.getTime() ?? 0) > RESET_AFTER) {
+      await AlertEmailCooldownModel.updateOne(
+        { key },
+        { $set: { sentCount: 1, lastSentAt: new Date(), updatedAt: new Date() } },
+        { upsert: true },
+      ).catch(() => undefined);
+      return true;
+    }
+    if (state.sentCount >= MAX_SENDS) return false;
+    const delay = RESEND_DELAYS[state.sentCount - 1];
+    if (delay === undefined || now - state.lastSentAt.getTime() < delay) return false;
+    await AlertEmailCooldownModel.updateOne(
+      { _id: state.id },
+      { $set: { sentCount: state.sentCount + 1, lastSentAt: new Date(), updatedAt: new Date() } },
+    ).catch(() => undefined);
+    return true;
   }
 }

@@ -497,6 +497,17 @@ const systemSettingSchema = new Schema(
   baseOpts,
 );
 
+const alertEmailCooldownSchema = new Schema(
+  {
+    _id: stringId,
+    key: { type: String, required: true, unique: true },
+    sentCount: { type: Number, default: 0 },
+    lastSentAt: { type: Date },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 export function getModel(name: string, schema: Schema): Model<any> {
   // Collection names in the live DB match Prisma model names exactly
   // (e.g. `Node`, `Instance`) — Mongoose pluralizes by default, so pin it.
@@ -534,10 +545,12 @@ const NotificationModel = getModel('Notification', notificationSchema);
 const NotificationSettingsModel = getModel('NotificationSettings', notificationSettingsSchema);
 const AbuseCaseModel = getModel('AbuseCase', abuseCaseSchema);
 const SystemSettingModel = getModel('SystemSetting', systemSettingSchema);
+const AlertEmailCooldownModel = getModel('AlertEmailCooldown', alertEmailCooldownSchema);
 
 export {
   AbuseCaseModel,
   AgentJobModel,
+  AlertEmailCooldownModel,
   ApiKeyModel,
   AuditLogModel,
   IncidentModel,

@@ -104,14 +104,23 @@ export class NodesService {
       { lastHeartbeatAt: new Date(), lastHeartbeatMeta: snapshot, status: next },
     );
     const updated = await NodeModel.findOne({ _id: id });
+    if (next === NodeStatus.ONLINE) {
+      await this.alerts.resolved('node.offline', { nodeId: id });
+      await this.alerts.resolved('node.degraded', { nodeId: id });
+    }
     // Reconcile allocated_* to observed usage so the scheduler never sells
     // capacity already consumed by live instances (incl. pre-existing ones).
     await this.reconcileCapacity(id, snapshot);
-    if (snapshot.ramUsedMb && node.totalRamMb && snapshot.ramUsedMb / node.totalRamMb > 0.85) {
+    const ramOver85 = !!(
+      snapshot.ramUsedMb && node.totalRamMb && snapshot.ramUsedMb / node.totalRamMb > 0.85
+    );
+    if (ramOver85) {
       await this.alerts.admin('node.ram_high', `Node ${node.name} RAM > 85%`, {
         nodeId: id,
         snapshot,
       });
+    } else {
+      await this.alerts.resolved('node.ram_high', { nodeId: id });
     }
     return updated;
   }
