@@ -18,6 +18,14 @@ HMAC: `X-Timestamp` (unix seconds, ±300s) and `X-Signature` = hex(HMAC-SHA256(s
 
 Logical images (`ubuntu-22.04`, …) map to `nairacloud/bootstrap:*` tags. Those images should run sshd as PID 1, inject `SSH_PUBLIC_KEY`, and drop port 25.
 
+## Port allocation & rebuild
+
+SSH host ports are **persistent**, not pick-an-unused-port at each lifecycle call:
+
+- The agent keeps an instance → port map at `/var/lib/nairacloud/ports.json`. On start it loads the file and resumes the counter above the highest existing port.
+- `POST /agent/v1/instances/:id/rebuild` **reuses** the instance's reserved port (and its SSH credentials) instead of allocating a new one, and creates the container with `--publish <reserved>:22`.
+- The JSON response to create/rebuild contains the full runtime ref: `{ externalId, ip, sshPort }`. The control plane persists this on the instance so the public IP and SSH port survive rebuilds.
+
 ## Agent → control plane
 
 Same HMAC.
