@@ -13,7 +13,7 @@ export default function PrivacyPage() {
       <section>
         <h2>Who we are</h2>
         <p>
-          NairaCloud is a cloud infrastructure provider operating compute nodes for customers in Nigeria, billing in naira
+          NairaCloud is a cloud infrastructure provider operating compute servers for customers in Nigeria, billing in naira
           through Paystack. This policy explains what we collect, why we collect it, and what you can do about it.
           Questions or requests: <a className="text-accent" href="mailto:support@nairacloud.xyz">support@nairacloud.xyz</a>.
         </p>
@@ -33,7 +33,7 @@ export default function PrivacyPage() {
       <section>
         <h2>How we use it</h2>
         <ul>
-          <li>To operate the service: create, manage, and monitor your instances and keep shared nodes healthy.</li>
+          <li>To operate the service: create, manage, and monitor your instances and keep shared servers healthy.</li>
           <li>To bill you accurately and issue invoices for every charge.</li>
           <li>To secure the platform: detect abuse, spam, intrusion attempts, and fraudulent payments.</li>
           <li>To communicate with you about your order, instance status, billing, and — only if you opt in — product news.</li>
@@ -66,7 +66,7 @@ export default function PrivacyPage() {
       <section>
         <h2>Where data is stored</h2>
         <p>
-          Your instances run on compute nodes operated by NairaCloud. Supporting services (database hosting, queues,
+          Your instances run on compute servers operated by NairaCloud. Supporting services (database hosting, queues,
           and email delivery) rely on trusted providers, and payment data is handled by Paystack. No matter where a
           provider sits, your data is only processed to run the service and never sold, rented, or licensed.
         </p>

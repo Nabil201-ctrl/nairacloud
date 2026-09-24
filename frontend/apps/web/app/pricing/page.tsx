@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 const FAQ = [
-  { q: "Why might a plan show as limited?", a: "We run a two-node Bootstrap Cloud. Larger plans take a bigger slice of that capacity, so a plan may temporarily show as limited when hardware is full. Seats reopen as instances are freed." },
+  { q: "Why might a plan show as limited?", a: "We run a two-server cloud for now. Larger plans take a bigger slice of that capacity, so a plan may temporarily show as limited when hardware is full. Seats reopen as servers free up." },
   { q: "What happens if I exceed my plan?", a: "Nothing silently. We email you before any limit bites, failed payments get a 3-day grace period, and upgrades apply to the next billing cycle." },
   { q: "Do you offer backups?", a: "Automatic snapshots are a ₦500 per month add-on per instance. You can also trigger a manual backup any time from the Backups tab." },
   { q: "What payment methods do you accept?", a: "Anything Paystack supports: Nigerian cards and bank transfers. Every charge is in naira with an invoice to match." },

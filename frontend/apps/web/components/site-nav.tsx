@@ -5,6 +5,7 @@ import { List, X } from "@phosphor-icons/react";
 import { Logo } from "./logo";
 
 const LINKS = [
+  { href: "/first-vps", label: "First VPS" },
   { href: "/docs", label: "Docs" },
   { href: "/pricing", label: "Pricing" },
   { href: "/status", label: "Status" },

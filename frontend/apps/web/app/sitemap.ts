@@ -14,6 +14,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return [
     { url: base, lastModified, changeFrequency: "weekly", priority: 1 },
+    { url: `${base}/first-vps`, lastModified, changeFrequency: "weekly", priority: 0.8 },
     { url: `${base}/pricing`, lastModified, changeFrequency: "weekly", priority: 0.9 },
     { url: `${base}/status`, lastModified, changeFrequency: "hourly", priority: 0.7 },
     ...docPages,

@@ -76,7 +76,7 @@ export default function TermsPage() {
         <h2>7. Your data</h2>
         <p>
           You own the data you store and the workloads you run on your instances. We monitor standard usage metrics
-          (CPU, RAM, disk, network) to keep shared nodes healthy, but we do not read, copy, or sell the contents of
+          (CPU, RAM, disk, network) to keep shared servers healthy, but we do not read, copy, or sell the contents of
           your instances. You are responsible for backing up anything you cannot afford to lose — instance disks are
           not replicated or backed up unless a plan says otherwise. Deleting an instance permanently removes its data.
         </p>
@@ -86,7 +86,7 @@ export default function TermsPage() {
         <h2>8. Acceptable use</h2>
         <p>
           The <a className="text-accent" href="/aup">acceptable use policy</a> is part of these terms. Spam, phishing,
-          crypto-mining on shared nodes, attacks, and illegal content result in immediate suspension without a grace
+          crypto-mining on shared servers, attacks, and illegal content result in immediate suspension without a grace
           period, and repeated or severe abuse leads to account termination with data deleted after 14 days. A
           suspension notice can be appealed by replying to it.
         </p>
@@ -95,7 +95,7 @@ export default function TermsPage() {
       <section>
         <h2>9. Service levels</h2>
         <p>
-          We aim for high availability and monitor our nodes around the clock, but we do not guarantee uninterrupted or
+          We aim for high availability and monitor our servers around the clock, but we do not guarantee uninterrupted or
           error-free service. We may perform maintenance that briefly restarts instances and reserve the right to move
           or redeploy instances to keep the platform healthy. Status is published on the{" "}
           <a className="text-accent" href="/status">status page</a>.

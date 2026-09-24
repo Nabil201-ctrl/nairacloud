@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   InstanceModel,
+  InstanceStatus,
   MongooseService,
   NodeModel,
   NodeStatus,
@@ -243,19 +244,44 @@ export class NodesService {
   }
 
   /**
-   * Raise allocated_* to observed usage so the scheduler never sells capacity
-   * that is already consumed by live instances — including pre-existing
-   * containers the control plane never created. Only grows the allocation
-   * (never shrinks it here, since platform-managed allocations are tracked
-   * separately and released on destroy); this prevents overcommitment on a
-   * newly-added server while letting the agent's live measurement win over a
-   * stale, lower value.
+   * Reconcile allocated_* to the platform's own managed footprint on the
+   * node: the sum of all non-terminal instances placed here. This tracks
+   * reserve/release exactly and self-heals against drift, growing when
+   * instances provision and shrinking when they are destroyed — so the
+   * sellable pool is never stuck at a stale high-water mark. Foreign or
+   * stopped containers owned by the operator are their own responsibility and
+   * are not counted as platform demand; they remain visible in
+   * lastHeartbeatMeta for reporting.
    */
-  private async reconcileCapacity(nodeId: string, usage: ObservedUsage): Promise<void> {
-    const cpu = Math.max(0, usage.usedCpu ?? 0);
-    const ram = Math.max(0, usage.usedRamMb ?? 0);
-    const storage = Math.max(0, usage.usedStorageGb ?? 0);
-    if (cpu === 0 && ram === 0 && storage === 0) return;
+  private async reconcileCapacity(nodeId: string, _usage: ObservedUsage): Promise<void> {
+    const rows = await InstanceModel.aggregate([
+      {
+        $match: {
+          nodeId,
+          status: {
+            $nin: [InstanceStatus.DELETED, InstanceStatus.WAITLISTED, InstanceStatus.ERROR],
+          },
+        },
+      },
+      {
+        $lookup: {
+          from: 'Plan',
+          localField: 'planId',
+          foreignField: '_id',
+          as: 'plan',
+        },
+      },
+      { $unwind: '$plan' },
+      {
+        $group: {
+          _id: null,
+          cpu: { $sum: '$plan.cpu' },
+          ramMb: { $sum: '$plan.ramMb' },
+          storageGb: { $sum: '$plan.storageGb' },
+        },
+      },
+    ]).limit(1);
+    const totals = rows[0] ?? { cpu: 0, ramMb: 0, storageGb: 0 };
     await this.db.runCommandRaw({
       update: 'Node',
       updates: [
@@ -264,9 +290,9 @@ export class NodesService {
           u: [
             {
               $set: {
-                allocatedCpu: { $max: ['$allocatedCpu', cpu] },
-                allocatedRamMb: { $max: ['$allocatedRamMb', ram] },
-                allocatedStorageGb: { $max: ['$allocatedStorageGb', storage] },
+                allocatedCpu: totals.cpu,
+                allocatedRamMb: totals.ramMb,
+                allocatedStorageGb: totals.storageGb,
                 updatedAt: new Date(),
               },
             },

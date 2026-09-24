@@ -22,13 +22,13 @@ const WHY = [
   { icon: RocketLaunch, title: "Online in minutes", body: "Pick a plan, pay, and get an IP. Provisioning runs itself." },
   { icon: TerminalWindow, title: "Developer-first", body: "SSH keys, API tokens, and a web console that stays out of your way." },
   { icon: Receipt, title: "Transparent billing", body: "Every kobo itemized. Grace warnings before anything is suspended." },
-  { icon: Lifebuoy, title: "Real support", body: "Engineers in your timezone. Tickets answered by people who run the nodes." },
+  { icon: Lifebuoy, title: "Real support", body: "Engineers in your timezone. Tickets answered by people who run the servers." },
 ] as const;
 
 const STEPS = [
   { n: "01", title: "Choose a plan", body: "Five sizes, from free experiments to production boxes." },
   { n: "02", title: "Pay in naira", body: "Paystack checkout. Receipts and invoices in your dashboard." },
-  { n: "03", title: "We provision", body: "Watch each step complete: payment, node, boot, network." },
+  { n: "03", title: "We provision", body: "Watch each step complete: payment, server, boot, network." },
   { n: "04", title: "SSH in", body: "Your key is already authorized. Root access, immediately." },
 ] as const;
 

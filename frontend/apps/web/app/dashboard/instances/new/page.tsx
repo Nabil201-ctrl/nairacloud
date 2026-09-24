@@ -25,7 +25,7 @@ const APPS = [
 const APP_SLUG: Record<string, string> = {
   WordPress: "wordpress",
 };
-const PROVISION_STEPS = ["Payment verified", "Node assigned", "Instance booting", "Network configured", "Ready"];
+const PROVISION_STEPS = ["Payment verified", "Server assigned", "Instance booting", "Network configured", "Ready"];
 
 function generateRootPassword(length = 20): string {
   const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -262,8 +262,8 @@ export default function DeployWizard() {
         <div className="rounded-md border border-border bg-surface/30 p-8">
           <h2 className="text-xl font-medium tracking-tight text-text">Instance waitlisted</h2>
           <p className="mt-3 text-sm leading-relaxed text-text-muted">
-            Every node is at capacity right now, so <span className="font-mono text-accent">{hostname.trim()}</span> was added to the
-            waitlist. It will be provisioned automatically the moment a node frees up — you&apos;ll get an email when it boots.
+            Every server is at capacity right now, so <span className="font-mono text-accent">{hostname.trim()}</span> was added to the
+            waitlist. It will be provisioned automatically the moment a server frees up — you&apos;ll get an email when it boots.
           </p>
           <a href="/dashboard/instances" className="press mt-6 inline-flex items-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium hover:border-border-hover transition-colors">
             Back to instances

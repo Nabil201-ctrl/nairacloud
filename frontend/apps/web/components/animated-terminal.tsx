@@ -6,7 +6,7 @@ import { CopyField } from "@nairacloud/ui";
 const lines = [
   { type: "input", content: "nairacloud deploy --plan starter", delay: 0 },
   { type: "status", content: "Payment verified · Paystack", delay: 1.2 },
-  { type: "status", content: "Node assigned · NODE-02", delay: 1.8 },
+  { type: "status", content: "Server assigned · SRV-LAG-02", delay: 1.8 },
   { type: "status", content: "Instance booting · Ubuntu 24.04", delay: 2.5 },
   { type: "output", content: "ssh root@197.210.29.4", delay: 3.5 },
 ];

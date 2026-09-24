@@ -291,7 +291,7 @@ function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null
             <dl className="divide-y divide-border/40">
               <SpecRow k="Status" v={instance.status} />
               <SpecRow k="Region" v={instance.region || "—"} />
-              <SpecRow k="Physical Node" v={instance.node || "—"} mono />
+              <SpecRow k="Server" v={instance.node || "—"} mono />
               <SpecRow k="Created" v={instance.createdAt ? new Date(instance.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—"} />
               <SpecRow k="Uptime" v={uptime ?? "—"} mono />
             </dl>
@@ -489,7 +489,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
       ) : points.length === 0 ? (
         <div className="rounded-md border border-border/60 bg-surface/30 p-10 text-center">
           <p className="text-sm font-medium text-text">No metrics yet</p>
-          <p className="mt-2 text-sm text-text-muted">Samples appear once the node agent reports usage for this range.</p>
+          <p className="mt-2 text-sm text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -499,7 +499,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
           <ChartCard label="Network Traffic" peakLabel={`${formatPeak(peak(net), "MB")}`} color="var(--text)" points={net} />
         </div>
       )}
-      <p className="mt-6 font-mono text-[10px] uppercase tracking-wider text-text-muted/60">Metrics from node agent · range {range}</p>
+      <p className="mt-6 font-mono text-[10px] uppercase tracking-wider text-text-muted/60">Resource usage · range {range}</p>
     </div>
   );
 }

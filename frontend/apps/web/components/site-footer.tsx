@@ -2,7 +2,7 @@ import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
 import { Logo } from "./logo";
 
 const COLS: Array<{ head: string; links: Array<{ href: string; label: string }> }> = [
-  { head: "Product", links: [{ href: "/docs", label: "Docs" }, { href: "/pricing", label: "Pricing" }, { href: "/status", label: "Status" }] },
+  { head: "Product", links: [{ href: "/first-vps", label: "First VPS" }, { href: "/docs", label: "Docs" }, { href: "/pricing", label: "Pricing" }, { href: "/status", label: "Status" }] },
   { head: "Company", links: [{ href: "/terms", label: "Terms" }, { href: "/privacy", label: "Privacy" }, { href: "/aup", label: "Acceptable use" }] },
   { head: "Account", links: [{ href: "/login", label: "Log in" }, { href: "/signup", label: "Sign up" }] },
 ];
