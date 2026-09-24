@@ -19,6 +19,7 @@
     "NEXT_PUBLIC_API_URL": "https://api.nairacloud.xyz",
     "NEXT_PUBLIC_WS_URL": "https://api.nairacloud.xyz",
     "NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY": "pk_test_xxx",
-    "NEXT_PUBLIC_WEB_URL": "https://www.nairacloud.xyz"
+    "NEXT_PUBLIC_WEB_URL": "https://www.nairacloud.xyz",
+    "NEXT_PUBLIC_DOCS_HOST": "docs.nairacloud.xyz"
   }
 }
