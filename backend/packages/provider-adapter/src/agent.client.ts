@@ -70,8 +70,9 @@ export class AgentClient {
     await this.request('POST', `/agent/v1/instances/${ref.instanceId}/restart`);
   }
 
-  async rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<void> {
-    await this.request('POST', `/agent/v1/instances/${ref.instanceId}/rebuild`, { image });
+  async rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<ProviderInstanceRef> {
+    const { data } = await this.request('POST', `/agent/v1/instances/${ref.instanceId}/rebuild`, { image });
+    return data as ProviderInstanceRef;
   }
 
   async getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics> {

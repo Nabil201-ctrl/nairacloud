@@ -21,7 +21,7 @@ export interface ProviderAdapter {
   startInstance(ref: ProviderInstanceRef): Promise<void>;
   stopInstance(ref: ProviderInstanceRef): Promise<void>;
   restartInstance(ref: ProviderInstanceRef): Promise<void>;
-  rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<void>;
+  rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<ProviderInstanceRef>;
   getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics>;
   getNodeCapacity(nodeId: string): Promise<NodeCapacity>;
   listContainers(): Promise<ContainerInfo[]>;

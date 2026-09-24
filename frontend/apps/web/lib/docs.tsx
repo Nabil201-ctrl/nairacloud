@@ -93,7 +93,7 @@ export const DOCS: DocSection[] = [
     body: (
       <>
         <h2>Public IPv4</h2>
-        <p>Every instance ships with a public IPv4. The address is stable across start/stop cycles; it only changes on rebuild or delete.</p>
+        <p>Every instance ships with a public IPv4. The address is stable across rebuilds and start/stop cycles; it only changes if you delete and re-create the instance.</p>
         <h2>Reserved IPs</h2>
         <p>On STANDARD and up you can pin an address so a rebuild keeps it. Reserved IPs cost ₦500/mo and the address stays yours while the account is active.</p>
         <h2>Firewall defaults</h2>

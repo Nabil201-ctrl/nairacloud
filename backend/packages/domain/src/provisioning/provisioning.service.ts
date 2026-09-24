@@ -207,7 +207,7 @@ export class ProvisioningService {
       throw new AppError('NOT_PROVISIONED', 'Instance is not provisioned', 409);
     }
     const adapter = this.adapterFor(node as any);
-    await adapter.rebuildInstance(
+    const ref = await adapter.rebuildInstance(
       {
         instanceId: instance.id,
         nodeId: node.id,
@@ -218,7 +218,15 @@ export class ProvisioningService {
     );
     await InstanceModel.updateOne(
       { _id: instance.id },
-      { $set: { status: InstanceStatus.RUNNING, image } },
+      {
+        $set: {
+          status: InstanceStatus.RUNNING,
+          image,
+          providerRef: ref.externalId || instance.providerRef,
+          ip: ref.ip ?? instance.ip,
+          sshPort: ref.sshPort ?? instance.sshPort,
+        },
+      },
     );
     await this.notifications.instanceStatus(instance.id);
   }

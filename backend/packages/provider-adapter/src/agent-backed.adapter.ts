@@ -36,7 +36,7 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   restartInstance(ref: ProviderInstanceRef): Promise<void> {
     return this.agent.restartInstance(ref);
   }
-  rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<void> {
+  rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<ProviderInstanceRef> {
     return this.agent.rebuildInstance(ref, image);
   }
   getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics> {

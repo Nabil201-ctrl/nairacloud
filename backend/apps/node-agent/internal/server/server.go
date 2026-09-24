@@ -86,6 +86,7 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		action = parts[1]
 	}
 	var err error
+	var rebuildRef runtime.Ref
 	switch {
 	case r.Method == http.MethodDelete:
 		err = s.rt.Delete(id)
@@ -100,7 +101,7 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 			Image string `json:"image"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		_, err = s.rt.Rebuild(id, body.Image, runtime.Spec{InstanceID: id, Image: body.Image, Hostname: id, CPU: 1, RAMMb: 512})
+		rebuildRef, err = s.rt.Rebuild(id, body.Image, runtime.Spec{InstanceID: id, Image: body.Image, Hostname: id, CPU: 1, RAMMb: 512})
 	case action == "metrics" && r.Method == http.MethodGet:
 		m, e := s.rt.Metrics(id)
 		if e != nil {
@@ -119,6 +120,12 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		http.Error(w, err.Error(), 500)
+		return
+	}
+	// Rebuild returns the new container ref so the control plane can persist
+	// the (unchanged) public port and the fresh provider ref.
+	if action == "rebuild" {
+		writeJSON(w, 200, rebuildRef)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})

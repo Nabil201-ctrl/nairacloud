@@ -1,7 +1,9 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,15 +54,98 @@ type DockerRuntime struct {
 	// /run/nairacloud/credentials.conf so ssh keys and root passwords never
 	// appear in `docker inspect` or the process environment.
 	secretsBase string
+	// portsFile persists the instance->sshHostPort map so a rebuild or agent
+	// restart reuses the instance's original public port instead of handing
+	// out a new one (a customer's IPv4 address must not change on rebuild).
+	portsFile string
 }
 
 func New(cfg config.Config) *DockerRuntime {
-	return &DockerRuntime{
+	d := &DockerRuntime{
 		cfg:         cfg,
-		ports:       map[string]int{},
-		next:        cfg.SSHPortStart,
 		secretsBase: envDefault("NAIRACLOUD_SECRETS_DIR", "/var/lib/nairacloud"),
 	}
+	d.portsFile = filepath.Join(d.secretsBase, "ports.json")
+	if p, err := d.loadPorts(); err == nil {
+		d.ports = p
+	} else {
+		d.ports = map[string]int{}
+	}
+	next := cfg.SSHPortStart
+	for _, port := range d.ports {
+		if port >= next {
+			next = port + 1
+		}
+	}
+	d.next = next
+	return d
+}
+
+// loadPorts restores the persisted instance->port map. Missing or corrupt
+// files degrade to an empty map; live container ports are still guarded at
+// allocation time via portTakenHost so a stale file cannot cause collisions.
+func (d *DockerRuntime) loadPorts() (map[string]int, error) {
+	b, err := os.ReadFile(d.portsFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]int{}, nil
+		}
+		return map[string]int{}, err
+	}
+	m := map[string]int{}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return map[string]int{}, err
+	}
+	return m, nil
+}
+
+// savePorts atomically writes the reservation file.
+func (d *DockerRuntime) savePorts() error {
+	b, err := json.Marshal(d.ports)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(d.portsFile), 0o700); err != nil {
+		return err
+	}
+	tmp := d.portsFile + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, d.portsFile)
+}
+
+// reservePort returns the stable public port for an instance, allocating a new
+// one on first use and persisting the mapping. Subsequent calls (including
+// rebuilds) return the same port so the customer's IPv4 never changes.
+func (d *DockerRuntime) reservePort(instanceID string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if p, ok := d.ports[instanceID]; ok {
+		return p
+	}
+	for d.portTakenHost(d.next) {
+		d.next++
+	}
+	p := d.next
+	d.next++
+	d.ports[instanceID] = p
+	_ = d.savePorts()
+	return p
+}
+
+// portTakenHost reports whether something already listens on host:port (docker
+// proxies bind 0.0.0.0, so an in-use published port shows up here).
+func (d *DockerRuntime) portTakenHost(port int) bool {
+	if port > 65535 {
+		return true
+	}
+	l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return true
+	}
+	_ = l.Close()
+	return false
 }
 
 func (d *DockerRuntime) Name(id string) string { return "nc-" + id }
@@ -125,11 +210,7 @@ func unquoteShell(s string) string {
 }
 
 func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
-	d.mu.Lock()
-	port := d.next
-	d.next++
-	d.ports[spec.InstanceID] = port
-	d.mu.Unlock()
+	port := d.reservePort(spec.InstanceID)
 
 	image := d.mapImage(spec.Image)
 	name := d.Name(spec.InstanceID)
@@ -187,6 +268,10 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 func (d *DockerRuntime) Delete(id string) error {
 	err := run("docker", "rm", "-f", d.Name(id))
 	d.removeCredentials(id)
+	d.mu.Lock()
+	delete(d.ports, id)
+	_ = d.savePorts()
+	d.mu.Unlock()
 	return err
 }
 func (d *DockerRuntime) Start(id string) error {
@@ -210,7 +295,8 @@ func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 			spec.RootPassword = oldPass
 		}
 	}
-	_ = d.Delete(id)
+	// Create re-uses the instance's reserved public port (the map entry is
+	// deliberately NOT released here), so re-imaging keeps the same IPv4.
 	spec.Image = image
 	return d.Create(spec)
 }
