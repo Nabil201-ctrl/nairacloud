@@ -117,6 +117,28 @@ export default function LoginPage() {
             </a>
           </p>
         </div>
+
+        <p className="text-[11px] leading-relaxed text-muted/65 text-center">
+          By continuing, you agree to our{" "}
+          <a
+            href="/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
+          >
+            Terms of Service
+          </a>{" "}
+          and{" "}
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
+          >
+            Privacy Policy
+          </a>
+          .
+        </p>
       </form>
     </AuthLayout>
   );

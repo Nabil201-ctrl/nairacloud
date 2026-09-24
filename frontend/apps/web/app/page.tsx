@@ -237,6 +237,18 @@ export default async function Home() {
                 Read the docs
               </a>
             </div>
+
+            <p className="mt-6 text-sm text-text-muted">
+              Already have an account?{" "}
+              <a href="/login" className="font-semibold text-text underline-offset-4 transition-colors hover:text-accent hover:underline">Log in</a>
+            </p>
+
+            <p className="mt-4 text-xs text-text-muted/75">
+              By creating an account you agree to our{" "}
+              <a href="/terms" className="font-medium text-text underline-offset-4 transition-colors hover:text-accent hover:underline">Terms of Service</a>{" "}
+              and{" "}
+              <a href="/privacy" className="font-medium text-text underline-offset-4 transition-colors hover:text-accent hover:underline">Privacy Policy</a>.
+            </p>
             
             <p className="mt-10 font-mono text-xs text-text-muted uppercase tracking-widest">
               Nigeria
