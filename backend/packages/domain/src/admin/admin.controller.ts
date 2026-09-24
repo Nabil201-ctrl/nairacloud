@@ -13,6 +13,7 @@ import {
 import {
   AuditLogModel,
   InstanceModel,
+  InstanceStatus,
   NodeModel,
   PaymentModel,
   PlanModel,
@@ -103,10 +104,14 @@ export class AdminController {
     const cached = await this.redis.get(REDIS_KEYS.adminOverview);
     if (cached) return JSON.parse(cached);
 
-    const [users, instances, running, nodes, payments] = await Promise.all([
+    const [users, instances, running, pendingOrders, nodes, payments] = await Promise.all([
       UserModel.countDocuments({ status: 'ACTIVE' }),
       InstanceModel.countDocuments({ deletedAt: null, status: { $ne: 'DELETED' } }),
       InstanceModel.countDocuments({ status: 'RUNNING' }),
+      InstanceModel.countDocuments({
+        deletedAt: null,
+        status: { $in: [InstanceStatus.CREATING, InstanceStatus.WAITLISTED] },
+      }),
       (await NodeModel.find().lean()) as any[],
       PaymentModel.aggregate(
         [
@@ -132,6 +137,7 @@ export class AdminController {
       users,
       instances,
       running,
+      pendingOrders,
       nodes: nodes.map((n) => ({
         id: n._id,
         name: n.name,
@@ -259,6 +265,70 @@ export class AdminController {
       }),
     );
     return { items, meta: { page: q.page, limit: q.limit, total } };
+  }
+
+  @Get('orders')
+  @ApiOperation({
+    summary:
+      'Placed orders in lifecycle order (newest first). stage: PENDING (awaiting capacity), PROVISIONING, LIVE, SUSPENDED, ERROR.',
+  })
+  async adminOrders(
+    @Query() q: PaginationQueryDto,
+    @Query('stage') stage?: string,
+  ) {
+    const where: Record<string, unknown> = {
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    };
+    if (stage) {
+      const stages: Record<string, any> = {
+        PENDING: { $in: [InstanceStatus.CREATING, InstanceStatus.WAITLISTED] },
+        PROVISIONING: {
+          $in: [
+            InstanceStatus.BOOTING,
+            InstanceStatus.REBUILDING,
+            InstanceStatus.RESTARTING,
+            InstanceStatus.STOPPING,
+          ],
+        },
+        LIVE: { $in: [InstanceStatus.RUNNING, InstanceStatus.STOPPED, InstanceStatus.DEGRADED] },
+        SUSPENDED: InstanceStatus.SUSPENDED,
+        ERROR: InstanceStatus.ERROR,
+      };
+      where.status = stages[stage.toUpperCase()] ?? where.status;
+    }
+    const [pendingCount, total, rows] = await Promise.all([
+      InstanceModel.countDocuments({
+        deletedAt: null,
+        status: { $in: [InstanceStatus.CREATING, InstanceStatus.WAITLISTED] },
+      }),
+      InstanceModel.countDocuments(where),
+      (await InstanceModel.find(where)
+        .sort({ createdAt: -1 })
+        .skip((q.page - 1) * q.limit)
+        .limit(q.limit)
+        .lean()) as any[],
+    ]);
+    const items = await Promise.all(
+      rows.map(async (i: any) => {
+        const [plan, user, node] = await Promise.all([
+          (await PlanModel.findOne({ _id: i.planId }).lean()) as any,
+          (await UserModel.findOne({ _id: i.userId }).select({ email: 1, name: 1 }).lean()) as any,
+          i.nodeId ? ((await NodeModel.findOne({ _id: i.nodeId }).select({ name: 1, provider: 1, region: 1 }).lean()) as any) : null,
+        ]);
+        const out = { ...i };
+        delete out.rootPasswordEnc;
+        return {
+          ...out,
+          id: String(i._id),
+          stage: orderStage(i.status),
+          plan: plan ? { id: String(plan._id), name: plan.name, cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb, priceNgn: plan.priceNgn } : null,
+          user: user ? { id: String(user._id), email: user.email, name: user.name } : null,
+          node: node ? { ...node, id: String(node._id) } : null,
+        };
+      }),
+    );
+    return { items, pending: pendingCount, meta: { page: q.page, limit: q.limit, total } };
   }
 
   @Get('instances/:id')
@@ -562,4 +632,28 @@ export class AdminController {
   patchSettings(@Body() body: Record<string, unknown>) {
     return this.settings.patch(body);
   }
+}
+
+const PENDING_ORDER_STATUSES: InstanceStatus[] = [
+  InstanceStatus.CREATING,
+  InstanceStatus.WAITLISTED,
+];
+const PROVISIONING_ORDER_STATUSES: InstanceStatus[] = [
+  InstanceStatus.BOOTING,
+  InstanceStatus.REBUILDING,
+  InstanceStatus.RESTARTING,
+  InstanceStatus.STOPPING,
+];
+const LIVE_ORDER_STATUSES: InstanceStatus[] = [
+  InstanceStatus.RUNNING,
+  InstanceStatus.STOPPED,
+  InstanceStatus.DEGRADED,
+];
+
+function orderStage(status: string): 'PENDING' | 'PROVISIONING' | 'LIVE' | 'SUSPENDED' | 'ERROR' {
+  if (PENDING_ORDER_STATUSES.includes(status as InstanceStatus)) return 'PENDING';
+  if (PROVISIONING_ORDER_STATUSES.includes(status as InstanceStatus)) return 'PROVISIONING';
+  if (LIVE_ORDER_STATUSES.includes(status as InstanceStatus)) return 'LIVE';
+  if (status === InstanceStatus.SUSPENDED) return 'SUSPENDED';
+  return 'ERROR';
 }

@@ -14,6 +14,8 @@ import {
   Plus,
   ShieldCheck,
   CheckCircle,
+  Hourglass,
+  Package,
 } from "@phosphor-icons/react";
 import { formatNaira } from "@nairacloud/ui";
 import { PageHead, Pill, StatCard, StatSkeleton, LivePulse, CopyBadge, btnPrimary, btnGhost } from "@/components/ui";
@@ -62,6 +64,7 @@ export default function OverviewPage() {
   const [totalCustomers, setTotalCustomers] = useState(0);
   const [totalInstances, setTotalInstances] = useState(0);
   const [runningInstances, setRunningInstances] = useState(0);
+  const [pendingOrders, setPendingOrders] = useState(0);
   const [revenue24hNgn, setRevenue24hNgn] = useState(0);
   const [payments24h, setPayments24h] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -73,6 +76,7 @@ export default function OverviewPage() {
           users: number;
           instances: number;
           running: number;
+          pendingOrders: number;
           nodes: OverviewNode[];
           revenue24hNgn: number;
           payments24h: number;
@@ -84,6 +88,7 @@ export default function OverviewPage() {
       setTotalCustomers(overview.users ?? 0);
       setTotalInstances(overview.instances ?? 0);
       setRunningInstances(overview.running ?? 0);
+      setPendingOrders(overview.pendingOrders ?? 0);
       setRevenue24hNgn(overview.revenue24hNgn ?? 0);
       setPayments24h(overview.payments24h ?? 0);
       setIncidents(inc ?? []);
@@ -164,6 +169,30 @@ export default function OverviewPage() {
           </div>
         }
       />
+
+      {/* Pending Orders Banner */}
+      {!loading && pendingOrders > 0 && (
+        <section
+          aria-label="Pending orders"
+          className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-warning/20 text-warning">
+              <Hourglass size={18} weight="bold" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-text">
+                <strong className="text-warning">{pendingOrders}</strong> order{pendingOrders === 1 ? "" : "s"} placed and waiting for capacity
+              </p>
+              <p className="text-xs text-text-muted">Acknowledgment emails already sent. Provision once a node frees up.</p>
+            </div>
+          </div>
+          <Link href="/orders" className="press flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/5 px-3 py-1.5 text-xs font-bold text-warning hover:bg-warning/15 transition-colors">
+            <Package size={13} weight="bold" />
+            <span>Review Orders</span>
+          </Link>
+        </section>
+      )}
 
       {/* Primary KPI Metrics Strip */}
       {loading ? (

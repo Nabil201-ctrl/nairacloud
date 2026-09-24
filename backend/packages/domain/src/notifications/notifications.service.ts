@@ -12,6 +12,7 @@ import { MailService } from '../mail/mail.service';
 import {
   instanceStatusEmail,
   invoiceEmail,
+  orderPlacedEmail,
   paymentFailedEmail,
   suspensionEmail,
 } from '../mail/templates';
@@ -78,6 +79,27 @@ export class NotificationsService {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
         this.logger.error(`invoice email failed for ${input.number}: ${err}`);
+      }
+    }
+  }
+
+  async orderPlaced(input: { userId: string; hostname: string; planName: string }) {
+    const user = await UserModel.findOne({ _id: input.userId });
+    if (!user) return;
+    const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const tpl = orderPlacedEmail({ name: user.name, hostname: input.hostname, planName: input.planName });
+    await this.deliverInApp(
+      input.userId,
+      'instance.order',
+      tpl.subject,
+      `Order received for ${input.hostname} (${input.planName}) — provisioning shortly`,
+      { hostname: input.hostname, planName: input.planName },
+    );
+    if (settings?.emailInstanceAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`order email failed for ${input.userId}: ${err}`);
       }
     }
   }

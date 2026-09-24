@@ -59,6 +59,25 @@ export function instanceStatusEmail(
   };
 }
 
+export function orderPlacedEmail(input: {
+  name: string | null;
+  hostname: string;
+  planName: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = input.name ?? 'there';
+  return {
+    subject: `Order received — ${input.hostname}`,
+    text: `Hi ${greeting}, we have received your NairaCloud order for ${input.hostname} (${input.planName}). It has been seen and noted, and your instance will be live shortly. You will get an email the moment it is ready.`,
+    html: wrap(
+      'Order received',
+      `<p>Hi ${greeting},</p>
+       <p>We have received your order for <strong style="color:#F4F4F6;">${input.hostname}</strong> (${input.planName}).</p>
+       <p>It has been seen and noted, and your instance will be live <strong style="color:#F4F4F6;">shortly</strong>. You will get an email the moment it is ready.</p>
+       <p>Thank you for choosing NairaCloud.</p>`,
+    ),
+  };
+}
+
 export function paymentFailedEmail(
   hostname: string,
   graceEndsAt: Date,

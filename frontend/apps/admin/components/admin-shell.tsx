@@ -25,6 +25,7 @@ import {
   Command as CommandIcon,
   Pulse,
   Broadcast,
+  Package,
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
 import { SecurityBadge, LivePulse } from "./ui";
@@ -39,6 +40,7 @@ const NAV_GROUPS: NavGroup[] = [
     group: "Overview",
     items: [
       { href: "/", label: "Dashboard", icon: House },
+      { href: "/orders", label: "Orders", icon: Package },
     ],
   },
   {
