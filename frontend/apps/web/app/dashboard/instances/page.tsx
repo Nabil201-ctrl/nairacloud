@@ -14,6 +14,17 @@ type Plan = { id: string; slug: string; name: string; description: string; cpu: 
 
 const STATUS_FILTERS = ["All", "Running", "Stopped", "Error", "Suspended"] as const;
 
+type ApiInstance = Instance & { node?: { ip?: string } | null; plan?: string | { name?: string } | null };
+
+function normalizeInstance(i: ApiInstance): Instance {
+  return {
+    ...i,
+    plan: typeof i.plan === "string" ? i.plan : String((i.plan as { name?: string } | null | undefined)?.name ?? ""),
+    sshHost: i.node?.ip || i.ip,
+    sshPort: Number(i.sshPort ?? 22) || 22,
+  };
+}
+
 export default function InstancesPage() {
   const router = useRouter();
   const [instances, setInstances] = useState<Instance[]>([]);
@@ -23,18 +34,12 @@ export default function InstancesPage() {
     const load = async () => {
       try {
         const [insts, pl] = await Promise.all([
-          api().get("/v1/instances") as Promise<{ items: (Instance & { node?: { ip?: string } | null })[];
+          api().get("/v1/instances") as Promise<{ items: ApiInstance[];
             meta: { page: number; limit: number; total: number };
           }>,
           api().get("/v1/plans") as Promise<Plan[]>,
         ]);
-        setInstances(
-          (insts.items ?? []).map((i) => ({
-            ...i,
-            sshHost: i.node?.ip || i.ip,
-            sshPort: Number(i.sshPort ?? 22) || 22,
-          })),
-        );
+        setInstances((insts.items ?? []).map(normalizeInstance));
         setPlans(pl ?? []);
       } catch (err) {
         console.error("Failed to load instances", err);
@@ -80,8 +85,8 @@ export default function InstancesPage() {
         if (bulk === "delete") await api().del(`/v1/instances/${i.id}`);
       }
       toast.success(bulk === "delete" ? `Deleted ${targets.length} instance${targets.length === 1 ? "" : "s"}` : `Restarted ${targets.length} instance${targets.length === 1 ? "" : "s"}`);
-      const updated = await api().get("/v1/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
-      setInstances(updated.items ?? []);
+      const updated = await api().get("/v1/instances") as { items: ApiInstance[]; meta: { page: number; limit: number; total: number } };
+      setInstances((updated.items ?? []).map(normalizeInstance));
     } catch (err) {
       toast.error("Bulk action failed");
     }
