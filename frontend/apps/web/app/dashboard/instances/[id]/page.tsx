@@ -102,7 +102,7 @@ function InstanceDetailInner() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>(initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "Overview");
-  const [confirm, setConfirm] = useState<"rebuild" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
 
   useEffect(() => {
     const t = searchParams.get("tab") as Tab | null;
@@ -229,6 +229,7 @@ function InstanceDetailInner() {
             autoRenew={instance.autoRenew}
             onAutoRenewChange={(v) => setInstance((prev) => (prev ? { ...prev, autoRenew: v } : prev))}
             onRequestRebuild={() => setConfirm("rebuild")}
+            onRequestDestroy={() => setConfirm("destroy")}
           />
         )}
       </div>
@@ -240,6 +241,15 @@ function InstanceDetailInner() {
         confirmLabel="Rebuild instance"
         onClose={() => setConfirm(null)}
         onConfirm={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "REBUILD" }); toast.success(`${instance.hostname} rebuild started`); } catch { toast.error("Rebuild failed"); } setConfirm(null); }}
+      />
+      <ConfirmDialog
+        open={confirm === "destroy"}
+        title={`Destroy ${instance.hostname}?`}
+        body="The instance and all of its data will be permanently erased from the server and cannot be recovered. Type the hostname to confirm."
+        confirmLabel="Destroy instance"
+        requireText={instance.hostname}
+        onClose={() => setConfirm(null)}
+        onConfirm={async () => { try { await api().del(`/v1/instances/${instance.id}`); toast.success(`${instance.hostname} destroyed`); router.push("/dashboard/instances"); } catch { toast.error("Failed to destroy instance"); setConfirm(null); } }}
       />
     </div>
   );
@@ -581,12 +591,14 @@ function SettingsTab({
   autoRenew,
   onAutoRenewChange,
   onRequestRebuild,
+  onRequestDestroy,
 }: {
   instanceId: string;
   hostname: string;
   autoRenew: boolean;
   onAutoRenewChange: (v: boolean) => void;
   onRequestRebuild: () => void;
+  onRequestDestroy: () => void;
 }) {
   const [name, setName] = useState(hostname);
   const [renewing, setRenewing] = useState(false);
@@ -652,6 +664,14 @@ function SettingsTab({
               <p className="mt-1 text-sm text-text-muted">Reinstall the operating system. <strong className="text-danger">Disk data will be permanently destroyed.</strong></p>
             </div>
             <button type="button" onClick={onRequestRebuild} className="press shrink-0 rounded-md border border-danger/40 bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-danger hover:text-bg transition-colors">Rebuild...</button>
+          </div>
+          <div className="border-t border-danger/20"></div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6">
+            <div>
+              <h3 className="font-semibold text-danger">Destroy instance</h3>
+              <p className="mt-1 text-sm text-text-muted">Permanently delete the instance and all its data. <strong className="text-danger">This cannot be undone.</strong></p>
+            </div>
+            <button type="button" onClick={onRequestDestroy} className="press shrink-0 rounded-md bg-danger px-4 py-2 text-sm font-bold text-bg hover:opacity-90 transition-colors">Destroy...</button>
           </div>
         </div>
       </section>

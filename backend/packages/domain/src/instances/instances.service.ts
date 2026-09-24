@@ -546,7 +546,19 @@ export class InstancesService {
     const node =
       (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
-    const adapter = this.adapters.forProvider((node as any).provider, instance.nodeId!);
+    let hmacSecret: string | undefined;
+    if (node.agentHmacSecret) {
+      hmacSecret = aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''));
+    }
+    // Resolve the adapter from the NODE's persisted agentUrl/secret so power
+    // actions keep working after an api restart (the in-memory registry is
+    // only seeded at onboarding/boot and is lost otherwise).
+    const adapter = this.adapters.forNode({
+      id: node.id,
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+      hmacSecret,
+    });
     const ref = {
       instanceId: instance.id,
       nodeId: instance.nodeId!,

@@ -91,7 +91,11 @@ export class NotificationsService {
     const tpl = instanceStatusEmail(instance.hostname, instance.status);
     await this.deliverInApp(instance.userId, 'instance.status', tpl.subject, tpl.text);
     if (settings?.emailInstanceAlerts !== false && user) {
-      await this.mail.send({ to: user.email, ...tpl });
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`instance status email failed for ${instanceId}: ${err}`);
+      }
     }
   }
 
@@ -101,7 +105,11 @@ export class NotificationsService {
     const user = await UserModel.findOne({ _id: userId });
     const settings = user ? await NotificationSettingsModel.findOne({ userId: user.id }) : null;
     if (settings?.emailBillingAlerts !== false && user) {
-      await this.mail.send({ to: user.email, ...tpl });
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`payment failed email error for ${userId}: ${err}`);
+      }
     }
   }
 
@@ -109,7 +117,13 @@ export class NotificationsService {
     const tpl = suspensionEmail(hostname);
     await this.deliverInApp(userId, 'instance.suspended', tpl.subject, tpl.text);
     const user = await UserModel.findOne({ _id: userId });
-    if (user) await this.mail.send({ to: user.email, ...tpl });
+    if (user) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`suspended email error for ${userId}: ${err}`);
+      }
+    }
   }
 
   async list(userId: string, unreadOnly = false) {
