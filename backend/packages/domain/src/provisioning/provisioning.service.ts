@@ -62,6 +62,7 @@ export class ProvisioningService {
         { _id: instance.id },
         { $set: { status: InstanceStatus.WAITLISTED } },
       );
+      const existing = await WaitlistEntryModel.findOne({ instanceId: instance.id });
       await WaitlistEntryModel.findOneAndUpdate(
         { instanceId: instance.id },
         {
@@ -75,6 +76,16 @@ export class ProvisioningService {
         { upsert: true, new: true },
       );
       await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.WAITLISTED);
+      // Resources are not ready: confirm the order so the customer knows it has
+      // been received and will be provisioned shortly. Only on the first
+      // placement, to avoid duplicate mail if the job retries and re-waitlists.
+      if (!existing) {
+        await this.notifications.orderPlaced({
+          userId: instance.userId,
+          hostname: instance.hostname,
+          planName: plan.name,
+        });
+      }
       this.logger.warn(`instance ${instance.id} waitlisted (NO_CAPACITY)`);
       return;
     }

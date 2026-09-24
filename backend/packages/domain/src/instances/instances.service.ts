@@ -142,7 +142,6 @@ export class InstancesService {
         { instanceId: instance.id },
         { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
       );
-      await this.notifications.orderPlaced({ userId, hostname: instance.hostname, planName: plan.name });
       return {
         instance: sanitizeInstance(instance),
         rootPassword: authMethod === 'password' ? rootPassword : undefined,
@@ -162,7 +161,6 @@ export class InstancesService {
         rootPasswordEnc,
         status: InstanceStatus.CREATING,
       });
-      await this.notifications.orderPlaced({ userId, hostname: instance.hostname, planName: plan.name });
       return {
         instance: sanitizeInstance(instance),
         rootPassword: authMethod === 'password' ? rootPassword : undefined,
@@ -280,11 +278,6 @@ export class InstancesService {
         { instanceId: result.instance.id },
         { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
       );
-      await this.notifications.orderPlaced({
-        userId,
-        hostname: result.instance.hostname,
-        planName: plan.name,
-      });
       if (result.invoice) {
         await this.notifications.invoicePaid({
           userId,
