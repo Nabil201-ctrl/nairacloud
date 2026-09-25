@@ -20,7 +20,7 @@ const WHY = [
   { icon: CurrencyNgn, title: "Priced in naira", body: "No dollar card, no conversion games. What you see is what you pay." },
   { icon: CreditCard, title: "Paystack checkout", body: "Cards and bank transfers through the flow Nigerians already trust." },
   { icon: RocketLaunch, title: "Online in minutes", body: "Pick a plan, pay, and get an IP. Provisioning runs itself." },
-  { icon: TerminalWindow, title: "Developer-first", body: "SSH keys, API tokens, and a web console that stays out of your way." },
+  { icon: TerminalWindow, title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control." },
   { icon: Receipt, title: "Transparent billing", body: "Every kobo itemized. Grace warnings before anything is suspended." },
   { icon: Lifebuoy, title: "Real support", body: "Engineers in your timezone. Tickets answered by people who run the servers." },
 ] as const;
@@ -28,7 +28,7 @@ const WHY = [
 const STEPS = [
   { n: "01", title: "Choose a plan", body: "Five sizes, from free experiments to production boxes." },
   { n: "02", title: "Pay in naira", body: "Paystack checkout. Receipts and invoices in your dashboard." },
-  { n: "03", title: "We provision", body: "Watch each step complete: payment, server, boot, network." },
+  { n: "03", title: "We provision", body: "We pick a host, write the disk, boot, and open the network — you watch progress in the dashboard." },
   { n: "04", title: "SSH in", body: "Your key is already authorized. Root access, immediately." },
 ] as const;
 
@@ -98,12 +98,12 @@ export default async function Home() {
             {[
               { v: stats.activeInstances, l: "Active Instances", d: "up" }, 
               { v: stats.customers, l: "Developers", d: "up" }, 
-              { v: stats.onlineNodes, l: "ms Network Latency", d: "down", val: 12 }
+              { v: stats.onlineNodes, l: "Nodes Online", d: "up" }
             ].map((s, i) => (
               <Reveal key={s.l} delay={i * 100}>
                 <div className="flex flex-col items-center pt-8 sm:pt-0">
                   <dd className="font-mono text-4xl sm:text-5xl font-bold tracking-tight text-text">
-                    <AnimatedCounter value={s.val ?? s.v} direction={s.d as "up" | "down"} />
+                    <AnimatedCounter value={s.v} direction={s.d as "up" | "down"} />
                   </dd>
                   <dt className="mt-3 text-sm font-medium uppercase tracking-widest text-text-muted">{s.l}</dt>
                 </div>

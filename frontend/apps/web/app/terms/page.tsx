@@ -86,7 +86,8 @@ export default function TermsPage() {
         <h2>8. Acceptable use</h2>
         <p>
           The <a className="text-accent" href="/aup">acceptable use policy</a> is part of these terms. Spam, phishing,
-          crypto-mining on shared servers, attacks, and illegal content result in immediate suspension without a grace
+          crypto-mining and other sustained max-CPU workloads, attacks, and illegal content are detected automatically
+          and reviewed by a person before action. Confirmed violations lead to suspension without the billing grace
           period, and repeated or severe abuse leads to account termination with data deleted after 14 days. A
           suspension notice can be appealed by replying to it.
         </p>

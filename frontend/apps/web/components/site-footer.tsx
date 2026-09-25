@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
 import { Logo } from "./logo";
+import { StatusBadge } from "./status-badge";
 
 const COLS: Array<{ head: string; links: Array<{ href: string; label: string }> }> = [
   { head: "Product", links: [{ href: "/first-vps", label: "First VPS" }, { href: "/docs", label: "Docs" }, { href: "/pricing", label: "Pricing" }, { href: "/status", label: "Status" }] },
@@ -27,7 +28,7 @@ export function SiteFooter() {
         <div className="max-w-xs">
           <Logo />
           <p className="mt-4 text-sm leading-relaxed text-text-muted">Cloud instances priced in naira, paid with Paystack.</p>
-          <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-border/70 bg-bg px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted"><span className="dot-live h-1.5 w-1.5 rounded-full bg-accent" /> All systems operational</div>
+          <StatusBadge />
         </div>
         {COLS.map((c) => (
           <nav key={c.head} aria-label={c.head}>
@@ -42,7 +43,7 @@ export function SiteFooter() {
       </div>
       <div className="border-t border-border/70">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-5 font-mono text-[11px] text-text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} NairaCloud. All systems nominal.</p>
+          <p>© {new Date().getFullYear()} NairaCloud.</p>
           <p>Built for builders in Nigeria.</p>
         </div>
       </div>

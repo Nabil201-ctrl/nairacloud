@@ -26,16 +26,16 @@ export const metadata: Metadata = {
 
 const INCLUDES = [
   { icon: TerminalWindow, title: "Root SSH access", body: "Full control over your box from day one. Your key is authorized the moment we provision." },
-  { icon: GlobeHemisphereWest, title: "A public IP", body: "A real internet address on your instance, reachable from anywhere — no new sign-ups to gate it." },
-  { icon: Clock, title: "Always on", body: "Your server stays running and reachable around the clock. Status pages show real-time node health." },
-  { icon: HardDrives, title: "Your own OS", body: "Pick Ubuntu 22.04, Ubuntu 24.04, or Debian 12 when you deploy. Rebuild any time." },
+  { icon: GlobeHemisphereWest, title: "A public address", body: "Every instance is reachable on a public IPv4 through its own SSH port — and that port never changes, even across rebuilds." },
+  { icon: Clock, title: "Always on", body: "Your server stays running and reachable around the clock. The status page shows real-time platform health." },
+  { icon: HardDrives, title: "Your own OS", body: "Pick Ubuntu 22.04, Ubuntu 24.04, or Debian 12 when you deploy. Rebuild any time with the same connection details." },
   { icon: CurrencyNgn, title: "Naira billing", body: "Paystack checkout in naira with an invoice for every charge. No dollar conversion games." },
   { icon: ChartLineUp, title: "Live metrics", body: "CPU, memory, and network charts on the instance page so you always know it's healthy." },
 ];
 
 const STEPS = [
   { n: "01", title: "Create your account", body: "Sign up with a real email, enter the verification code, and you're on the dashboard." },
-  { n: "02", title: "Deploy an instance", body: "Pick a plan, name your server, choose an OS. Free plans provision instantly." },
+  { n: "02", title: "Deploy an instance", body: "Pick a plan, name your server, choose an OS. Free plans need no payment, so provisioning starts the moment you confirm." },
   { n: "03", title: "SSH in", body: "Use the exact connection string from the dashboard. Root access, right away." },
   { n: "04", title: "Make it yours", body: "Install software, point your domain at it, and start shipping." },
 ];
@@ -43,7 +43,7 @@ const STEPS = [
 const OPS = [
   { icon: Key, title: "Switch to SSH keys", body: "Keys beat passwords. Paste your public key under SSH Keys — after that, even the dashboard uses it." },
   { icon: ShieldCheck, title: "Lock the firewall", body: "Run ufw and allow only the ports you need — usually 22 and 80/443. One command, big payoff." },
-  { icon: HardDrives, title: "Back up regularly", body: "Enable automatic snapshots or schedule your own. A server is a tool — have a copy plan." },
+  { icon: HardDrives, title: "Back up yourself", body: "Automated snapshots aren't here yet, so schedule your own: a cron script that tars your data and copies it elsewhere (object storage, another server, your laptop)." },
   { icon: ChartLineUp, title: "Watch the metrics", body: "CPU and memory charts on the dashboard catch problems before your users do." },
 ];
 
@@ -94,7 +94,7 @@ export default function FirstVpsPage() {
             <p className="mt-4 text-base leading-relaxed text-text-muted">
               On NairaCloud your server comes as an <span className="font-mono text-text">instance</span> on a bigger
               physical server. It behaves exactly like a dedicated machine: its own root login, its own software, its own
-              public address. You just don't have to buy the hardware.
+              reachable address (the node's public IP, with a private SSH port). You just don't have to buy the hardware.
             </p>
           </Reveal>
         </div>
@@ -192,9 +192,10 @@ export default function FirstVpsPage() {
           </Reveal>
           <Reveal delay={150}>
             <p className="mt-6 text-base leading-relaxed text-text-muted">
-              Open that IP in your browser and you're live. From here you can add a domain (point an A record at your
-              server and configure nginx), drop your app in <span className="font-mono text-text">/var/www</span>, or swap
-              nginx for Node, Python, Go — whatever you build in.
+              nginx is up and the IP answered. Public web-port mapping isn't available yet, so to look at it in your
+              browser now, forward the port with SSH tunnel — then add a domain later (point an A record at your
+              server), drop your app in <span className="font-mono text-text">/var/www</span>, or swap nginx for Node,
+              Python, Go — whatever you build in.
             </p>
           </Reveal>
         </div>

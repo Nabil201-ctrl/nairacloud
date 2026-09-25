@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 
 const FAQ = [
   { q: "Why might a plan show as limited?", a: "We run a two-server cloud for now. Larger plans take a bigger slice of that capacity, so a plan may temporarily show as limited when hardware is full. Seats reopen as servers free up." },
-  { q: "What happens if I exceed my plan?", a: "Nothing silently. We email you before any limit bites, failed payments get a 3-day grace period, and upgrades apply to the next billing cycle." },
-  { q: "Do you offer backups?", a: "Automatic snapshots are a ₦500 per month add-on per instance. You can also trigger a manual backup any time from the Backups tab." },
+  { q: "What happens if I exceed my plan?", a: "Nothing silently. Failed payments get a 3-day grace period, and plan changes apply right away with the new price on the next invoice." },
+  { q: "Do you offer backups?", a: "Not yet — automated snapshots are on the roadmap. Today the reliable way to keep your data is your own: back files up with tar or rsync over SSH. That also survives a rebuild, whereas a rebuild alone wipes the disk." },
   { q: "What payment methods do you accept?", a: "Anything Paystack supports: Nigerian cards and bank transfers. Every charge is in naira with an invoice to match." },
 ];
 
@@ -28,7 +28,7 @@ export default async function PricingPage() {
         <Reveal>
           <p className="eyebrow">Pricing</p>
           <h1 className="mt-6 max-w-3xl text-4xl font-bold tracking-tighter text-balance md:text-6xl">Five plans. Zero dollar math.</h1>
-          <p className="mt-4 max-w-[55ch] text-lg text-text-muted">Every plan includes root SSH access, the web console, and invoices in naira.</p>
+          <p className="mt-4 max-w-[55ch] text-lg text-text-muted">Every plan includes root SSH access and invoices in naira.</p>
         </Reveal>
         {plans ? (
           <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">

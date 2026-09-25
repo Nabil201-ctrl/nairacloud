@@ -26,13 +26,13 @@ export const DOCS: DocSection[] = [
         <p>NairaCloud rents you a little server in the cloud, priced in naira and paid through Paystack. No dollar card, no forex math, no surprise bank conversions — what the pricing page says is what your card pays.</p>
         <ul>
           <li>Your server (we call it an <em>instance</em>) runs Ubuntu 22.04, Ubuntu 24.04, or Debian 12.</li>
-          <li>Every instance gets its own public IP and root access over SSH.</li>
-          <li>You pay per month, and moving plans mid-month only charges you for the difference.</li>
+          <li>Every instance is reachable on a public IP with root access over SSH. Instances share the node's public address, and each one gets its own SSH port, which never changes.</li>
+          <li>You pay per server, per month, in naira. A plan change takes effect immediately; your next invoice uses the new price.</li>
         </ul>
         <h2>Create an account</h2>
         <p>Sign up with an email and a password of at least eight characters, with a letter and a number. We email you a six-digit code to confirm the address. From then on, one Paystack card can pay for every server you run.</p>
         <h2>Your first deploy</h2>
-        <p>Go to the dashboard and pick <span className="font-mono">Deploy Instance</span>. You choose a plan, an operating system, an SSH key, and a name for your server. The whole flow is five short steps and takes about a minute.</p>
+        <p>Go to the dashboard and pick <span className="font-mono">Deploy Instance</span>. You choose a plan, an operating system, an SSH key, and a name for your server. The whole flow is a handful of short steps and takes about a minute.</p>
         <ul>
           <li>Add your SSH key before you deploy — the wizard can make one for you, or you can paste in your own.</li>
           <li>The FREE plan is for trying things out. Production work belongs on STARTER and up.</li>
@@ -65,7 +65,7 @@ export const DOCS: DocSection[] = [
           <li><strong>Plan</strong> — STARTER for websites, BASIC for bots and backends, STANDARD for production, PRO for heavy loads.</li>
           <li><strong>Operating system</strong> — Ubuntu 24.04, Ubuntu 22.04, or Debian 12.</li>
           <li><strong>SSH key</strong> — pick an existing key, let us generate one, or paste your own. Keep the private half safe; we never store it.</li>
-          <li><strong>Name</strong> — lowercase letters, digits, and hyphens only, starting with a letter, 3–63 characters. This is how you'll spot it in the dashboard.</li>
+          <li><strong>Name</strong> — lowercase letters, digits, and hyphens only, starting with a letter, 3–24 characters. This is how you'll spot it in the dashboard.</li>
           <li><strong>Review</strong> — spec, price, and total due, shown one last time. Confirm and provisioning begins.</li>
         </ol>
         <h2>What provisioning means</h2>
@@ -73,14 +73,14 @@ export const DOCS: DocSection[] = [
         <ul>
           <li>A public IP — <span className="font-mono">102.89.x.x</span> — reachable over SSH on the port shown in the dashboard.</li>
           <li>Root access with your key.</li>
-          <li>40GB–320GB of SSD, depending on plan.</li>
+          <li>SSD storage from 10GB on FREE up to 160GB on PRO, depending on plan.</li>
         </ul>
         <h2>Start, stop, rebuild, delete</h2>
         <ul>
-          <li><strong>Stop</strong> — turns the machine off cleanly. Your files and your IP are kept; the monthly charge pauses.</li>
-          <li><strong>Start</strong> — turns it back on. Same IP, same files.</li>
-          <li><strong>Rebuild</strong> — wipes the disk and installs the system again. Your <strong>IP stays the same</strong>, and so does your SSH key.</li>
-          <li><strong>Delete</strong> — removes the server for good. You must type its name to confirm. A new server later gets a new IP.</li>
+          <li><strong>Stop</strong> — turns the machine off cleanly. Your files are kept; billing continues until you delete the server.</li>
+          <li><strong>Start</strong> — turns it back on. Same port, same files.</li>
+          <li><strong>Rebuild</strong> — wipes the disk and installs the system again. Your <strong>connection stays the same</strong> — same public address, same SSH port, same key.</li>
+          <li><strong>Delete</strong> — removes the server for good. You must type its name to confirm. A new server later gets a fresh disk and a new SSH port.</li>
         </ul>
         <TryIt title="Deploy a server you can actually use">
           <ol className="list-decimal space-y-1 pl-1">
@@ -112,10 +112,10 @@ export const DOCS: DocSection[] = [
         <ul>
           <li><strong>Permission denied</strong> — your private key is missing or locked. Make sure you're running the connect line from the machine that holds it.</li>
           <li><strong>Connection refused</strong> — two easy checks: the server is running, and you used the exact port from the dashboard.</li>
-          <li><strong>Lost your private key?</strong> Rebuilding keeps the same key, so it won't help. You'd delete the server and create a fresh one with a new key (you get a new IP).</li>
+          <li><strong>Lost your private key?</strong> We never store private keys, so it can't be recovered. Delete the server and create a fresh one with a new key — it gets a fresh disk and a new SSH port.</li>
         </ul>
-        <h2>Console</h2>
-        <p>Every instance has a browser console as a fallback when your network blocks SSH.</p>
+        <h2>There is no browser console yet</h2>
+        <p>The dashboard's console is on the way. Today the way in is SSH. If your network blocks direct connections, try a phone hotspot or a VPN.</p>
         <TryIt title="Connect for real, end to end">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Auto-generate a key under <strong>SSH Keys</strong> and download the private file.</li>
@@ -123,7 +123,7 @@ export const DOCS: DocSection[] = [
             <li className="pl-2">From the instance page, copy the SSH command and run it. On first connect, type <span className="font-mono">yes</span> when asked to trust the host.</li>
           </ol>
           <TerminalPreview lines={["$ ssh root@102.89.13.22 -p 22000", "Welcome to Ubuntu 24.04 LTS (GNU/Linux 5.15.0-91 x86_64)", splash("uname -a")]} />
-          <p>That welcome message means it worked. Now try <span className="font-mono">reboot</span> — the machine restarts and your IP does not change.</p>
+          <p>That welcome message means it worked. Now try <span className="font-mono">reboot</span> — the machine restarts and your connection details stay the same.</p>
         </TryIt>
       </>
     ),
@@ -134,29 +134,25 @@ export const DOCS: DocSection[] = [
     description: "Your public IP, the ports we open, and pointing a domain at your server.",
     body: (
       <>
-        <h2>Your public IP</h2>
-        <p>Think of your IP as your server's address on the internet. Every instance ships with one, and it stays the same across start, stop, and even rebuild. It only changes when you delete the server and make a new one.</p>
-        <h2>Firewall defaults</h2>
-        <p>New servers start with SSH open to the world and everything else closed. You can open extra ports from the Networking tab in the dashboard; rules apply within a minute.</p>
+        <h2>Your public address</h2>
+        <p>Think of your server's address on the internet. Every instance is reachable on the node's public IPv4 address, and each instance owns a unique SSH port on it. Your address and port stay the same across start, stop, and even rebuild. They only change when you delete the server and make a new one.</p>
+        <h2>What's reachable</h2>
+        <p>Your SSH port is always open to the world; that's how you connect. There is no firewall UI yet, so you can't open extra public ports from the dashboard — a public port-mapping feature is on the roadmap. Until then, preview web apps locally with an SSH tunnel:</p>
+        <TerminalPreview lines={["$ ssh -N root@102.89.13.22 -p 22000 -L 8080:localhost:80", "# then open http://localhost:8080 in your browser"]} />
         <ul>
-          <li>Port 25 (SMTP) is blocked on every plan — for sending email at scale use <span className="font-mono">SendGrid</span>, <span className="font-mono">Postmark</span>, or <span className="font-mono">SES</span>.</li>
+          <li>Port 25 (SMTP) is blocked on every plan at the network level — for sending email at scale use <span className="font-mono">SendGrid</span>, <span className="font-mono">Postmark</span>, or <span className="font-mono">SES</span>.</li>
           <li>ICMP is allowed, so <span className="font-mono">ping</span> and traceroute work.</li>
           <li>IPv6 is on the roadmap; until then egress uses NAT, which keeps things simple.</li>
         </ul>
         <h2>Point a domain at your server</h2>
-        <p>At your registrar, create an <strong>A record</strong> with your domain name and your server's IP as the value. Changes usually apply within minutes to an hour.</p>
-        <TryIt title="Open a port, then put your domain on it">
+        <p>At your registrar, create an <strong>A record</strong> with your domain name and your server's public IPv4 address as the value. Changes usually apply within minutes to an hour.</p>
+        <TryIt title="Put your domain on your server">
           <ol className="list-decimal space-y-1 pl-1">
-            <li className="pl-2">In the Networking tab, open port <span className="font-mono">8080</span>.</li>
-            <li className="pl-2">SSH in and run a quick test server:</li>
-          </ol>
-          <TerminalPreview lines={["$ python3 -m http.server 8080"]} />
-          <p>Visit <span className="font-mono">http://102.89.13.22:8080</span> in your browser — you should see a file listing.</p>
-          <ol className="list-decimal space-y-1 pl-1" start={3}>
+            <li className="pl-2">Fetch your instance's public address and SSH port from its page in the dashboard.</li>
             <li className="pl-2">At your registrar, add an A record: name <span className="font-mono">example.com</span>, value <span className="font-mono">102.89.13.22</span>.</li>
           </ol>
           <TerminalPreview lines={["$ ping example.com", "PING example.com (102.89.13.22) 56(84) bytes of data."]} />
-          <p>Once it answers with your IP, the internet can find your server by name.</p>
+          <p>Once it answers with your server's address, the internet can find it by name.</p>
         </TryIt>
       </>
     ),
@@ -170,22 +166,22 @@ export const DOCS: DocSection[] = [
         <h2>How you're charged</h2>
         <ul>
           <li>Prices are per server, per month, in naira. Currency conversion is the card network's problem, never yours.</li>
-          <li>You're charged the moment provisioning starts; the card on file is billed via Paystack.</li>
-          <li>Move to a bigger or smaller plan mid-month and we split the difference — you only pay or save the difference until the next billing day.</li>
+          <li>You're charged when provisioning starts; the card on file is billed via Paystack, or funds are drawn from your wallet.</li>
+          <li>Move to a bigger or smaller plan any time. The change applies right away and your next invoice uses the new price — there's no mid-cycle proration.</li>
         </ul>
         <h2>Subscriptions</h2>
-        <p>Billing → Subscriptions lists one subscription per server. Change plans there; cancellations switch billing off at the end of the paid period.</p>
+        <p>Billing → Subscriptions lists one subscription per server. Change plans there; cancelling switches billing off at the end of the paid period.</p>
         <h2>If a payment fails</h2>
-        <p>You get a three-day grace window. A banner appears on the dashboard, you update your card in one place, and your servers keep running. After the window, servers suspend; nothing is deleted for another fourteen days.</p>
+        <p>You get a three-day grace window. A banner appears on the dashboard, you update your card, and your servers keep running. After the window, servers suspend; nothing is deleted for another fourteen days.</p>
         <h2>Invoices</h2>
-        <p>Every charge produces a naira invoice under Billing → Invoices, downloadable as a PDF.</p>
+        <p>Every charge produces a naira invoice under Billing → Invoices, downloadable as a page you can print or save as PDF from your browser.</p>
         <TryIt title="Follow a real billing cycle">
           <ol className="list-decimal space-y-1 pl-1">
-            <li className="pl-2">Deploy a STARTER server (₦2,900/mo, say) and watch the invoice arrive in your email.</li>
-            <li className="pl-2">Ten days in, move up to BASIC (₦7,900/mo). We charge the difference for the remaining ~20 days — only ₦2,778 or so, not the full upgrade price.</li>
-            <li className="pl-2">Next month's bill is the plain full price. Stop the server and the charge pauses; delete it and billing ends.</li>
+            <li className="pl-2">Deploy a STARTER server (₦3,500/mo) and watch the invoice arrive in your email.</li>
+            <li className="pl-2">Ten days in, move up to BASIC (₦7,000/mo). The change applies right away; the next invoice uses the new price. No partial refunds or charges — the plan just changes at the next cycle.</li>
+            <li className="pl-2">Delete the server and billing ends.</li>
           </ol>
-          <TerminalPreview lines={["Invoice NC-2026-00042", "STARTER — my-site   ₦2,900.00", "Paid on 12 Jun 2026"]} />
+          <TerminalPreview lines={["Invoice NC-2026-00042", "STARTER — my-site   ₦3,500.00", "Paid on 12 Jun 2026"]} />
           <p>Every step shows up in email and in Billing → Invoices, so you always know where your naira went.</p>
         </TryIt>
       </>
@@ -197,28 +193,28 @@ export const DOCS: DocSection[] = [
     description: "Script your cloud — deploy, start, stop, rebuild, delete, all over HTTPS.",
     body: (
       <>
-        <h2>Keys and scopes</h2>
-        <p>Create API keys under <em>API &amp; Keys</em>. The key is shown once, right at creation, and starts with <span className="font-mono">ncak_</span> so you can spot it in logs. The current scope is <span className="font-mono">maintain</span> — the same reach as the dashboard.</p>
+        <h2>Keys</h2>
+        <p>Create API keys under <em>API &amp; Keys</em>. The key is shown once, right at creation, and starts with <span className="font-mono">nc_live_</span> so you can spot it in logs. Keys currently have the same reach as the dashboard; scoped keys are on the roadmap.</p>
         <h2>Sending a request</h2>
         <p>Every endpoint lives under <span className="font-mono">https://api.nairacloud.xyz</span>. Send your key in the <span className="font-mono">Authorization</span> header:</p>
-        <TerminalPreview lines={['$ curl -s https://api.nairacloud.xyz/v1/instances \\', '    -H "Authorization: Bearer ncak_…"']} />
-        <p>Every response is JSON. Errors carry a stable machine code on <span className="font-mono">code</span> and a plain-English sentence on <span className="font-mono">message</span>.</p>
+        <TerminalPreview lines={['$ curl -s https://api.nairacloud.xyz/v1/instances \\', '    -H "Authorization: Bearer nc_live_…"']} />
+        <p>Every response is JSON. Successes have <span className="font-mono">success: true</span> and <span className="font-mono">data</span>. Errors are objects with <span className="font-mono">success: false</span>, a machine-readable <span className="font-mono">code</span> and a plain-English <span className="font-mono">message</span> inside <span className="font-mono">error</span>, plus a <span className="font-mono">requestId</span> you can quote to support.</p>
         <h2>Lifecycle</h2>
         <ul>
           <li><span className="font-mono">POST /v1/instances</span> — deploy (plan, os, key, name).</li>
-          <li><span className="font-mono">GET /v1/instances</span> — list. Each server: id, name, status, ip, plan, region.</li>
-          <li><span className="font-mono">POST /v1/instances/:id/start | /stop | /rebuild</span> — lifecycle. Rebuild keeps the same IP.</li>
+          <li><span className="font-mono">GET /v1/instances</span> — list. Each server: id, name, status, ip, sshPort, plan.</li>
+          <li><span className="font-mono">POST /v1/instances/:id/start | /stop | /rebuild</span> — lifecycle. Rebuild keeps the same address and port.</li>
           <li><span className="font-mono">DELETE /v1/instances/:id</span> — delete after confirmation.</li>
         </ul>
         <TryIt title="Drive a server from start to finish with curl">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Make a key under API &amp; Keys, then deploy:</li>
           </ol>
-          <TerminalPreview lines={['$ curl -s https://api.nairacloud.xyz/v1/instances \\', '    -H "Authorization: Bearer ncak_…" \\', '    -H "Content-Type: application/json" \\', '    -d \'{"plan":"starter","os":"ubuntu-24.04","sshKeyId":"key_…","hostname":"api-bot"}\'']} />
+          <TerminalPreview lines={['$ curl -s https://api.nairacloud.xyz/v1/instances \\', '    -H "Authorization: Bearer nc_live_…" \\', '    -H "Content-Type: application/json" \\', '    -d \'{"plan":"starter","os":"ubuntu-24.04","sshKeyId":"key_…","hostname":"api-bot"}\'']} />
           <ol className="list-decimal space-y-1 pl-1" start={2}>
             <li className="pl-2">List your servers, reboot one, rebuild it (same IP!), then delete it:</li>
           </ol>
-          <TerminalPreview lines={['$ curl -s -X POST https://api.nairacloud.xyz/v1/instances/<id>/rebuild \\', '    -H "Authorization: Bearer ncak_…" \\', '    -d \'{"image":"ubuntu-24.04"}\'', '$ curl -s -X DELETE https://api.nairacloud.xyz/v1/instances/<id> \\', '    -H "Authorization: Bearer ncak_…"']} />
+          <TerminalPreview lines={['$ curl -s -X POST https://api.nairacloud.xyz/v1/instances/<id>/rebuild \\', '    -H "Authorization: Bearer nc_live_…" \\', '    -d \'{"image":"ubuntu-24.04"}\'', '$ curl -s -X DELETE https://api.nairacloud.xyz/v1/instances/<id> \\', '    -H "Authorization: Bearer nc_live_…"']} />
           <p>That is the whole loop — deploy, use, destroy — all scriptable.</p>
         </TryIt>
       </>

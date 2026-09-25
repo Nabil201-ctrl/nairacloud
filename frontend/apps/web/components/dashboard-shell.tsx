@@ -10,6 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
 import { api } from "@/lib/api";
+import { GraceBanner } from "./grace-banner";
 import { Logo } from "./logo";
 
 type Item = { href?: string; label: string; icon: typeof House };
@@ -239,6 +240,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         </header>
 
         <main className="flex-1 overflow-y-auto outline-none" tabIndex={-1}>
+          <GraceBanner />
           <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">
             {children}
           </div>

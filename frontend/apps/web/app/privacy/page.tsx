@@ -25,7 +25,7 @@ export default function PrivacyPage() {
           <li><strong className="text-text">Account details</strong> — email address, name, and a hashed password. You verify your email with a one-time code before the dashboard unlocks.</li>
           <li><strong className="text-text">Credentials</strong> — SSH public keys and API tokens you choose to upload. Root passwords are stored encrypted and shown to you once at creation; they are not recoverable afterwards.</li>
           <li><strong className="text-text">Billing records</strong> — wallet balance and ledger, Paystack payment references, and invoices. Full card numbers never touch our servers; Paystack stores the token on their side.</li>
-          <li><strong className="text-text">Operational data</strong> — instance specifications (plan, hostname, image, region), usage metrics (CPU, RAM, disk, network), support tickets, and audit log entries.</li>
+          <li><strong className="text-text">Operational data</strong> — instance specifications (plan, hostname, image), public IP and SSH port, usage metrics (CPU, RAM, disk, network), support tickets, and audit log entries.</li>
           <li><strong className="text-text">Connection data</strong> — IP addresses and user-agent details used for authentication, rate limiting, and abuse detection.</li>
         </ul>
       </section>
@@ -77,7 +77,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Account and instance data are kept while your account is active.</li>
           <li>Invoices and wallet ledger entries are retained to satisfy accounting requirements.</li>
-          <li>After your account or instances are deleted, backups age out within 30 days.</li>
+          <li>Instance data is permanently removed when an instance is deleted.</li>
           <li>Suspended instances awaiting deletion are removed 14 days after the final decision, along with their data.</li>
           <li>Security logs are retained for a limited period to investigate incidents.</li>
         </ul>

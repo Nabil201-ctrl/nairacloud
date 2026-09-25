@@ -2,6 +2,13 @@
 **Stack:** Next.js 14 (App Router) + TypeScript · Tailwind CSS + shadcn/ui · Zustand or React Query for state/data · WebSocket for realtime instance status
 **Scope:** MVP only — runs on current 2-node container infrastructure (Bootstrap Cloud mode). No KVM UI, no multi-region, no Kubernetes. Build for what we can actually ship on 5 vCPU / 10GB.
 
+> **As-built (2026-09):** most of this plan shipped. Diffs from the plan below:
+> - Console shipped (xterm.js over WS, see `SOURCE_OF_TRUTH.md`).
+> - Backups did **not** ship — the Backups tab is an honest "not available yet" empty state; no ₦500 snapshot add-on. The pricing FAQ says snapshots are on the roadmap.
+> - Invoices are an HTML page (print to PDF); there is no generated-PDF download.
+> - Plan changes apply immediately with no mid-cycle proration; stop does not pause billing.
+> - Instances share the node's public IP with a private SSH port; there is no Networking/firewall UI and no public port mapping yet.
+
 ---
 
 ## 0. Design System (build this first, before any page)

@@ -162,7 +162,7 @@ await page.click('[data-testid="create-instance"]');
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `BASE_URL` | Frontend URL | `http://localhost:3001` |
-| `API_URL` | Backend API URL | `http://localhost:4000` |
+| `API_URL` | Backend API URL | `http://localhost:3000` |
 | `ADMIN_EMAIL` | Admin test email | `admin@nairacloud.test` |
 | `ADMIN_PASSWORD` | Admin test password | `AdminPassword123!` |
 
