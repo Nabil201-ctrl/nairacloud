@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,10 +13,11 @@ import (
 	"github.com/nairacloud/node-agent/internal/auth"
 	"github.com/nairacloud/node-agent/internal/config"
 	"github.com/nairacloud/node-agent/internal/runtime"
+	"github.com/nairacloud/node-agent/internal/updater"
 )
 
 func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := newClient()
 	for {
 		if nodeID == "" {
 			id, err := register(client, cfg, rt)
@@ -29,9 +31,30 @@ func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
 		}
 		if err := beat(client, cfg, nodeID, rt); err != nil {
 			log.Printf("heartbeat: %v", err)
+		} else {
+			updater.ConfirmReady()
 		}
 		reportInstanceMetrics(client, cfg, nodeID, rt)
 		time.Sleep(cfg.HeartbeatEvery)
+	}
+}
+
+// newClient keeps idle connections alive so the 15s heartbeat reuses the same
+// TLS connection instead of paying a handshake every cycle.
+func newClient() *http.Client {
+	return &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			DialContext: (&net.Dialer{
+				Timeout:   5 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			MaxIdleConns:          16,
+			MaxIdleConnsPerHost:   8,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ExpectContinueTimeout: time.Second,
+		},
 	}
 }
 
@@ -54,7 +77,7 @@ func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string
 			"diskGb":     m.DiskGb,
 			"networkMb":  m.NetworkMb,
 		})
-		resp, err := signed(client, cfg, http.MethodPost, "/internal/nodes/"+nodeID+"/metrics", body)
+		resp, err := signedWithRetry(client, cfg, http.MethodPost, "/internal/nodes/"+nodeID+"/metrics", body, 3)
 		if err != nil {
 			continue
 		}
@@ -79,7 +102,7 @@ func register(client *http.Client, cfg config.Config, rt *runtime.DockerRuntime)
 		"reservedCpu": cfg.ReservedCPU, "reservedRamMb": cfg.ReservedRAMMb, "reservedStorageGb": cfg.ReservedStorageGb,
 		"usedCpu": usedCpu, "usedRamMb": usedRamMb, "usedStorageGb": usedStorageGb,
 	})
-	resp, err := signed(client, cfg, http.MethodPost, "/internal/nodes/register", body)
+	resp, err := signedWithRetry(client, cfg, http.MethodPost, "/internal/nodes/register", body, 4)
 	if err != nil {
 		return "", err
 	}
@@ -117,15 +140,16 @@ func beat(client *http.Client, cfg config.Config, id string, rt *runtime.DockerR
 		}
 	}
 	body, _ := json.Marshal(map[string]any{
-		"cpuPct":         0,
-		"ramUsedMb":      usedRamMb,
-		"diskUsedGb":     usedStorageGb,
-		"instanceCount":  instanceCount,
-		"usedCpu":        usedCpu,
-		"usedRamMb":      usedRamMb,
-		"usedStorageGb":  usedStorageGb,
+		"cpuPct":        0,
+		"ramUsedMb":     usedRamMb,
+		"diskUsedGb":    usedStorageGb,
+		"instanceCount": instanceCount,
+		"usedCpu":       usedCpu,
+		"usedRamMb":     usedRamMb,
+		"usedStorageGb": usedStorageGb,
+		"agentVersion":  cfg.AgentVersion,
 	})
-	resp, err := signed(client, cfg, http.MethodPost, "/internal/nodes/"+id+"/heartbeat", body)
+	resp, err := signedWithRetry(client, cfg, http.MethodPost, "/internal/nodes/"+id+"/heartbeat", body, 4)
 	if err != nil {
 		return err
 	}
@@ -146,4 +170,36 @@ func signed(client *http.Client, cfg config.Config, method, path string, body []
 	req.Header.Set("X-Timestamp", ts)
 	req.Header.Set("X-Signature", auth.Sign(cfg.HMACSecret, ts, method, path, string(body)))
 	return client.Do(req)
+}
+
+// signedWithRetry retries transient failures (connection reset/refused, 5xx)
+// with exponential backoff. A single dropped heartbeat is enough for the
+// control plane to age the node out as OFFLINE, so it is worth retrying inside
+// the same loop iteration. 4xx responses are returned as-is: they are answers,
+// not outages. The signature is recomputed per attempt because it covers the
+// timestamp and the body.
+func signedWithRetry(client *http.Client, cfg config.Config, method, path string, body []byte, attempts int) (*http.Response, error) {
+	var lastErr error
+	backoff := 500 * time.Millisecond
+	for i := 0; i < attempts; i++ {
+		if i > 0 {
+			time.Sleep(backoff)
+			backoff *= 2
+			if backoff > 4*time.Second {
+				backoff = 4 * time.Second
+			}
+		}
+		resp, err := signed(client, cfg, method, path, body)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode >= 500 {
+			resp.Body.Close()
+			lastErr = fmt.Errorf("%s %s: status %s", method, path, resp.Status)
+			continue
+		}
+		return resp, nil
+	}
+	return nil, fmt.Errorf("%s %s: giving up after %d attempts: %w", method, path, attempts, lastErr)
 }

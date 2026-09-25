@@ -149,6 +149,7 @@ const nodeSchema = new Schema(
     region: { type: String },
     hostname: { type: String },
     agentVersion: { type: String },
+    agentTargetVersion: { type: String },
     ip: { type: String },
     agentUrl: { type: String },
     agentHmacSecret: { type: String },
@@ -509,6 +510,23 @@ const alertEmailCooldownSchema = new Schema(
   baseOpts,
 );
 
+const agentReleaseSchema = new Schema(
+  {
+    _id: stringId,
+    version: { type: String, required: true },
+    sha256: { type: String, required: true },
+    sizeBytes: { type: Number },
+    fileName: { type: String },
+    notes: { type: String },
+    uploadedBy: { type: String },
+    active: { type: Boolean, default: false },
+    data: { type: Buffer },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 export function getModel(name: string, schema: Schema): Model<any> {
   // Collection names in the live DB match Prisma model names exactly
   // (e.g. `Node`, `Instance`) — Mongoose pluralizes by default, so pin it.
@@ -547,10 +565,12 @@ const NotificationSettingsModel = getModel('NotificationSettings', notificationS
 const AbuseCaseModel = getModel('AbuseCase', abuseCaseSchema);
 const SystemSettingModel = getModel('SystemSetting', systemSettingSchema);
 const AlertEmailCooldownModel = getModel('AlertEmailCooldown', alertEmailCooldownSchema);
+const AgentReleaseModel = getModel('AgentRelease', agentReleaseSchema);
 
 export {
   AbuseCaseModel,
   AgentJobModel,
+  AgentReleaseModel,
   AlertEmailCooldownModel,
   ApiKeyModel,
   AuditLogModel,

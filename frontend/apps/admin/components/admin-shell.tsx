@@ -26,6 +26,8 @@ import {
   Pulse,
   Broadcast,
   Package,
+  CloudArrowUp,
+  BookOpen,
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
 import { SecurityBadge, LivePulse } from "./ui";
@@ -49,6 +51,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/nodes", label: "Nodes Hub", icon: SquaresFour },
       { href: "/instances", label: "Instances", icon: Cloud },
       { href: "/plans", label: "Plan Matrix", icon: Stack },
+      { href: "/agent-releases", label: "Agent Releases", icon: CloudArrowUp },
     ],
   },
   {
@@ -66,6 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/incidents", label: "Incidents", icon: WarningOctagon },
       { href: "/abuse", label: "Abuse Queue", icon: ShieldWarning },
       { href: "/audit-logs", label: "Audit Trail", icon: ClockCounterClockwise },
+      { href: "/docs", label: "Admin Docs", icon: BookOpen },
       { href: "/settings", label: "Global Settings", icon: GearSix },
     ],
   },

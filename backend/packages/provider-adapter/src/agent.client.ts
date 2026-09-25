@@ -98,6 +98,21 @@ export class AgentClient {
     return data;
   }
 
+  /**
+   * Ask the agent to download, verify and swap in a new release of itself.
+   * The agent replaces its own binary and re-execs in place after responding,
+   * so running instances/containers are never touched.
+   */
+  async redeployAgent(payload: {
+    version: string;
+    releaseId: string;
+    sha256: string;
+    url?: string;
+  }): Promise<{ ok: boolean; action?: string; version?: string }> {
+    const { data } = await this.request('POST', '/agent/v1/redeploy', payload);
+    return data as { ok: boolean; action?: string; version?: string };
+  }
+
   /** Enumerate every container on the host, including pre-existing ones. */
   async listContainers(): Promise<ContainerInfo[]> {
     const { data } = await this.request('GET', '/agent/v1/containers');

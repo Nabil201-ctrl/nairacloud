@@ -51,7 +51,9 @@ export function createClient(base: string) {
   async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
     const method = (init.method ?? "GET").toUpperCase();
     const headers = new Headers(init.headers);
-    headers.set("Content-Type", "application/json");
+    const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+    // Multipart bodies must keep the browser-generated boundary header.
+    if (!isFormData) headers.set("Content-Type", "application/json");
     if (MUTATING.has(method)) {
       const csrf = currentCsrf();
       if (csrf) headers.set("X-CSRF-Token", csrf);
@@ -84,5 +86,6 @@ export function createClient(base: string) {
     post: <T>(p: string, json?: unknown) => request<T>(p, { method: "POST", body: JSON.stringify(json ?? {}) }),
     patch: <T>(p: string, json?: unknown) => request<T>(p, { method: "PATCH", body: JSON.stringify(json ?? {}) }),
     del: <T>(p: string) => request<T>(p, { method: "DELETE" }),
+    upload: <T>(p: string, form: FormData) => request<T>(p, { method: "POST", body: form }),
   };
 }

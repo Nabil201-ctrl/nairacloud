@@ -58,9 +58,13 @@ Paths are shown relative to the prefix, e.g. `/v1/instances`.
 | `GET` | `/v1/admin/nodes/:id` | Get node details |
 | `POST` | `/v1/admin/nodes/:id/drain` | Drain node into maintenance |
 | `POST` | `/v1/admin/nodes/:id/maintenance` | Toggle maintenance mode |
-| `POST` | `/v1/admin/nodes/:id/restart-agent` | Restart the node agent |
+| `POST` | `/v1/admin/nodes/:id/restart-agent` | Roll the node agent forward to a stored release (in-place binary swap, body may carry `releaseId` or `version`; defaults to the active release) |
 | `POST` | `/v1/admin/nodes/:id/retry-onboard` | Retry node onboarding |
 | `POST` | `/v1/admin/nodes/:id/reconcile-containers` | Reconcile runtime containers |
+| `GET` | `/v1/admin/agent-releases` | List stored agent release binaries (metadata) |
+| `POST` | `/v1/admin/agent-releases` | Upload an agent release binary (multipart `file`, `version`, optional `notes`/`sha256`) |
+| `POST` | `/v1/admin/agent-releases/:id/activate` | Mark a release as the default update target |
+| `DELETE` | `/v1/admin/agent-releases/:id` | Delete a stored release (refuses the active one) |
 | `GET` | `/v1/admin/instances` | List all instances |
 | `GET` | `/v1/admin/instances/:id` | Get instance details |
 | `POST` | `/v1/admin/instances/:id/suspend` | Suspend instance |

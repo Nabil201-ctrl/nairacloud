@@ -26,6 +26,18 @@ export interface ProviderAdapter {
   getNodeCapacity(nodeId: string): Promise<NodeCapacity>;
   listContainers(): Promise<ContainerInfo[]>;
   getConsole(ref: ProviderInstanceRef): Promise<ConsoleStream>;
+
+  /**
+   * Roll the node agent forward to a new release. The agent downloads,
+   * verifies and binary-swaps itself in place, so running instances are
+   * untouched (zero instance downtime, host control-plane blip only).
+   */
+  redeployAgent(payload: {
+    version: string;
+    releaseId: string;
+    sha256: string;
+    url?: string;
+  }): Promise<{ ok: boolean; action?: string; version?: string }>;
 }
 
 export const PROVIDER_ADAPTER_FACTORY = Symbol('PROVIDER_ADAPTER_FACTORY');

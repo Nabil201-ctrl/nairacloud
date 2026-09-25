@@ -51,6 +51,14 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   listContainers(): Promise<ContainerInfo[]> {
     return this.agent.listContainers();
   }
+  redeployAgent(payload: {
+    version: string;
+    releaseId: string;
+    sha256: string;
+    url?: string;
+  }): Promise<{ ok: boolean; action?: string; version?: string }> {
+    return this.agent.redeployAgent(payload);
+  }
 
   /** Host-level. Default no-op; provider adapters override. */
   async rebootHost(): Promise<void> {

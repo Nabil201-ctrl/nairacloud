@@ -18,6 +18,7 @@ import {
 } from "@phosphor-icons/react";
 import { PageHead, Pill, Meter, CopyBadge, LivePulse, TableSkeleton, EmptyState, btnPrimary, btnGhost } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Modal } from "@/components/modal";
 import { NodeTerminal, CommandLogEntry } from "@/components/node-terminal";
 import { ProbeAgentConsole } from "@/components/probe-agent-console";
 import { OnboardModal } from "./onboard-modal";
@@ -40,6 +41,7 @@ type Node = {
   hostname?: string | null;
   ip?: string | null;
   agentVersion?: string | null;
+  agentTargetVersion?: string | null;
   totalCpu: number;
   totalRamMb: number;
   totalStorageGb: number;
@@ -52,6 +54,17 @@ type Node = {
   commandLog?: CommandLogEntry[] | null;
   onboardError?: string | null;
   _count?: { instances?: number };
+};
+
+type AgentRelease = {
+  id: string;
+  version: string;
+  sha256: string;
+  sizeBytes?: number;
+  fileName?: string;
+  notes?: string;
+  active: boolean;
+  createdAt?: string;
 };
 
 function pctOrNull(used: number | undefined, total: number | undefined): number {
@@ -78,10 +91,14 @@ export default function NodesPage() {
   const [viewMode, setViewMode] = useState<"grid" | "terminal">("grid");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [onboardOpen, setOnboardOpen] = useState(false);
+  const [releases, setReleases] = useState<AgentRelease[]>([]);
+  const [updateNode, setUpdateNode] = useState<Node | null>(null);
+  const [updateReleaseId, setUpdateReleaseId] = useState("");
+  const [updatingAgent, setUpdatingAgent] = useState(false);
   const [probeFeed, setProbeFeed] = useState<ProbeProgressData[]>([]);
 
   // Dialog actions
-  const [actionNode, setActionNode] = useState<{ node: Node; type: "drain" | "maintenance" | "restart" | "reconcile" } | null>(null);
+  const [actionNode, setActionNode] = useState<{ node: Node; type: "drain" | "maintenance" | "reconcile" } | null>(null);
 
   const { isConnected, probeProgress, error: socketError, clearProbeProgress } = useRealtime();
 
@@ -139,17 +156,37 @@ export default function NodesPage() {
     setActionNode(null);
   };
 
-  const handleRestartAgent = async (node: Node) => {
+  const handleUpdateAgent = async (node: Node, releaseId: string) => {
+    setUpdatingAgent(true);
     try {
-      await api().post(`/v1/admin/nodes/${node.id}/restart-agent`, {});
-      toast.success(`Agent restart queued for ${node.name}`, {
-        description: "The host node daemon will restart within 5-10 seconds.",
+      const res = await api().post<{ from?: string | null; to?: string }>(
+        `/v1/admin/nodes/${node.id}/restart-agent`,
+        releaseId ? { releaseId } : {},
+      );
+      toast.success(`Agent update started on ${node.name}`, {
+        description: `v${res.from ?? "?"} → v${res.to ?? "?"}. The binary swaps in place; running instances are never restarted.`,
       });
+      setUpdateNode(null);
       await loadNodes();
-    } catch {
-      toast.error("Failed to request agent restart");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to start agent update");
+    } finally {
+      setUpdatingAgent(false);
     }
-    setActionNode(null);
+  };
+
+  const openUpdateAgent = async (node: Node) => {
+    setUpdateNode(node);
+    setUpdateReleaseId("");
+    try {
+      const rows = await api().get<AgentRelease[]>("/v1/admin/agent-releases");
+      const list = Array.isArray(rows) ? rows : [];
+      setReleases(list);
+      setUpdateReleaseId(list.find((r) => r.active)?.id ?? list[0]?.id ?? "");
+    } catch (err) {
+      setReleases([]);
+      toast.error(err instanceof Error ? err.message : "Failed to load agent releases");
+    }
   };
 
   const handleRetryOnboard = async (node: Node) => {
@@ -324,6 +361,11 @@ export default function NodesPage() {
                         agent v{node.agentVersion}
                       </span>
                     )}
+                    {node.agentTargetVersion && node.agentTargetVersion !== node.agentVersion && (
+                      <span className="rounded border border-accent/50 bg-accent/10 px-2 py-0.5 font-mono text-[10px] text-accent">
+                        updating → v{node.agentTargetVersion}
+                      </span>
+                    )}
                   </div>
 
                   {/* Resource Gauges */}
@@ -386,11 +428,11 @@ export default function NodesPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActionNode({ node, type: "restart" })}
-                      title="Restart node daemon agent"
+                      onClick={() => void openUpdateAgent(node)}
+                      title="Update the node agent binary in place (instances keep running)"
                       className="press rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted hover:border-accent/50 hover:text-accent"
                     >
-                      Restart Agent
+                      Update Agent
                     </button>
                     <button
                       type="button"
@@ -469,8 +511,6 @@ export default function NodesPage() {
               ? `Drain node ${actionNode.node.name}?`
               : actionNode.type === "maintenance"
               ? `Set ${actionNode.node.name} to Maintenance?`
-              : actionNode.type === "restart"
-              ? `Restart agent on ${actionNode.node.name}?`
               : `Reconcile containers on ${actionNode.node.name}?`
           }
           body={
@@ -478,8 +518,6 @@ export default function NodesPage() {
               ? "Existing instances will continue running, but the scheduler will cease placing any new instances onto this machine."
               : actionNode.type === "maintenance"
               ? "Sets the node into maintenance mode. Console tokens and automated tasks for this node will be temporarily paused."
-              : actionNode.type === "restart"
-              ? "Sends a host-level signal to restart the node agent service. In-flight console sessions will reconnect automatically."
               : "Scans Docker container state on the host and reconciles allocated memory, vCPU, and network bridges."
           }
           confirmLabel={
@@ -493,11 +531,76 @@ export default function NodesPage() {
           onConfirm={() => {
             if (actionNode.type === "drain") void handleDrain(actionNode.node);
             else if (actionNode.type === "maintenance") void handleMaintenance(actionNode.node);
-            else if (actionNode.type === "restart") void handleRestartAgent(actionNode.node);
             else if (actionNode.type === "reconcile") void handleReconcile(actionNode.node);
           }}
         />
       )}
+
+      {/* Update Agent modal — in-place binary swap, instances untouched */}
+      <Modal
+        open={!!updateNode}
+        title={`Update agent on ${updateNode?.name ?? ""}`}
+        onClose={() => setUpdateNode(null)}
+        footer={
+          <>
+            <button type="button" onClick={() => setUpdateNode(null)} className={btnGhost}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!updateReleaseId || updatingAgent}
+              onClick={() => updateNode && void handleUpdateAgent(updateNode, updateReleaseId)}
+              className={btnPrimary}
+            >
+              {updatingAgent ? "Starting…" : "Update Agent"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-text-muted">
+          The agent downloads the selected release, verifies its sha256, self-checks it and binary-swaps
+          itself in place (same PID, same supervisor). Running instances are never stopped or recreated;
+          if the new agent fails to report a healthy heartbeat it rolls back to the previous binary
+          automatically.
+        </p>
+        {releases.length === 0 ? (
+          <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+            No agent releases uploaded yet. Add one under Agent Releases first.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {releases.map((r) => (
+              <label
+                key={r.id}
+                className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors ${
+                  updateReleaseId === r.id ? "border-accent/60 bg-accent/10" : "border-border/70 bg-surface/40"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="agent-release"
+                  value={r.id}
+                  checked={updateReleaseId === r.id}
+                  onChange={() => setUpdateReleaseId(r.id)}
+                  className="mt-1"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm font-bold text-text">v{r.version}</span>
+                    {r.active && <Pill tone="accent">active</Pill>}
+                    {updateNode?.agentVersion === r.version && <Pill tone="muted">running</Pill>}
+                  </span>
+                  <span className="mt-1 block truncate font-mono text-[10px] text-text-muted">
+                    sha256 {r.sha256?.slice(0, 16)}… · {r.fileName ?? "agent binary"}
+                    {r.sizeBytes ? ` · ${(r.sizeBytes / 1024 / 1024).toFixed(1)} MB` : ""}
+                  </span>
+                  {r.notes && <span className="mt-1 block text-xs text-text-muted">{r.notes}</span>}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </Modal>
 
       {/* SSH Onboard Modal */}
       <OnboardModal

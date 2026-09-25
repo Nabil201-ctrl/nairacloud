@@ -15,15 +15,15 @@ import (
 )
 
 type Spec struct {
-	InstanceID   string `json:"instanceId"`
-	Hostname     string `json:"hostname"`
-	Image        string `json:"image"`
+	InstanceID   string  `json:"instanceId"`
+	Hostname     string  `json:"hostname"`
+	Image        string  `json:"image"`
 	CPU          float64 `json:"cpu"`
 	RAMMb        int     `json:"ramMb"`
 	StorageGb    int     `json:"storageGb"`
-	SSHPublicKey string `json:"sshPublicKey"`
-	RootPassword string `json:"rootPassword"`
-	NodeID       string `json:"nodeId"`
+	SSHPublicKey string  `json:"sshPublicKey"`
+	RootPassword string  `json:"rootPassword"`
+	NodeID       string  `json:"nodeId"`
 }
 
 type Ref struct {
@@ -439,12 +439,12 @@ func parseBytesToMb(s string) (float64, bool) {
 // capacity endpoint and heartbeat so the control plane can reconcile actual
 // usage against its sellable pool.
 type Container struct {
-	ID     string  `json:"id"`
-	Name   string  `json:"name"`
-	Image  string  `json:"image"`
-	CPULimit float64 `json:"cpuLimit"`
-	RAMMb   int     `json:"ramMb"`
-	StorageGb int   `json:"storageGb"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Image     string  `json:"image"`
+	CPULimit  float64 `json:"cpuLimit"`
+	RAMMb     int     `json:"ramMb"`
+	StorageGb int     `json:"storageGb"`
 }
 
 // List enumerates every container on the host via `docker ps -a`, returning

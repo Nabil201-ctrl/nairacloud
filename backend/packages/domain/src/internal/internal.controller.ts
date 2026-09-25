@@ -1,8 +1,8 @@
-import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, StreamableFile, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { IsNumber, IsOptional, IsString } from 'class-validator';
-import { Public, SkipCsrf } from '@nairacloud/common';
-import { AgentJobModel, AgentJobStatus } from '@nairacloud/mongoose';
+import { AppError, Public, rawResponse, SkipCsrf } from '@nairacloud/common';
+import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
 import { AgentHmacGuard } from './agent-hmac.guard';
@@ -34,6 +34,7 @@ class HeartbeatDto {
   @IsOptional() @IsNumber() usedCpu?: number;
   @IsOptional() @IsNumber() usedRamMb?: number;
   @IsOptional() @IsNumber() usedStorageGb?: number;
+  @IsOptional() @IsString() agentVersion?: string;
 }
 
 class MetricsPushDto {
@@ -69,6 +70,20 @@ export class InternalController {
   async metrics(@Body() dto: MetricsPushDto) {
     await this.usage.ingest(dto.instanceId, dto);
     return { ok: true };
+  }
+
+  @Get('agent-releases/:id/binary')
+  @Header('Content-Type', 'application/octet-stream')
+  @Header('Cache-Control', 'no-store')
+  async releaseBinary(@Param('id') id: string) {
+    // Hydrated (not lean) so Mongoose casts the BSON Binary back into a real
+    // Buffer; Buffer.from(Binary) would silently produce an empty payload.
+    const release = await AgentReleaseModel.findById(id).select('data sha256 version');
+    const data = release?.data as unknown as Buffer | undefined;
+    if (!release || !data?.length) {
+      throw new AppError('NOT_FOUND', 'Agent release not found', 404);
+    }
+    return rawResponse(new StreamableFile(data));
   }
 
   @Post('jobs/:jobId/ack')

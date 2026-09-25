@@ -94,16 +94,18 @@ export class NodesService {
       usedCpu?: number;
       usedRamMb?: number;
       usedStorageGb?: number;
+      agentVersion?: string;
     },
   ) {
     const node = await NodeModel.findOne({ _id: id });
     if (!node) return null;
     const keep = node.status === NodeStatus.DRAINING || node.status === NodeStatus.MAINTENANCE;
     const next = keep ? node.status : NodeStatus.ONLINE;
-    await NodeModel.updateOne(
-      { _id: id },
-      { lastHeartbeatAt: new Date(), lastHeartbeatMeta: snapshot, status: next },
-    );
+    const set: Record<string, unknown> = { lastHeartbeatAt: new Date(), lastHeartbeatMeta: snapshot, status: next };
+    if (snapshot.agentVersion) {
+      set.agentVersion = snapshot.agentVersion;
+    }
+    await NodeModel.updateOne({ _id: id }, { $set: set });
     const updated = await NodeModel.findOne({ _id: id });
     if (next === NodeStatus.ONLINE) {
       await this.alerts.resolved('node.offline', { nodeId: id });
@@ -160,6 +162,7 @@ export class NodesService {
     'region',
     'hostname',
     'agentVersion',
+    'agentTargetVersion',
     'ip',
     'agentUrl',
     'onboardError',

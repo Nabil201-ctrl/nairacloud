@@ -3,30 +3,34 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
+// defaultAgentVersion is the fallback when no env override or install stamp exists.
+const defaultAgentVersion = "0.2.0"
+
 type Config struct {
-	ListenAddr       string
-	ControlPlaneURL  string
-	NodeName         string
-	NodeID           string
-	Provider         string
-	Region           string
-	HMACSecret       string
-	HeartbeatEvery   time.Duration
-	TotalCPU         float64
-	TotalRAMMb       int
-	TotalStorageGb   int
-	ReservedCPU      float64
-	ReservedRAMMb    int
+	ListenAddr        string
+	ControlPlaneURL   string
+	NodeName          string
+	NodeID            string
+	Provider          string
+	Region            string
+	HMACSecret        string
+	HeartbeatEvery    time.Duration
+	TotalCPU          float64
+	TotalRAMMb        int
+	TotalStorageGb    int
+	ReservedCPU       float64
+	ReservedRAMMb     int
 	ReservedStorageGb int
-	ImageUbuntu2204  string
-	ImageUbuntu2404  string
-	ImageDebian12    string
-	ImageAlma9       string
-	SSHPortStart     int
-	AgentVersion     string
+	ImageUbuntu2204   string
+	ImageUbuntu2404   string
+	ImageDebian12     string
+	ImageAlma9        string
+	SSHPortStart      int
+	AgentVersion      string
 }
 
 func Load() Config {
@@ -50,8 +54,28 @@ func Load() Config {
 		ImageDebian12:     env("IMAGE_DEBIAN_12", "nairacloud/bootstrap:debian-12"),
 		ImageAlma9:        env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
 		SSHPortStart:      envInt("SSH_PORT_START", 22000),
-		AgentVersion:      "0.1.0",
+		AgentVersion:      agentVersion(),
 	}
+}
+
+// agentVersion prefers the explicit AGENT_VERSION env, then the version stamp
+// written by the self-updater when a release is installed, then the compiled
+// default. This keeps the control plane's reported version equal to the release
+// that is actually running after an in-place swap.
+func agentVersion() string {
+	if v := os.Getenv("AGENT_VERSION"); v != "" {
+		return v
+	}
+	path := os.Getenv("AGENT_VERSION_FILE")
+	if path == "" {
+		path = "/opt/nairacloud/agent.version"
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		if v := strings.TrimSpace(string(b)); v != "" {
+			return v
+		}
+	}
+	return defaultAgentVersion
 }
 
 func env(k, d string) string {

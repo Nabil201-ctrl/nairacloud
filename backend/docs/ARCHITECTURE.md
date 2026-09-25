@@ -12,7 +12,10 @@ SPA ──HTTPS+cookies──► apps/api (NestJS)
                    apps/ws-gateway ──► SPA /ws
 
 worker/api ──HMAC/mTLS──► apps/node-agent (Go) on each node
-                              └── docker run/stop/rm
+                              ├── docker run/stop/rm
+                              └── self-update: AgentRelease binary → sha256 verify → self-check
+                                  → in-place re-exec (same PID, containers untouched) → rollback
+                                  if no healthy heartbeat within the swap timeout
 ```
 
 ## Packages

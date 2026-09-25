@@ -1,16 +1,22 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
+import { createHash } from 'crypto';
+import { readFileSync } from 'fs';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
 import {
   AppError,
   Audit,
   CurrentUser,
   PaginationQueryDto,
   Roles,
+  aes256GcmDecrypt,
   paginationMeta,
   type AuthenticatedUser,
 } from '@nairacloud/common';
 import {
+  AgentReleaseModel,
   AuditLogModel,
   InstanceModel,
   InstanceStatus,
@@ -39,11 +45,45 @@ import { AbuseService } from '../abuse/abuse.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
-import { AdapterRegistry } from '@nairacloud/provider-adapter';
+import { AdapterRegistry, AgentClient } from '@nairacloud/provider-adapter';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { ProvisioningService } from '../provisioning/provisioning.service';
 import { injectRedis } from '../redis/redis.module';
 import type Redis from 'ioredis';
+
+function resolveAgentCa(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  if (raw.includes('BEGIN CERTIFICATE') || raw.includes('BEGIN PRIVATE')) return raw;
+  try {
+    return readFileSync(raw, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+class CreateAgentReleaseDto {
+  @IsString()
+  @MinLength(1)
+  version!: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsString()
+  sha256?: string;
+}
+
+class AgentRedeployDto {
+  @IsOptional()
+  @IsString()
+  version?: string;
+
+  @IsOptional()
+  @IsString()
+  releaseId?: string;
+}
 
 class MoveDto {
   @IsString()
@@ -107,6 +147,7 @@ export class AdminController {
     private readonly adapters: AdapterRegistry,
     private readonly scheduler: SchedulerService,
     private readonly provisioning: ProvisioningService,
+    private readonly config: ConfigService,
   ) {}
 
   @Get('overview')
@@ -212,13 +253,156 @@ export class AdminController {
 
   @Post('nodes/:id/restart-agent')
   @Audit({ action: 'node.restart_agent', resource: 'Node' })
-  async restartAgent(@Param('id') id: string) {
+  @ApiOperation({
+    summary:
+      'Roll the node agent forward to a stored release. The agent binary-swaps itself in place (rollback on failure), so running instances are never restarted or destroyed.',
+  })
+  async restartAgent(@Param('id') id: string, @Body() dto: AgentRedeployDto) {
     const node = (await NodeModel.findOne({ _id: id }).lean()) as any;
+    if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
+    const release = await this.pickAgentRelease(dto);
+    const adapter = this.adapters.forNode({
+      id: String(node._id),
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+      hmacSecret: node.agentHmacSecret
+        ? aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''))
+        : undefined,
+    });
+    const result = await adapter.redeployAgent({
+      version: release.version,
+      releaseId: String(release._id),
+      sha256: release.sha256,
+    });
+    await NodeModel.updateOne({ _id: id }, { $set: { agentTargetVersion: release.version } });
     return {
-      message: 'Agent restart requested (host-level)',
+      message: `Agent redeploy to ${release.version} started; the node swaps its binary in place and reboots only the agent process.`,
       nodeId: id,
-      provider: node?.provider,
+      provider: node.provider,
+      from: node.agentVersion ?? null,
+      to: release.version,
+      ...result,
     };
+  }
+
+  private async pickAgentRelease(dto: AgentRedeployDto): Promise<any> {
+    if (dto.releaseId) {
+      const byId = (await AgentReleaseModel.findOne({ _id: dto.releaseId }).lean()) as any;
+      if (!byId) throw new AppError('NOT_FOUND', 'Agent release not found', 404);
+      return byId;
+    }
+    if (dto.version) {
+      const byVersion = (await AgentReleaseModel.findOne({ version: dto.version }).lean()) as any;
+      if (!byVersion) throw new AppError('NOT_FOUND', `No agent release with version ${dto.version}`, 404);
+      return byVersion;
+    }
+    const active = (await AgentReleaseModel.findOne({ active: true }).lean()) as any;
+    if (active) return active;
+    const latest = (await AgentReleaseModel.findOne({}).sort({ createdAt: -1 }).lean()) as any;
+    if (!latest) throw new AppError('NOT_FOUND', 'No agent release uploaded yet', 404);
+    return latest;
+  }
+
+  @Get('agent-releases')
+  @ApiOperation({ summary: 'List stored agent release binaries (metadata only).' })
+  async listAgentReleases() {
+    const rows = (await AgentReleaseModel.find({}).sort({ createdAt: -1 }).lean()) as any[];
+    return rows.map((r) => ({
+      id: String(r._id),
+      version: r.version,
+      sha256: r.sha256,
+      sizeBytes: r.sizeBytes ?? (r.data ? r.data.length : undefined),
+      fileName: r.fileName,
+      notes: r.notes,
+      active: !!r.active,
+      uploadedBy: r.uploadedBy,
+      createdAt: r.createdAt,
+    }));
+  }
+
+  @Post('agent-releases')
+  @Audit({ action: 'agent_release.upload', resource: 'AgentRelease' })
+  @ApiOperation({
+    summary:
+      'Upload an agent release binary (linux/amd64). Stored once and streamed to every node on redeploy; the agent verifies the sha256 before swapping.',
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 128 * 1024 * 1024 },
+    }),
+  )
+  async uploadAgentRelease(
+    @UploadedFile() file: { buffer: Buffer; size: number; originalname: string } | undefined,
+    @Body() dto: CreateAgentReleaseDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (!file?.buffer?.length) {
+      throw new AppError('VALIDATION', 'file (agent binary) is required', 400);
+    }
+    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+    if (dto.sha256 && dto.sha256.trim().toLowerCase() !== sha256) {
+      throw new AppError('VALIDATION', `sha256 mismatch: uploaded ${sha256}, expected ${dto.sha256.trim().toLowerCase()}`, 400);
+    }
+    const existing = (await AgentReleaseModel.findOne({ version: dto.version }).lean()) as any;
+    if (existing) {
+      await AgentReleaseModel.updateOne(
+        { _id: existing._id },
+        { $set: { sha256, data: file.buffer, sizeBytes: file.size, fileName: file.originalname, notes: dto.notes, updatedAt: new Date() } },
+      );
+      const updated = (await AgentReleaseModel.findOne({ _id: existing._id }).lean()) as any;
+      return this.toAgentRelease(updated);
+    }
+    const created = await AgentReleaseModel.create({
+      version: dto.version,
+      sha256,
+      sizeBytes: file.size,
+      fileName: file.originalname,
+      notes: dto.notes,
+      uploadedBy: user?.id,
+      active: false,
+      data: file.buffer,
+    });
+    const saved = (await AgentReleaseModel.findById(created._id).lean()) as any;
+    return this.toAgentRelease(saved ?? created.toObject());
+  }
+
+  private toAgentRelease(r: any) {
+    return {
+      id: String(r._id),
+      version: r.version,
+      sha256: r.sha256,
+      sizeBytes: r.sizeBytes ?? (r.data ? r.data.length : undefined),
+      fileName: r.fileName,
+      notes: r.notes,
+      active: !!r.active,
+      createdAt: r.createdAt,
+    };
+  }
+
+  @Post('agent-releases/:id/activate')
+  @Audit({ action: 'agent_release.activate', resource: 'AgentRelease' })
+  @ApiOperation({ summary: 'Mark a release as the default target for one-click agent updates.' })
+  async activateAgentRelease(@Param('id') id: string) {
+    const release = (await AgentReleaseModel.findOne({ _id: id }).lean()) as any;
+    if (!release) throw new AppError('NOT_FOUND', 'Agent release not found', 404);
+    await Promise.all([
+      AgentReleaseModel.updateMany({ _id: { $ne: id } }, { $set: { active: false } }),
+      AgentReleaseModel.updateOne({ _id: id }, { $set: { active: true, updatedAt: new Date() } }),
+    ]);
+    return { ...this.toAgentRelease(release), active: true };
+  }
+
+  @Delete('agent-releases/:id')
+  @Audit({ action: 'agent_release.delete', resource: 'AgentRelease' })
+  @ApiOperation({ summary: 'Delete a stored agent release binary.' })
+  async deleteAgentRelease(@Param('id') id: string) {
+    const release = (await AgentReleaseModel.findOne({ _id: id }).lean()) as any;
+    if (!release) throw new AppError('NOT_FOUND', 'Agent release not found', 404);
+    if (release.active) {
+      throw new AppError('VALIDATION', 'Cannot delete the active release; activate another release first', 400);
+    }
+    await AgentReleaseModel.deleteOne({ _id: id });
+    return { deleted: true, id, version: release.version };
   }
 
   @Post('nodes/:id/retry-onboard')

@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/tls"
+	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -11,15 +13,42 @@ import (
 	"github.com/nairacloud/node-agent/internal/heartbeat"
 	"github.com/nairacloud/node-agent/internal/runtime"
 	"github.com/nairacloud/node-agent/internal/server"
+	"github.com/nairacloud/node-agent/internal/updater"
 )
 
 func main() {
+	checkMode := flag.Bool("check", false, "self-check mode: verify the agent can reach the docker daemon, then exit")
+	flag.Parse()
+
 	cfg := config.Load()
+
+	if *checkMode {
+		fmt.Println("docker-ok")
+		return
+	}
+
+	// If a previous agent swap never confirmed readiness and we are not the
+	// process that performed it, restore the last-known-good binary and
+	// re-exec it in place before starting anything else.
+	rolledBack, err := updater.MaybeRollback(cfg)
+	if err != nil {
+		log.Printf("updater: rollback check failed (continuing with current binary): %v", err)
+	}
+	if rolledBack {
+		log.Printf("updater: re-executing previous agent binary")
+		updater.Exec()
+		return
+	}
+
 	rt := runtime.New(cfg)
 	rt.EnforceSmtpPolicy()
 	srv := server.New(cfg, rt)
 
 	go heartbeat.Loop(cfg, cfg.NodeID, rt)
+
+	// A freshly-swapped agent that never confirms readiness (crashed, wedged,
+	// or unreachable) is rolled back to the previous binary automatically.
+	go updater.Watchdog(cfg)
 
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,

@@ -9,6 +9,7 @@ import (
 	"github.com/nairacloud/node-agent/internal/auth"
 	"github.com/nairacloud/node-agent/internal/config"
 	"github.com/nairacloud/node-agent/internal/runtime"
+	"github.com/nairacloud/node-agent/internal/updater"
 )
 
 type Server struct {
@@ -27,6 +28,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/agent/v1/containers", s.containers)
 	mux.HandleFunc("/agent/v1/instances", s.instances)
 	mux.HandleFunc("/agent/v1/instances/", s.instanceAction)
+	mux.HandleFunc("/agent/v1/redeploy", s.redeploy)
 	return auth.Middleware(s.cfg.HMACSecret)(mux)
 }
 
@@ -37,12 +39,12 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) capacity(w http.ResponseWriter, _ *http.Request) {
 	usedCpu, usedRamMb, usedStorageGb := s.rt.Used()
 	writeJSON(w, 200, map[string]any{
-		"totalCpu":        s.cfg.TotalCPU,
-		"totalRamMb":      s.cfg.TotalRAMMb,
-		"totalStorageGb":  s.cfg.TotalStorageGb,
-		"usedCpu":         usedCpu,
-		"usedRamMb":       usedRamMb,
-		"usedStorageGb":   usedStorageGb,
+		"totalCpu":       s.cfg.TotalCPU,
+		"totalRamMb":     s.cfg.TotalRAMMb,
+		"totalStorageGb": s.cfg.TotalStorageGb,
+		"usedCpu":        usedCpu,
+		"usedRamMb":      usedRamMb,
+		"usedStorageGb":  usedStorageGb,
 	})
 }
 
@@ -129,6 +131,33 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", 405)
+		return
+	}
+	var req updater.InstallRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", 400)
+		return
+	}
+	if err := updater.Install(s.cfg, req); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"ok":      true,
+		"action":  "swap",
+		"version": req.Version,
+	})
+	// Give the response time to flush, then replace this process in place
+	// (same PID, same supervisor handle) with the freshly-installed binary.
+	go func() {
+		time.Sleep(750 * time.Millisecond)
+		updater.Exec()
+	}()
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

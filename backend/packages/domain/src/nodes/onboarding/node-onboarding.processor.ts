@@ -38,7 +38,7 @@ const BOOTSTRAP_IMAGES: BootstrapImage[] = [
 
 const ENTRYPOINT_SH = `#!/bin/sh
 set -e
-mkdir -p /run/sshd /run/nairacloud /root/.ssh && chmod 700 /root/.ssh
+mkdir -p /run/sshd /run/nairacloud /root/.ssh /etc/profile.d && chmod 700 /root/.ssh
 if [ -f /run/nairacloud/credentials.conf ]; then
   set -a
   # shellcheck disable=SC1091
@@ -49,6 +49,78 @@ if [ -n "$SSH_PUBLIC_KEY" ]; then
   printf '%s\\n' "$SSH_PUBLIC_KEY" > /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
 fi
+cat > /etc/profile.d/nairacloud-motd.sh <<'NAIRACLOUD_MOTD'
+#!/bin/sh
+if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD_SHOWN-}" != "1" ]; then
+  export NAIRACLOUD_MOTD_SHOWN=1
+  load=$(awk '{print $1}' /proc/loadavg 2>/dev/null || printf 'N/A')
+  mem_total_kb=$(awk '$1 == "MemTotal:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
+  mem_available_kb=$(awk '$1 == "MemAvailable:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
+  if [ -n "$mem_total_kb" ] && [ -n "$mem_available_kb" ]; then
+    mem_pct=$(awk -v total="$mem_total_kb" -v available="$mem_available_kb" 'BEGIN { if (total > 0) printf "%.0f", (total - available) * 100 / total; else print "N/A" }')
+  else
+    mem_pct='N/A'
+  fi
+  swap_total_kb=$(awk '$1 == "SwapTotal:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
+  swap_free_kb=$(awk '$1 == "SwapFree:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
+  if [ -n "$swap_total_kb" ] && [ -n "$swap_free_kb" ] && [ "$swap_total_kb" -gt 0 ] 2>/dev/null; then
+    swap_pct=$(awk -v total="$swap_total_kb" -v free="$swap_free_kb" 'BEGIN { if (total > 0) printf "%.0f", (total - free) * 100 / total; else print "0" }')
+  else
+    swap_pct='0'
+  fi
+  disk_total_kb=$(df -Pk / 2>/dev/null | awk 'NR == 2 {print $2; exit}')
+  disk_pct=$(df -Pk / 2>/dev/null | awk 'NR == 2 {gsub(/%/, "", $5); print $5; exit}')
+  [ -n "$disk_pct" ] || disk_pct='N/A'
+  if [ -n "$disk_total_kb" ]; then
+    disk_total_gb=$(awk -v kb="$disk_total_kb" 'BEGIN { if (kb > 0) printf "%.2fGB", kb * 1024 / 1000000000; else print "N/A" }')
+  else
+    disk_total_gb='N/A'
+  fi
+  processes='N/A'
+  if command -v ps >/dev/null 2>&1; then
+    processes=$(ps -e 2>/dev/null | awk 'NR > 1 && NF {n++} END {print n + 0}')
+  fi
+  users='N/A'
+  if command -v who >/dev/null 2>&1; then
+    users=$(who 2>/dev/null | awk 'NF {n++} END {print n + 0}')
+  fi
+  ipv4='N/A'
+  ipv6='N/A'
+  if command -v ip >/dev/null 2>&1; then
+    ipv4=$(ip -o -4 addr show dev eth0 scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}')
+    ipv6=$(ip -o -6 addr show dev eth0 scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}')
+  fi
+  if [ -z "$ipv4" ] || [ "$ipv4" = 'N/A' ]; then
+    ipv4=$(hostname -I 2>/dev/null | awk '{print $1}')
+  fi
+  [ -n "$ipv4" ] || ipv4='N/A'
+  [ -n "$ipv6" ] || ipv6='N/A'
+  printf '\\n  System information as of %s\\n\\n' "$(LC_ALL=C date '+%a %b %-d %H:%M:%S %Z %Y' 2>/dev/null || date)"
+  printf '  System load:           %s\\n' "$load"
+  printf '  Usage of /:            %s%% of %s\\n' "$disk_pct" "$disk_total_gb"
+  printf '  Memory usage:          %s%%\\n' "$mem_pct"
+  printf '  Swap usage:            %s%%\\n' "$swap_pct"
+  printf '  Processes:             %s\\n' "$processes"
+  printf '  Users logged in:       %s\\n' "$users"
+  printf '  IPv4 address for eth0: %s\\n' "$ipv4"
+  printf '  IPv6 address for eth0: %s\\n' "$ipv6"
+  if [ "$disk_pct" != 'N/A' ] && awk -v used="$disk_pct" 'BEGIN { exit !(used >= 80) }'; then
+    printf '\\n  => / is using %s%% of %s\\n' "$disk_pct" "$disk_total_gb"
+  fi
+  if command -v apt >/dev/null 2>&1; then
+    updates=$(apt list --upgradable 2>/dev/null | awk 'NR > 1 && $1 !~ /^Listing/ && NF {n++} END {print n + 0}')
+    if [ "$updates" -gt 0 ] 2>/dev/null; then
+      printf '\\n  %s updates can be applied immediately.\\n' "$updates"
+      printf '  To see the additional updates run: apt list --upgradable\\n'
+    fi
+  fi
+  if [ -f /var/run/reboot-required ]; then
+    printf '\\n  *** System restart required ***\\n'
+  fi
+  printf '\\n  Welcome to NairaCloud!\\n\\n'
+fi
+NAIRACLOUD_MOTD
+chmod 644 /etc/profile.d/nairacloud-motd.sh
 mkdir -p /etc/ssh/sshd_config.d
 if [ -n "$ROOT_PASSWORD" ]; then
   printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
