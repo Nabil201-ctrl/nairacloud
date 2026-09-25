@@ -119,7 +119,7 @@ export class AuthService {
 
     const user = await UserModel.findOne({ email });
     if (!user) throw new AppError('NOT_FOUND', 'Account not found', 404);
-    if (user.status === UserStatus.SUSPENDED) {
+    if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.TERMINATED) {
       throw new AppError('ACCOUNT_SUSPENDED', 'Account is suspended', 403);
     }
 
@@ -172,7 +172,11 @@ export class AuthService {
     if (user.status === UserStatus.PENDING_VERIFICATION) {
       throw new AppError('EMAIL_UNVERIFIED', 'Verify your email before logging in', 403);
     }
-    if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.DELETED) {
+    if (
+      user.status === UserStatus.SUSPENDED ||
+      user.status === UserStatus.DELETED ||
+      user.status === UserStatus.TERMINATED
+    ) {
       throw new AppError('ACCOUNT_SUSPENDED', 'Account is not active', 403);
     }
 

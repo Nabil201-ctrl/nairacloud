@@ -10,6 +10,7 @@ import {
 } from '@nairacloud/mongoose';
 import { MailService } from '../mail/mail.service';
 import {
+  abuseSuspensionEmail,
   instanceStatusEmail,
   invoiceEmail,
   orderPlacedEmail,
@@ -144,6 +145,20 @@ export class NotificationsService {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
         this.logger.error(`suspended email error for ${userId}: ${err}`);
+      }
+    }
+  }
+
+  /** AUP enforcement notice: an instance or the whole account was suspended. */
+  async abuseSuspended(userId: string, hostname: string | null) {
+    const tpl = abuseSuspensionEmail(hostname);
+    await this.deliverInApp(userId, 'abuse.suspended', tpl.subject, tpl.text);
+    const user = await UserModel.findOne({ _id: userId });
+    if (user) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`abuse suspended email error for ${userId}: ${err}`);
       }
     }
   }

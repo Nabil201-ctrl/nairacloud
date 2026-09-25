@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AbuseModule } from '../abuse/abuse.module';
 import { BillingModule } from '../billing/billing.module';
 import { NodesModule } from '../nodes/nodes.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -6,6 +7,7 @@ import { NodeOnboardingModule } from '../nodes/onboarding/node-onboarding.module
 import { ProvisioningModule } from '../provisioning/provisioning.module';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { UsageModule } from '../usage/usage.module';
+import { AbuseProcessor } from './processors/abuse.processor';
 import { BillingWebhookProcessor } from './processors/billing.processor';
 import { HeartbeatWatchdogProcessor } from './processors/heartbeat.processor';
 import { MetricsRollupProcessor } from './processors/metrics.processor';
@@ -22,6 +24,7 @@ import { SubscriptionCronProcessor } from './processors/subscription.processor';
     UsageModule,
     NodesModule,
     NodeOnboardingModule,
+    AbuseModule,
   ],
   providers: [
     ProvisioningProcessor,
@@ -30,6 +33,7 @@ import { SubscriptionCronProcessor } from './processors/subscription.processor';
     NotificationsProcessor,
     MetricsRollupProcessor,
     HeartbeatWatchdogProcessor,
+    AbuseProcessor,
   ],
 })
 export class ProcessorsModule {}

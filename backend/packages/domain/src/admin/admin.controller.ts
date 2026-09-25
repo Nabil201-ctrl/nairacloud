@@ -37,6 +37,7 @@ import { WalletService } from '../billing/wallet.service';
 import { StatusPageService } from '../status-page/status-page.service';
 import { AbuseService } from '../abuse/abuse.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SettingsService } from '../settings/settings.service';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -54,6 +55,15 @@ class IncidentDto {
   @IsString() component!: string;
   @IsString() status!: string;
   @IsOptional() @IsString() message?: string;
+}
+
+class AbuseResolveDto {
+  @IsString()
+  status!: 'RESOLVED' | 'DISMISSED';
+
+  @IsOptional()
+  @IsString()
+  action?: 'none' | 'suspendInstance' | 'suspendAccount' | 'terminateAccount';
 }
 
 class PlanPatchDto {
@@ -92,6 +102,7 @@ export class AdminController {
     private readonly status: StatusPageService,
     private readonly abuse: AbuseService,
     private readonly audit: AuditLogService,
+    private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
     private readonly adapters: AdapterRegistry,
     private readonly scheduler: SchedulerService,
@@ -521,6 +532,32 @@ export class AdminController {
     return { message: 'Customer suspended' };
   }
 
+  @Post('customers/:id/terminate')
+  @Audit({ action: 'customer.terminate', resource: 'User' })
+  @ApiOperation({ summary: 'Terminate an account for AUP violation. Instances are stopped now and data is removed after 14 days.' })
+  async terminateCustomer(@Param('id') id: string) {
+    const user = await UserModel.findOne({ _id: id });
+    if (!user) throw new AppError('NOT_FOUND', 'Customer not found', 404);
+    const instances = await InstanceModel.find({
+      userId: id,
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    });
+    for (const instance of instances) {
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        { $set: { status: InstanceStatus.SUSPENDED } },
+      );
+    }
+    await UserModel.updateOne(
+      { _id: id },
+      { $set: { status: UserStatus.TERMINATED, terminatedAt: new Date() } },
+    );
+    const hostname = instances[0]?.hostname ?? null;
+    await this.notifications.abuseSuspended(id, hostname);
+    return { message: 'Account terminated; instances stopped and scheduled for deletion in 14 days' };
+  }
+
   @Get('plans')
   @ApiOperation({ summary: 'List all catalog plans including DISABLED' })
   listPlans() {
@@ -613,8 +650,8 @@ export class AdminController {
 
   @Post('abuse-queue/:id/resolve')
   @Audit({ action: 'abuse.resolve', resource: 'AbuseCase' })
-  resolveAbuse(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.abuse.resolve(id, user.id);
+  resolveAbuse(@Param('id') id: string, @Body() dto: AbuseResolveDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.abuse.resolve(id, user.id, dto.status, dto.action ?? 'none');
   }
 
   @Get('audit-logs')

@@ -105,6 +105,24 @@ export function suspensionEmail(hostname: string): { subject: string; html: stri
   };
 }
 
+export function abuseSuspensionEmail(hostname: string | null): { subject: string; html: string; text: string } {
+  const accountWide = !hostname;
+  return {
+    subject: accountWide ? 'Account suspended — Acceptable Use Policy' : `Instance ${hostname} suspended — Acceptable Use Policy`,
+    text: accountWide
+      ? `Your account has been suspended for violating our Acceptable Use Policy. Reply to this email to appeal; an engineer will review it.`
+      : `Your instance ${hostname} has been suspended for violating our Acceptable Use Policy. Reply to this email to appeal; an engineer will review it.`,
+    html: wrap(
+      accountWide ? 'Account suspended' : 'Instance suspended',
+      accountWide
+        ? `<p>Your account has been suspended for violating our <strong style="color:#F4F4F6;">Acceptable Use Policy</strong>.</p>
+           <p>If you believe this is a mistake, simply reply to this email and an engineer will review your case.</p>`
+        : `<p>Your instance <strong style="color:#F4F4F6;">${hostname}</strong> has been suspended for violating our <strong style="color:#F4F4F6;">Acceptable Use Policy</strong>.</p>
+           <p>If you believe this is a mistake, simply reply to this email and an engineer will review your case.</p>`,
+    ),
+  };
+}
+
 export function welcomeEmail(name: string | null, loginUrl: string): {
   subject: string;
   html: string;

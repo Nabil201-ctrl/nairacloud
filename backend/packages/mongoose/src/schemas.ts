@@ -52,6 +52,7 @@ const userSchema = new Schema(
     lastLoginIp: { type: String },
     referredByUserId: { type: String },
     deletedAt: { type: Date },
+    terminatedAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },

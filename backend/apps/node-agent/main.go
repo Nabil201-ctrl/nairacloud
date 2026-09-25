@@ -16,6 +16,7 @@ import (
 func main() {
 	cfg := config.Load()
 	rt := runtime.New(cfg)
+	rt.EnforceSmtpPolicy()
 	srv := server.New(cfg, rt)
 
 	go heartbeat.Loop(cfg, cfg.NodeID, rt)

@@ -29,6 +29,7 @@ export interface User {
   lastLoginIp?: string | null;
   referredByUserId?: string | null;
   deletedAt?: Date | null;
+  terminatedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

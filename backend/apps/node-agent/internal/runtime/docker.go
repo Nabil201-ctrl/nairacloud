@@ -148,6 +148,42 @@ func (d *DockerRuntime) portTakenHost(port int) bool {
 	return false
 }
 
+// blockSmtp drops TCP traffic from a managed container to destination port 25,
+// enforcing the platform rule that outbound SMTP is blocked on every instance.
+// The rule lives in the host's FORWARD chain (container bridged traffic) so it
+// survives container restarts; host reboots flush it, which EnforceSmtpPolicy
+// repairs at agent startup.
+func (d *DockerRuntime) blockSmtp(ip string) {
+	if ip == "" {
+		return
+	}
+	args := []string{"FORWARD", "-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP"}
+	if exec.Command("iptables", append([]string{"-C"}, args...)...).Run() == nil {
+		return
+	}
+	_ = exec.Command("iptables", append([]string{"-I", "FORWARD", "1"}, args[1:]...)...).Run()
+}
+
+func (d *DockerRuntime) unblockSmtp(ip string) {
+	if ip == "" {
+		return
+	}
+	_ = exec.Command("iptables", "-D", "FORWARD", "-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP").Run()
+}
+
+// EnforceSmtpPolicy re-applies the outbound-SMTP block to every running managed
+// container. Called at agent startup so a host reboot (which flushes
+// iptables) does not silently lift the AUP's default SMTP block.
+func (d *DockerRuntime) EnforceSmtpPolicy() {
+	out, err := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance").Output()
+	if err != nil {
+		return
+	}
+	for _, cid := range strings.Fields(string(out)) {
+		d.blockSmtp(inspectIP(cid))
+	}
+}
+
 func (d *DockerRuntime) Name(id string) string { return "nc-" + id }
 
 // writeCredentials writes SSH_PUBLIC_KEY / ROOT_PASSWORD for an instance into a
@@ -214,6 +250,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 
 	image := d.mapImage(spec.Image)
 	name := d.Name(spec.InstanceID)
+	d.unblockSmtp(inspectIP(name))
 	_ = exec.Command("docker", "rm", "-f", name).Run()
 	creds, err := d.writeCredentials(spec.InstanceID, spec.SSHPublicKey, spec.RootPassword)
 	if err != nil {
@@ -255,6 +292,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	}
 	cid := strings.TrimSpace(string(out))
 	ip := inspectIP(name)
+	d.blockSmtp(ip)
 	return Ref{
 		InstanceID: spec.InstanceID,
 		NodeID:     spec.NodeID,
@@ -266,6 +304,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 }
 
 func (d *DockerRuntime) Delete(id string) error {
+	d.unblockSmtp(inspectIP(d.Name(id)))
 	err := run("docker", "rm", "-f", d.Name(id))
 	d.removeCredentials(id)
 	d.mu.Lock()
@@ -275,7 +314,12 @@ func (d *DockerRuntime) Delete(id string) error {
 	return err
 }
 func (d *DockerRuntime) Start(id string) error {
-	return run("docker", "start", d.Name(id))
+	if err := run("docker", "start", d.Name(id)); err != nil {
+		return err
+	}
+	// A host reboot flushes iptables; re-apply the SMTP block on every start.
+	d.blockSmtp(inspectIP(d.Name(id)))
+	return nil
 }
 func (d *DockerRuntime) Stop(id string) error {
 	return run("docker", "stop", d.Name(id))
@@ -303,16 +347,91 @@ func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 
 func (d *DockerRuntime) Metrics(id string) (Metrics, error) {
 	name := d.Name(id)
-	out, err := exec.Command("docker", "stats", name, "--no-stream", "--format", "{{.CPUPerc}} {{.MemUsage}}").Output()
+	out, err := exec.Command("docker", "stats", name, "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}").Output()
 	if err != nil {
 		return Metrics{}, err
 	}
-	fields := strings.Fields(string(out))
+	fields := strings.Split(strings.TrimSpace(string(out)), "|")
 	cpu := 0.0
 	if len(fields) > 0 {
-		cpu, _ = strconv.ParseFloat(strings.TrimSuffix(fields[0], "%"), 64)
+		cpu, _ = strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(fields[0]), "%"), 64)
 	}
-	return Metrics{CPUPct: cpu, RAMMb: 0, DiskGb: 0, NetworkMb: 0}, nil
+	ramMb := 0
+	if len(fields) > 1 {
+		// MemUsage looks like "512MiB / 1GiB" (or "1.2GiB / 2GiB"). Take the
+		// used figure and normalise to MB.
+		used := strings.TrimSpace(strings.Split(fields[1], "/")[0])
+		if v, ok := parseMemMiB(used); ok {
+			ramMb = v
+		}
+	}
+	networkMb := 0.0
+	if len(fields) > 2 {
+		// NetIO looks like "1.2kB / 850B". Take the received figure in MB.
+		recv := strings.TrimSpace(strings.Split(fields[2], "/")[0])
+		if f, ok := parseBytesToMb(recv); ok {
+			networkMb = f
+		}
+	}
+	return Metrics{CPUPct: cpu, RAMMb: ramMb, DiskGb: 0, NetworkMb: networkMb}, nil
+}
+
+// InstanceIDs returns the instance ids of all running managed containers
+// (labelled nairacloud.instance), used by the heartbeat loop to push per-
+// instance usage samples for capacity and abuse monitoring.
+func (d *DockerRuntime) InstanceIDs() []string {
+	out, err := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance", "--format", `{{.Label "nairacloud.instance"}}`).Output()
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(string(out))
+}
+
+func parseMemMiB(s string) (int, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	var num float64
+	var unit string
+	if _, err := fmt.Sscanf(s, "%f%s", &num, &unit); err != nil {
+		return 0, false
+	}
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case "kib", "kb":
+		return int(num * 1024 / (1024 * 1024)), true
+	case "gib", "gb":
+		return int(num * 1024), true
+	case "tib", "tb":
+		return int(num * 1024 * 1024), true
+	default: // MiB / MB
+		return int(num), true
+	}
+}
+
+func parseBytesToMb(s string) (float64, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	var num float64
+	var unit string
+	if _, err := fmt.Sscanf(s, "%f%s", &num, &unit); err != nil {
+		return 0, false
+	}
+	u := strings.ToLower(strings.TrimSpace(unit))
+	switch {
+	case strings.HasSuffix(u, "tib") || strings.HasSuffix(u, "tb"):
+		return num * 1024 * 1024, true
+	case strings.HasSuffix(u, "gib") || strings.HasSuffix(u, "gb"):
+		return num * 1024, true
+	case strings.HasSuffix(u, "mib") || strings.HasSuffix(u, "mb"):
+		return num, true
+	case strings.HasSuffix(u, "kib") || strings.HasSuffix(u, "kb"):
+		return num / 1024, true
+	default:
+		return num, true // bytes
+	}
 }
 
 // Container describes a Docker container discovered on the host, including

@@ -21,6 +21,9 @@ export class ProvisioningProcessor extends WorkerHost {
       case JOBS.REBUILD_INSTANCE:
         await this.provisioning.rebuild(job.data.instanceId, job.data.image ?? 'ubuntu-22.04');
         return;
+      case JOBS.WAITLIST_SWEEP:
+        await this.provisioning.sweepWaitlist();
+        return;
       default:
         await this.provisioning.provision(job.data.instanceId);
     }

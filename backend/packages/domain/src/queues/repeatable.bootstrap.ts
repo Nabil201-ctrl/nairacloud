@@ -11,6 +11,8 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
     @InjectQueue(QUEUES.SUBSCRIPTION_CRON) private readonly subCron: Queue,
     @InjectQueue(QUEUES.NODE_HEARTBEAT_WATCHDOG) private readonly watchdog: Queue,
     @InjectQueue(QUEUES.METRICS_ROLLUP) private readonly rollup: Queue,
+    @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
+    @InjectQueue(QUEUES.ABUSE) private readonly abuse: Queue,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -28,6 +30,21 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
       JOBS.ROLLUP_METRICS,
       {},
       { repeat: { every: 60 * 60 * 1000 }, jobId: 'metrics-hourly' },
+    );
+    await this.provisioning.add(
+      JOBS.WAITLIST_SWEEP,
+      {},
+      { repeat: { every: 60_000 }, jobId: 'waitlist-sweep' },
+    );
+    await this.abuse.add(
+      JOBS.ABUSE_SCAN,
+      {},
+      { repeat: { every: 5 * 60 * 1000 }, jobId: 'abuse-detect' },
+    );
+    await this.abuse.add(
+      JOBS.TERMINATION_SWEEP,
+      {},
+      { repeat: { every: 6 * 60 * 60 * 1000 }, jobId: 'termination-sweep' },
     );
     this.logger.log('Repeatable jobs registered');
   }

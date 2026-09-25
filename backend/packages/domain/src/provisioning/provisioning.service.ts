@@ -161,6 +161,28 @@ export class ProvisioningService {
     }
   }
 
+  /**
+   * Re-attempt provisioning for every waitlisted instance. Runs on a short
+   * timer; each instance is attempted independently so one failure does not
+   * block the rest.
+   */
+  async sweepWaitlist(): Promise<void> {
+    const waitlisted = await InstanceModel.find({ status: InstanceStatus.WAITLISTED, deletedAt: null });
+    if (waitlisted.length === 0) return;
+    let fulfilled = 0;
+    for (const instance of waitlisted) {
+      try {
+        await this.provision(instance.id);
+        // provision() flips WAITLISTED → RUNNING (or back to WAITLISTED).
+        const after = await InstanceModel.findById(instance.id).select('status');
+        if (after?.status === InstanceStatus.RUNNING) fulfilled++;
+      } catch (err) {
+        this.logger.warn(`waitlist sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+    if (fulfilled) this.logger.log(`waitlist sweep: ${fulfilled} instance(s) provisioned`);
+  }
+
   async destroy(instanceId: string): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) return;

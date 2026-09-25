@@ -30,7 +30,35 @@ func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
 		if err := beat(client, cfg, nodeID, rt); err != nil {
 			log.Printf("heartbeat: %v", err)
 		}
+		reportInstanceMetrics(client, cfg, nodeID, rt)
 		time.Sleep(cfg.HeartbeatEvery)
+	}
+}
+
+// reportInstanceMetrics pushes a usage sample per running managed container.
+// The control plane stores these as UsageMetric rows, which feed the hourly
+// rollup and the automated sustained-high-CPU abuse scan.
+func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
+	if rt == nil {
+		return
+	}
+	for _, instanceID := range rt.InstanceIDs() {
+		m, err := rt.Metrics(instanceID)
+		if err != nil {
+			continue
+		}
+		body, _ := json.Marshal(map[string]any{
+			"instanceId": instanceID,
+			"cpuPct":     m.CPUPct,
+			"ramMb":      m.RAMMb,
+			"diskGb":     m.DiskGb,
+			"networkMb":  m.NetworkMb,
+		})
+		resp, err := signed(client, cfg, http.MethodPost, "/internal/nodes/"+nodeID+"/metrics", body)
+		if err != nil {
+			continue
+		}
+		resp.Body.Close()
 	}
 }
 

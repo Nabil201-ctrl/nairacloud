@@ -104,10 +104,19 @@ async function bootstrap() {
     .build();
 
   const document = SwaggerModule.createDocument(app, swagger, { deepScanRoutes: true });
-  SwaggerModule.setup('docs', app, document, {
-    jsonDocumentUrl: 'openapi.json',
-    swaggerOptions: { persistAuthorization: true, withCredentials: true },
-  });
+
+  // Interactive Swagger UI is opt-in (SWAGGER_UI=true). The raw
+  // openapi.json (and docs-json) document is always served for codegen/consumers.
+  if (config.get('SWAGGER_UI', 'true') === 'true') {
+    SwaggerModule.setup('docs', app, document, {
+      jsonDocumentUrl: 'openapi.json',
+      swaggerOptions: { persistAuthorization: true, withCredentials: true },
+    });
+  } else {
+    const server = app.getHttpAdapter().getInstance();
+    server.get('/docs-json', (_req: any, res: any) => res.json(document));
+    server.get('/openapi.json', (_req: any, res: any) => res.json(document));
+  }
 
   const port = Number(config.get('API_PORT', 3000));
   await app.listen(port, '0.0.0.0');
