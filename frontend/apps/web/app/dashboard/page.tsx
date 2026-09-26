@@ -6,6 +6,16 @@ import { StatusDot, PriceTag, EmptyState } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
 import { Plus, ArrowRight, ShieldCheck, ChartBar, TerminalWindow, Lightning } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+} from "recharts";
 
 export function ResourceBar({ label, pct, color = "var(--accent)" }: { label: string; pct: number; color?: string }) {
   const safe = Math.max(0, Math.min(100, Math.round(pct)));
@@ -19,6 +29,32 @@ export function ResourceBar({ label, pct, color = "var(--accent)" }: { label: st
         <div className="h-full rounded-full transition-all duration-500 ease-out" style={{ width: `${safe}%`, background: color }} />
       </div>
     </div>
+  );
+}
+
+function UtilizationChart({ data, color }: { data: number[]; color: string }) {
+  const chartData = useMemo(() => data.map((value, index) => ({ name: `Sample ${index + 1}`, value })), [data]);
+  return (
+    <ResponsiveContainer width="100%" height={80}>
+      <BarChart data={chartData} layout="vertical" margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
+        <CartesianGrid strokeDasharray="3 3" opacity={0.2} vertical={false} horizontal />
+        <XAxis type="number" domain={[0, 100]} tick={false} axisLine={false} />
+        <YAxis type="category" dataKey="name" tick={false} axisLine={false} />
+        <Tooltip
+          contentStyle={{
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
+            borderRadius: "6px",
+            color: "var(--text)",
+          }}
+          label={false}
+          formatter={(value: number) => [`${value}%`, "Utilization"]}
+        />
+        <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={12}>
+          <Cell fill={color} />
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
   );
 }
 
@@ -106,6 +142,12 @@ export default function OverviewPage() {
     const sum = (k: "cpu" | "ram" | "disk") => running.reduce((a, i) => a + i.usage[k], 0) / running.length;
     return { cpu: sum("cpu"), ram: sum("ram"), disk: sum("disk") };
   }, [running]);
+
+  // Generate mock historical data for charts (in production, this would come from an API)
+  const historyLength = 12;
+  const cpuHistory = useMemo(() => Array.from({ length: historyLength }, () => Math.max(0, gauges.cpu + (Math.random() - 0.5) * 20)), [gauges.cpu]);
+  const ramHistory = useMemo(() => Array.from({ length: historyLength }, () => Math.max(0, gauges.ram + (Math.random() - 0.5) * 20)), [gauges.ram]);
+  const diskHistory = useMemo(() => Array.from({ length: historyLength }, () => Math.max(0, gauges.disk + (Math.random() - 0.5) * 10)), [gauges.disk]);
 
   return (
     <div className="max-w-6xl space-y-10">
@@ -217,9 +259,27 @@ export default function OverviewPage() {
         <div className="space-y-6">
           <h2 className="text-sm font-semibold text-text">Compute Utilization</h2>
           <div className="rounded-xl border border-border bg-surface/30 p-6 shadow-sm space-y-6">
-            <ResourceBar label="CPU Average" pct={gauges.cpu} color="var(--accent)" />
-            <ResourceBar label="RAM Average" pct={gauges.ram} color="var(--info)" />
-            <ResourceBar label="Storage Average" pct={gauges.disk} color="var(--warning)" />
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-text-muted">
+                <span className="font-medium tracking-tight">CPU Average</span>
+                <span className="font-mono text-[11px]">{Math.round(gauges.cpu)}%</span>
+              </div>
+              <UtilizationChart data={cpuHistory} color="var(--accent)" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-text-muted">
+                <span className="font-medium tracking-tight">RAM Average</span>
+                <span className="font-mono text-[11px]">{Math.round(gauges.ram)}%</span>
+              </div>
+              <UtilizationChart data={ramHistory} color="var(--info)" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-text-muted">
+                <span className="font-medium tracking-tight">Storage Average</span>
+                <span className="font-mono text-[11px]">{Math.round(gauges.disk)}%</span>
+              </div>
+              <UtilizationChart data={diskHistory} color="var(--warning)" />
+            </div>
           </div>
 
           <div className="rounded-xl border border-border bg-[linear-gradient(135deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm">
