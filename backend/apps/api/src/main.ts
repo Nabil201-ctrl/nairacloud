@@ -27,7 +27,7 @@ async function bootstrap() {
   httpAdapter.set('trust proxy', 1);
 
   app.use(
-    helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }),
+    helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }),
   );
   app.use(compression());
   app.use(cookieParser());

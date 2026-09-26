@@ -4,7 +4,9 @@ import { GeistSans } from "geist/font/sans";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
+const geist = GeistSans({ preload: false });
+
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: { default: "NairaCloud — Your cloud. Built for Nigeria.", template: "%s · NairaCloud" },
@@ -30,7 +32,7 @@ export const viewport: Viewport = { themeColor: "#0A0A0B" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${mono.variable}`}>
+    <html lang="en" className={`${geist.variable} ${mono.variable}`}>
       <body className="antialiased selection:bg-accent selection:text-accent-fg">
         <a href="#main" className="sr-only">Skip to content</a>
         <Providers>
