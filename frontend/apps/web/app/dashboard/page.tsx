@@ -2,10 +2,25 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ResourceGauge, StatusDot, PriceTag, EmptyState } from "@nairacloud/ui";
+import { StatusDot, PriceTag, EmptyState } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
 import { Plus, ArrowRight, ShieldCheck, ChartBar, TerminalWindow, Lightning } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
+
+export function ResourceBar({ label, pct, color = "var(--accent)" }: { label: string; pct: number; color?: string }) {
+  const safe = Math.max(0, Math.min(100, Math.round(pct)));
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between text-xs text-text-muted">
+        <span className="font-medium tracking-tight">{label}</span>
+        <span className="font-mono text-[11px]">{safe}%</span>
+      </div>
+      <div role="progressbar" aria-valuenow={safe} aria-valuemin={0} aria-valuemax={100} aria-label={label} className="h-2 overflow-hidden rounded-full bg-surface-hover">
+        <div className="h-full rounded-full transition-all duration-500 ease-out" style={{ width: `${safe}%`, background: color }} />
+      </div>
+    </div>
+  );
+}
 
 type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
@@ -202,9 +217,9 @@ export default function OverviewPage() {
         <div className="space-y-6">
           <h2 className="text-sm font-semibold text-text">Compute Utilization</h2>
           <div className="rounded-xl border border-border bg-surface/30 p-6 shadow-sm space-y-6">
-            <ResourceGauge label="CPU Average" pct={gauges.cpu} />
-            <ResourceGauge label="RAM Average" pct={gauges.ram} />
-            <ResourceGauge label="Storage Average" pct={gauges.disk} />
+            <ResourceBar label="CPU Average" pct={gauges.cpu} color="var(--accent)" />
+            <ResourceBar label="RAM Average" pct={gauges.ram} color="var(--info)" />
+            <ResourceBar label="Storage Average" pct={gauges.disk} color="var(--warning)" />
           </div>
 
           <div className="rounded-xl border border-border bg-[linear-gradient(135deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm">
