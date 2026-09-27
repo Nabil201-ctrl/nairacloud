@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Copy, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { PriceTag, cn } from "@nairacloud/ui";
+import { PriceTag, cn, TableSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
@@ -18,6 +18,7 @@ export default function ApiKeysPage() {
   const [name, setName] = useState("");
   const [secret, setSecret] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -30,6 +31,8 @@ export default function ApiKeysPage() {
         setPlans(p ?? []);
       } catch (err) {
         console.error("Failed to load api keys", err);
+      } finally {
+        setLoading(false);
       }
     };
     void load();
@@ -65,17 +68,28 @@ export default function ApiKeysPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="API & keys"
-        description="Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever."
+        title={loading ? "" : "API & keys"}
+        description={loading ? "" : "Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever."}
         actions={
-          <PrimaryButton onClick={() => setShowGenerate(true)}>
+          <PrimaryButton onClick={() => setShowGenerate(true)} disabled={loading}>
             <Plus size={14} weight="bold" /> Generate key
           </PrimaryButton>
         }
       />
 
-      <DashCard padding={false} className="overflow-hidden">
-        {secret && (
+      {loading ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-48" />
+            <Skeleton className="h-9 w-32" />
+          </div>
+          <TableSkeleton rows={8} columns={5} />
+          <CardSkeleton lines={8} />
+        </>
+      ) : (
+        <>
+          <DashCard padding={false} className="overflow-hidden">
+            {secret && (
           <div className="border-b border-border-faint bg-surface px-4 py-5">
             <p className="text-[15px] font-medium text-white">Copy this now.</p>
             <p className="mt-1 text-[13px] text-text-muted">
@@ -188,6 +202,8 @@ export default function ApiKeysPage() {
           ))}
         </ul>
       </DashCard>
+        </>
+      )}
 
       <ConfirmDialog
         open={confirmId !== null}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EmptyState } from "@nairacloud/ui";
+import { EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
 import { Plus, Trash, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -15,6 +15,7 @@ export default function SshKeysPage() {
   const [keys, setKeys] = useState<SshKey[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -23,6 +24,8 @@ export default function SshKeysPage() {
         setKeys(data ?? []);
       } catch (err) {
         console.error("Failed to load ssh keys", err);
+      } finally {
+        setLoading(false);
       }
     };
     void load();
@@ -53,16 +56,24 @@ export default function SshKeysPage() {
   return (
     <div className="max-w-5xl space-y-6">
       <PageHeader
-        title="SSH Keys"
-        description="Manage the public keys used to access your instances securely."
+        title={loading ? "" : "SSH Keys"}
+        description={loading ? "" : "Manage the public keys used to access your instances securely."}
         actions={
-          <PrimaryButton onClick={() => setShowAdd(true)}>
+          <PrimaryButton onClick={() => setShowAdd(true)} disabled={loading}>
             <Plus size={14} weight="bold" /> Generate / add key
           </PrimaryButton>
         }
       />
 
-      {keys.length === 0 ? (
+      {loading ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-48" />
+            <Skeleton className="h-9 w-32" />
+          </div>
+          <TableSkeleton rows={6} columns={4} />
+        </>
+      ) : keys.length === 0 ? (
         <EmptyState
           title="No SSH keys"
           body="Auto-generate a key in your browser, or paste an existing public key."
