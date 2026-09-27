@@ -185,54 +185,55 @@ export default function OverviewPage() {
               }
             />
           ) : (
-            <DashCard padding={false} className="overflow-hidden elev-1">
-              <ul className="divide-y divide-border-faint">
-                {instances.slice(0, 5).map((i) => {
-                  const plan = matchPlan(i.plan);
-                  return (
-                    <li
-                      key={i.id}
-                      className="flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-surface-hover/50 sm:flex-row sm:items-center"
-                    >
-                      <div
-                        className="flex min-w-0 cursor-pointer items-center gap-3"
-                        onClick={() => router.push(`/dashboard/instances/${i.id}`)}
-                      >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {instances.slice(0, 6).map((i) => {
+                const plan = matchPlan(i.plan);
+                return (
+                  <div
+                    key={i.id}
+                    className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30 cursor-pointer"
+                    onClick={() => router.push(`/dashboard/instances/${i.id}`)}
+                  >
+                    <DashCard className="p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
                           <TerminalWindow size={16} className="text-text-muted" />
                         </div>
                         <div className="min-w-0">
-                          <div className="mb-0.5 flex items-center gap-2">
-                            <p className="truncate font-mono text-[13px] font-medium text-white transition-colors hover:text-accent">
+                          <div className="mb-1 flex items-center gap-2">
+                            <p className="truncate font-mono text-[13px] font-medium text-white">
                               {i.hostname}
                             </p>
                             <StatusDot
                               status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"}
                             />
                           </div>
-                          <p className="flex gap-2 font-mono text-[11px] text-text-muted">
+                          <p className="flex flex-wrap gap-2 font-mono text-[11px] text-text-muted">
                             <span>{i.plan}</span>
                             <span aria-hidden>·</span>
                             <span>{i.os}</span>
-                            <span aria-hidden className="hidden sm:inline">
-                              ·
-                            </span>
+                            <span className="hidden sm:inline" aria-hidden>·</span>
                             <span className="hidden sm:inline">{plan ? `${plan.cpu}vCPU` : "—"}</span>
+                            {plan && <span className="hidden sm:inline" aria-hidden>·</span>}
+                            {plan && <span className="hidden sm:inline">{plan.ramMb >= 1024 ? `${plan.ramMb / 1024}GB` : `${plan.ramMb}MB`} RAM</span>}
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center justify-between gap-4 sm:justify-end">
-                        <div className="hidden text-right font-mono text-[11px] text-text-muted lg:block">
-                          <p className="text-text-secondary">{i.ip || "—"}</p>
-                          <p>{i.region || "Nigeria"}</p>
-                        </div>
-                        <InstanceMenu instance={i} />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </DashCard>
+                      <InstanceMenu instance={i} />
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[11px] text-text-muted border-t border-border-faint pt-3">
+                      <span className="flex items-center gap-1">
+                        <span className="text-text-secondary">{i.ip || "—"}</span>
+                      </span>
+                      <span aria-hidden>·</span>
+                      <span>{i.region || "Nigeria"}</span>
+</div>
+                    </DashCard>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 
