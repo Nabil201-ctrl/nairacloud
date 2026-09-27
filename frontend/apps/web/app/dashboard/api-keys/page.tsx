@@ -116,7 +116,7 @@ export default function ApiKeysPage() {
               {keys.map((k) => (
                 <div key={k.id} className={cn("elev-1", k.revoked && "opacity-40")}>
                   <DashCard className="p-4">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 text-[13px] font-medium text-white">
                           <Key size={14} aria-hidden className="text-text-muted" />

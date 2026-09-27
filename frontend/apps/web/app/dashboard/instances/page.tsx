@@ -120,8 +120,8 @@ export default function InstancesPage() {
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-sm border border-border-secondary bg-control px-3 h-9 sm:max-w-xs focus-within:border-border-hover">
+          <div className="flex flex-col sm:flex-row flex-wrap items-center gap-2 sm:items-center">
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-sm border border-border-secondary bg-control px-3 h-9 w-full sm:max-w-xs focus-within:border-border-hover">
               <MagnifyingGlass size={14} aria-hidden className="shrink-0 text-text-muted" />
               <input
                 value={q}
@@ -131,11 +131,11 @@ export default function InstancesPage() {
               />
             </div>
 
-            <div className="flex h-9 items-center rounded-sm border border-border-secondary bg-control px-3">
+            <div className="flex h-9 items-center rounded-sm border border-border-secondary bg-control px-3 w-full sm:w-auto">
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as (typeof STATUS_FILTERS)[number])}
-                className="appearance-none bg-transparent pr-4 text-[13px] text-text focus:outline-none cursor-pointer"
+                className="appearance-none bg-transparent pr-4 text-[13px] text-text focus:outline-none cursor-pointer w-full"
               >
                 {STATUS_FILTERS.map((s) => (
                   <option key={s} value={s}>{s}</option>
@@ -144,14 +144,14 @@ export default function InstancesPage() {
             </div>
 
             {selected.size > 0 && (
-              <div className="ml-auto flex items-center gap-2">
-                <SecondaryButton onClick={() => setBulk("restart")}>
+              <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto">
+                <SecondaryButton onClick={() => setBulk("restart")} className="w-full sm:w-auto">
                   Restart ({selected.size})
                 </SecondaryButton>
                 <button
                   type="button"
                   onClick={() => setBulk("delete")}
-                  className="press inline-flex h-9 items-center justify-center rounded-sm border border-danger/40 bg-danger/5 px-3.5 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10"
+                  className="press inline-flex h-9 items-center justify-center rounded-sm border border-danger/40 bg-danger/5 px-3.5 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10 w-full sm:w-auto"
                 >
                   Delete ({selected.size})
                 </button>
@@ -181,7 +181,7 @@ export default function InstancesPage() {
                     onClick={() => router.push(`/dashboard/instances/${i.id}`)}
                   >
                     <DashCard className="p-4">
-                      <div className="flex items-start justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
                             <StatusDot status={i.status} />

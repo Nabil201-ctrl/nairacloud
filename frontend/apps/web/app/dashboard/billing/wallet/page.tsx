@@ -129,7 +129,7 @@ export default function WalletPage() {
             <DashCard>
               <h2 className="mb-4 text-[13px] font-medium text-white">Add Funds via Paystack</h2>
               <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void fund(); }}>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {suggestedAmounts.map((amt) => (
                     <button
                       key={amt}
@@ -179,19 +179,19 @@ export default function WalletPage() {
           <DashCard padding={false} className="overflow-hidden">
             <ul className="divide-y divide-border-faint">
               {topups.map((tx) => (
-                <li key={tx.id} className="flex items-center justify-between px-4 py-3.5 transition-colors hover:bg-surface-hover/50">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
+                <li key={tx.id} className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-surface-hover/50">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted shrink-0">
                       <Receipt size={14} />
                     </div>
-                    <div>
-                      <p className="text-[13px] font-medium text-white">{tx.description ?? "Paystack Top-up"}</p>
-                      <p className="text-[11px] text-text-muted">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-white truncate">{tx.description ?? "Paystack Top-up"}</p>
+                      <p className="text-[11px] text-text-muted truncate">
                         Ref: {tx.reference} · {new Date(tx.date).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                       </p>
                     </div>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right sm:text-right w-full sm:w-auto">
                     <p className="font-mono text-[13px] font-medium text-accent">
                       +<PriceTag amount={tx.amount} />
                     </p>

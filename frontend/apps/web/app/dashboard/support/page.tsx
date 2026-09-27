@@ -87,7 +87,7 @@ export default function SupportPage() {
               className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30"
             >
               <DashCard className="p-4">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-medium text-white">{t.subject}</p>
                     <p className="mt-1 text-[12px] text-text-muted">

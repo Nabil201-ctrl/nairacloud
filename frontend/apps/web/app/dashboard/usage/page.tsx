@@ -404,7 +404,7 @@ export default function UsagePage() {
             {rows.map((r) => (
               <div key={r.id} className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30">
                 <DashCard className="p-4">
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-[13px] text-white">{r.hostname}</p>
                       <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-text-muted">
@@ -416,7 +416,7 @@ export default function UsagePage() {
                         {r.cpu} vCore · {r.ramMb / 1024}GB
                       </p>
                     </div>
-                    <div className="text-right">
+                    <div className="text-left sm:text-right">
                       <PriceTag amount={r.cost} />
                     </div>
                   </div>
