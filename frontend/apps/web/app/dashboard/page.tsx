@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusDot, PriceTag, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
-import { ArrowRight, Plus, TerminalWindow } from "@phosphor-icons/react";
+import { ArrowRight, Plus, TerminalWindow, HardDrives, Wallet, ArrowUpRight, HardDrive, Cube } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
 
@@ -145,25 +145,46 @@ const statSkeleton = <StatGridSkeleton items={4} />;
       {loading ? statSkeleton : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <DashCard className="elev-1">
-            <p className="text-[13px] text-text-muted">Active instances</p>
-            <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
-              {running.length}
-              <span className="ml-1 text-[13px] font-normal text-text-muted">/ {instances.length}</span>
-            </p>
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-[13px] text-text-muted">Active instances</p>
+                <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
+                  {running.length}
+                  <span className="ml-1 text-[13px] font-normal text-text-muted">/ {instances.length}</span>
+                </p>
+              </div>
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                <HardDrives size={22} />
+              </div>
+            </div>
           </DashCard>
 
           <DashCard className="elev-1">
-            <p className="text-[13px] text-text-muted">Monthly run rate</p>
-            <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
-              <PriceTag amount={monthlySpend} />
-            </p>
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-[13px] text-text-muted">Monthly run rate</p>
+                <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
+                  <PriceTag amount={monthlySpend} />
+                </p>
+              </div>
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-info/15 text-info">
+                <ArrowUpRight size={22} />
+              </div>
+            </div>
           </DashCard>
 
           <DashCard className="elev-1">
-            <p className="text-[13px] text-text-muted">Wallet balance</p>
-            <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
-              <PriceTag amount={balance} />
-            </p>
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-[13px] text-text-muted">Wallet balance</p>
+                <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
+                  <PriceTag amount={balance} />
+                </p>
+              </div>
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
+                <Wallet size={22} />
+              </div>
+            </div>
             <a
               href="/dashboard/billing/wallet"
               className="mt-2 inline-flex items-center gap-1 text-[12px] text-text-secondary transition-colors hover:text-white"
@@ -173,10 +194,17 @@ const statSkeleton = <StatGridSkeleton items={4} />;
           </DashCard>
 
           <DashCard className="elev-1">
-            <p className="text-[13px] text-text-muted">Allocated storage</p>
-            <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
-              {totalStorage} GB
-            </p>
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-[13px] text-text-muted">Allocated storage</p>
+                <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
+                  {totalStorage} GB
+                </p>
+              </div>
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
+                <HardDrive size={22} />
+              </div>
+            </div>
           </DashCard>
         </div>
       )}
