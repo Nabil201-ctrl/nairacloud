@@ -248,7 +248,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
               {profileOpen ? (
                 <div
                   role="menu"
-                  className="absolute right-0 top-10 z-50 w-56 overflow-hidden rounded-md border border-border bg-card shadow-none"
+                  className="absolute right-0 top-10 z-50 w-56 overflow-hidden rounded-md border border-border bg-card elev-3"
                 >
                   <div className="border-b border-border-subtle px-3 py-2.5">
                     <p className="truncate text-[13px] font-medium text-white">{name ?? "Customer"}</p>
@@ -274,7 +274,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         <main className="flex-1 overflow-y-auto outline-none" tabIndex={-1}>
           <GraceBanner />
           <div className="px-4 pb-24 pt-4 md:px-6 lg:px-6 lg:pb-8 lg:pt-5">
-            <div className="rounded-lg border border-border-faint bg-main p-4 md:p-6 lg:p-8">
+            <div className="rounded-lg border border-border-faint bg-main p-4 md:p-6 lg:p-8 elev-1">
               {children}
             </div>
           </div>
@@ -285,7 +285,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
       {moreOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button type="button" className="absolute inset-0 bg-black/70" aria-label="Close menu" onClick={() => setMoreOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[calc(100%-3rem)] flex-col border-r border-border bg-card">
+          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[calc(100%-3rem)] flex-col border-r border-border bg-card elev-2">
             <div className="flex h-12 items-center justify-between border-b border-border-subtle px-4">
               <Logo size="sm" />
               <button type="button" onClick={() => setMoreOpen(false)} className="p-1.5 text-text-muted hover:text-white" aria-label="Close">

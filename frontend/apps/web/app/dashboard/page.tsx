@@ -127,7 +127,7 @@ export default function OverviewPage() {
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <DashCard>
+        <DashCard className="elev-1">
           <p className="text-[13px] text-text-muted">Active instances</p>
           <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
             {running.length}
@@ -135,14 +135,14 @@ export default function OverviewPage() {
           </p>
         </DashCard>
 
-        <DashCard>
+        <DashCard className="elev-1">
           <p className="text-[13px] text-text-muted">Monthly run rate</p>
           <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
             <PriceTag amount={monthlySpend} />
           </p>
         </DashCard>
 
-        <DashCard>
+        <DashCard className="elev-1">
           <p className="text-[13px] text-text-muted">Wallet balance</p>
           <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
             <PriceTag amount={balance} />
@@ -155,7 +155,7 @@ export default function OverviewPage() {
           </a>
         </DashCard>
 
-        <DashCard>
+        <DashCard className="elev-1">
           <p className="text-[13px] text-text-muted">Allocated storage</p>
           <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
             {totalStorage} GB
@@ -185,7 +185,7 @@ export default function OverviewPage() {
               }
             />
           ) : (
-            <DashCard padding={false} className="overflow-hidden">
+            <DashCard padding={false} className="overflow-hidden elev-1">
               <ul className="divide-y divide-border-faint">
                 {instances.slice(0, 5).map((i) => {
                   const plan = matchPlan(i.plan);
@@ -236,7 +236,7 @@ export default function OverviewPage() {
           )}
         </div>
 
-        <DashCard>
+        <DashCard className="elev-1">
           <h3 className="text-[13px] font-medium text-white">Monthly run rate</h3>
           <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
             Active instances are billed at about{" "}
