@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusDot, PriceTag, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
-import { ArrowRight, Plus, TerminalWindow, HardDrives, Wallet, ArrowUpRight, HardDrive, Cube } from "@phosphor-icons/react";
+import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
+
+const STAT_ICON =
+  "flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary";
 
 type Instance = {
   id: string;
@@ -153,8 +156,8 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                   <span className="ml-1 text-[13px] font-normal text-text-muted">/ {instances.length}</span>
                 </p>
               </div>
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
-                <HardDrives size={22} />
+              <div className={STAT_ICON} aria-hidden>
+                <ComputerTower size={20} weight="bold" />
               </div>
             </div>
           </DashCard>
@@ -167,8 +170,8 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                   <PriceTag amount={monthlySpend} />
                 </p>
               </div>
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-info/15 text-info">
-                <ArrowUpRight size={22} />
+              <div className={STAT_ICON} aria-hidden>
+                <TrendUp size={20} weight="bold" />
               </div>
             </div>
           </DashCard>
@@ -181,15 +184,15 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                   <PriceTag amount={balance} />
                 </p>
               </div>
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
-                <Wallet size={22} />
+              <div className={STAT_ICON} aria-hidden>
+                <Wallet size={20} weight="bold" />
               </div>
             </div>
             <a
               href="/dashboard/billing/wallet"
               className="mt-2 inline-flex items-center gap-1 text-[12px] text-text-secondary transition-colors hover:text-white"
             >
-              Top up <ArrowRight size={12} />
+              Top up <ArrowRight size={12} weight="bold" />
             </a>
           </DashCard>
 
@@ -201,8 +204,8 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                   {totalStorage} GB
                 </p>
               </div>
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
-                <HardDrive size={22} />
+              <div className={STAT_ICON} aria-hidden>
+                <HardDrive size={20} weight="bold" />
               </div>
             </div>
           </DashCard>
@@ -237,8 +240,8 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                     <DashCard className="p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
-                          <TerminalWindow size={16} className="text-text-muted" />
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
+                          <TerminalWindow size={16} weight="bold" />
                         </div>
                         <div className="min-w-0">
                           <div className="mb-1 flex items-center gap-2">
