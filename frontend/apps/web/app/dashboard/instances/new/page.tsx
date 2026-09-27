@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PriceTag, CapacityBanner } from "@nairacloud/ui";
+import { PriceTag, CapacityBanner, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { toast } from "sonner";
 import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
@@ -96,6 +96,7 @@ export default function DeployWizard() {
   const [pollInstanceId, setPollInstanceId] = useState<string | null>(null);
   const [waitlisted, setWaitlisted] = useState(false);
   const [longWait, setLongWait] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -108,6 +109,8 @@ export default function DeployWizard() {
         setSshKeys(keys ?? []);
       } catch (err) {
         console.error("Failed to load plans/keys", err);
+      } finally {
+        setLoading(false);
       }
     };
     void load();
@@ -129,6 +132,21 @@ export default function DeployWizard() {
     if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
     return null;
   };
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <Skeleton className="h-9 w-48" />
+          <Skeleton className="h-9 w-32" />
+        </div>
+        <CardSkeleton lines={4} />
+        <CardSkeleton lines={4} />
+        <CardSkeleton lines={4} />
+        <CardSkeleton lines={4} />
+      </div>
+    );
+  }
 
   const imageSlug = () => {
     if (!os) return null;
