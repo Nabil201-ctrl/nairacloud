@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { StatusDot, EmptyState } from "@nairacloud/ui";
+import { StatusDot, EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
 import { Plus, MagnifyingGlass, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { PageHeader, LinkButton, SecondaryButton, DashCard } from "@/components/dashboard";
+import { PageHeader, LinkButton, SecondaryButton, DashCard, PrimaryButton } from "@/components/dashboard";
 
 type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; sshHost: string; sshPort: number; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
@@ -30,6 +30,7 @@ export default function InstancesPage() {
   const router = useRouter();
   const [instances, setInstances] = useState<Instance[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -44,6 +45,8 @@ export default function InstancesPage() {
         setPlans(pl ?? []);
       } catch (err) {
         console.error("Failed to load instances", err);
+      } finally {
+        setLoading(false);
       }
     };
     void load();
@@ -98,68 +101,78 @@ export default function InstancesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Instances"
-        description="Manage your compute infrastructure."
+        title={loading ? "" : "Instances"}
+        description={loading ? "" : "Manage your compute infrastructure."}
         actions={
-          <LinkButton href="/dashboard/instances/new">
+          <PrimaryButton onClick={() => router.push("/dashboard/instances/new")} disabled={loading}>
             <Plus size={14} weight="bold" aria-hidden /> Deploy Instance
-          </LinkButton>
+          </PrimaryButton>
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-sm border border-border-secondary bg-control px-3 h-9 sm:max-w-xs focus-within:border-border-hover">
-          <MagnifyingGlass size={14} aria-hidden className="shrink-0 text-text-muted" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search hostname or IP"
-            className="w-full bg-transparent text-[13px] text-text placeholder-text-muted focus:outline-none"
-          />
-        </div>
-
-        <div className="flex h-9 items-center rounded-sm border border-border-secondary bg-control px-3">
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as (typeof STATUS_FILTERS)[number])}
-            className="appearance-none bg-transparent pr-4 text-[13px] text-text focus:outline-none cursor-pointer"
-          >
-            {STATUS_FILTERS.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-        </div>
-
-        {selected.size > 0 && (
-          <div className="ml-auto flex items-center gap-2">
-            <SecondaryButton onClick={() => setBulk("restart")}>
-              Restart ({selected.size})
-            </SecondaryButton>
-            <button
-              type="button"
-              onClick={() => setBulk("delete")}
-              className="press inline-flex h-9 items-center justify-center rounded-sm border border-danger/40 bg-danger/5 px-3.5 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10"
-            >
-              Delete ({selected.size})
-            </button>
+      {loading ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-48" />
+            <Skeleton className="h-9 w-32" />
           </div>
-        )}
-      </div>
-
-      {filtered.length === 0 ? (
-        <EmptyState
-          title={instances.length === 0 ? "No instances deployed" : "No results found"}
-          body={instances.length === 0 ? "Get your first cloud server online in minutes." : "Try adjusting your search or status filter."}
-          icon={<HardDrives size={32} />}
-          action={
-            instances.length === 0 ? (
-              <LinkButton href="/dashboard/instances/new">Deploy instance</LinkButton>
-            ) : undefined
-          }
-        />
+          <TableSkeleton rows={8} columns={8} />
+        </div>
       ) : (
-        <DashCard padding={false} className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-[13px]">
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-sm border border-border-secondary bg-control px-3 h-9 sm:max-w-xs focus-within:border-border-hover">
+              <MagnifyingGlass size={14} aria-hidden className="shrink-0 text-text-muted" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search hostname or IP"
+                className="w-full bg-transparent text-[13px] text-text placeholder-text-muted focus:outline-none"
+              />
+            </div>
+
+            <div className="flex h-9 items-center rounded-sm border border-border-secondary bg-control px-3">
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as (typeof STATUS_FILTERS)[number])}
+                className="appearance-none bg-transparent pr-4 text-[13px] text-text focus:outline-none cursor-pointer"
+              >
+                {STATUS_FILTERS.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+
+            {selected.size > 0 && (
+              <div className="ml-auto flex items-center gap-2">
+                <SecondaryButton onClick={() => setBulk("restart")}>
+                  Restart ({selected.size})
+                </SecondaryButton>
+                <button
+                  type="button"
+                  onClick={() => setBulk("delete")}
+                  className="press inline-flex h-9 items-center justify-center rounded-sm border border-danger/40 bg-danger/5 px-3.5 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10"
+                >
+                  Delete ({selected.size})
+                </button>
+              </div>
+            )}
+          </div>
+
+          {filtered.length === 0 ? (
+            <EmptyState
+              title={instances.length === 0 ? "No instances deployed" : "No results found"}
+              body={instances.length === 0 ? "Get your first cloud server online in minutes." : "Try adjusting your search or status filter."}
+              icon={<HardDrives size={32} />}
+              action={
+                instances.length === 0 ? (
+                  <LinkButton href="/dashboard/instances/new">Deploy instance</LinkButton>
+                ) : undefined
+              }
+            />
+          ) : (
+            <DashCard padding={false} className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-[13px]">
             <thead>
               <tr className="border-b border-border-subtle text-[11px] font-medium uppercase tracking-wider text-text-muted">
                 <th className="w-12 px-4 py-2.5 text-center">
@@ -210,6 +223,8 @@ export default function InstancesPage() {
             </tbody>
           </table>
         </DashCard>
+          )}
+        </>
       )}
 
       <ConfirmDialog

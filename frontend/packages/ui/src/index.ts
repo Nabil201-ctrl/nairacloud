@@ -11,3 +11,4 @@ export { CapacityBanner } from "./CapacityBanner";
 export { PriceTag, formatNaira } from "./PriceTag";
 export { Timeline } from "./Timeline";
 export type { TimelineItem } from "./Timeline";
+export { Skeleton, CardSkeleton, TableSkeleton, ListSkeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@/components/ui/skeleton";

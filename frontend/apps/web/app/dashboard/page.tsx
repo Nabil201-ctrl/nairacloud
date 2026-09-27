@@ -2,12 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { StatusDot, PriceTag, EmptyState } from "@nairacloud/ui";
+import { StatusDot, PriceTag, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
-import { cn } from "@nairacloud/ui";
 
 type Instance = {
   id: string;
@@ -39,17 +38,6 @@ function greeting(): string {
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
-}
-
-function Skeleton({ className }: { className?: string }) {
-  return (
-    <div
-      className={cn(
-        "animate-pulse bg-surface-hover rounded",
-        className
-      )}
-    />
-  );
 }
 
 function planNameOf(plan: unknown): string {
@@ -129,60 +117,16 @@ export default function OverviewPage() {
     [running, plans],
   );
 
-const statSkeleton = (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <DashCard className="elev-1">
-        <Skeleton className="h-3 w-3/4" />
-        <Skeleton className="mt-2 h-6 w-1/3" />
-        <Skeleton className="mt-1 h-3 w-1/4" />
-      </DashCard>
-      <DashCard className="elev-1">
-        <Skeleton className="h-3 w-3/4" />
-        <Skeleton className="mt-2 h-6 w-1/3" />
-      </DashCard>
-      <DashCard className="elev-1">
-        <Skeleton className="h-3 w-3/4" />
-        <Skeleton className="mt-2 h-6 w-1/3" />
-        <Skeleton className="mt-2 h-3 w-1/4" />
-      </DashCard>
-      <DashCard className="elev-1">
-        <Skeleton className="h-3 w-3/4" />
-        <Skeleton className="mt-2 h-6 w-1/3" />
-      </DashCard>
-    </div>
-  );
+const statSkeleton = <StatGridSkeleton items={4} />;
 
-  const instanceSkeleton = (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {[...Array(6)].map((_, idx) => (
-        <div key={idx} className="elev-1">
-          <DashCard className="p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <Skeleton className="h-9 w-9 rounded-md" />
-                <div className="min-w-0 space-y-1">
-                  <Skeleton className="h-4 w-48" />
-                  <Skeleton className="h-3 w-3/4" />
-                </div>
-              </div>
-              <Skeleton className="h-6 w-6 rounded" />
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-faint pt-3">
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-3 w-20" />
-            </div>
-          </DashCard>
-        </div>
-      ))}
-    </div>
-  );
+  const instanceSkeleton = <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />;
 
   const runRateSkeleton = (
-    <DashCard className="elev-1">
+    <DashCard className="elev-1 p-4 space-y-3">
       <Skeleton className="h-4 w-1/3" />
-      <Skeleton className="mt-2 h-4 w-full" />
-      <Skeleton className="mt-2 h-4 w-2/3" />
-      <Skeleton className="mt-3 h-8 w-24" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-8 w-24" />
     </DashCard>
   );
 
@@ -251,15 +195,7 @@ const statSkeleton = (
           {loading ? (
             instanceSkeleton
           ) : instances.length === 0 ? (
-            <EmptyState
-              title="No instances deployed"
-              body="Get your first cloud server online in minutes."
-              action={
-                <PrimaryButton onClick={() => router.push("/dashboard/instances/new")}>
-                  Deploy instance
-                </PrimaryButton>
-              }
-            />
+            <EmptyStateSkeleton />
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {instances.slice(0, 6).map((i) => {
