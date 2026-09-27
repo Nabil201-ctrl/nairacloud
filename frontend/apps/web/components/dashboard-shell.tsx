@@ -182,7 +182,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         )}
       >
         <div className={cn("flex h-12 items-center transition-all duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
-          <Logo size="sm" />
+          <Logo size="sm" showText={!sidebarCollapsed} />
         </div>
         <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-2 py-3">
           <NavLinks collapsed={sidebarCollapsed} />
