@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Wallet, Plus, Receipt, CheckCircle } from "@phosphor-icons/react";
-import { PriceTag } from "@nairacloud/ui";
+import { PriceTag, Skeleton, StatGridSkeleton, CardSkeleton, ListSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
 
@@ -28,6 +28,7 @@ export default function WalletPage() {
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [amount, setAmount] = useState<number | "">("");
   const [funding, setFunding] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const load = async () => {
     try {
@@ -45,6 +46,22 @@ export default function WalletPage() {
   };
 
   useEffect(() => {
+    const load = async () => {
+      try {
+        const wallet = await api().get("/v1/billing/wallet") as {
+          balance: number;
+          transactions?: WalletTransaction[];
+          recentTransactions?: WalletTransaction[];
+        };
+        setBalance(wallet.balance ?? 0);
+        setTransactions(wallet.transactions ?? wallet.recentTransactions ?? []);
+      } catch (err) {
+        console.error("Failed to load wallet", err);
+        toast.error("Could not load wallet");
+      } finally {
+        setLoading(false);
+      }
+    };
     void load();
   }, []);
 
@@ -78,38 +95,46 @@ export default function WalletPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader
-        title="Wallet"
-        description="Manage your NairaCloud balance and add funds."
+        title={loading ? "" : "Wallet"}
+        description={loading ? "" : "Manage your NairaCloud balance and add funds."}
       />
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <DashCard>
-          <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
-              <Wallet size={18} />
-            </div>
-            <div>
-              <p className="text-[13px] font-medium text-white">Available Balance</p>
-              <p className="text-[12px] text-text-muted">Prepaid funds ready to use</p>
-            </div>
-          </div>
-          <div className="font-mono text-[28px] font-medium tracking-tight text-white">
-            <PriceTag amount={balance} />
-          </div>
-          <p className="mt-2 text-[12px] leading-relaxed text-text-muted">
-            Your instances will pause automatically if this balance reaches ₦0.00.
-          </p>
-        </DashCard>
+      {loading ? (
+        <>
+          <StatGridSkeleton items={2} />
+          <CardSkeleton lines={6} />
+          <ListSkeleton items={5} />
+        </>
+      ) : (
+        <>
+          <div className="grid gap-3 md:grid-cols-2">
+            <DashCard>
+              <div className="mb-4 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
+                  <Wallet size={18} />
+                </div>
+                <div>
+                  <p className="text-[13px] font-medium text-white">Available Balance</p>
+                  <p className="text-[12px] text-text-muted">Prepaid funds ready to use</p>
+                </div>
+              </div>
+              <div className="font-mono text-[28px] font-medium tracking-tight text-white">
+                <PriceTag amount={balance} />
+              </div>
+              <p className="mt-2 text-[12px] leading-relaxed text-text-muted">
+                Your instances will pause automatically if this balance reaches ₦0.00.
+              </p>
+            </DashCard>
 
-        <DashCard>
-          <h2 className="mb-4 text-[13px] font-medium text-white">Add Funds via Paystack</h2>
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void fund(); }}>
-            <div className="grid grid-cols-4 gap-2">
-              {suggestedAmounts.map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => setAmount(amt)}
+            <DashCard>
+              <h2 className="mb-4 text-[13px] font-medium text-white">Add Funds via Paystack</h2>
+              <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void fund(); }}>
+                <div className="grid grid-cols-4 gap-2">
+                  {suggestedAmounts.map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setAmount(amt)}
                   className={`rounded-sm border py-2 text-[12px] font-medium transition-colors ${
                     amount === amt
                       ? "border-white bg-white/5 text-white"
@@ -147,39 +172,41 @@ export default function WalletPage() {
             </p>
           </form>
         </DashCard>
-      </div>
+          </div>
 
-      <div>
-        <h2 className="mb-3 text-[14px] font-medium text-white">Recent Top-ups</h2>
-        <DashCard padding={false} className="overflow-hidden">
-          <ul className="divide-y divide-border-faint">
-            {topups.map((tx) => (
-              <li key={tx.id} className="flex items-center justify-between px-4 py-3.5 transition-colors hover:bg-surface-hover/50">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
-                    <Receipt size={14} />
+        <div>
+          <h2 className="mb-3 text-[14px] font-medium text-white">Recent Top-ups</h2>
+          <DashCard padding={false} className="overflow-hidden">
+            <ul className="divide-y divide-border-faint">
+              {topups.map((tx) => (
+                <li key={tx.id} className="flex items-center justify-between px-4 py-3.5 transition-colors hover:bg-surface-hover/50">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
+                      <Receipt size={14} />
+                    </div>
+                    <div>
+                      <p className="text-[13px] font-medium text-white">{tx.description ?? "Paystack Top-up"}</p>
+                      <p className="text-[11px] text-text-muted">
+                        Ref: {tx.reference} · {new Date(tx.date).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-[13px] font-medium text-white">{tx.description ?? "Paystack Top-up"}</p>
-                    <p className="text-[11px] text-text-muted">
-                      Ref: {tx.reference} · {new Date(tx.date).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                  <div className="text-right">
+                    <p className="font-mono text-[13px] font-medium text-accent">
+                      +<PriceTag amount={tx.amount} />
                     </p>
+                    <p className="text-[11px] text-text-muted">{tx.status}</p>
                   </div>
-                </div>
-                <div className="text-right">
-                  <p className="font-mono text-[13px] font-medium text-accent">
-                    +<PriceTag amount={tx.amount} />
-                  </p>
-                  <p className="text-[11px] text-text-muted">{tx.status}</p>
-                </div>
-              </li>
-            ))}
-            {topups.length === 0 && (
-              <li className="px-4 py-8 text-center text-[13px] text-text-muted">No transactions yet.</li>
-            )}
-          </ul>
-        </DashCard>
-      </div>
+                </li>
+              ))}
+              {topups.length === 0 && (
+                <li className="px-4 py-8 text-center text-[13px] text-text-muted">No transactions yet.</li>
+              )}
+            </ul>
+          </DashCard>
+        </div>
+        </>
+      )}
     </div>
   );
 }

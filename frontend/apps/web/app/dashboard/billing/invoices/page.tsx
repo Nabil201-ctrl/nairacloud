@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PriceTag, EmptyState } from "@nairacloud/ui";
+import { PriceTag, EmptyState, TableSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { Download, FileText, Receipt } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -83,6 +83,7 @@ async function openInvoicePdf(id: string, mode: "view" | "download") {
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -92,6 +93,8 @@ export default function InvoicesPage() {
       } catch (err) {
         console.error("Failed to load invoices", err);
         toast.error("Could not load invoices");
+      } finally {
+        setLoading(false);
       }
     };
     void load();
@@ -111,11 +114,19 @@ export default function InvoicesPage() {
   return (
     <div className="max-w-6xl space-y-6">
       <PageHeader
-        title="Invoices"
-        description="A complete history of your account charges, generated monthly."
+        title={loading ? "" : "Invoices"}
+        description={loading ? "" : "A complete history of your account charges, generated monthly."}
       />
 
-      {invoices.length === 0 ? (
+      {loading ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-48" />
+            <Skeleton className="h-9 w-32" />
+          </div>
+          <TableSkeleton rows={8} columns={5} />
+        </>
+      ) : invoices.length === 0 ? (
         <EmptyState
           title="No invoices"
           body="Invoices appear after you pay for an instance or renew a subscription."
