@@ -88,7 +88,9 @@ export function DashboardShell({ name, email, children }: { name: string | null;
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const profileRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -124,11 +126,11 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         ? "Support"
         : "Dashboard");
 
-  const NavLinks = () => (
+  const NavLinks = ({ collapsed }: { collapsed: boolean }) => (
     <>
       {NAV.map((group, gi) => (
         <div key={gi} className="mb-5 last:mb-0">
-          {group.head ? (
+          {!collapsed && group.head ? (
             <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-text-disabled">
               {group.head}
             </p>
@@ -146,6 +148,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                       active
                         ? "bg-nav-active text-white"
                         : "bg-transparent text-text-muted hover:bg-nav-hover hover:text-text-hover",
+                      collapsed && "justify-center"
                     )}
                     onClick={() => setMoreOpen(false)}
                   >
@@ -155,7 +158,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                       className={cn("shrink-0", active ? "text-white" : "text-text-muted group-hover:text-text-hover")}
                       aria-hidden
                     />
-                    <span className="truncate font-medium">{it.label}</span>
+                    {!collapsed && <span className="truncate font-medium">{it.label}</span>}
                   </a>
                 </li>
               );
@@ -169,20 +172,35 @@ export function DashboardShell({ name, email, children }: { name: string | null;
   return (
     <div className="min-h-[100dvh] bg-bg lg:flex">
       {/* Desktop sidebar */}
-      <aside className="hidden w-[200px] shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex">
-        <div className="flex h-12 items-center px-4">
+      <aside
+        ref={sidebarRef}
+        onMouseEnter={() => setSidebarCollapsed(false)}
+        onMouseLeave={() => setSidebarCollapsed(true)}
+        className={cn(
+          "hidden shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex transition-all duration-200 ease-in-out",
+          sidebarCollapsed ? "w-16" : "w-[200px]"
+        )}
+      >
+        <div className={cn("flex h-12 items-center transition-all duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
           <Logo size="sm" />
         </div>
         <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-2 py-3">
-          <NavLinks />
+          <NavLinks collapsed={sidebarCollapsed} />
         </nav>
-        <div className="space-y-2 border-t border-border-subtle p-3">
-          <LinkButton href="/dashboard/instances/new" className="w-full">
-            Deploy
+        <div className={cn("space-y-2 border-t border-border-subtle transition-all duration-200", sidebarCollapsed ? "p-2" : "p-3")}>
+          <LinkButton
+            href="/dashboard/instances/new"
+            className={cn("flex items-center justify-center gap-2", sidebarCollapsed ? "w-full px-0" : "w-full")}
+          >
+            {!sidebarCollapsed && <span>Deploy</span>}
+            {sidebarCollapsed && <span>+</span>}
           </LinkButton>
-          <SecondaryButton onClick={() => void signOut()} className="w-full">
+          <SecondaryButton
+            onClick={() => void signOut()}
+            className={cn("flex items-center justify-center gap-2", sidebarCollapsed ? "w-full px-0" : "w-full")}
+          >
             <SignOut size={14} />
-            Sign out
+            {!sidebarCollapsed && <span>Sign out</span>}
           </SecondaryButton>
         </div>
       </aside>
@@ -275,7 +293,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto px-2 py-4">
-              <NavLinks />
+              <NavLinks collapsed={false} />
             </nav>
             <div className="space-y-2 border-t border-border-subtle p-3">
               <LinkButton href="/dashboard/instances/new" className="w-full" onClick={() => setMoreOpen(false)}>
