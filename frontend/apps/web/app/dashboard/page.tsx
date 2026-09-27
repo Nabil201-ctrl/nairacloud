@@ -7,7 +7,6 @@ import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
-import { ResourceBar } from "./components/charts";
 
 type Instance = {
   id: string;
@@ -110,11 +109,10 @@ export default function OverviewPage() {
     [running, plans],
   );
 
-  const gauges = useMemo(() => {
-    if (running.length === 0) return { cpu: 0, ram: 0, disk: 0 };
-    const sum = (k: "cpu" | "ram" | "disk") => running.reduce((a, i) => a + i.usage[k], 0) / running.length;
-    return { cpu: sum("cpu"), ram: sum("ram"), disk: sum("disk") };
-  }, [running]);
+  const totalStorage = useMemo(
+    () => running.reduce((sum, i) => sum + (matchPlan(i.plan)?.storageGb ?? 0), 0),
+    [running, plans],
+  );
 
   return (
     <div className="space-y-6">
@@ -128,7 +126,7 @@ export default function OverviewPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <DashCard>
           <p className="text-[13px] text-text-muted">Active instances</p>
           <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
@@ -156,10 +154,17 @@ export default function OverviewPage() {
             Top up <ArrowRight size={12} />
           </a>
         </DashCard>
+
+        <DashCard>
+          <p className="text-[13px] text-text-muted">Allocated storage</p>
+          <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
+            {totalStorage} GB
+          </p>
+        </DashCard>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="space-y-3 lg:col-span-2">
+      <div className="space-y-4">
+        <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[14px] font-medium text-white">Recent instances</h2>
             {instances.length > 0 ? (
@@ -231,28 +236,19 @@ export default function OverviewPage() {
           )}
         </div>
 
-        <div className="space-y-3">
-          <h2 className="text-[14px] font-medium text-white">Compute utilization</h2>
-          <DashCard className="space-y-5">
-            <ResourceBar label="CPU average" pct={gauges.cpu} />
-            <ResourceBar label="RAM average" pct={gauges.ram} color="var(--info)" />
-            <ResourceBar label="Storage average" pct={gauges.disk} color="var(--warning)" />
-          </DashCard>
-
-          <DashCard>
-            <h3 className="text-[13px] font-medium text-white">Monthly run rate</h3>
-            <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
-              Active instances are billed at about{" "}
-              <strong className="font-mono font-medium text-white">
-                <PriceTag amount={monthlySpend} />
-              </strong>{" "}
-              per month based on your current plans.
-            </p>
-            <LinkButton href="/dashboard/usage" variant="secondary" className="mt-3 h-8 text-[12px]">
-              View usage <ArrowRight size={12} />
-            </LinkButton>
-          </DashCard>
-        </div>
+        <DashCard>
+          <h3 className="text-[13px] font-medium text-white">Monthly run rate</h3>
+          <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
+            Active instances are billed at about{" "}
+            <strong className="font-mono font-medium text-white">
+              <PriceTag amount={monthlySpend} />
+            </strong>{" "}
+            per month based on your current plans.
+          </p>
+          <LinkButton href="/dashboard/usage" variant="secondary" className="mt-3 h-8 text-[12px]">
+            View usage <ArrowRight size={12} />
+          </LinkButton>
+        </DashCard>
       </div>
     </div>
   );
