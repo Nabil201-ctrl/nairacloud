@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PriceTag, EmptyState } from "@nairacloud/ui";
+import { PriceTag, EmptyState, TableSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -64,6 +64,11 @@ export default function SubscriptionsPage() {
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [targetPlanId, setTargetPlanId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    void load();
+  }, []);
 
   const load = async () => {
     try {
@@ -76,12 +81,10 @@ export default function SubscriptionsPage() {
     } catch (err) {
       console.error("Failed to load subscriptions", err);
       toast.error("Could not load subscriptions");
+    } finally {
+      setLoading(false);
     }
   };
-
-  useEffect(() => {
-    void load();
-  }, []);
 
   const manage = subs.find((s) => s.id === manageId) ?? null;
 
@@ -110,11 +113,19 @@ export default function SubscriptionsPage() {
   return (
     <div className="max-w-6xl space-y-6">
       <PageHeader
-        title="Subscriptions"
-        description="One active subscription per instance. Charges run monthly in NGN."
+        title={loading ? "" : "Subscriptions"}
+        description={loading ? "" : "One active subscription per instance. Charges run monthly in NGN."}
       />
 
-      {subs.length === 0 ? (
+      {loading ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-48" />
+            <Skeleton className="h-9 w-32" />
+          </div>
+          <TableSkeleton rows={8} columns={4} />
+        </>
+      ) : subs.length === 0 ? (
         <EmptyState
           title="No subscriptions"
           body="You have no billed instances yet."
