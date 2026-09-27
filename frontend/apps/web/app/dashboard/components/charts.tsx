@@ -42,8 +42,8 @@ export function UtilizationChart({ data, color }: { data: number[]; color: strin
             borderRadius: "6px",
             color: "var(--text)",
           }}
-          label={false}
-          formatter={(value: number | undefined) => [`${value ?? 0}%`, "Utilization"]}
+          labelFormatter={() => ""}
+          formatter={(value) => [`${Number(value ?? 0)}%`, "Utilization"]}
         />
         <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={12}>
           <Cell fill={color} />
