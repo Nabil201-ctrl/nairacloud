@@ -17,9 +17,9 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover ${danger ? "text-danger hover:text-danger" : "text-text-secondary hover:text-white"}`}
+      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover truncate ${danger ? "text-danger hover:text-danger" : "text-text-secondary hover:text-white"}`}
     >
-      <Icon size={14} aria-hidden className="text-text-muted" /> {label}
+      <Icon size={14} aria-hidden className="text-text-muted shrink-0" /> {label}
     </button>
   );
 
@@ -38,7 +38,7 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
         <DotsThree size={16} aria-hidden />
       </button>
       {open && (
-        <div className="absolute right-0 top-9 z-30 w-48 rounded-md border border-border-faint bg-card py-1">
+        <div className="absolute top-9 z-30 w-full sm:w-48 lg:w-56 rounded-md border border-border-faint bg-card py-1 overflow-hidden left-0 right-0 sm:left-auto sm:right-0">
           {isPaused ? (
             <Item
               Icon={CreditCard}
