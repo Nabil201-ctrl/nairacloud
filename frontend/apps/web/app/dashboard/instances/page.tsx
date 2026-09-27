@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { StatusDot, EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
-import { Plus, MagnifyingGlass, HardDrives } from "@phosphor-icons/react";
+import { StatusDot, EmptyState, TableSkeleton, Skeleton, GridSkeleton } from "@nairacloud/ui";
+import { Plus, MagnifyingGlass, HardDrives, List, GridFour } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { InstanceMenu } from "@/components/instance-menu";
@@ -116,7 +116,7 @@ export default function InstancesPage() {
             <Skeleton className="h-9 w-48" />
             <Skeleton className="h-9 w-32" />
           </div>
-          <TableSkeleton rows={8} columns={8} />
+          <GridSkeleton items={8} cols={{ base: 1, sm: 2, lg: 3 }} />
         </div>
       ) : (
         <>
@@ -171,58 +171,45 @@ export default function InstancesPage() {
               }
             />
           ) : (
-            <DashCard padding={false} className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-border-subtle text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                <th className="w-12 px-4 py-2.5 text-center">
-                  <input type="checkbox" aria-label="Select all" checked={allSelected} onChange={toggleAll} className="h-3.5 w-3.5 cursor-pointer accent-accent" />
-                </th>
-                <th className="px-4 py-2.5 font-medium">Status</th>
-                <th className="px-4 py-2.5 font-medium">Hostname</th>
-                <th className="px-4 py-2.5 font-medium">Plan</th>
-                <th className="px-4 py-2.5 font-medium">IP Address</th>
-                <th className="px-4 py-2.5 font-medium">Region</th>
-                <th className="px-4 py-2.5 font-medium">Resources</th>
-                <th className="px-4 py-2.5 font-medium">Created</th>
-                <th className="w-12 px-4 py-2.5 text-right"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-faint">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filtered.map((i) => {
                 const plan = planById(`pl_${i.plan.toLowerCase()}`);
                 return (
-                  <tr
+                  <div
                     key={i.id}
-                    className="group cursor-pointer transition-colors hover:bg-surface-hover/60"
+                    className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30 cursor-pointer"
                     onClick={() => router.push(`/dashboard/instances/${i.id}`)}
                   >
-                    <td className="px-4 py-3 text-center" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" aria-label={`Select ${i.hostname}`} checked={selected.has(i.id)} onChange={(e) => toggle(e, i.id)} className="h-3.5 w-3.5 cursor-pointer accent-accent" />
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusDot status={i.status} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-mono text-[13px] font-medium text-white transition-colors group-hover:text-accent">{i.hostname}</p>
-                      <p className="mt-0.5 font-mono text-[11px] text-text-muted">{i.os}</p>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-[12px] text-text-secondary">{i.plan}</td>
-                    <td className="px-4 py-3 font-mono text-[12px] text-text-muted">{i.sshHost || i.ip}</td>
-                    <td className="px-4 py-3 text-[12px] text-text-muted">{i.region}</td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-text-muted">
-                      {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}g / ${plan.storageGb}g` : "-"}
-                    </td>
-                    <td className="px-4 py-3 text-[12px] text-text-muted">{new Date(i.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</td>
-                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <InstanceMenu instance={i} />
-                    </td>
-                  </tr>
+                    <DashCard className="p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
+                            <StatusDot status={i.status} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-[13px] font-medium text-white">{i.hostname}</p>
+                            <p className="text-[11px] text-text-muted">{i.os}</p>
+                          </div>
+                        </div>
+                        <InstanceMenu instance={i} />
+                      </div>
+                      <div className="mt-3 space-y-1.5 text-[12px] text-text-muted border-t border-border-faint pt-3">
+                        <p className="font-mono text-text-secondary">{i.plan}</p>
+                        <p className="flex items-center gap-1">
+                          <span className="font-mono">{i.sshHost || i.ip}</span>
+                          <span aria-hidden>·</span>
+                          <span>{i.region}</span>
+                        </p>
+                        <p className="font-mono">
+                          {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}GB / ${plan.storageGb}GB` : "—"}
+                        </p>
+                        <p>{new Date(i.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</p>
+                      </div>
+                    </DashCard>
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
-        </DashCard>
+            </div>
           )}
         </>
       )}

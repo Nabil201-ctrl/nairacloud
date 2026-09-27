@@ -7,7 +7,7 @@ import { Plus, ArrowUpRight } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
-import { TableSkeleton, Skeleton, ListSkeleton } from "@nairacloud/ui";
+import { Skeleton, GridSkeleton } from "@nairacloud/ui";
 
 type Ticket = { id: string; subject: string; category: string; status: string; lastUpdateAt: string; messages: { author: "you" | "support"; at: string; text: string }[] };
 
@@ -72,36 +72,37 @@ export default function SupportPage() {
             <Skeleton className="h-9 w-48" />
             <Skeleton className="h-9 w-32" />
           </div>
-          <ListSkeleton items={6} />
+          <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />
         </>
-      ) : (
-        <DashCard padding={false} className="overflow-hidden">
-          <ul className="divide-y divide-border-faint">
-          {tickets.map((t) => (
-            <li key={t.id}>
-              <Link
-                href={`/dashboard/support/${t.id}`}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-surface-hover/50"
-              >
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-[13px] font-medium text-white">
-                    {t.subject}
-                    <ArrowUpRight size={14} aria-hidden className="shrink-0 text-text-muted" />
-                  </p>
-                  <p className="mt-0.5 text-[12px] text-text-muted">
-                    {t.category} · {t.messages.length} message{t.messages.length === 1 ? "" : "s"} · updated{" "}
-                    {new Date(t.lastUpdateAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" })}
-                  </p>
-                </div>
-                <span className={`font-mono text-[12px] ${STATUS_TONE[t.status]}`}>{t.status.toUpperCase()}</span>
-              </Link>
-            </li>
-          ))}
-          {tickets.length === 0 && (
-            <li className="px-4 py-8 text-center text-[13px] text-text-muted">No tickets yet.</li>
-          )}
-        </ul>
+      ) : tickets.length === 0 ? (
+        <DashCard className="text-center">
+          <p className="text-[13px] text-text-muted">No tickets yet.</p>
         </DashCard>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {tickets.map((t) => (
+            <Link
+              key={t.id}
+              href={`/dashboard/support/${t.id}`}
+              className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30"
+            >
+              <DashCard className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium text-white">{t.subject}</p>
+                    <p className="mt-1 text-[12px] text-text-muted">
+                      {t.category} · {t.messages.length} message{t.messages.length === 1 ? "" : "s"}
+                    </p>
+                    <p className="mt-1 text-[12px] text-text-muted">
+                      Updated {new Date(t.lastUpdateAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" })}
+                    </p>
+                  </div>
+                  <span className={`font-mono text-[12px] ${STATUS_TONE[t.status]}`}>{t.status.toUpperCase()}</span>
+                </div>
+              </DashCard>
+            </Link>
+          ))}
+        </div>
       )}
 
       {showNew && (

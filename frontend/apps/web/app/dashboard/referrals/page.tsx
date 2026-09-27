@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Gift, Copy, CheckCircle, Users, ChartLineUp } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { EmptyState, PriceTag, Skeleton, StatGridSkeleton, CardSkeleton, ListSkeleton } from "@nairacloud/ui";
+import { EmptyState, PriceTag, Skeleton, StatGridSkeleton, CardSkeleton, GridSkeleton } from "@nairacloud/ui";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
@@ -82,7 +82,7 @@ export default function ReferralsPage() {
         <PageHeader title="" description="" />
         <StatGridSkeleton items={3} />
         <CardSkeleton lines={4} />
-        <ListSkeleton items={6} />
+        <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />
       </div>
     );
   }
@@ -168,33 +168,32 @@ export default function ReferralsPage() {
             icon={<Gift size={32} />}
           />
         ) : (
-          <DashCard padding={false} className="overflow-hidden">
-            <ul className="divide-y divide-border-faint text-[13px]">
-              {history.map((ref) => (
-                <li
-                  key={ref.id}
-                  className="flex flex-col justify-between gap-2 px-4 py-3.5 transition-colors hover:bg-surface-hover/50 sm:flex-row sm:items-center"
-                >
-                  <div>
-                    <p className="font-medium text-white">{ref.user}</p>
-                    <p className="text-[11px] text-text-muted">Signed up on {formatSignedUp(ref.date)}</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {history.map((ref) => (
+              <div key={ref.id} className="elev-1">
+                <DashCard className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-white">{ref.user}</p>
+                      <p className="mt-1 text-[11px] text-text-muted">Signed up on {formatSignedUp(ref.date)}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className={`font-mono font-medium ${ref.amount > 0 ? "text-accent" : "text-text-muted"}`}>
+                        {ref.amount > 0 ? (
+                          <>
+                            +<PriceTag amount={ref.amount} />
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </p>
+                      <p className="mt-1 text-[11px] text-text-muted">{ref.status}</p>
+                    </div>
                   </div>
-                  <div className="sm:text-right">
-                    <p className={`font-mono font-medium ${ref.amount > 0 ? "text-accent" : "text-text-muted"}`}>
-                      {ref.amount > 0 ? (
-                        <>
-                          +<PriceTag amount={ref.amount} />
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </p>
-                    <p className="text-[11px] text-text-muted">{ref.status}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </DashCard>
+                </DashCard>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </div>

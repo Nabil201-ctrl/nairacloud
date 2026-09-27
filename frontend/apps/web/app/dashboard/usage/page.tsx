@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { PriceTag, StatusDot } from "@nairacloud/ui";
+import { PriceTag, StatusDot, GridSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import {
   ChartCard,
@@ -400,44 +400,34 @@ export default function UsagePage() {
           <div className="border-b border-border-subtle px-4 py-3">
             <h2 className="text-[14px] font-medium text-white">Per instance</h2>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
-              <thead>
-                <tr className="border-b border-border-subtle text-[11px] uppercase tracking-wider text-text-muted">
-                  <th className="px-4 py-2.5 font-medium">Instance</th>
-                  <th className="px-4 py-2.5 font-medium">Plan</th>
-                  <th className="hidden px-4 py-2.5 font-medium sm:table-cell">Spec</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Cost / mo</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-faint">
-                {rows.map((r) => (
-                  <tr key={r.id} className="transition-colors hover:bg-surface-hover/60">
-                    <td className="px-4 py-3">
-                      <p className="font-mono text-[12px] text-white">{r.hostname}</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 p-3">
+            {rows.map((r) => (
+              <div key={r.id} className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30">
+                <DashCard className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-[13px] text-white">{r.hostname}</p>
                       <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-text-muted">
                         <StatusDot status={r.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
                         {r.cpuNow}% CPU
                       </p>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-[12px] text-text-secondary">{r.plan}</td>
-                    <td className="hidden px-4 py-3 font-mono text-[12px] text-text-muted sm:table-cell">
-                      {r.cpu} vCore · {r.ramMb / 1024}GB
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-[13px]">
+                      <p className="mt-1 font-mono text-[12px] text-text-secondary">{r.plan}</p>
+                      <p className="mt-1 font-mono text-[12px] text-text-muted">
+                        {r.cpu} vCore · {r.ramMb / 1024}GB
+                      </p>
+                    </div>
+                    <div className="text-right">
                       <PriceTag amount={r.cost} />
-                    </td>
-                  </tr>
-                ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-8 text-center text-[13px] text-text-muted">
-                      {loading ? "Loading…" : "No instances deployed."}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+                </DashCard>
+              </div>
+            ))}
+            {rows.length === 0 && (
+              <div className="col-span-full text-center py-8 text-[13px] text-text-muted">
+                {loading ? "Loading…" : "No instances deployed."}
+              </div>
+            )}
           </div>
         </DashCard>
       </div>

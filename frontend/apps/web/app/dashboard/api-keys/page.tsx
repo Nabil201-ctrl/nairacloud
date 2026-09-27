@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Copy, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { PriceTag, cn, TableSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import { PriceTag, cn, GridSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
@@ -83,78 +83,69 @@ export default function ApiKeysPage() {
             <Skeleton className="h-9 w-48" />
             <Skeleton className="h-9 w-32" />
           </div>
-          <TableSkeleton rows={8} columns={5} />
+          <GridSkeleton items={8} cols={{ base: 1, sm: 2, lg: 3 }} />
           <CardSkeleton lines={8} />
         </>
       ) : (
         <>
-          <DashCard padding={false} className="overflow-hidden">
+<DashCard padding={false} className="overflow-hidden">
             {secret && (
-          <div className="border-b border-border-faint bg-surface px-4 py-5">
-            <p className="text-[15px] font-medium text-white">Copy this now.</p>
-            <p className="mt-1 text-[13px] text-text-muted">
-              The full secret shows once — we do not store it. If you lose it, generate a fresh key.
-            </p>
-            <div className="mt-3 flex items-center gap-2">
-              <code className="flex-1 break-all rounded-sm border border-border-faint bg-bg px-3 py-2 font-mono text-[12px] text-white">
-                {secret}
-              </code>
-              <SecondaryButton
-                onClick={() => {
-                  navigator.clipboard?.writeText(secret);
-                  toast.success("Secret copied");
-                }}
-                aria-label="Copy secret"
-                className="h-9 shrink-0"
-              >
-                <Copy size={14} aria-hidden /> Copy
-              </SecondaryButton>
+              <div className="border-b border-border-faint bg-surface px-4 py-5">
+                <p className="text-[15px] font-medium text-white">Copy this now.</p>
+                <p className="mt-1 text-[13px] text-text-muted">
+                  The full secret shows once — we do not store it. If you lose it, generate a fresh key.
+                </p>
+                <div className="mt-3 flex items-center gap-2">
+                  <code className="flex-1 break-all rounded-sm border border-border-faint bg-bg px-3 py-2 font-mono text-[12px] text-white">
+                    {secret}
+                  </code>
+                  <SecondaryButton
+                    onClick={() => {
+                      navigator.clipboard?.writeText(secret);
+                      toast.success("Secret copied");
+                    }}
+                    aria-label="Copy secret"
+                    className="h-9 shrink-0"
+                  >
+                    <Copy size={14} aria-hidden /> Copy
+                  </SecondaryButton>
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {keys.map((k) => (
+                <div key={k.id} className={cn("elev-1", k.revoked && "opacity-40")}>
+                  <DashCard className="p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 text-[13px] font-medium text-white">
+                          <Key size={14} aria-hidden className="text-text-muted" />
+                          {k.name}
+                        </p>
+                        {k.revoked && <p className="mt-0.5 text-[12px] text-danger">Revoked</p>}
+                        <p className="mt-1 font-mono text-[12px] text-text-muted">{k.prefix}</p>
+                        <p className="mt-1 text-[12px] text-text-muted">
+                          Created {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                        </p>
+                        <p className="mt-1 text-[12px] text-text-muted">
+                          Last used {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) : "—"}
+                        </p>
+                      </div>
+                      {!k.revoked && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmId(k.id)}
+                          className="press rounded-sm border border-border-faint px-3 py-1.5 text-[12px] text-text-muted transition-colors hover:border-danger hover:text-danger"
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </div>
+                  </DashCard>
+                </div>
+              ))}
             </div>
-          </div>
-        )}
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-border-faint text-[11px] font-medium uppercase tracking-wider text-text-muted">
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Prefix</th>
-              <th className="px-4 py-3">Created</th>
-              <th className="px-4 py-3">Last used</th>
-              <th className="w-24 px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-faint">
-            {keys.map((k) => (
-              <tr key={k.id} className={cn("transition-colors hover:bg-surface-hover/50", k.revoked && "opacity-40")}>
-                <td className="px-4 py-3">
-                  <p className="flex items-center gap-2 text-[13px] font-medium text-white">
-                    <Key size={14} aria-hidden className="text-text-muted" />
-                    {k.name}
-                  </p>
-                  {k.revoked && <p className="mt-0.5 text-[12px] text-danger">Revoked</p>}
-                </td>
-                <td className="px-4 py-3 font-mono text-[12px] text-text-muted">{k.prefix}</td>
-                <td className="px-4 py-3 font-mono text-[12px] text-text-muted">
-                  {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
-                </td>
-                <td className="px-4 py-3 font-mono text-[12px] text-text-muted">
-                  {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) : "—"}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  {!k.revoked && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmId(k.id)}
-                      className="press rounded-sm border border-border-faint px-3 py-1.5 text-[12px] text-text-muted transition-colors hover:border-danger hover:text-danger"
-                    >
-                      Revoke
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </DashCard>
+          </DashCard>
 
       {showGenerate && (
         <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">

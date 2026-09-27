@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
+import { EmptyState, GridSkeleton, Skeleton } from "@nairacloud/ui";
 import { Plus, Trash, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -71,7 +71,7 @@ export default function SshKeysPage() {
             <Skeleton className="h-9 w-48" />
             <Skeleton className="h-9 w-32" />
           </div>
-          <TableSkeleton rows={6} columns={4} />
+          <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />
         </>
       ) : keys.length === 0 ? (
         <EmptyState
@@ -85,41 +85,31 @@ export default function SshKeysPage() {
           }
         />
       ) : (
-        <DashCard padding={false} className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-border-faint text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Fingerprint</th>
-                <th className="px-4 py-3">Added</th>
-                <th className="w-16 px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-faint">
-              {keys.map((k) => (
-                <tr key={k.id} className="group transition-colors hover:bg-surface-hover/50">
-                  <td className="px-4 py-3.5 font-medium text-white">{k.name}</td>
-                  <td className="px-4 py-3.5 font-mono text-[12px] text-text-muted">{k.fingerprint}</td>
-                  <td className="px-4 py-3.5 text-text-muted">
-                    {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <div className="flex justify-end opacity-0 transition-opacity group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmId(k.id)}
-                        aria-label={`Delete ${k.name}`}
-                        className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-danger/10 hover:text-danger"
-                      >
-                        <Trash size={16} aria-hidden />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </DashCard>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {keys.map((k) => (
+            <div key={k.id} className="elev-1">
+              <DashCard className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium text-white">{k.name}</p>
+                    <p className="mt-1 font-mono text-[12px] text-text-muted">{k.fingerprint}</p>
+                    <p className="mt-1 text-[12px] text-text-muted">
+                      Added {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmId(k.id)}
+                    aria-label={`Delete ${k.name}`}
+                    className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash size={16} aria-hidden />
+                  </button>
+                </div>
+              </DashCard>
+            </div>
+          ))}
+        </div>
       )}
       <p className="text-[13px] text-text-muted">New instances automatically inject your SSH keys during bootstrap.</p>
 
