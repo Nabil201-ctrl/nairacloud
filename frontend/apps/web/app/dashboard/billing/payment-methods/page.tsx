@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, LinkButton, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
+import { ListSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
 
 type PaymentMethod = {
   id: string;
@@ -69,18 +70,27 @@ export default function PaymentMethodsPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader
-        title="Payment Methods"
-        description="Cards saved by Paystack when you complete checkout. Full details never reach our servers."
+        title={loading ? "" : "Payment Methods"}
+        description={loading ? "" : "Cards saved by Paystack when you complete checkout. Full details never reach our servers."}
         actions={
-          <PrimaryButton onClick={() => setShowAdd(true)}>
+          <PrimaryButton onClick={() => setShowAdd(true)} disabled={loading}>
             <Plus size={14} weight="bold" /> Add payment method
           </PrimaryButton>
         }
       />
 
-      <DashCard padding={false} className="overflow-hidden">
-        <ul className="divide-y divide-border-faint">
-          {cards.map((card) => (
+      {loading ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-48" />
+            <Skeleton className="h-9 w-32" />
+          </div>
+          <ListSkeleton items={6} />
+        </>
+      ) : (
+        <DashCard padding={false} className="overflow-hidden">
+          <ul className="divide-y divide-border-faint">
+            {cards.map((card) => (
             <li key={card.id} className="flex flex-col justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-surface-hover/50 sm:flex-row sm:items-center">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-14 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
@@ -113,16 +123,14 @@ export default function PaymentMethodsPage() {
               </div>
             </li>
           ))}
-          {!loading && cards.length === 0 && (
+          {cards.length === 0 && (
             <li className="px-4 py-8 text-center text-[13px] text-text-muted">
               No payment methods yet. Complete a Paystack checkout to save a card.
             </li>
           )}
-          {loading && (
-            <li className="px-4 py-8 text-center text-[13px] text-text-muted">Loading…</li>
-          )}
         </ul>
       </DashCard>
+      )}
 
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0" role="presentation">
