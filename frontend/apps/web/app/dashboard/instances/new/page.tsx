@@ -4,10 +4,18 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PriceTag, CapacityBanner } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Ghost, Drop, Database, LockKey, Key, Copy } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
+import {
+  PageHeader,
+  DashCard,
+  PrimaryButton,
+  SecondaryButton,
+  LinkButton,
+  SegmentedControl,
+} from "@/components/dashboard";
 
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
@@ -62,6 +70,11 @@ type CreateNext = {
   planId?: string;
   recreate?: Record<string, unknown>;
 };
+
+const selectClass = (selected: boolean, disabled?: boolean) =>
+  `w-full rounded-md border bg-card p-4 text-left transition-colors disabled:cursor-not-allowed ${
+    selected ? "border-border-hover bg-surface-hover" : "border-border-faint hover:border-border"
+  } ${disabled ? "opacity-50" : ""}`;
 
 export default function DeployWizard() {
   const router = useRouter();
@@ -258,27 +271,27 @@ export default function DeployWizard() {
 
   if (waitlisted) {
     return (
-      <section className="mx-auto max-w-xl pt-12">
-        <div className="rounded-md border border-border bg-surface/30 p-8">
-          <h2 className="text-xl font-medium tracking-tight text-text">Instance waitlisted</h2>
-          <p className="mt-3 text-sm leading-relaxed text-text-muted">
+      <section className="mx-auto max-w-xl pt-8">
+        <DashCard className="p-6">
+          <h2 className="text-[20px] font-medium tracking-tight text-white">Instance waitlisted</h2>
+          <p className="mt-3 text-[13px] leading-relaxed text-text-muted">
             Every server is at capacity right now, so <span className="font-mono text-accent">{hostname.trim()}</span> was added to the
             waitlist. It will be provisioned automatically the moment a server frees up — you&apos;ll get an email when it boots.
           </p>
-          <a href="/dashboard/instances" className="press mt-6 inline-flex items-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium hover:border-border-hover transition-colors">
+          <LinkButton href="/dashboard/instances" variant="secondary" className="mt-6">
             Back to instances
-          </a>
-        </div>
+          </LinkButton>
+        </DashCard>
       </section>
     );
   }
 
   if (provisioning) {
     return (
-      <section className="mx-auto max-w-xl pt-12">
+      <section className="mx-auto max-w-xl pt-8">
         <Provisioning progress={progress} hostname={hostname.trim()} />
         {longWait && (
-          <p className="mt-4 text-center text-sm text-text-muted">
+          <p className="mt-4 text-center text-[13px] text-text-muted">
             This is taking a little longer than usual — your instance is still being created.
           </p>
         )}
@@ -287,36 +300,57 @@ export default function DeployWizard() {
   }
 
   return (
-    <div className="max-w-6xl">
-      <div className="mb-8">
-        <button onClick={() => router.push("/dashboard/instances")} className="mb-4 inline-flex items-center gap-2 text-sm text-text-muted hover:text-text transition-colors">
+    <div className="space-y-6">
+      <div>
+        <button
+          type="button"
+          onClick={() => router.push("/dashboard/instances")}
+          className="mb-3 inline-flex items-center gap-1.5 text-[13px] text-text-muted transition-colors hover:text-white"
+        >
           <ArrowLeft size={14} /> Back to Instances
         </button>
-        <h1 className="text-2xl font-semibold tracking-tight text-text">Deploy instance</h1>
+        <PageHeader title="Deploy instance" description="Choose a plan, image, and access method." />
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-12">
-        
-        {/* Left Column: Configuration Steps */}
-        <div className="flex-1 space-y-12">
-          
+      <div className="flex flex-col gap-8 lg:flex-row">
+        <div className="flex-1 space-y-8">
           <StepSection title="1. Choose plan">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {plans.map((p: Plan) => {
                 const disabled = p.status !== "ACTIVE";
                 const selected = planId === p.id;
                 const limited = p.status === "LIMITED";
                 return (
                   <div key={p.id} className="relative">
-                    <button type="button" role="radio" aria-checked={selected} disabled={disabled} onClick={() => setPlanId(p.id)} className={`w-full rounded-md border bg-surface/30 p-5 text-left transition-colors disabled:cursor-not-allowed group ${selected ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"} ${disabled ? "opacity-50" : ""}`}>
-                      <div className="flex items-center justify-between mb-3">
-                        <h3 className="font-semibold text-text group-hover:text-accent transition-colors">{p.name}</h3>
-                        {p.name === "STARTER" && <span className="rounded-[4px] bg-accent/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-accent">Popular</span>}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={disabled}
+                      onClick={() => setPlanId(p.id)}
+                      className={selectClass(selected, disabled)}
+                    >
+                      <div className="mb-2 flex items-center justify-between">
+                        <h3 className="text-[14px] font-medium text-white">{p.name}</h3>
+                        {p.name === "STARTER" && (
+                          <span className="rounded-[4px] bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
+                            Popular
+                          </span>
+                        )}
                       </div>
-                      <p className="mb-3 font-mono text-xs text-text-muted/80">{p.cpu} vCPU &middot; {p.ramMb / 1024}GB RAM &middot; {p.storageGb}GB NVMe</p>
-                      <p><PriceTag amount={p.priceNgn} className="text-xl font-bold text-text" /><span className="text-xs text-text-muted"> / mo</span></p>
+                      <p className="mb-2 font-mono text-[12px] text-text-muted">
+                        {p.cpu} vCPU · {p.ramMb / 1024}GB RAM · {p.storageGb}GB NVMe
+                      </p>
+                      <p>
+                        <PriceTag amount={p.priceNgn} className="text-[18px] font-medium text-white" />
+                        <span className="text-[12px] text-text-muted"> / mo</span>
+                      </p>
                     </button>
-                    {limited && <div className="mt-2"><CapacityBanner plan={p.name} /></div>}
+                    {limited && (
+                      <div className="mt-2">
+                        <CapacityBanner plan={p.name} />
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -324,55 +358,73 @@ export default function DeployWizard() {
           </StepSection>
 
           <StepSection title="2. Choose image">
-            <div className="mb-4 flex border-b border-border/60">
-              <button type="button" onClick={() => setImageType("os")} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${imageType === "os" ? "border-accent text-accent" : "border-transparent text-text-muted hover:text-text"}`}>Operating System</button>
-              <button type="button" onClick={() => setImageType("app")} className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${imageType === "app" ? "border-accent text-accent" : "border-transparent text-text-muted hover:text-text"}`}>Marketplace <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-accent font-bold">1-Click</span></button>
+            <div className="mb-3">
+              <SegmentedControl
+                value={imageType}
+                onChange={(v) => setImageType(v)}
+                options={[
+                  { value: "os", label: "Operating System" },
+                  { value: "app", label: "Marketplace" },
+                ]}
+              />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {imageType === "os" ? OSES.map((o) => (
-                <button key={o} type="button" role="radio" aria-checked={os === o} onClick={() => setOs(o)} className={`rounded-md border bg-surface/30 px-5 py-4 text-left transition-colors group ${os === o ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
-                  <span className={`font-mono text-sm font-semibold transition-colors ${os === o ? "text-accent" : "text-text group-hover:text-accent"}`}>{o}</span>
-                </button>
-              )) : APPS.map((a) => (
-                <button key={a.name} type="button" role="radio" aria-checked={os === a.name} onClick={() => setOs(a.name)} className={`rounded-md border bg-surface/30 p-4 text-left transition-colors group flex items-start gap-3 ${os === a.name ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-hover text-text-muted">
-                    <a.icon size={18} />
-                  </div>
-                  <div>
-                    <span className={`block font-semibold transition-colors ${os === a.name ? "text-accent" : "text-text group-hover:text-accent"}`}>{a.name}</span>
-                    <span className="block text-[11px] text-text-muted mt-0.5">{a.desc}</span>
-                  </div>
-                </button>
-              ))}
+              {imageType === "os"
+                ? OSES.map((o) => (
+                    <button
+                      key={o}
+                      type="button"
+                      role="radio"
+                      aria-checked={os === o}
+                      onClick={() => setOs(o)}
+                      className={selectClass(os === o)}
+                    >
+                      <span className="font-mono text-[13px] font-medium text-white">{o}</span>
+                    </button>
+                  ))
+                : APPS.map((a) => (
+                    <button
+                      key={a.name}
+                      type="button"
+                      role="radio"
+                      aria-checked={os === a.name}
+                      onClick={() => setOs(a.name)}
+                      className={`${selectClass(os === a.name)} flex items-start gap-3`}
+                    >
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
+                        <a.icon size={16} />
+                      </div>
+                      <div>
+                        <span className="block text-[13px] font-medium text-white">{a.name}</span>
+                        <span className="mt-0.5 block text-[11px] text-text-muted">{a.desc}</span>
+                      </div>
+                    </button>
+                  ))}
             </div>
           </StepSection>
 
           <StepSection title="3. Configure access">
-            <div className="mb-5 flex rounded-md border border-border bg-surface/30 p-1">
-              <button
-                type="button"
-                onClick={() => setAuthMethod("password")}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-sm px-3 py-2.5 text-sm font-medium transition-colors ${authMethod === "password" ? "bg-accent text-accent-fg" : "text-text-muted hover:text-text"}`}
-              >
-                <LockKey size={15} weight="bold" /> Root password
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthMethod("ssh-key")}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-sm px-3 py-2.5 text-sm font-medium transition-colors ${authMethod === "ssh-key" ? "bg-accent text-accent-fg" : "text-text-muted hover:text-text"}`}
-              >
-                <Key size={15} weight="bold" /> SSH key
-              </button>
+            <div className="mb-4">
+              <SegmentedControl
+                value={authMethod}
+                onChange={(v) => setAuthMethod(v)}
+                options={[
+                  { value: "password", label: "Root password" },
+                  { value: "ssh-key", label: "SSH key" },
+                ]}
+              />
             </div>
 
             {authMethod === "password" ? (
               <div className="space-y-3">
-                <div className="rounded-md border border-border bg-surface/30 p-4">
-                  <p className="mb-1 text-xs text-text-muted">Your root password</p>
-                  <div className="flex items-center gap-2">
-                    <code className="min-w-0 flex-1 truncate rounded-sm border border-border bg-bg px-3 py-2 font-mono text-sm text-accent">{rootPassword || "…"}</code>
-                    <button
-                      type="button"
+                <DashCard>
+                  <p className="mb-2 text-[12px] text-text-muted">Your root password</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="min-w-0 flex-1 truncate rounded-sm border border-border-subtle bg-bg px-3 py-2 font-mono text-[13px] text-accent">
+                      {rootPassword || "…"}
+                    </code>
+                    <SecondaryButton
+                      className="h-8 text-[12px]"
                       onClick={() => {
                         if (!rootPassword) return;
                         void navigator.clipboard.writeText(rootPassword).then(() => {
@@ -380,116 +432,162 @@ export default function DeployWizard() {
                           setTimeout(() => setPasswordCopied(false), 1500);
                         });
                       }}
-                      className="press inline-flex items-center gap-1.5 rounded-sm border border-border px-3 py-2 text-xs font-semibold hover:border-border-hover"
                     >
                       <Copy size={13} /> {passwordCopied ? "Copied" : "Copy"}
-                    </button>
-                    <button
-                      type="button"
+                    </SecondaryButton>
+                    <SecondaryButton
+                      className="h-8 text-[12px]"
                       onClick={() => {
                         setRootPassword(generateRootPassword());
                         setPasswordCopied(false);
                       }}
-                      className="press inline-flex items-center gap-1.5 rounded-sm border border-border px-3 py-2 text-xs font-semibold hover:border-border-hover"
                     >
                       Regenerate
-                    </button>
+                    </SecondaryButton>
                   </div>
-                  <p className="mt-3 text-text-muted text-xs leading-relaxed">
+                  <p className="mt-3 text-[12px] leading-relaxed text-text-muted">
                     Save this password somewhere safe — it will be shown on the instance page after boot so you can copy it again. You&apos;ll connect with{" "}
-                    <code className="font-mono text-text">ssh root@&lt;public-ip&gt; -p &lt;port&gt;</code>.
+                    <code className="font-mono text-text-secondary">ssh root@&lt;public-ip&gt; -p &lt;port&gt;</code>.
                   </p>
-                </div>
+                </DashCard>
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-xs text-text-muted">
+                <p className="text-[12px] text-text-muted">
                   Add a public key and we never store the private half, or switch to a root password above.
                 </p>
 
                 {sshKeys.map((k) => (
-                  <label key={k.id} className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface/30 px-5 py-4 transition-colors ${keyId === k.id ? "border-accent bg-accent/5 ring-1 ring-accent/30" : "border-border hover:border-border-hover"}`}>
-                    <input type="radio" name="sshkey" checked={keyId === k.id} onChange={() => setKeyId(k.id)} className="h-4 w-4 accent-accent cursor-pointer" />
-                    <span className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between">
-                      <span className="block text-sm font-medium">{k.name}</span>
-                      <span className="block truncate font-mono text-xs text-text-muted mt-1 sm:mt-0">{k.fingerprint}</span>
+                  <label
+                    key={k.id}
+                    className={`flex cursor-pointer items-center gap-3 rounded-md border bg-card px-4 py-3 transition-colors ${
+                      keyId === k.id ? "border-border-hover bg-surface-hover" : "border-border-faint hover:border-border"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="sshkey"
+                      checked={keyId === k.id}
+                      onChange={() => setKeyId(k.id)}
+                      className="h-3.5 w-3.5 cursor-pointer accent-accent"
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:justify-between">
+                      <span className="block text-[13px] font-medium text-white">{k.name}</span>
+                      <span className="mt-1 block truncate font-mono text-[11px] text-text-muted sm:mt-0">{k.fingerprint}</span>
                     </span>
                   </label>
                 ))}
 
-                <button type="button" onClick={() => setShowKeyModal(true)} className="press inline-flex items-center gap-2 rounded-md border border-dashed border-border/70 bg-surface/10 px-5 py-3 text-sm font-medium hover:border-accent hover:text-accent transition-colors w-full sm:w-auto">
-                  <Plus size={16} /> Generate or add SSH key
-                </button>
+                <SecondaryButton onClick={() => setShowKeyModal(true)} className="w-full sm:w-auto">
+                  <Plus size={14} /> Generate or add SSH key
+                </SecondaryButton>
               </div>
             )}
           </StepSection>
 
           <StepSection title="4. Configure hostname">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="flex items-center rounded-md border border-border bg-surface/30 px-3 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/30 transition-all">
-                <input 
-                  id="hostname" 
-                  value={hostname} 
-                  onChange={(e) => setHostname(e.target.value.toLowerCase())} 
-                  spellCheck={false} 
-                  autoComplete="off" 
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex h-9 items-center rounded-sm border border-border-secondary bg-control px-3 focus-within:border-border-hover">
+                <input
+                  id="hostname"
+                  value={hostname}
+                  onChange={(e) => setHostname(e.target.value.toLowerCase())}
+                  spellCheck={false}
+                  autoComplete="off"
                   placeholder="production-api"
-                  className="w-full sm:w-64 bg-transparent py-3 font-mono text-sm focus:outline-none text-text" 
+                  className="w-full bg-transparent py-2 font-mono text-[13px] text-text focus:outline-none sm:w-64"
                 />
               </div>
-              <span className="font-mono text-sm text-text-muted/60 bg-surface px-3 py-3 rounded-md border border-border/50">.nairacloud.app</span>
+              <span className="rounded-sm border border-border-faint bg-card px-3 py-2 font-mono text-[13px] text-text-muted">
+                .nairacloud.app
+              </span>
             </div>
             {hostname && hostnameInvalid && (
-              <p role="alert" className="mt-2 text-[13px] text-danger font-medium flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-danger"></span>
+              <p role="alert" className="mt-2 flex items-center gap-1.5 text-[13px] text-danger">
+                <span className="h-1.5 w-1.5 rounded-full bg-danger" />
                 Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.
               </p>
             )}
           </StepSection>
-
         </div>
 
-        {/* Right Column: Sticky Summary */}
-        <div className="lg:w-80 shrink-0">
-          <div className="sticky top-24 rounded-md border border-border bg-surface/30 p-6 shadow-sm">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-text-muted mb-6">Configuration summary</h2>
-            
-            <dl className="space-y-4 text-sm divide-y divide-border/40">
+        <div className="shrink-0 lg:w-80">
+          <DashCard className="sticky top-24 space-y-0">
+            <h2 className="mb-4 text-[12px] font-medium uppercase tracking-wider text-text-muted">Configuration summary</h2>
+
+            <dl className="space-y-0 divide-y divide-border-faint text-[13px]">
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
               <SummaryRow label="OS" value={os ?? "Not selected"} />
               <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
-              <SummaryRow label="SSH Key" value={sshKeys.find((k) => k.id === keyId)?.name ?? "Not selected"} />
+              <SummaryRow
+                label="Access"
+                value={
+                  authMethod === "password"
+                    ? rootPassword
+                      ? "Root password"
+                      : "Not set"
+                    : sshKeys.find((k) => k.id === keyId)?.name ?? "Not selected"
+                }
+              />
             </dl>
 
-            <div className="mt-8 pt-4 border-t border-border/60">
-              <div className="flex items-end justify-between mb-4">
-                <span className="text-sm font-medium text-text-muted">Total Price</span>
-                <span className="font-mono text-2xl font-bold text-text">{plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}</span>
+            <div className="mt-6 border-t border-border-subtle pt-4">
+              <div className="mb-4 flex items-end justify-between">
+                <span className="text-[13px] text-text-muted">Total</span>
+                <span className="font-mono text-[22px] font-medium tracking-tight text-white">
+                  {plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}
+                </span>
               </div>
 
               {plan && plan.priceNgn > 0 && (
                 <div className="mb-4 space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Pay with</p>
-                  <label className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${payWith === "wallet" ? "border-accent bg-accent/5" : "border-border"}`}>
-                    <input type="radio" name="payWith" checked={payWith === "wallet"} onChange={() => setPayWith("wallet")} className="accent-accent" />
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">Pay with</p>
+                  <label
+                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-[13px] ${
+                      payWith === "wallet" ? "border-border-hover bg-surface-hover" : "border-border-faint"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payWith"
+                      checked={payWith === "wallet"}
+                      onChange={() => setPayWith("wallet")}
+                      className="accent-accent"
+                    />
                     Wallet balance
                   </label>
-                  <label className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${payWith === "checkout" ? "border-accent bg-accent/5" : "border-border"}`}>
-                    <input type="radio" name="payWith" checked={payWith === "checkout"} onChange={() => setPayWith("checkout")} className="accent-accent" />
+                  <label
+                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-[13px] ${
+                      payWith === "checkout" ? "border-border-hover bg-surface-hover" : "border-border-faint"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payWith"
+                      checked={payWith === "checkout"}
+                      onChange={() => setPayWith("checkout")}
+                      className="accent-accent"
+                    />
                     Paystack (card / transfer / USSD)
                   </label>
                 </div>
               )}
-              
-              <button 
-                type="button" 
-                onClick={() => { const missing = missingStep(); if (missing) { toast.error(missing); return; } void deploy(); }} 
-                disabled={deploying || provisioning} 
-                className="press flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-3 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+
+              <PrimaryButton
+                className="w-full"
+                disabled={deploying || provisioning}
+                onClick={() => {
+                  const missing = missingStep();
+                  if (missing) {
+                    toast.error(missing);
+                    return;
+                  }
+                  void deploy();
+                }}
               >
-                {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={16} weight="bold" />
-              </button>
-              <p className="mt-3 text-center text-[10px] text-text-muted">
+                {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={14} weight="bold" />
+              </PrimaryButton>
+              <p className="mt-3 text-center text-[11px] text-text-muted">
                 {plan && plan.priceNgn === 0
                   ? "Free plan — no payment required."
                   : payWith === "wallet"
@@ -497,9 +595,8 @@ export default function DeployWizard() {
                     : "You will complete Paystack checkout; redirect is not success."}
               </p>
             </div>
-          </div>
+          </DashCard>
         </div>
-
       </div>
 
       <AddSshKeyDialog open={showKeyModal} onSave={addDeployedKey} onClose={() => setShowKeyModal(false)} />
@@ -510,7 +607,7 @@ export default function DeployWizard() {
 function StepSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="mb-5 text-lg font-semibold text-text">{title}</h2>
+      <h2 className="mb-3 text-[14px] font-medium text-white">{title}</h2>
       {children}
     </section>
   );
@@ -518,32 +615,45 @@ function StepSection({ title, children }: { title: string; children: React.React
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between py-2 gap-4">
-      <dt className="text-text-muted shrink-0">{label}</dt>
-      <dd className="font-mono text-right text-text">{value}</dd>
+    <div className="flex items-start justify-between gap-4 py-2.5">
+      <dt className="shrink-0 text-text-muted">{label}</dt>
+      <dd className="text-right font-mono text-[12px] text-white">{value}</dd>
     </div>
   );
 }
 
 function Provisioning({ progress, hostname }: { progress: number; hostname: string }) {
   return (
-    <div className="rounded-md border border-border bg-surface/30 p-8">
-      <h2 className="text-xl font-medium tracking-tight mb-8">Provisioning <span className="font-mono text-accent">{hostname}</span>...</h2>
-      <ul className="space-y-6">
+    <DashCard className="p-6">
+      <h2 className="mb-6 text-[20px] font-medium tracking-tight text-white">
+        Provisioning <span className="font-mono text-accent">{hostname}</span>…
+      </h2>
+      <ul className="space-y-4">
         {PROVISION_STEPS.map((label, i) => {
           const done = i < progress;
           const active = i === progress;
           return (
-            <li key={label} className={`flex items-center gap-4 text-sm transition-opacity ${done || active ? "opacity-100" : "opacity-40"}`}>
-              <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${done ? "bg-accent text-accent-fg" : active ? "dot-live border border-accent bg-accent/20 text-accent" : "border border-border bg-surface"}`}>
-                {done ? <Check size={12} weight="bold" /> : active ? <span className="h-1.5 w-1.5 rounded-full bg-accent" /> : ""}
+            <li
+              key={label}
+              className={`flex items-center gap-3 text-[13px] transition-opacity ${done || active ? "opacity-100" : "opacity-40"}`}
+            >
+              <span
+                aria-hidden
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors ${
+                  done
+                    ? "bg-accent text-accent-fg"
+                    : active
+                      ? "border border-accent bg-accent/20 text-accent"
+                      : "border border-border-subtle bg-surface"
+                }`}
+              >
+                {done ? <Check size={10} weight="bold" /> : active ? <span className="h-1.5 w-1.5 rounded-full bg-accent" /> : ""}
               </span>
-              <span className={`font-mono ${done || active ? "text-text" : "text-text-muted"}`}>{label}</span>
+              <span className={`font-mono ${done || active ? "text-white" : "text-text-muted"}`}>{label}</span>
             </li>
           );
         })}
       </ul>
-    </div>
+    </DashCard>
   );
 }
-

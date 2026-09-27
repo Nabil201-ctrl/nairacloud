@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Copy, DownloadSimple, Sparkle, WarningCircle } from "@phosphor-icons/react";
 import { downloadTextFile, generateEd25519SshKey, type GeneratedSshKey } from "@/lib/ssh-keygen";
+import { PrimaryButton, SecondaryButton, SegmentedControl } from "@/components/dashboard";
 
 type Mode = "paste" | "generate";
 
@@ -129,52 +130,39 @@ export function AddSshKeyDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="presentation">
-      <button type="button" aria-label="Close dialog" onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+      <button type="button" aria-label="Close dialog" onClick={onClose} className="absolute inset-0 bg-black/60" />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Add SSH key"
-        className="relative w-full max-w-lg rounded-md border border-border bg-surface p-6"
-        style={{ boxShadow: "0 32px 80px rgba(0,0,0,0.6)" }}
+        className="relative w-full max-w-lg rounded-md border border-border-faint bg-card p-5"
       >
-        <h2 className="text-lg font-bold">Add SSH key</h2>
-        <p className="mt-1 text-xs text-text-muted">
+        <h2 className="text-[15px] font-medium text-white">Add SSH key</h2>
+        <p className="mt-1 text-[12px] text-text-muted">
           Generate a key in your browser, or paste an existing public key. We only store the public half.
         </p>
 
-        <div className="mt-4 flex rounded-md border border-border bg-bg p-1" role="tablist" aria-label="SSH key source">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "generate"}
-            onClick={() => {
-              setMode("generate");
-              setPub("");
+        <div className="mt-4">
+          <SegmentedControl
+            options={[
+              { value: "generate", label: "Auto-generate" },
+              { value: "paste", label: "Paste existing" },
+            ]}
+            value={mode}
+            onChange={(value) => {
+              setMode(value);
+              if (value === "generate") {
+                setPub("");
+              } else {
+                resetGenerated();
+              }
             }}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
-              mode === "generate" ? "bg-accent text-accent-fg" : "text-text-muted hover:text-text"
-            }`}
-          >
-            <Sparkle size={14} weight="bold" /> Auto-generate
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "paste"}
-            onClick={() => {
-              setMode("paste");
-              resetGenerated();
-            }}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
-              mode === "paste" ? "bg-accent text-accent-fg" : "text-text-muted hover:text-text"
-            }`}
-          >
-            Paste existing
-          </button>
+            className="w-full"
+          />
         </div>
 
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm font-medium">Key name</span>
+          <span className="mb-1 block text-[13px] font-medium text-white">Key name</span>
           <input
             value={name}
             onChange={(e) => {
@@ -182,80 +170,67 @@ export function AddSshKeyDialog({
               if (mode === "generate" && generated) resetGenerated();
             }}
             placeholder={mode === "generate" ? "nairacloud-laptop" : "my-laptop"}
-            className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-sm focus:border-accent focus:outline-none"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-white focus:border-border-hover focus:outline-none"
           />
         </label>
 
         {mode === "paste" ? (
           <label className="mt-4 block">
-            <span className="mb-1 block text-sm font-medium">Public key</span>
+            <span className="mb-1 block text-[13px] font-medium text-white">Public key</span>
             <textarea
               value={pub}
               onChange={(e) => setPub(e.target.value)}
               rows={4}
               placeholder="ssh-ed25519 AAAA… you@laptop"
-              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-xs focus:border-accent focus:outline-none"
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[12px] text-white focus:border-border-hover focus:outline-none"
             />
           </label>
         ) : (
           <div className="mt-4 space-y-3">
             {!generated ? (
-              <button
-                type="button"
+              <SecondaryButton
                 disabled={busy}
                 onClick={() => void onGenerate()}
-                className="press flex w-full items-center justify-center gap-2 rounded-sm border border-dashed border-border bg-bg px-4 py-3 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-50"
+                className="h-auto w-full border-dashed py-3"
               >
-                <Sparkle size={16} weight="bold" />
+                <Sparkle size={14} weight="bold" />
                 {busy ? "Generating…" : "Generate ed25519 keypair"}
-              </button>
+              </SecondaryButton>
             ) : (
               <>
-                <div className="rounded-sm border border-warning/40 bg-warning/10 px-3 py-3 text-xs text-text">
+                <div className="rounded-md border border-warning/30 bg-warning/5 px-3 py-3 text-[12px] text-white">
                   <div className="flex items-start gap-2">
                     <WarningCircle size={16} className="mt-0.5 shrink-0 text-warning" weight="fill" />
                     <div>
-                      <p className="font-semibold text-warning">Download your private key now</p>
+                      <p className="font-medium text-warning">Download your private key now</p>
                       <p className="mt-1 text-text-muted">
                         We never store it. Without this file you will not be able to SSH into new instances.
                       </p>
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={redownload}
-                      className="press inline-flex items-center gap-1.5 rounded-sm border border-border bg-surface px-3 py-1.5 text-xs font-semibold hover:border-border-hover"
-                    >
+                    <SecondaryButton onClick={redownload} className="h-8 px-3 text-[12px]">
                       <DownloadSimple size={14} /> Download {generated.filename}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void copyPrivate()}
-                      className="press inline-flex items-center gap-1.5 rounded-sm border border-border bg-surface px-3 py-1.5 text-xs font-semibold hover:border-border-hover"
-                    >
+                    </SecondaryButton>
+                    <SecondaryButton onClick={() => void copyPrivate()} className="h-8 px-3 text-[12px]">
                       <Copy size={14} /> Copy private key
-                    </button>
+                    </SecondaryButton>
                   </div>
                 </div>
-                <div className="rounded-sm border border-border bg-bg px-3 py-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Fingerprint</p>
-                  <p className="mt-1 break-all font-mono text-xs text-text">{generated.fingerprint}</p>
+                <div className="rounded-md border border-border-faint bg-bg px-3 py-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">Fingerprint</p>
+                  <p className="mt-1 break-all font-mono text-[12px] text-white">{generated.fingerprint}</p>
                 </div>
-                <label className="flex cursor-pointer items-start gap-2 text-sm">
+                <label className="flex cursor-pointer items-start gap-2 text-[13px] text-white">
                   <input
                     type="checkbox"
                     checked={downloaded}
                     onChange={(e) => setDownloaded(e.target.checked)}
-                    className="mt-1 h-4 w-4 accent-accent"
+                    className="mt-1 h-4 w-4 accent-white"
                   />
                   <span>I saved the private key file and understand NairaCloud only keeps the public key.</span>
                 </label>
-                <button
-                  type="button"
-                  onClick={resetGenerated}
-                  className="text-xs text-text-muted hover:text-text"
-                >
+                <button type="button" onClick={resetGenerated} className="text-[12px] text-text-muted hover:text-white">
                   Generate a different key
                 </button>
               </>
@@ -263,18 +238,14 @@ export function AddSshKeyDialog({
           </div>
         )}
 
-        <div className="mt-6 flex justify-end gap-3">
-          <button type="button" onClick={onClose} className="press rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">
-            Cancel
-          </button>
-          <button
-            type="button"
+        <div className="mt-6 flex justify-end gap-2">
+          <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
+          <PrimaryButton
             disabled={busy || (mode === "generate" && (!generated || !downloaded))}
             onClick={() => void save()}
-            className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             Save key
-          </button>
+          </PrimaryButton>
         </div>
       </div>
     </div>

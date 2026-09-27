@@ -88,7 +88,7 @@ function BillingCallbackInner() {
           to check status.
         </p>
       )}
-      <div className="mt-8 rounded-xl border border-border bg-surface px-6 py-5 text-sm">
+      <div className="mt-8 rounded-md border border-border-faint bg-card px-6 py-5 text-[13px]">
         {(status === "LOADING" || status === "CREATING") && (
           <p className="text-text-muted">
             Waiting for verified payment{hostname ? ` for ${hostname}` : ""}…

@@ -9,6 +9,7 @@ import { password as passwordSchema } from "@/lib/validation";
 import { AuthCard } from "@/components/auth-card";
 import { PasswordInput, Submit } from "@/components/field";
 import { PasswordStrength } from "@/components/password-strength";
+import { LinkButton } from "@/components/dashboard";
 import {
   WarningCircle,
   Key,
@@ -51,31 +52,28 @@ function ResetForm({ token }: { token: string | null }) {
 
   if (!token) {
     return (
-      <div className="space-y-6 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-red-500/20 bg-red-500/[0.07]">
-          <WarningCircle size={28} weight="fill" className="text-red-400" />
+      <div className="space-y-5 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-sm border border-danger/25 bg-danger/5">
+          <WarningCircle size={24} weight="fill" className="text-danger" />
         </div>
         <div>
-          <h3 className="font-semibold text-white">Invalid recovery link</h3>
-          <p className="mt-1.5 text-[12px] text-white/40">
+          <h3 className="text-[14px] font-medium text-text">Invalid recovery link</h3>
+          <p className="mt-1.5 text-[12px] text-text-muted">
             This token has expired or is malformed.
           </p>
         </div>
-        <a
-          href="/forgot-password"
-          className="press inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-3 text-[13px] font-semibold text-[#050a09] transition-all hover:bg-[#00c896]"
-        >
+        <LinkButton href="/forgot-password" className="w-full">
           <span>Request new link</span>
           <ArrowRight size={15} />
-        </a>
+        </LinkButton>
       </div>
     );
   }
 
   return (
-    <form onSubmit={(e) => void onSubmit(e)} className="space-y-5" noValidate>
-      <div className="space-y-2">
-        <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
+    <form onSubmit={(e) => void onSubmit(e)} className="space-y-4" noValidate>
+      <div className="space-y-1.5">
+        <label className="block text-[13px] font-medium text-text-muted">
           New password
         </label>
         <PasswordInput
@@ -88,7 +86,7 @@ function ResetForm({ token }: { token: string | null }) {
       </div>
 
       {error && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/[0.06] px-3.5 py-3 text-[12px] leading-relaxed text-red-400">
+        <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
           <WarningCircle
             size={15}
             weight="fill"
@@ -108,7 +106,7 @@ function ResetForm({ token }: { token: string | null }) {
       <div className="text-center">
         <a
           href="/login"
-          className="inline-flex items-center gap-1.5 text-[12px] text-white/30 transition-colors hover:text-white/60"
+          className="inline-flex items-center gap-1.5 text-[12px] text-text-muted transition-colors hover:text-text"
         >
           <ArrowLeft size={13} />
           <span>Back to sign in</span>

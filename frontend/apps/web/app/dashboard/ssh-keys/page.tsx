@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
+import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
 
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
@@ -50,46 +51,55 @@ export default function SshKeysPage() {
   };
 
   return (
-    <div className="max-w-5xl">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-xl font-medium tracking-tight text-text">SSH Keys</h1>
-          <p className="mt-1 text-sm text-text-muted">Manage the public keys used to access your instances securely.</p>
-        </div>
-        <button type="button" onClick={() => setShowAdd(true)} className="press flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">
-          <Plus size={16} weight="bold" /> Generate / add key
-        </button>
-      </div>
+    <div className="max-w-5xl space-y-6">
+      <PageHeader
+        title="SSH Keys"
+        description="Manage the public keys used to access your instances securely."
+        actions={
+          <PrimaryButton onClick={() => setShowAdd(true)}>
+            <Plus size={14} weight="bold" /> Generate / add key
+          </PrimaryButton>
+        }
+      />
 
-      <div className="overflow-x-auto rounded-md border border-border/60 bg-surface/30">
-        {keys.length === 0 ? (
-          <div className="p-12">
-            <EmptyState
-              title="No SSH keys"
-              body="Auto-generate a key in your browser, or paste an existing public key."
-              icon={<Key size={32} />}
-              action={<button type="button" onClick={() => setShowAdd(true)} className="press mt-4 inline-block rounded-md bg-accent px-5 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Generate or add a key</button>}
-            />
-          </div>
-        ) : (
-          <table className="w-full min-w-[720px] text-left text-sm">
+      {keys.length === 0 ? (
+        <EmptyState
+          title="No SSH keys"
+          body="Auto-generate a key in your browser, or paste an existing public key."
+          icon={<Key size={32} />}
+          action={
+            <PrimaryButton onClick={() => setShowAdd(true)}>
+              Generate or add a key
+            </PrimaryButton>
+          }
+        />
+      ) : (
+        <DashCard padding={false} className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-[13px]">
             <thead>
-              <tr className="border-b border-border/60 bg-surface-hover/20 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                <th className="px-5 py-3">Name</th>
-                <th className="px-5 py-3">Fingerprint</th>
-                <th className="px-5 py-3">Added</th>
-                <th className="w-16 px-5 py-3 text-right">Actions</th>
+              <tr className="border-b border-border-faint text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Fingerprint</th>
+                <th className="px-4 py-3">Added</th>
+                <th className="w-16 px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/40">
+            <tbody className="divide-y divide-border-faint">
               {keys.map((k) => (
-                <tr key={k.id} className="transition-colors hover:bg-surface-hover/40 group">
-                  <td className="px-5 py-3.5 font-medium text-text">{k.name}</td>
-                  <td className="px-5 py-3.5 font-mono text-xs text-text-muted">{k.fingerprint}</td>
-                  <td className="px-5 py-3.5 text-text-muted">{new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button type="button" onClick={() => setConfirmId(k.id)} aria-label={`Delete ${k.name}`} className="press inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-danger/10 hover:text-danger transition-colors">
+                <tr key={k.id} className="group transition-colors hover:bg-surface-hover/50">
+                  <td className="px-4 py-3.5 font-medium text-white">{k.name}</td>
+                  <td className="px-4 py-3.5 font-mono text-[12px] text-text-muted">{k.fingerprint}</td>
+                  <td className="px-4 py-3.5 text-text-muted">
+                    {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <div className="flex justify-end opacity-0 transition-opacity group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmId(k.id)}
+                        aria-label={`Delete ${k.name}`}
+                        className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                      >
                         <Trash size={16} aria-hidden />
                       </button>
                     </div>
@@ -98,9 +108,9 @@ export default function SshKeysPage() {
               ))}
             </tbody>
           </table>
-        )}
-      </div>
-      <p className="mt-4 text-[13px] text-text-muted">New instances automatically inject your SSH keys during bootstrap.</p>
+        </DashCard>
+      )}
+      <p className="text-[13px] text-text-muted">New instances automatically inject your SSH keys during bootstrap.</p>
 
       <AddSshKeyDialog
         open={showAdd}

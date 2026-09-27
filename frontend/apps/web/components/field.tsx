@@ -3,9 +3,10 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@nairacloud/ui";
 import { Eye, EyeSlash, CircleNotch } from "@phosphor-icons/react";
+import { PrimaryButton } from "@/components/dashboard";
 
 export const inputClass =
-  "w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-[13px] text-text placeholder:text-muted/40 transition-all duration-150 focus:border-accent/60 focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/20 focus:shadow-[0_0_12px_rgba(0,217,160,0.15)] hover:border-border-hover";
+  "w-full h-9 rounded-sm border border-border bg-surface px-3 text-[13px] text-text placeholder:text-text-muted/50 transition-colors duration-150 focus:border-border-hover focus:outline-none focus:ring-1 focus:ring-accent/30 hover:border-border-hover";
 
 export function Field({
   label,
@@ -17,13 +18,13 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
-      <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+    <div className="space-y-1.5">
+      <label className="block text-[13px] font-medium text-text-muted">
         {label}
       </label>
       {children}
       {error ? (
-        <p role="alert" className="text-[11px] text-red-400">
+        <p role="alert" className="text-[12px] text-danger">
           {error}
         </p>
       ) : null}
@@ -63,7 +64,7 @@ export function PasswordInput({
         type="button"
         onClick={() => setShow(!show)}
         aria-label={show ? "Hide password" : "Show password"}
-        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted/60 transition-colors hover:text-text"
+        className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted transition-colors hover:text-text"
       >
         {show ? <EyeSlash size={15} /> : <Eye size={15} />}
       </button>
@@ -83,14 +84,10 @@ export function Submit({
   className?: string;
 }) {
   return (
-    <button
+    <PrimaryButton
       type="submit"
       disabled={pending || disabled}
-      className={cn(
-        "relative flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-[13px] font-medium text-[#0A0A0B] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed",
-        "hover:brightness-105 hover:shadow-[0_0_16px_rgba(0,217,160,0.22)]",
-        className,
-      )}
+      className={cn("w-full", className)}
     >
       {pending ? (
         <>
@@ -100,6 +97,6 @@ export function Submit({
       ) : (
         children
       )}
-    </button>
+    </PrimaryButton>
   );
 }

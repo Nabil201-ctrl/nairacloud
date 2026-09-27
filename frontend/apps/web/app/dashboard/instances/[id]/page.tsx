@@ -8,6 +8,12 @@ import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import {
+  PrimaryButton,
+  SecondaryButton,
+  DashCard,
+  SegmentedControl,
+} from "@/components/dashboard";
 
 type Instance = {
   id: string;
@@ -87,7 +93,7 @@ function sshCommand(host: string, port: number): string | null {
 
 export default function InstanceDetailPage() {
   return (
-    <Suspense fallback={<div className="pt-12"><p className="text-sm text-text-muted">Loading instance…</p></div>}>
+    <Suspense fallback={<div className="pt-8"><p className="text-[13px] text-text-muted">Loading instance…</p></div>}>
       <InstanceDetailInner />
     </Suspense>
   );
@@ -141,66 +147,102 @@ function InstanceDetailInner() {
 
   if (loading) {
     return (
-      <div className="pt-12">
-        <p className="text-sm text-text-muted">Loading instance…</p>
+      <div className="pt-8">
+        <p className="text-[13px] text-text-muted">Loading instance…</p>
       </div>
     );
   }
 
   if (!instance) {
     return (
-      <div className="pt-12">
-        <EmptyState title="Instance not found" body="That instance is gone or the link is wrong." action={<button onClick={() => router.push("/dashboard/instances")} className="press mt-4 inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors">Back to instances</button>} />
+      <div className="pt-8">
+        <EmptyState
+          title="Instance not found"
+          body="That instance is gone or the link is wrong."
+          action={
+            <PrimaryButton onClick={() => router.push("/dashboard/instances")}>
+              Back to instances
+            </PrimaryButton>
+          }
+        />
       </div>
     );
   }
 
   return (
-    <div className="max-w-6xl">
-      <div className="mb-4">
-        <button onClick={() => router.push("/dashboard/instances")} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-text-muted hover:text-text transition-colors">
+    <div className="space-y-6">
+      <div>
+        <button
+          type="button"
+          onClick={() => router.push("/dashboard/instances")}
+          className="mb-3 inline-flex items-center gap-1.5 text-[13px] text-text-muted transition-colors hover:text-white"
+        >
           <ArrowLeft size={14} /> Back to Instances
         </button>
-      </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-border/60 pb-8">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="font-mono text-2xl font-bold tracking-tight text-text">{instance.hostname}</h1>
-            <StatusDot status={instance.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
+        <div className="flex flex-col gap-4 border-b border-border-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="font-mono text-[20px] font-medium tracking-tight text-white sm:text-[22px]">{instance.hostname}</h1>
+              <StatusDot status={instance.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-text-muted">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">{instance.plan}</span>
+              <span aria-hidden>·</span>
+              <span>{instance.os}</span>
+              <span aria-hidden>·</span>
+              <span>{instance.region}</span>
+            </div>
           </div>
-          <div className="mt-2 flex items-center gap-3 text-sm text-text-muted">
-            <span className="font-mono text-[11px] uppercase tracking-wider">{instance.plan}</span>
-            <span aria-hidden>&middot;</span>
-            <span>{instance.os}</span>
-            <span aria-hidden>&middot;</span>
-            <span>{instance.region}</span>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {instance.status === "Paused" || instance.status === "SUSPENDED" ? (
-            <button type="button" onClick={() => router.push("/dashboard/billing/wallet")} className="press flex items-center gap-2 rounded-md bg-warning px-4 py-2 text-sm font-bold text-bg hover:bg-warning/90 transition-colors">
-              Renew to Unpause
-            </button>
-          ) : !isRunningStatus(instance.status) ? (
-            <button type="button" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "START" }); toast.success(`${instance.hostname} starting`); } catch { toast.error("Action failed"); } }} className="press flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors"><Play size={16} weight="fill" /> Start</button>
-          ) : (
-            <button type="button" onClick={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" }); toast.success(`${instance.hostname} stopping`); } catch { toast.error("Action failed"); } }} className="press flex items-center gap-2 rounded-md border border-border bg-surface-hover/30 px-4 py-2 text-sm font-medium hover:border-border-hover hover:bg-surface-hover transition-colors"><Stop size={16} weight="fill" className="text-text-muted" /> Stop</button>
-          )}
-          {instance.status !== "Paused" && instance.status !== "SUSPENDED" && (
-            <button type="button" onClick={() => setConfirm("rebuild")} className="press flex items-center gap-2 rounded-md border border-border bg-surface-hover/30 px-4 py-2 text-sm font-medium hover:border-border-hover hover:bg-surface-hover transition-colors"><ArrowClockwise size={16} className="text-text-muted" /> Rebuild</button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {instance.status === "Paused" || instance.status === "SUSPENDED" ? (
+              <PrimaryButton onClick={() => router.push("/dashboard/billing/wallet")}>
+                Renew to Unpause
+              </PrimaryButton>
+            ) : !isRunningStatus(instance.status) ? (
+              <PrimaryButton
+                onClick={async () => {
+                  try {
+                    await api().post(`/v1/instances/${instance.id}/action`, { action: "START" });
+                    toast.success(`${instance.hostname} starting`);
+                  } catch {
+                    toast.error("Action failed");
+                  }
+                }}
+              >
+                <Play size={14} weight="fill" /> Start
+              </PrimaryButton>
+            ) : (
+              <SecondaryButton
+                onClick={async () => {
+                  try {
+                    await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" });
+                    toast.success(`${instance.hostname} stopping`);
+                  } catch {
+                    toast.error("Action failed");
+                  }
+                }}
+              >
+                <Stop size={14} weight="fill" /> Stop
+              </SecondaryButton>
+            )}
+            {instance.status !== "Paused" && instance.status !== "SUSPENDED" && (
+              <SecondaryButton onClick={() => setConfirm("rebuild")}>
+                <ArrowClockwise size={14} /> Rebuild
+              </SecondaryButton>
+            )}
+          </div>
         </div>
       </div>
 
       {(instance.status === "Paused" || instance.status === "SUSPENDED") && (
-        <div className="mb-8 rounded-md border border-warning/40 bg-warning/5 p-4 text-sm text-text">
+        <div className="rounded-md border border-warning/40 bg-warning/5 p-4 text-[13px] text-text">
           <strong className="text-warning">Instance Paused.</strong> Your prepaid cycle has ended. Please fund your wallet and renew the subscription to restore access and avoid data loss.
         </div>
       )}
 
-      <div className="flex gap-2 overflow-x-auto border-b border-border/60" role="tablist" aria-label="Instance sections">
+      <div className="flex gap-1 overflow-x-auto border-b border-border-subtle" role="tablist" aria-label="Instance sections">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -208,15 +250,19 @@ function InstanceDetailInner() {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3.5 text-sm font-medium transition-colors ${tab === t.id ? "border-accent text-text" : "border-transparent text-text-muted hover:text-text hover:border-border"}`}
+            className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-[13px] font-medium transition-colors ${
+              tab === t.id
+                ? "border-accent text-white"
+                : "border-transparent text-text-muted hover:border-border hover:text-text-secondary"
+            }`}
           >
-            <t.icon size={16} weight={tab === t.id ? "fill" : "regular"} className={tab === t.id ? "text-accent" : "text-text-muted"} />
+            <t.icon size={14} weight={tab === t.id ? "fill" : "regular"} className={tab === t.id ? "text-accent" : "text-text-muted"} />
             {t.id}
           </button>
         ))}
       </div>
 
-      <div className="pt-8 pb-12">
+      <div className="pb-8">
         {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} />}
         {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
         {tab === "Metrics" && <MetricsTab id={instance.id} planName={instance.plan} plan={plan ?? null} />}
@@ -258,12 +304,11 @@ function InstanceDetailInner() {
 function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null }) {
   const uptime = isRunningStatus(instance.status) ? hoursSince(instance.createdAt) : null;
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-      <div className="lg:col-span-2 space-y-8">
-
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="space-y-6 lg:col-span-2">
         <section>
-          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-text-muted">Connection</h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <h2 className="mb-3 text-[12px] font-medium uppercase tracking-wider text-text-muted">Connection</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
@@ -274,30 +319,29 @@ function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null
         </section>
 
         <section>
-          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-text-muted">Configuration</h2>
-          <div className="overflow-hidden rounded-md border border-border/60 bg-surface/30">
-            <dl className="divide-y divide-border/40">
+          <h2 className="mb-3 text-[12px] font-medium uppercase tracking-wider text-text-muted">Configuration</h2>
+          <DashCard padding={false} className="overflow-hidden">
+            <dl className="divide-y divide-border-faint">
               <SpecRow k="Plan" v={instance.plan || "—"} mono />
               <SpecRow k="OS Image" v={instance.os || "—"} mono />
               <SpecRow k="Compute" v={plan ? `${plan.cpu} vCPU, ${plan.ramMb / 1024}GB RAM` : "—"} mono />
               <SpecRow k="Storage" v={plan ? `${plan.storageGb}GB NVMe SSD` : "—"} mono />
             </dl>
-          </div>
+          </DashCard>
         </section>
 
         <section>
-          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-text-muted">Lifecycle</h2>
-          <div className="overflow-hidden rounded-md border border-border/60 bg-surface/30">
-            <dl className="divide-y divide-border/40">
+          <h2 className="mb-3 text-[12px] font-medium uppercase tracking-wider text-text-muted">Lifecycle</h2>
+          <DashCard padding={false} className="overflow-hidden">
+            <dl className="divide-y divide-border-faint">
               <SpecRow k="Status" v={instance.status} />
               <SpecRow k="Region" v={instance.region || "—"} />
               <SpecRow k="Server" v={instance.node || "—"} mono />
               <SpecRow k="Created" v={instance.createdAt ? new Date(instance.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—"} />
               <SpecRow k="Uptime" v={uptime ?? "—"} mono />
             </dl>
-          </div>
+          </DashCard>
         </section>
-
       </div>
     </div>
   );
@@ -305,9 +349,9 @@ function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null
 
 function SpecRow({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center py-3 px-4 gap-1 sm:gap-4 hover:bg-surface-hover/30 transition-colors">
-      <dt className="w-40 shrink-0 text-sm font-medium text-text-muted">{k}</dt>
-      <dd className={`text-sm text-text ${mono ? "font-mono text-[13px]" : ""}`}>{v}</dd>
+    <div className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
+      <dt className="w-40 shrink-0 text-[13px] text-text-muted">{k}</dt>
+      <dd className={`text-[13px] text-white ${mono ? "font-mono text-[12px]" : ""}`}>{v}</dd>
     </div>
   );
 }
@@ -379,41 +423,43 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
   }, [id, status]);
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <div className="rounded-md border border-border/60 bg-surface/30 p-6 space-y-4">
+    <div className="max-w-4xl space-y-4">
+      <DashCard className="space-y-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-surface text-accent">
-            <TerminalWindow size={20} weight="fill" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-md border border-border-subtle bg-surface text-accent">
+            <TerminalWindow size={18} weight="fill" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-text">Console session</h2>
-            <p className="text-sm text-text-muted font-mono">{hostname}{ip ? ` · ${ip}` : ""}</p>
+            <h2 className="text-[14px] font-medium text-white">Console session</h2>
+            <p className="font-mono text-[12px] text-text-muted">{hostname}{ip ? ` · ${ip}` : ""}</p>
           </div>
         </div>
 
-        {connectStatus === "fetching" && <p className="text-sm text-text-muted">Requesting console token…</p>}
+        {connectStatus === "fetching" && <p className="text-[13px] text-text-muted">Requesting console token…</p>}
         {connectStatus === "ready" && (
-          <p className="text-sm text-success font-medium">Console session ready ({tokenInfo?.expiresIn ?? 60}s)</p>
+          <p className="text-[13px] font-medium text-success">Console session ready ({tokenInfo?.expiresIn ?? 60}s)</p>
         )}
         {connectStatus === "subscribed" && (
-          <p className="text-sm text-success font-medium">Connected — console channel attached</p>
+          <p className="text-[13px] font-medium text-success">Connected — console channel attached</p>
         )}
-        {errorMsg && <p className="text-sm text-danger">{errorMsg}</p>}
+        {errorMsg && <p className="text-[13px] text-danger">{errorMsg}</p>}
 
         {tokenInfo && (
-          <dl className="divide-y divide-border/40 rounded-md border border-border/40 overflow-hidden">
-            <SpecRow k="Hostname" v={hostname} mono />
-            <SpecRow k="IP" v={ip || "—"} mono />
-            <SpecRow k="Namespace" v={tokenInfo.namespace} mono />
-            <SpecRow k="Token TTL" v={`${tokenInfo.expiresIn}s`} mono />
-          </dl>
+          <div className="overflow-hidden rounded-md border border-border-faint">
+            <dl className="divide-y divide-border-faint">
+              <SpecRow k="Hostname" v={hostname} mono />
+              <SpecRow k="IP" v={ip || "—"} mono />
+              <SpecRow k="Namespace" v={tokenInfo.namespace} mono />
+              <SpecRow k="Token TTL" v={`${tokenInfo.expiresIn}s`} mono />
+            </dl>
+          </div>
         )}
 
-        <p className="text-xs text-text-muted leading-relaxed">
-          Use SSH for a full interactive shell: <span className="font-mono text-text">{ip ? `ssh root@${ip}` : "ssh root@&lt;ip&gt;"}</span>.
+        <p className="text-[12px] leading-relaxed text-text-muted">
+          Use SSH for a full interactive shell: <span className="font-mono text-text-secondary">{ip ? `ssh root@${ip}` : "ssh root@&lt;ip&gt;"}</span>.
           The browser console attaches via a short-lived token; refresh this tab to renew.
         </p>
-      </div>
+      </DashCard>
     </div>
   );
 }
@@ -424,7 +470,7 @@ function MiniChart({ points, color }: { points: number[]; color: string }) {
   const w = 260;
   const h = 56;
   if (points.length === 0) {
-    return <div className="flex h-14 items-center justify-center text-xs text-text-muted">No data</div>;
+    return <div className="flex h-14 items-center justify-center text-[12px] text-text-muted">No data</div>;
   }
   const max = Math.max(...points, 1);
   const step = points.length > 1 ? w / (points.length - 1) : w;
@@ -468,38 +514,43 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
   const net = points.map((p) => p.networkMb);
 
   return (
-    <div className="max-w-4xl">
-      <div className="flex items-center justify-between mb-6">
+    <div className="max-w-4xl space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-text">Live metrics</h2>
-          <p className="mt-1 text-sm text-text-muted">
+          <h2 className="text-[14px] font-medium text-white">Live metrics</h2>
+          <p className="mt-1 text-[13px] text-text-muted">
             Resource usage on your {planName || "instance"} plan
             {plan ? ` (${plan.cpu}c / ${plan.ramMb / 1024}g)` : ""}.
           </p>
         </div>
-        <div className="flex gap-1 rounded-md border border-border bg-surface/50 p-1" role="group" aria-label="Time range">
-          {(["1h", "24h", "7d"] as Range[]).map((r) => (
-            <button key={r} type="button" onClick={() => setRange(r)} aria-pressed={range === r} className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-colors ${range === r ? "bg-bg text-text shadow-sm" : "text-text-muted hover:text-text"}`}>{r}</button>
-          ))}
-        </div>
+        <SegmentedControl
+          size="sm"
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: "1h", label: "1H" },
+            { value: "24h", label: "24H" },
+            { value: "7d", label: "7D" },
+          ]}
+        />
       </div>
 
       {loading ? (
-        <p className="text-sm text-text-muted">Loading metrics…</p>
+        <p className="text-[13px] text-text-muted">Loading metrics…</p>
       ) : points.length === 0 ? (
-        <div className="rounded-md border border-border/60 bg-surface/30 p-10 text-center">
-          <p className="text-sm font-medium text-text">No metrics yet</p>
-          <p className="mt-2 text-sm text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
-        </div>
+        <DashCard className="py-10 text-center">
+          <p className="text-[13px] font-medium text-white">No metrics yet</p>
+          <p className="mt-2 text-[13px] text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
+        </DashCard>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <ChartCard label="CPU Utilization" peakLabel={`${Math.round(peak(cpu))}%`} color="var(--accent)" points={cpu} />
-          <ChartCard label="Memory Usage" peakLabel={`${formatPeak(peak(ram), "MB")}`} color="var(--info)" points={ram} />
-          <ChartCard label="Disk Usage" peakLabel={`${formatPeak(peak(disk), "GB")}`} color="var(--warning)" points={disk} />
-          <ChartCard label="Network Traffic" peakLabel={`${formatPeak(peak(net), "MB")}`} color="var(--text)" points={net} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <MetricChartCard label="CPU Utilization" peakLabel={`${Math.round(peak(cpu))}%`} color="var(--accent)" points={cpu} />
+          <MetricChartCard label="Memory Usage" peakLabel={`${formatPeak(peak(ram), "MB")}`} color="var(--info)" points={ram} />
+          <MetricChartCard label="Disk Usage" peakLabel={`${formatPeak(peak(disk), "GB")}`} color="var(--warning)" points={disk} />
+          <MetricChartCard label="Network Traffic" peakLabel={`${formatPeak(peak(net), "MB")}`} color="var(--text)" points={net} />
         </div>
       )}
-      <p className="mt-6 font-mono text-[10px] uppercase tracking-wider text-text-muted/60">Resource usage · range {range}</p>
+      <p className="font-mono text-[10px] uppercase tracking-wider text-text-muted">Resource usage · range {range}</p>
     </div>
   );
 }
@@ -513,47 +564,47 @@ function formatPeak(value: number, unit: "MB" | "GB"): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
 }
 
-function ChartCard({ label, peakLabel, color, points }: { label: string; peakLabel: string; color: string; points: number[] }) {
+function MetricChartCard({ label, peakLabel, color, points }: { label: string; peakLabel: string; color: string; points: number[] }) {
   return (
-    <div className="overflow-hidden rounded-md border border-border/60 bg-surface/30">
-      <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
-        <span className="text-sm font-medium text-text">{label}</span>
-        <span className="font-mono text-xs text-text-muted">Peak: {peakLabel}</span>
+    <DashCard padding={false} className="overflow-hidden">
+      <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
+        <span className="text-[13px] font-medium text-white">{label}</span>
+        <span className="font-mono text-[11px] text-text-muted">Peak: {peakLabel}</span>
       </div>
-      <div className="p-4 bg-bg/50"><MiniChart points={points} color={color} /></div>
-    </div>
+      <div className="bg-bg/40 p-4"><MiniChart points={points} color={color} /></div>
+    </DashCard>
   );
 }
 
 function NetworkingTab({ ip }: { ip: string }) {
   return (
-    <div className="max-w-4xl">
-      <div className="mb-8 max-w-sm">
+    <div className="max-w-4xl space-y-4">
+      <div className="max-w-sm">
         <CopyField value={ip || "—"} label="Public IP Address" />
       </div>
 
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold text-text">Platform network defaults</h2>
-        <p className="mt-1 text-sm text-text-muted">These are documented platform defaults for all instances — not live per-instance firewall rules.</p>
+      <div>
+        <h2 className="text-[14px] font-medium text-white">Platform network defaults</h2>
+        <p className="mt-1 text-[13px] text-text-muted">These are documented platform defaults for all instances — not live per-instance firewall rules.</p>
       </div>
 
-      <div className="overflow-x-auto rounded-md border border-border/60 bg-surface/30">
-        <table className="w-full min-w-[600px] text-left text-sm">
+      <DashCard padding={false} className="overflow-x-auto">
+        <table className="w-full min-w-[600px] text-left text-[13px]">
           <thead>
-            <tr className="border-b border-border/60 bg-surface-hover/20 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-              <th className="px-5 py-3">Protocol</th>
-              <th className="px-5 py-3">Port Range</th>
-              <th className="px-5 py-3">Action</th>
-              <th className="px-5 py-3">Notes</th>
+            <tr className="border-b border-border-subtle text-[11px] font-medium uppercase tracking-wider text-text-muted">
+              <th className="px-4 py-2.5 font-medium">Protocol</th>
+              <th className="px-4 py-2.5 font-medium">Port Range</th>
+              <th className="px-4 py-2.5 font-medium">Action</th>
+              <th className="px-4 py-2.5 font-medium">Notes</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/40">
+          <tbody className="divide-y divide-border-faint">
             <FirewallRow p="TCP" port="22" rule="Allow" note="SSH access (platform default)" />
             <FirewallRow p="TCP" port="25" rule="Block" note="Outbound SMTP blocked (anti-spam)" block />
           </tbody>
         </table>
-      </div>
-      <p className="mt-4 text-[13px] text-text-muted">Per-instance firewall management is not available yet. Custom rules cannot be edited from this panel.</p>
+      </DashCard>
+      <p className="text-[13px] text-text-muted">Per-instance firewall management is not available yet. Custom rules cannot be edited from this panel.</p>
     </div>
   );
 }
@@ -561,27 +612,27 @@ function NetworkingTab({ ip }: { ip: string }) {
 function FirewallRow({ p, port, rule, note, block }: { p: string; port: string; rule: string; note: string; block?: boolean }) {
   return (
     <tr className={`transition-colors hover:bg-surface-hover/40 ${block ? "bg-danger/5" : ""}`}>
-      <td className={`px-5 py-3.5 font-mono text-xs ${block ? "text-danger" : "text-text"}`}>{p}</td>
-      <td className={`px-5 py-3.5 font-mono text-xs ${block ? "text-danger" : "text-text"}`}>{port}</td>
-      <td className="px-5 py-3.5">
-        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${block ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>{rule}</span>
+      <td className={`px-4 py-3 font-mono text-[12px] ${block ? "text-danger" : "text-white"}`}>{p}</td>
+      <td className={`px-4 py-3 font-mono text-[12px] ${block ? "text-danger" : "text-white"}`}>{port}</td>
+      <td className="px-4 py-3">
+        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider ${block ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>{rule}</span>
       </td>
-      <td className={`px-5 py-3.5 text-xs ${block ? "text-danger/80" : "text-text-muted"}`}>{note}</td>
+      <td className={`px-4 py-3 text-[12px] ${block ? "text-danger/80" : "text-text-muted"}`}>{note}</td>
     </tr>
   );
 }
 
 function BackupsTab({ planName }: { planName: string }) {
   return (
-    <div className="max-w-xl rounded-md border border-border/60 bg-surface/30 p-8 text-center">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-surface-hover text-text-muted mb-4">
-        <HardDrive size={24} weight="fill" />
+    <DashCard className="max-w-xl py-8 text-center">
+      <div className="mx-auto mb-4 flex h-10 w-10 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
+        <HardDrive size={20} weight="fill" />
       </div>
-      <h2 className="text-lg font-semibold text-text">Backups unavailable</h2>
-      <p className="mt-2 text-sm text-text-muted leading-relaxed">
+      <h2 className="text-[14px] font-medium text-white">Backups unavailable</h2>
+      <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
         Backups are not available yet{planName ? ` on the ${planName} plan` : " on this plan"}. Snapshot scheduling and restore will appear here when the backups API ships.
       </p>
-    </div>
+    </DashCard>
   );
 }
 
@@ -619,28 +670,45 @@ function SettingsTab({
   };
 
   return (
-    <div className="max-w-2xl space-y-8">
-
+    <div className="max-w-2xl space-y-6">
       <section>
-        <h2 className="text-lg font-semibold text-text mb-4">Rename instance</h2>
-        <div className="rounded-md border border-border/60 bg-surface/30 p-6">
-          <label htmlFor="rename" className="block text-sm font-medium text-text-muted mb-3">Instance Hostname</label>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="flex flex-1 items-center rounded-md border border-border bg-bg px-3 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/30 transition-all">
-              <input id="rename" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} spellCheck={false} className="w-full bg-transparent py-2.5 font-mono text-sm focus:outline-none text-text" />
-              <span className="font-mono text-[13px] text-text-muted">.nairacloud.app</span>
+        <h2 className="mb-3 text-[14px] font-medium text-white">Rename instance</h2>
+        <DashCard>
+          <label htmlFor="rename" className="mb-2 block text-[13px] text-text-muted">Instance Hostname</label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex h-9 flex-1 items-center rounded-sm border border-border-secondary bg-control px-3 focus-within:border-border-hover">
+              <input
+                id="rename"
+                value={name}
+                onChange={(e) => setName(e.target.value.toLowerCase())}
+                spellCheck={false}
+                className="w-full bg-transparent font-mono text-[13px] text-text focus:outline-none"
+              />
+              <span className="font-mono text-[12px] text-text-muted">.nairacloud.app</span>
             </div>
-            <button type="button" disabled={!valid || name.trim() === hostname} onClick={async () => { try { await api().patch(`/v1/instances/${instanceId}`, { hostname: name.trim() }); toast.success(`Renamed to ${name.trim()}.nairacloud.app`); } catch { toast.error("Rename failed"); } }} className="press rounded-md bg-accent px-5 py-2.5 text-sm font-bold text-accent-fg hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Save changes</button>
+            <PrimaryButton
+              disabled={!valid || name.trim() === hostname}
+              onClick={async () => {
+                try {
+                  await api().patch(`/v1/instances/${instanceId}`, { hostname: name.trim() });
+                  toast.success(`Renamed to ${name.trim()}.nairacloud.app`);
+                } catch {
+                  toast.error("Rename failed");
+                }
+              }}
+            >
+              Save changes
+            </PrimaryButton>
           </div>
-        </div>
+        </DashCard>
       </section>
 
       <section>
-        <h2 className="text-lg font-semibold text-text mb-4">Billing & Renewal</h2>
-        <div className="rounded-md border border-border/60 bg-surface/30 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h2 className="mb-3 text-[14px] font-medium text-white">Billing & Renewal</h2>
+        <DashCard className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h3 className="font-medium text-text">Auto-Renew Subscription</h3>
-            <p className="mt-1 text-sm text-text-muted max-w-sm">Automatically deduct the monthly fee from your Wallet balance to prevent the instance from pausing.</p>
+            <h3 className="text-[13px] font-medium text-white">Auto-Renew Subscription</h3>
+            <p className="mt-1 max-w-sm text-[13px] text-text-muted">Automatically deduct the monthly fee from your Wallet balance to prevent the instance from pausing.</p>
           </div>
           <button
             type="button"
@@ -652,30 +720,37 @@ function SettingsTab({
           >
             <span aria-hidden="true" className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${autoRenew ? "translate-x-5" : "translate-x-0"}`} />
           </button>
-        </div>
+        </DashCard>
       </section>
 
       <section>
-        <h2 className="text-lg font-semibold text-danger mb-4">Danger Zone</h2>
+        <h2 className="mb-3 text-[14px] font-medium text-danger">Danger Zone</h2>
         <div className="rounded-md border border-danger/30 bg-danger/5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6">
+          <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
             <div>
-              <h3 className="font-semibold text-text">Rebuild OS</h3>
-              <p className="mt-1 text-sm text-text-muted">Reinstall the operating system. <strong className="text-danger">Disk data will be permanently destroyed.</strong></p>
+              <h3 className="text-[13px] font-medium text-white">Rebuild OS</h3>
+              <p className="mt-1 text-[13px] text-text-muted">Reinstall the operating system. <strong className="text-danger">Disk data will be permanently destroyed.</strong></p>
             </div>
-            <button type="button" onClick={onRequestRebuild} className="press shrink-0 rounded-md border border-danger/40 bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-danger hover:text-bg transition-colors">Rebuild...</button>
+            <SecondaryButton onClick={onRequestRebuild} className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10">
+              Rebuild...
+            </SecondaryButton>
           </div>
-          <div className="border-t border-danger/20"></div>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6">
+          <div className="border-t border-danger/20" />
+          <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
             <div>
-              <h3 className="font-semibold text-danger">Destroy instance</h3>
-              <p className="mt-1 text-sm text-text-muted">Permanently delete the instance and all its data. <strong className="text-danger">This cannot be undone.</strong></p>
+              <h3 className="text-[13px] font-medium text-danger">Destroy instance</h3>
+              <p className="mt-1 text-[13px] text-text-muted">Permanently delete the instance and all its data. <strong className="text-danger">This cannot be undone.</strong></p>
             </div>
-            <button type="button" onClick={onRequestDestroy} className="press shrink-0 rounded-md bg-danger px-4 py-2 text-sm font-bold text-bg hover:opacity-90 transition-colors">Destroy...</button>
+            <button
+              type="button"
+              onClick={onRequestDestroy}
+              className="press inline-flex h-9 shrink-0 items-center justify-center rounded-sm bg-danger px-3.5 text-[13px] font-medium text-bg transition-colors hover:opacity-90"
+            >
+              Destroy...
+            </button>
           </div>
         </div>
       </section>
-
     </div>
   );
 }

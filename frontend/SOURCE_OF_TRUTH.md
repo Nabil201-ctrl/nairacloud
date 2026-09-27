@@ -41,15 +41,22 @@ independent releases, fail-closed RBAC. Never import admin code into web.
   developer-first, transparent billing, real support.
 - Voice: direct, technical, no hype. Ban: unleash, seamless, elevate,
   next-gen, game-changer, delve. Write plain sentences.
-- Dark-first: `--bg:#0A0A0B --surface:#111113 --surface-hover:#17171A`
-  `--border:#232326 --border-hover:#2E2E31 --text:#F5F5F5`
-  `--text-muted:#8A8A8F --accent:#00D9A0 --accent-hover:#00F0B0`
-  `--accent-fg:#0A0A0B --danger:#FF5C5C --warning:#FFB020 --info:#4EA1FF`.
-- One accent only (`#00D9A0`). No purple-blue AI gradient. No pure `#000`.
-- Type: Inter/Geist UI + JetBrains Mono for prices, IPs, hostnames, specs,
+- Dark-first (Vercel-inspired restraint): `--bg:#000000 --main:#1A1A1A`
+  `--card:#0D0D0D --surface:#101010 --surface-hover:#161616`
+  `--nav-active:#202020 --border:rgba(255,255,255,0.08)`
+  `--border-subtle:rgba(255,255,255,0.05) --text:#FFFFFF`
+  `--text-secondary:#A1A1A1 --text-muted:#666666 --accent:#4ec9b0`
+  `--accent-hover:#6dd3c0 --accent-fg:#000000 --danger:#f48771`
+  `--warning:#cca700 --info:#3794ff`.
+- One accent only (`#4ec9b0` green). Use sparingly: chart lines, progress
+  rings, live status, selected tabs, small highlights. Never fill whole cards.
+  Primary CTAs are white/black; secondary are dark bordered surfaces.
+- Hierarchy: black page → charcoal main container → near-black cards →
+  subtle borders → white primary text → gray secondary → green for active data.
+- Type: Geist/Inter UI + JetBrains Mono for prices, IPs, hostnames, specs,
   terminal. Currency: always `₦` + mono + commas. Never `$`.
-- Radius 6 inputs/buttons, 8 cards, 12 modals. Motion 150-200ms ease-out,
-  Linear restraint. No bouncy easing, no glow spam.
+- Radius 6 controls, 8 cards/nav, 12 main containers, 16 floating mobile nav.
+  Motion 150-200ms ease. No glassmorphism, no heavy shadows, no glow spam.
 ## 4. UI consistency (no drift)
 - Tokens live once in `packages/config` as CSS vars. No raw hex in components.
 - shadcn primitives (install once in `packages/ui`): button, input, select,

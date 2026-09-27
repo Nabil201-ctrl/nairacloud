@@ -73,8 +73,8 @@ function SignupForm() {
           />
         </Field>
 
-        <div className="space-y-2">
-          <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+        <div className="space-y-1.5">
+          <label className="block text-[13px] font-medium text-text-muted">
             Password
           </label>
           <PasswordInput
@@ -86,8 +86,8 @@ function SignupForm() {
           <PasswordStrength value={password} />
         </div>
 
-        <div className="space-y-2">
-          <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+        <div className="space-y-1.5">
+          <label className="block text-[13px] font-medium text-text-muted">
             Confirm password
           </label>
           <PasswordInput
@@ -99,7 +99,7 @@ function SignupForm() {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger/[0.06] px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
+          <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
             <WarningCircle
               size={15}
               weight="fill"
@@ -109,19 +109,19 @@ function SignupForm() {
           </div>
         )}
 
-        <div className="pt-2">
+        <div className="pt-1">
           <Submit pending={pending}>
             <span>Create account</span>
           </Submit>
         </div>
 
-        <p className="text-[11px] leading-relaxed text-muted/65 text-center">
+        <p className="text-center text-[12px] leading-relaxed text-text-muted">
           By creating an account, you agree to our{" "}
           <a
             href="/terms"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
+            className="text-text-secondary transition-colors hover:text-text"
           >
             Terms of Service
           </a>{" "}
@@ -130,19 +130,19 @@ function SignupForm() {
             href="/privacy"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
+            className="text-text-secondary transition-colors hover:text-text"
           >
             Privacy Policy
           </a>
           .
         </p>
 
-        <div className="pt-2 text-center">
-          <p className="text-[12px] text-muted">
+        <div className="pt-1 text-center">
+          <p className="text-[13px] text-text-muted">
             Already have an account?{" "}
             <a
               href="/login"
-              className="text-text hover:text-accent transition-colors hover:underline underline-offset-4 font-medium"
+              className="font-medium text-accent transition-colors hover:text-accent-hover"
             >
               Sign in
             </a>

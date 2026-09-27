@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { email as emailSchema } from "@/lib/validation";
 import { AuthCard } from "@/components/auth-card";
 import { Field, Submit, inputClass } from "@/components/field";
+import { LinkButton } from "@/components/dashboard";
 import { EnvelopeSimple, ArrowLeft, CheckCircle } from "@phosphor-icons/react";
 
 export default function ForgotPasswordPage() {
@@ -39,21 +40,18 @@ export default function ForgotPasswordPage() {
         title="Check your email"
         sub={`Recovery instructions sent to ${email}`}
       >
-        <div className="space-y-6 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-accent/20 bg-accent/[0.07]">
-            <CheckCircle size={28} weight="fill" className="text-accent" />
+        <div className="space-y-5 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-sm border border-border bg-surface">
+            <CheckCircle size={24} weight="fill" className="text-accent" />
           </div>
-          <p className="text-[12px] leading-relaxed text-white/40">
+          <p className="text-[13px] leading-relaxed text-text-muted">
             Didn&apos;t receive it? Check spam, or request another link in a few
             minutes.
           </p>
-          <a
-            href="/login"
-            className="press inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-[13px] font-medium text-white/70 transition-all hover:border-white/[0.12] hover:bg-white/[0.06] hover:text-white"
-          >
+          <LinkButton href="/login" variant="secondary" className="w-full">
             <ArrowLeft size={15} />
             <span>Back to sign in</span>
-          </a>
+          </LinkButton>
         </div>
       </AuthCard>
     );
@@ -66,7 +64,7 @@ export default function ForgotPasswordPage() {
     >
       <form
         onSubmit={(e) => void onSubmit(e)}
-        className="space-y-5"
+        className="space-y-4"
         noValidate
       >
         <Field label="Email">
@@ -91,7 +89,7 @@ export default function ForgotPasswordPage() {
         <div className="text-center">
           <a
             href="/login"
-            className="inline-flex items-center gap-1.5 text-[12px] text-white/30 transition-colors hover:text-white/60"
+            className="inline-flex items-center gap-1.5 text-[12px] text-text-muted transition-colors hover:text-text"
           >
             <ArrowLeft size={13} />
             <span>Back to sign in</span>

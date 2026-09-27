@@ -39,15 +39,15 @@ export function GraceBanner() {
   const names = graced.map((s) => s.instance?.hostname ?? s.id).join(", ");
 
   return (
-    <div className="relative mx-auto mt-6 max-w-6xl px-4 md:px-8" data-testid="grace-banner">
+    <div className="relative px-4 pt-4 md:px-6 lg:px-6" data-testid="grace-banner">
       <div className="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 px-4 py-3">
-        <WarningCircle size={18} className="mt-0.5 shrink-0 text-warning" />
-        <div className="min-w-0 text-sm">
-          <p className="font-semibold text-text">Payment needed — renewing soon</p>
+        <WarningCircle size={16} className="mt-0.5 shrink-0 text-warning" />
+        <div className="min-w-0 text-[13px]">
+          <p className="font-medium text-text">Payment needed — renewing soon</p>
           <p className="mt-0.5 text-text-muted">
             {names} {graced.length > 1 ? "are" : "is"} on <span className="font-mono">GRACE</span> after a failed payment. Update your card or top up your wallet before the grace window ends to keep running.
           </p>
-          <a href="/dashboard/billing/wallet" className="mt-1.5 inline-block font-semibold text-accent hover:text-accent-hover">
+          <a href="/dashboard/billing/wallet" className="mt-1.5 inline-block text-[12px] font-medium text-accent hover:text-accent-hover">
             Fix payment →
           </a>
         </div>

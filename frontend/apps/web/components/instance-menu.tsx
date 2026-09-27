@@ -17,9 +17,9 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-surface-hover ${danger ? "text-danger hover:text-danger" : ""}`}
+      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover ${danger ? "text-danger hover:text-danger" : "text-text-secondary hover:text-white"}`}
     >
-      <Icon size={16} aria-hidden /> {label}
+      <Icon size={14} aria-hidden className="text-text-muted" /> {label}
     </button>
   );
 
@@ -28,11 +28,17 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
 
   return (
     <div className="relative">
-      <button type="button" aria-label={`Actions for ${instance.hostname}`} aria-expanded={open} onClick={() => setOpen((v) => !v)} className="press flex h-8 w-8 items-center justify-center rounded-sm border border-border text-text-muted hover:border-border-hover hover:text-text">
-        <DotsThree size={18} aria-hidden />
+      <button
+        type="button"
+        aria-label={`Actions for ${instance.hostname}`}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="press flex h-8 w-8 items-center justify-center rounded-sm border border-border-secondary text-text-muted transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-white"
+      >
+        <DotsThree size={16} aria-hidden />
       </button>
       {open && (
-        <div className="absolute right-0 top-9 z-30 w-48 rounded-md border border-border bg-surface py-1.5 shadow-2xl">
+        <div className="absolute right-0 top-9 z-30 w-48 rounded-md border border-border-faint bg-card py-1">
           {isPaused ? (
             <Item
               Icon={CreditCard}

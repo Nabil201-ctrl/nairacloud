@@ -55,7 +55,7 @@ export default function LoginPage() {
     >
       <form
         onSubmit={(e) => void onSubmit(e)}
-        className="space-y-5"
+        className="space-y-4"
         noValidate
       >
         <Field label="Email">
@@ -70,14 +70,14 @@ export default function LoginPage() {
           />
         </Field>
 
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+            <label className="block text-[13px] font-medium text-text-muted">
               Password
             </label>
             <a
               href="/forgot-password"
-              className="text-[12px] text-muted transition-colors hover:text-text hover:underline underline-offset-4"
+              className="text-[12px] text-accent transition-colors hover:text-accent-hover"
             >
               Forgot password?
             </a>
@@ -90,7 +90,7 @@ export default function LoginPage() {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-danger/20 bg-danger/[0.06] px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
+          <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
             <WarningCircle
               size={15}
               weight="fill"
@@ -100,31 +100,31 @@ export default function LoginPage() {
           </div>
         )}
 
-        <div className="pt-2">
+        <div className="pt-1">
           <Submit pending={pending}>
             <span>Sign in</span>
           </Submit>
         </div>
 
-        <div className="pt-3 text-center">
-          <p className="text-[12px] text-muted">
+        <div className="pt-2 text-center">
+          <p className="text-[13px] text-text-muted">
             New to NairaCloud?{" "}
             <a
               href="/signup"
-              className="text-text hover:text-accent transition-colors hover:underline underline-offset-4 font-medium"
+              className="font-medium text-accent transition-colors hover:text-accent-hover"
             >
               Create an account
             </a>
           </p>
         </div>
 
-        <p className="text-[11px] leading-relaxed text-muted/65 text-center">
+        <p className="text-center text-[12px] leading-relaxed text-text-muted">
           By continuing, you agree to our{" "}
           <a
             href="/terms"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
+            className="text-text-secondary transition-colors hover:text-text"
           >
             Terms of Service
           </a>{" "}
@@ -133,7 +133,7 @@ export default function LoginPage() {
             href="/privacy"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-muted hover:text-text hover:underline underline-offset-4 transition-colors"
+            className="text-text-secondary transition-colors hover:text-text"
           >
             Privacy Policy
           </a>

@@ -5,10 +5,10 @@ import { Check, X } from "@phosphor-icons/react";
 
 const LABELS = ["Too weak", "Weak", "Fair", "Good", "Strong"];
 const COLORS = [
-  "bg-red-500",
-  "bg-orange-500",
-  "bg-amber-400",
-  "bg-emerald-400",
+  "bg-danger",
+  "bg-warning",
+  "bg-warning",
+  "bg-accent",
   "bg-accent",
 ];
 
@@ -20,16 +20,15 @@ export function PasswordStrength({ value }: { value: string }) {
   const hasNumber = /\d/.test(value);
 
   return (
-    <div aria-live="polite" className="space-y-2.5">
-      {/* Strength bars */}
+    <div aria-live="polite" className="space-y-2">
       <div className="flex gap-1" aria-hidden>
         {[0, 1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-[3px] flex-1 rounded-full bg-white/[0.06] overflow-hidden"
+            className="h-[3px] flex-1 overflow-hidden rounded-sm bg-border-subtle"
           >
             <div
-              className={`h-full rounded-full transition-all duration-500 ease-out ${
+              className={`h-full rounded-sm transition-all duration-300 ease-out ${
                 i < score ? COLORS[score] : ""
               }`}
               style={{ width: i < score ? "100%" : "0%" }}
@@ -38,7 +37,6 @@ export function PasswordStrength({ value }: { value: string }) {
         ))}
       </div>
 
-      {/* Label */}
       <div className="flex items-center justify-between">
         <div className="flex gap-3">
           {[
@@ -48,8 +46,8 @@ export function PasswordStrength({ value }: { value: string }) {
           ].map((r) => (
             <span
               key={r.label}
-              className={`flex items-center gap-0.5 text-[10px] font-mono transition-colors ${
-                r.ok ? "text-accent" : "text-white/20"
+              className={`flex items-center gap-0.5 text-[11px] font-mono transition-colors ${
+                r.ok ? "text-text-secondary" : "text-text-disabled"
               }`}
             >
               {r.ok ? <Check size={10} weight="bold" /> : <X size={10} />}
@@ -58,8 +56,8 @@ export function PasswordStrength({ value }: { value: string }) {
           ))}
         </div>
         <span
-          className={`text-[10px] font-semibold uppercase tracking-widest ${
-            score >= 3 ? "text-accent" : "text-white/30"
+          className={`text-[11px] font-medium uppercase tracking-wider ${
+            score >= 3 ? "text-text-secondary" : "text-text-muted"
           }`}
         >
           {LABELS[score]}

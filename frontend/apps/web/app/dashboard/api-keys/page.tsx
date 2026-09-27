@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { PriceTag, cn } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
 
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 type ApiKey = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string; revoked?: boolean };
@@ -44,6 +45,7 @@ export default function ApiKeysPage() {
       setSecret(key.raw);
       setKeys((k) => [key, ...k]);
       setName("");
+      setShowGenerate(false);
     } catch (err) {
       toast.error("Generate failed");
     }
@@ -61,90 +63,131 @@ export default function ApiKeysPage() {
   };
 
   return (
-    <section>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">API &amp; keys</h1>
-          <p className="mt-1 text-sm text-text-muted">Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever.</p>
-        </div>
-        <button type="button" onClick={() => setShowGenerate(true)} className="press flex items-center gap-2 rounded-sm bg-accent px-5 py-2.5 text-sm font-semibold text-accent-fg hover:bg-accent-hover">
-          <Plus size={16} aria-hidden /> Generate key
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="API & keys"
+        description="Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever."
+        actions={
+          <PrimaryButton onClick={() => setShowGenerate(true)}>
+            <Plus size={14} weight="bold" /> Generate key
+          </PrimaryButton>
+        }
+      />
 
-      <div className={cn("mt-6 overflow-hidden rounded-md border border-border bg-surface", secret && "border-accent")}>
+      <DashCard padding={false} className="overflow-hidden">
         {secret && (
-          <div className="border-b border-bearing bg-bearing/5 px-5 py-5">
-            <p className="text-lg font-bold">Copy this now.</p>
-            <p className="mt-1 text-sm text-text-muted">The full secret shows once — we do not store it. If you lose it, generate a fresh key.</p>
+          <div className="border-b border-border-faint bg-surface px-4 py-5">
+            <p className="text-[15px] font-medium text-white">Copy this now.</p>
+            <p className="mt-1 text-[13px] text-text-muted">
+              The full secret shows once — we do not store it. If you lose it, generate a fresh key.
+            </p>
             <div className="mt-3 flex items-center gap-2">
-              <code className="flex-1 break-all rounded-sm border border-border bg-bg px-3 py-2 font-mono text-xs">{secret}</code>
-              <button type="button" onClick={() => { navigator.clipboard?.writeText(secret); toast.success("Secret copied"); }} aria-label="Copy secret" className="press inline-flex h-9 items-center gap-1.5 rounded-sm border border-border px-3 text-sm hover:border-border-hover"><Copy size={14} aria-hidden /> Copy</button>
+              <code className="flex-1 break-all rounded-sm border border-border-faint bg-bg px-3 py-2 font-mono text-[12px] text-white">
+                {secret}
+              </code>
+              <SecondaryButton
+                onClick={() => {
+                  navigator.clipboard?.writeText(secret);
+                  toast.success("Secret copied");
+                }}
+                aria-label="Copy secret"
+                className="h-9 shrink-0"
+              >
+                <Copy size={14} aria-hidden /> Copy
+              </SecondaryButton>
             </div>
           </div>
         )}
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-left text-[13px]">
           <thead>
-            <tr className="border-b border-border text-xs uppercase tracking-wider text-text-muted">
-              <th className="px-5 py-3">Name</th>
-              <th className="px-5 py-3">Prefix</th>
-              <th className="px-5 py-3">Created</th>
-              <th className="px-5 py-3">Last used</th>
-              <th className="w-24 px-5 py-3 text-right">Actions</th>
+            <tr className="border-b border-border-faint text-[11px] font-medium uppercase tracking-wider text-text-muted">
+              <th className="px-4 py-3">Name</th>
+              <th className="px-4 py-3">Prefix</th>
+              <th className="px-4 py-3">Created</th>
+              <th className="px-4 py-3">Last used</th>
+              <th className="w-24 px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y divide-border-faint">
             {keys.map((k) => (
-              <tr key={k.id} className={cn("transition-colors hover:bg-surface-hover", k.revoked && "opacity-40")}>
-                <td className="px-5 py-3">
-                  <p className="flex items-center gap-2 text-sm font-medium"><Key size={14} aria-hidden className="text-text-muted" />{k.name}</p>
-                  {k.revoked && <p className="mt-0.5 text-xs text-danger">Revoked</p>}
+              <tr key={k.id} className={cn("transition-colors hover:bg-surface-hover/50", k.revoked && "opacity-40")}>
+                <td className="px-4 py-3">
+                  <p className="flex items-center gap-2 text-[13px] font-medium text-white">
+                    <Key size={14} aria-hidden className="text-text-muted" />
+                    {k.name}
+                  </p>
+                  {k.revoked && <p className="mt-0.5 text-[12px] text-danger">Revoked</p>}
                 </td>
-                <td className="px-5 py-3 font-mono text-xs text-text-muted">{k.prefix}</td>
-                <td className="px-5 py-3 font-mono text-xs text-text-muted">{new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</td>
-                <td className="px-5 py-3 font-mono text-xs text-text-muted">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) : "—"}</td>
-                <td className="px-5 py-3 text-right">
+                <td className="px-4 py-3 font-mono text-[12px] text-text-muted">{k.prefix}</td>
+                <td className="px-4 py-3 font-mono text-[12px] text-text-muted">
+                  {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                </td>
+                <td className="px-4 py-3 font-mono text-[12px] text-text-muted">
+                  {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) : "—"}
+                </td>
+                <td className="px-4 py-3 text-right">
                   {!k.revoked && (
-                    <button type="button" onClick={() => setConfirmId(k.id)} className="press rounded-sm border border-border px-3 py-1.5 text-xs text-text-muted hover:border-danger hover:text-danger">Revoke</button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmId(k.id)}
+                      className="press rounded-sm border border-border-faint px-3 py-1.5 text-[12px] text-text-muted transition-colors hover:border-danger hover:text-danger"
+                    >
+                      Revoke
+                    </button>
                   )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </DashCard>
 
       {showGenerate && (
         <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
-          <button type="button" aria-label="Close" onClick={() => setShowGenerate(false)} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-          <div role="dialog" aria-modal="true" aria-label="Generate API key" className="relative w-full max-w-md rounded-md border border-border bg-surface p-6" style={{ boxShadow: "0 32px 80px rgba(0,0,0,0.6)" }}>
-            <h2 className="text-lg font-bold">Generate API key</h2>
+          <button type="button" aria-label="Close" onClick={() => setShowGenerate(false)} className="absolute inset-0 bg-black/60" />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Generate API key"
+            className="relative w-full max-w-md rounded-md border border-border-faint bg-card p-5"
+          >
+            <h2 className="text-[15px] font-medium text-white">Generate API key</h2>
             <label className="mt-4 block">
-              <span className="mb-1 block text-sm font-medium">Key name</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="deploy-script" autoFocus className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-sm focus:border-accent focus:outline-none" />
+              <span className="mb-1 block text-[13px] font-medium text-white">Key name</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="deploy-script"
+                autoFocus
+                className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-white focus:border-border-hover focus:outline-none"
+              />
             </label>
-            <p className="mt-4 rounded-sm border border-bearing/40 bg-bearing/10 px-3 py-2 text-xs text-text-muted">Scope is <span className="font-mono">"maintain"</span> for now — full deploy/start/stop/rebuild/delete reach, same as the console. Fine-grained scopes arrive with the API.</p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button type="button" onClick={() => setShowGenerate(false)} className="press rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">Cancel</button>
-              <button type="button" onClick={generate} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Generate</button>
+            <p className="mt-4 rounded-sm border border-border-faint bg-surface px-3 py-2 text-[12px] text-text-muted">
+              Scope is <span className="font-mono text-white">&quot;maintain&quot;</span> for now — full deploy/start/stop/rebuild/delete reach, same as the console. Fine-grained scopes arrive with the API.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <SecondaryButton onClick={() => setShowGenerate(false)}>Cancel</SecondaryButton>
+              <PrimaryButton onClick={() => void generate()}>Generate</PrimaryButton>
             </div>
           </div>
         </div>
       )}
 
-      <div className="mt-8 rounded-md border border-border bg-surface">
-        <div className="border-b border-border px-5 py-4">
-          <h2 className="text-sm font-semibold">Costs by plan</h2>
+      <DashCard padding={false}>
+        <div className="border-b border-border-faint px-4 py-3.5">
+          <h2 className="text-[13px] font-medium text-white">Costs by plan</h2>
         </div>
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-border-faint">
           {plans.map((p) => (
-            <li key={p.id} className="flex items-center justify-between px-5 py-3.5">
-              <span className="font-mono text-xs">{p.name}</span>
-              <span className="font-mono text-sm"><PriceTag amount={p.priceNgn ? 200 : 0} /></span>
+            <li key={p.id} className="flex items-center justify-between px-4 py-3">
+              <span className="font-mono text-[12px] text-text-secondary">{p.name}</span>
+              <span className="font-mono text-[13px] text-white">
+                <PriceTag amount={p.priceNgn ? 200 : 0} />
+              </span>
             </li>
           ))}
         </ul>
-      </div>
+      </DashCard>
 
       <ConfirmDialog
         open={confirmId !== null}
@@ -157,6 +200,6 @@ export default function ApiKeysPage() {
           revoke(confirmId);
         }}
       />
-    </section>
+    </div>
   );
 }

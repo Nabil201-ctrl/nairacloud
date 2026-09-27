@@ -58,10 +58,10 @@ export function OtpInput({
             autoComplete={i === 0 ? "one-time-code" : "off"}
             aria-label={`Digit ${i + 1}`}
             className={cn(
-              "h-12 w-full max-w-[52px] rounded-lg border bg-white/[0.03] text-center font-mono text-lg font-bold transition-all duration-200 focus:outline-none sm:h-13",
+              "h-11 w-full max-w-[48px] rounded-sm border bg-surface text-center font-mono text-[15px] font-medium text-text transition-colors duration-150 focus:outline-none focus:ring-1 focus:ring-accent/30",
               filled
-                ? "border-accent/40 bg-accent/[0.06] text-accent shadow-[0_0_10px_rgba(0,217,160,0.08)]"
-                : "border-white/[0.08] text-white hover:border-white/[0.12] focus:border-accent/40 focus:ring-1 focus:ring-accent/20",
+                ? "border-border-hover"
+                : "border-border hover:border-border-hover focus:border-border-hover",
             )}
             maxLength={1}
             value={value[i] && value[i] !== " " ? value[i] : ""}

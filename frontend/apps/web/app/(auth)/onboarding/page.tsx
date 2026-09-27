@@ -9,6 +9,8 @@ import { sshKeySchema } from "@/lib/validation";
 import { downloadTextFile, generateEd25519SshKey } from "@/lib/ssh-keygen";
 import { AuthCard } from "@/components/auth-card";
 import { Field, Submit, inputClass } from "@/components/field";
+import { SecondaryButton } from "@/components/dashboard";
+import { cn } from "@nairacloud/ui";
 import {
   Globe,
   Code,
@@ -123,12 +125,11 @@ export default function OnboardingPage() {
       }
       badge={step === 1 ? "STEP 1 OF 2" : "STEP 2 OF 2"}
     >
-      {/* Progress */}
-      <div className="mb-6 flex gap-1.5" aria-hidden>
-        <div className="h-[3px] flex-1 rounded-full bg-accent" />
+      <div className="mb-5 flex gap-1.5" aria-hidden>
+        <div className="h-[3px] flex-1 rounded-sm bg-white" />
         <div
-          className={`h-[3px] flex-1 rounded-full transition-colors duration-300 ${
-            step >= 2 ? "bg-accent" : "bg-white/[0.06]"
+          className={`h-[3px] flex-1 rounded-sm transition-colors duration-300 ${
+            step >= 2 ? "bg-white" : "bg-border-subtle"
           }`}
         />
       </div>
@@ -139,7 +140,7 @@ export default function OnboardingPage() {
             e.preventDefault();
             setStep(2);
           }}
-          className="space-y-5"
+          className="space-y-4"
         >
           <div className="grid gap-2">
             {USE_CASES.map((u) => {
@@ -150,24 +151,24 @@ export default function OnboardingPage() {
                   type="button"
                   key={u.id}
                   onClick={() => setUseCase(u.id)}
-                  className={`flex items-center gap-3 rounded-lg border p-3 text-left transition-all duration-150 ${
+                  className={`flex items-center gap-3 rounded-sm border p-3 text-left transition-colors duration-150 ${
                     sel
-                      ? "border-accent/30 bg-accent/[0.07] shadow-[0_0_0_1px_rgba(0,217,160,0.15)]"
-                      : "border-white/[0.06] bg-white/[0.02] hover:border-white/[0.1] hover:bg-white/[0.04]"
+                      ? "border-border-hover bg-surface-hover"
+                      : "border-border bg-surface hover:border-border-hover hover:bg-surface-hover/60"
                   }`}
                 >
                   <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border transition-colors ${
                       sel
-                        ? "border-accent/30 bg-accent/15 text-accent"
-                        : "border-white/[0.06] bg-white/[0.03] text-white/30"
+                        ? "border-border-hover bg-control text-text"
+                        : "border-border bg-card text-text-muted"
                     }`}
                   >
                     <Icon size={16} weight={sel ? "bold" : "regular"} />
                   </div>
-                  <div className="flex-1 min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-[13px] font-medium text-white">
+                      <span className="text-[13px] font-medium text-text">
                         {u.label}
                       </span>
                       {sel && (
@@ -178,7 +179,7 @@ export default function OnboardingPage() {
                         />
                       )}
                     </div>
-                    <p className="text-[11px] text-white/30">{u.desc}</p>
+                    <p className="text-[12px] text-text-muted">{u.desc}</p>
                   </div>
                 </button>
               );
@@ -195,10 +196,14 @@ export default function OnboardingPage() {
       ) : (
         <form
           onSubmit={(e) => void onAddKey(e)}
-          className="space-y-5"
+          className="space-y-4"
           noValidate
         >
-          <div className="flex rounded-lg border border-white/[0.06] bg-white/[0.02] p-1" role="tablist" aria-label="SSH key source">
+          <div
+            className="flex rounded-sm border border-border bg-surface p-0.5"
+            role="tablist"
+            aria-label="SSH key source"
+          >
             <button
               type="button"
               role="tab"
@@ -207,8 +212,10 @@ export default function OnboardingPage() {
                 setMode("generate");
                 setError("");
               }}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-medium transition-colors ${
-                mode === "generate" ? "bg-accent text-accent-fg" : "text-white/40 hover:text-white/70"
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-2 text-[12px] font-medium transition-colors ${
+                mode === "generate"
+                  ? "bg-white text-black"
+                  : "text-text-muted hover:text-text"
               }`}
             >
               <Sparkle size={13} weight="bold" /> Auto-generate
@@ -223,8 +230,10 @@ export default function OnboardingPage() {
                 setSavedPrivate(false);
                 setError("");
               }}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-medium transition-colors ${
-                mode === "paste" ? "bg-accent text-accent-fg" : "text-white/40 hover:text-white/70"
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-2 text-[12px] font-medium transition-colors ${
+                mode === "paste"
+                  ? "bg-white text-black"
+                  : "text-text-muted hover:text-text"
               }`}
             >
               Paste existing
@@ -250,7 +259,10 @@ export default function OnboardingPage() {
           {mode === "paste" ? (
             <Field label="Public key">
               <textarea
-                className={`${inputClass} font-mono text-[11px] leading-relaxed`}
+                className={cn(
+                  inputClass,
+                  "h-auto min-h-[72px] py-2.5 font-mono text-[11px] leading-relaxed",
+                )}
                 rows={3}
                 value={publicKey}
                 onChange={(e) => setPublicKey(e.target.value)}
@@ -264,35 +276,40 @@ export default function OnboardingPage() {
                   type="button"
                   disabled={pending}
                   onClick={() => void onGenerateKey()}
-                  className="press flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/[0.1] bg-white/[0.02] px-4 py-3 text-[13px] font-medium text-white/70 transition-colors hover:border-accent hover:text-accent disabled:opacity-50"
+                  className="press flex h-9 w-full items-center justify-center gap-2 rounded-sm border border-dashed border-border bg-surface px-4 text-[13px] font-medium text-text-secondary transition-colors hover:border-border-hover hover:text-text disabled:opacity-50"
                 >
                   <Sparkle size={15} weight="bold" />
                   {pending ? "Generating…" : "Generate ed25519 keypair"}
                 </button>
               ) : (
                 <>
-                  <div className="rounded-lg border border-warning/30 bg-warning/10 px-3.5 py-3 text-[12px] text-white/80">
-                    <p className="font-semibold text-warning">Private key downloaded</p>
-                    <p className="mt-1 text-white/45">We never store it. Keep `{privateFilename}` safe.</p>
+                  <div className="rounded-sm border border-warning/30 bg-warning/10 px-3.5 py-3 text-[12px] text-text-secondary">
+                    <p className="font-medium text-warning">Private key downloaded</p>
+                    <p className="mt-1 text-text-muted">
+                      We never store it. Keep `{privateFilename}` safe.
+                    </p>
                     <button
                       type="button"
                       onClick={() => {
                         downloadTextFile(privateFilename, privateKey);
                         setSavedPrivate(true);
                       }}
-                      className="press mt-2 inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] px-2.5 py-1.5 text-[11px] font-medium hover:border-white/20"
+                      className="press mt-2 inline-flex h-8 items-center gap-1.5 rounded-sm border border-border px-2.5 text-[11px] font-medium text-text-secondary hover:border-border-hover hover:text-text"
                     >
                       <DownloadSimple size={13} /> Download again
                     </button>
                   </div>
-                  <label className="flex cursor-pointer items-start gap-2 text-[12px] text-white/60">
+                  <label className="flex cursor-pointer items-start gap-2 text-[12px] text-text-muted">
                     <input
                       type="checkbox"
                       checked={savedPrivate}
                       onChange={(e) => setSavedPrivate(e.target.checked)}
                       className="mt-0.5 h-4 w-4 accent-accent"
                     />
-                    <span>I saved the private key and understand only the public key is stored.</span>
+                    <span>
+                      I saved the private key and understand only the public key
+                      is stored.
+                    </span>
                   </label>
                 </>
               )}
@@ -300,7 +317,7 @@ export default function OnboardingPage() {
           )}
 
           {error && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/[0.06] px-3.5 py-3 text-[12px] leading-relaxed text-red-400">
+            <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
               <WarningCircle
                 size={15}
                 weight="fill"
@@ -311,17 +328,20 @@ export default function OnboardingPage() {
           )}
 
           <div className="space-y-2 pt-1">
-            <Submit pending={pending} disabled={mode === "generate" && (!publicKey || !savedPrivate)}>
+            <Submit
+              pending={pending}
+              disabled={mode === "generate" && (!publicKey || !savedPrivate)}
+            >
               <Key size={15} weight="bold" />
               <span>Save key & enter dashboard</span>
             </Submit>
-            <button
+            <SecondaryButton
               type="button"
               onClick={() => void finishAndRoute()}
-              className="press w-full rounded-lg border border-white/[0.06] py-2.5 text-[12px] font-medium text-white/35 transition-all hover:border-white/[0.1] hover:text-white/60"
+              className="w-full"
             >
               Skip for now
-            </button>
+            </SecondaryButton>
           </div>
         </form>
       )}

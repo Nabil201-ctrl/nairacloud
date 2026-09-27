@@ -63,7 +63,7 @@ function VerifyForm({ initialEmail }: { initialEmail: string }) {
   }
 
   return (
-    <form onSubmit={(e) => void onVerify(e)} className="space-y-5" noValidate>
+    <form onSubmit={(e) => void onVerify(e)} className="space-y-4" noValidate>
       <Field label="Email">
         <input
           type="email"
@@ -75,18 +75,18 @@ function VerifyForm({ initialEmail }: { initialEmail: string }) {
         />
       </Field>
 
-      <div className="space-y-2.5">
+      <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">
+          <label className="block text-[13px] font-medium text-text-muted">
             Verification code
           </label>
-          <span className="text-[10px] font-mono text-white/20">6 DIGITS</span>
+          <span className="font-mono text-[11px] text-text-muted">6 digits</span>
         </div>
         <OtpInput value={otp} onChange={setOtp} />
       </div>
 
       {error && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-red-500/20 bg-red-500/[0.06] px-3.5 py-3 text-[12px] leading-relaxed text-red-400">
+        <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
           <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0" />
           <span>{error}</span>
         </div>
@@ -99,13 +99,13 @@ function VerifyForm({ initialEmail }: { initialEmail: string }) {
         </Submit>
       </div>
 
-      <div className="flex items-center justify-between border-t border-white/[0.06] pt-4">
-        <span className="text-[11px] text-white/25">No code received?</span>
+      <div className="flex items-center justify-between border-t border-border-subtle pt-4">
+        <span className="text-[12px] text-text-muted">No code received?</span>
         <button
           type="button"
           onClick={() => void onResend()}
           disabled={cooldown > 0}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-accent transition-colors hover:text-accent/80 disabled:text-white/20"
+          className="inline-flex items-center gap-1 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover disabled:text-text-disabled"
         >
           <EnvelopeSimple size={13} />
           <span>{cooldown > 0 ? `${cooldown}s` : "Resend"}</span>

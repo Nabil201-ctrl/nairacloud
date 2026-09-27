@@ -7,6 +7,7 @@ import { cn } from "@nairacloud/ui";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DashCard, PageHeader, PrimaryButton, SecondaryButton, SegmentedControl } from "@/components/dashboard";
 
 const TABS = ["Profile", "Security", "Notifications", "Danger"] as const;
 type Tab = (typeof TABS)[number];
@@ -59,27 +60,27 @@ export default function SettingsPage() {
   }, [loadUser]);
 
   return (
-    <section>
-      <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-      <div className="mt-6 flex gap-1 border-b border-border">
-        {TABS.map((t) => (
-          <button key={t} type="button" onClick={() => setTab(t)} className={cn("press border-b-2 px-4 py-2.5 text-sm transition-colors", tab === t ? "border-accent text-text" : "border-transparent text-text-muted hover:text-text")}>
-            {t}
-          </button>
-        ))}
-      </div>
-      <div className="mt-6">
+    <div className="space-y-6">
+      <PageHeader title="Settings" description="Profile, security, and notification preferences." />
+
+      <SegmentedControl
+        options={TABS.map((t) => ({ value: t, label: t }))}
+        value={tab}
+        onChange={setTab}
+      />
+
+      <div>
         {loading ? (
-          <p className="text-sm text-text-muted">Loading settings…</p>
+          <p className="text-[13px] text-text-muted">Loading settings…</p>
         ) : error ? (
-          <div className="max-w-lg rounded-md border border-danger/40 bg-surface p-6">
-            <p className="text-sm text-danger">{error}</p>
-            <button type="button" onClick={() => void loadUser()} className="press mt-4 rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">
+          <DashCard className="max-w-lg border-danger/40">
+            <p className="text-[13px] text-danger">{error}</p>
+            <SecondaryButton onClick={() => void loadUser()} className="mt-4">
               Retry
-            </button>
-          </div>
+            </SecondaryButton>
+          </DashCard>
         ) : !user ? (
-          <p className="text-sm text-text-muted">No profile found.</p>
+          <p className="text-[13px] text-text-muted">No profile found.</p>
         ) : tab === "Profile" ? (
           <ProfileTab user={user} onUpdated={setUser} />
         ) : tab === "Security" ? (
@@ -90,14 +91,23 @@ export default function SettingsPage() {
           <DangerTab email={user.email} />
         )}
       </div>
-    </section>
+    </div>
   );
 }
 
 function ProfileTab({ user, onUpdated }: { user: UserMe; onUpdated: (u: UserMe) => void }) {
   const [name, setName] = useState(user.name ?? "");
   const [saving, setSaving] = useState(false);
-  const initials = name.trim().split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || (user.email[0]?.toUpperCase() ?? "?");
+  const initials =
+    name
+      .trim()
+      .split(/\s+/)
+      .map((w) => w[0])
+      .filter(Boolean)
+      .slice(0, 2)
+      .join("")
+      .toUpperCase() ||
+    (user.email[0]?.toUpperCase() ?? "?");
 
   useEffect(() => {
     setName(user.name ?? "");
@@ -122,28 +132,39 @@ function ProfileTab({ user, onUpdated }: { user: UserMe; onUpdated: (u: UserMe) 
   };
 
   return (
-    <div className="max-w-lg rounded-md border border-border bg-surface p-6">
+    <DashCard className="max-w-lg">
       <div className="flex items-center gap-4">
-        <span className="flex h-14 w-14 items-center justify-center rounded-sm bg-accent/15 font-mono text-lg font-bold text-accent">{initials}</span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-md border border-border-subtle bg-surface font-mono text-[15px] font-medium text-white">
+          {initials}
+        </span>
         <div>
-          <p className="text-sm font-semibold">Avatar</p>
-          <p className="text-xs text-text-muted">Generated from your name — uploads come with the profile API.</p>
+          <p className="text-[13px] font-medium text-white">Avatar</p>
+          <p className="text-[12px] text-text-muted">Generated from your name — uploads come with the profile API.</p>
         </div>
       </div>
-      <label className="mt-6 block">
-        <span className="mb-1 block text-sm font-medium">Full name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+      <label className="mt-5 block">
+        <span className="mb-1 block text-[13px] font-medium text-white">Full name</span>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+        />
       </label>
       <label className="mt-4 block">
-        <span className="mb-1 block text-sm font-medium">Email</span>
-        <input value={user.email} type="email" readOnly className="w-full cursor-not-allowed rounded-sm border border-border bg-bg/60 px-3 py-2 text-sm text-text-muted focus:outline-none" />
+        <span className="mb-1 block text-[13px] font-medium text-white">Email</span>
+        <input
+          value={user.email}
+          type="email"
+          readOnly
+          className="w-full cursor-not-allowed rounded-sm border border-border bg-bg/60 px-3 py-2 text-[13px] text-text-muted focus:outline-none"
+        />
       </label>
-      <div className="mt-6 flex justify-end">
-        <button type="button" disabled={saving} onClick={() => void save()} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:opacity-50">
+      <div className="mt-5 flex justify-end">
+        <PrimaryButton disabled={saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save"}
-        </button>
+        </PrimaryButton>
       </div>
-    </div>
+    </DashCard>
   );
 }
 
@@ -182,36 +203,72 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
   };
 
   return (
-    <div className="grid max-w-3xl gap-6 md:grid-cols-2">
-      <div className="rounded-md border border-border bg-surface p-6">
-        <h2 className="text-sm font-semibold">Change password</h2>
-        <p className="mt-1 text-xs text-text-muted">At least 8 characters with a letter and a number.</p>
+    <div className="grid max-w-3xl gap-3 md:grid-cols-2">
+      <DashCard>
+        <h2 className="text-[13px] font-medium text-white">Change password</h2>
+        <p className="mt-1 text-[12px] text-text-muted">At least 8 characters with a letter and a number.</p>
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm font-medium">Current password</span>
-          <input value={current} onChange={(e) => setCurrent(e.target.value)} type="password" autoComplete="current-password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+          <span className="mb-1 block text-[13px] font-medium text-white">Current password</span>
+          <input
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+            type="password"
+            autoComplete="current-password"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+          />
         </label>
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm font-medium">New password</span>
-          <input value={next} onChange={(e) => setNext(e.target.value)} type="password" autoComplete="new-password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+          <span className="mb-1 block text-[13px] font-medium text-white">New password</span>
+          <input
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            type="password"
+            autoComplete="new-password"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+          />
         </label>
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm font-medium">Confirm new password</span>
-          <input value={confirm} onChange={(e) => setConfirm(e.target.value)} type="password" autoComplete="new-password" className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm focus:border-accent focus:outline-none" />
+          <span className="mb-1 block text-[13px] font-medium text-white">Confirm new password</span>
+          <input
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            type="password"
+            autoComplete="new-password"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+          />
         </label>
-        <div className="mt-6 flex justify-end">
-          <button type="button" disabled={saving} onClick={() => void changePassword()} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:opacity-50">
+        <div className="mt-5 flex justify-end">
+          <PrimaryButton disabled={saving} onClick={() => void changePassword()}>
             {saving ? "Updating…" : "Update password"}
-          </button>
+          </PrimaryButton>
         </div>
-      </div>
-      <div className="rounded-md border border-border bg-surface p-6">
-        <h2 className="text-sm font-semibold">Two-factor authentication</h2>
-        <p className="mt-1 text-xs text-text-muted">Six-digit codes from your authenticator app at login. MVP+1 — toggle previews the flow.</p>
-        <button type="button" onClick={() => setTwoFactor(!twoFactor)} className={cn("press mt-6 h-8 w-14 rounded-full border transition-colors", twoFactor ? "border-accent bg-accent" : "border-border bg-bg")} aria-pressed={twoFactor} aria-label="Toggle two-factor authentication">
-          <span className={cn("block h-5 w-5 translate-y-[5px] rounded-full bg-text transition-transform", twoFactor ? "translate-x-8" : "translate-x-1")} />
+      </DashCard>
+      <DashCard>
+        <h2 className="text-[13px] font-medium text-white">Two-factor authentication</h2>
+        <p className="mt-1 text-[12px] text-text-muted">
+          Six-digit codes from your authenticator app at login. MVP+1 — toggle previews the flow.
+        </p>
+        <button
+          type="button"
+          onClick={() => setTwoFactor(!twoFactor)}
+          className={cn(
+            "press mt-6 h-7 w-12 rounded-full border transition-colors",
+            twoFactor ? "border-accent bg-accent" : "border-border bg-bg",
+          )}
+          aria-pressed={twoFactor}
+          aria-label="Toggle two-factor authentication"
+        >
+          <span
+            className={cn(
+              "block h-4 w-4 translate-y-[5px] rounded-full bg-white transition-transform",
+              twoFactor ? "translate-x-7" : "translate-x-1",
+            )}
+          />
         </button>
-        <p className="mt-4 text-xs text-text-muted">{twoFactor ? "Enabled — codes from your authenticator app." : "Disabled — enable once the API ships."}</p>
-      </div>
+        <p className="mt-4 text-[12px] text-text-muted">
+          {twoFactor ? "Enabled — codes from your authenticator app." : "Disabled — enable once the API ships."}
+        </p>
+      </DashCard>
     </div>
   );
 }
@@ -272,47 +329,55 @@ function NotificationsTab() {
   };
 
   if (loading) {
-    return <p className="text-sm text-text-muted">Loading notification preferences…</p>;
+    return <p className="text-[13px] text-text-muted">Loading notification preferences…</p>;
   }
 
   if (error || !prefs) {
     return (
-      <div className="max-w-lg rounded-md border border-danger/40 bg-surface p-6">
-        <p className="text-sm text-danger">{error ?? "No preferences found."}</p>
-        <button type="button" onClick={() => void load()} className="press mt-4 rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">
+      <DashCard className="max-w-lg border-danger/40">
+        <p className="text-[13px] text-danger">{error ?? "No preferences found."}</p>
+        <SecondaryButton onClick={() => void load()} className="mt-4">
           Retry
-        </button>
-      </div>
+        </SecondaryButton>
+      </DashCard>
     );
   }
 
   return (
-    <div className="max-w-lg rounded-md border border-border bg-surface">
-      <ul className="divide-y divide-border">
+    <DashCard padding={false} className="max-w-lg overflow-hidden">
+      <ul className="divide-y divide-border-faint">
         {items.map((i) => (
-          <li key={i.key} className="flex items-center justify-between px-6 py-4">
+          <li key={i.key} className="flex items-center justify-between px-4 py-3.5">
             <div>
-              <p className="text-sm font-medium">{i.label}</p>
-              <p className="text-xs text-text-muted">{i.desc}</p>
+              <p className="text-[13px] font-medium text-white">{i.label}</p>
+              <p className="text-[12px] text-text-muted">{i.desc}</p>
             </div>
             <button
               type="button"
               onClick={() => setPrefs({ ...prefs, [i.key]: !prefs[i.key] })}
-              className={cn("press h-7 w-12 rounded-full border transition-colors", prefs[i.key] ? "border-accent bg-accent" : "border-border bg-bg")}
+              className={cn(
+                "press h-7 w-12 rounded-full border transition-colors",
+                prefs[i.key] ? "border-accent bg-accent" : "border-border bg-bg",
+              )}
               aria-pressed={prefs[i.key]}
               aria-label={`Toggle ${i.label} notifications`}
             >
-              <span className={cn("block h-4 w-4 translate-y-[4.5px] rounded-full bg-text transition-transform", prefs[i.key] ? "translate-x-7" : "translate-x-1")} />
+              <span
+                className={cn(
+                  "block h-4 w-4 translate-y-[5px] rounded-full bg-white transition-transform",
+                  prefs[i.key] ? "translate-x-7" : "translate-x-1",
+                )}
+              />
             </button>
           </li>
         ))}
       </ul>
-      <div className="border-t border-border px-6 py-4 text-right">
-        <button type="button" disabled={saving} onClick={() => void save()} className="press rounded-sm bg-accent px-5 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:opacity-50">
+      <div className="border-t border-border-faint px-4 py-3.5 text-right">
+        <PrimaryButton disabled={saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save"}
-        </button>
+        </PrimaryButton>
       </div>
-    </div>
+    </DashCard>
   );
 }
 
@@ -337,11 +402,19 @@ function DangerTab({ email }: { email: string }) {
   };
 
   return (
-    <div className="max-w-lg rounded-md border border-danger/40 bg-surface p-6">
-      <h2 className="text-sm font-semibold text-danger">Delete account</h2>
-      <p className="mt-1 text-xs text-text-muted">Removes every instance, key, ticket, and invoice. Invoices already issued stay on file for tax — your data does not. This cannot be undone.</p>
+    <DashCard className="max-w-lg border-danger/40">
+      <h2 className="text-[13px] font-medium text-danger">Delete account</h2>
+      <p className="mt-1 text-[12px] text-text-muted">
+        Removes every instance, key, ticket, and invoice. Invoices already issued stay on file for tax — your data does not. This cannot be undone.
+      </p>
       <div className="mt-5 flex justify-end">
-        <button type="button" onClick={() => setOpen(true)} className="press rounded-sm border border-danger/50 px-5 py-2 text-sm font-semibold text-danger hover:bg-danger/10">Delete account</button>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="press rounded-sm border border-danger/50 px-4 py-2 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10"
+        >
+          Delete account
+        </button>
       </div>
       <ConfirmDialog
         open={open}
@@ -357,6 +430,6 @@ function DangerTab({ email }: { email: string }) {
           void remove();
         }}
       />
-    </div>
+    </DashCard>
   );
 }

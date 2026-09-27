@@ -75,7 +75,7 @@ function WalletCallbackInner() {
       {reference && (
         <p className="mt-4 font-mono text-xs text-text-muted">Ref: {reference}</p>
       )}
-      <div className="mt-8 rounded-xl border border-border bg-surface px-6 py-5 text-sm">
+      <div className="mt-8 rounded-md border border-border-faint bg-card px-6 py-5 text-[13px]">
         {status === "LOADING" && <p className="text-text-muted">Verifying…</p>}
         {status === "PENDING" && (
           <p className="text-text-muted">Payment still confirming (common for bank transfer / USSD). Hang tight…</p>

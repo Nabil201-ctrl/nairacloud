@@ -1,19 +1,55 @@
 :root {
-  --bg: #1e1e1e;
-  --surface: #252526;
-  --surface-hover: #2d2d2d;
-  --border: #3c3c3c;
-  --border-hover: #3e3e42;
-  --text: #d4d4d4;
-  --text-muted: #858585;
-  --muted: #858585;
+  /* Page chrome */
+  --bg: #000000;
+  --sidebar: #000000;
+  --topnav: #000000;
+
+  /* Surfaces */
+  --main: #1a1a1a;
+  --card: #0d0d0d;
+  --surface: #101010;
+  --surface-secondary: #101010;
+  --surface-hover: #161616;
+  --nav-active: #202020;
+  --nav-hover: #111111;
+  --control: #181818;
+  --control-active: #3a3a3a;
+  --segment: #151515;
+  --segment-active: #1a3d34;
+  --ring-track: #292929;
+  --mobile-nav: #111111;
+
+  /* Borders — extremely subtle */
+  --border: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-faint: rgba(255, 255, 255, 0.03);
+  --border-control: #303030;
+  --border-segment: #242424;
+  --border-secondary: #292929;
+
+  /* Text */
+  --text: #ffffff;
+  --text-secondary: #a1a1a1;
+  --text-muted: #666666;
+  --muted: #666666;
+  --text-disabled: #444444;
+  --text-axis: #555555;
+  --text-hover: #aaaaaa;
+
+  /* Accent — green, use sparingly (charts, rings, live status, selected tabs) */
   --accent: #4ec9b0;
   --accent-hover: #6dd3c0;
-  --accent-fg: #1e1e1e;
+  --accent-fg: #000000;
+
+  /* Semantic */
   --danger: #f48771;
   --warning: #cca700;
   --info: #3794ff;
+
+  /* Radius */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-mobile-nav: 16px;
 }

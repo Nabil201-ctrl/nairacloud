@@ -5,6 +5,7 @@ import { PriceTag, EmptyState } from "@nairacloud/ui";
 import { Download, FileText, Receipt } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { DashCard, PageHeader } from "@/components/dashboard";
 
 type Invoice = {
   id: string;
@@ -108,11 +109,11 @@ export default function InvoicesPage() {
   };
 
   return (
-    <div className="max-w-6xl">
-      <div className="mb-8">
-        <h1 className="text-xl font-medium tracking-tight text-text">Invoices</h1>
-        <p className="mt-1 text-sm text-text-muted">A complete history of your account charges, generated monthly.</p>
-      </div>
+    <div className="max-w-6xl space-y-6">
+      <PageHeader
+        title="Invoices"
+        description="A complete history of your account charges, generated monthly."
+      />
 
       {invoices.length === 0 ? (
         <EmptyState
@@ -121,37 +122,59 @@ export default function InvoicesPage() {
           icon={<Receipt size={32} />}
         />
       ) : (
-        <div className="overflow-x-auto rounded-md border border-border/60 bg-surface/30">
-          <table className="w-full min-w-[720px] text-left text-sm">
+        <DashCard padding={false} className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-[13px]">
             <thead>
-              <tr className="border-b border-border/60 bg-surface-hover/20 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-                <th className="px-5 py-3">Invoice Number</th>
-                <th className="px-5 py-3">Issue Date</th>
-                <th className="px-5 py-3">Amount</th>
-                <th className="px-5 py-3">Status</th>
-                <th className="w-24 px-5 py-3 text-right">Actions</th>
+              <tr className="border-b border-border-faint text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                <th className="px-4 py-3">Invoice Number</th>
+                <th className="px-4 py-3">Issue Date</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="w-24 px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/40">
+            <tbody className="divide-y divide-border-faint">
               {invoices.map((inv) => (
-                <tr key={inv.id} className="transition-colors hover:bg-surface-hover/40 group">
-                  <td className="px-5 py-3.5 font-mono text-sm font-medium text-text">{inv.number}</td>
-                  <td className="px-5 py-3.5 text-text-muted">{new Date(inv.createdAt ?? inv.dueDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</td>
-                  <td className="px-5 py-3.5 font-mono text-sm text-text"><PriceTag amount={inv.amountNgn} /></td>
-                  <td className="px-5 py-3.5">
-                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>{statusLabel(inv.status)}</span>
+                <tr key={inv.id} className="group transition-colors hover:bg-surface-hover/50">
+                  <td className="px-4 py-3.5 font-mono text-[13px] font-medium text-white">{inv.number}</td>
+                  <td className="px-4 py-3.5 text-text-muted">
+                    {new Date(inv.createdAt ?? inv.dueDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                   </td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex justify-end gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button type="button" disabled={busyId === inv.id} onClick={() => void handlePdf(inv, "view")} aria-label={`View ${inv.number}`} className="press inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text transition-colors disabled:opacity-50"><FileText size={16} aria-hidden /></button>
-                      <button type="button" disabled={busyId === inv.id} onClick={() => void handlePdf(inv, "download")} aria-label={`Download ${inv.number}`} className="press inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text transition-colors disabled:opacity-50"><Download size={16} aria-hidden /></button>
+                  <td className="px-4 py-3.5 font-mono text-[13px] text-white">
+                    <PriceTag amount={inv.amountNgn} />
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>
+                      {statusLabel(inv.status)}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <div className="flex justify-end gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <button
+                        type="button"
+                        disabled={busyId === inv.id}
+                        onClick={() => void handlePdf(inv, "view")}
+                        aria-label={`View ${inv.number}`}
+                        className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
+                      >
+                        <FileText size={16} aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === inv.id}
+                        onClick={() => void handlePdf(inv, "download")}
+                        aria-label={`Download ${inv.number}`}
+                        className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
+                      >
+                        <Download size={16} aria-hidden />
+                      </button>
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </DashCard>
       )}
     </div>
   );

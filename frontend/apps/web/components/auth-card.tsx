@@ -14,74 +14,41 @@ interface AuthCardProps {
 
 export function AuthCard({ title, sub, badge, children }: AuthCardProps) {
   return (
-    <div className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center px-4 py-12">
+    <div className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center bg-bg px-4 py-12">
       <motion.div
-        initial={{ opacity: 0, y: 20, scale: 0.97 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-[420px]"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full max-w-[400px]"
       >
-      {/* Logo */}
-      <div className="mb-8 flex justify-center">
-        <Logo />
-      </div>
-
-      {/* Outer glow ring */}
-      <div className="relative group">
-        {/* Animated border glow */}
-        <div className="absolute -inset-px rounded-2xl bg-gradient-to-b from-accent/30 via-accent/5 to-transparent opacity-60 blur-[1px]" />
-
-        {/* Card body */}
-        <div className="relative rounded-2xl border border-white/[0.08] bg-[#0a0f0e]/80 p-1 backdrop-blur-2xl shadow-[0_32px_80px_rgba(0,0,0,0.7)]">
-          <div
-            className="rounded-[14px] border border-white/[0.06] bg-gradient-to-b from-white/[0.04] to-transparent px-7 py-8 sm:px-8 sm:py-9"
-            style={{
-              boxShadow:
-                "inset 0 1px 0 rgba(255,255,255,0.06), inset 0 -1px 0 rgba(0,0,0,0.3)",
-            }}
-          >
-            {/* Badge */}
-            {badge ? (
-              <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent/[0.07] px-3 py-1 text-[10px] font-mono font-bold uppercase tracking-[0.15em] text-accent"
-              >
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
-                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
-                </span>
-                {badge}
-              </motion.div>
-            ) : null}
-
-            {/* Heading */}
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-white sm:text-2xl">
-              {title}
-            </h1>
-            {sub ? (
-              <p className="mt-2 text-[13px] leading-relaxed text-white/50">
-                {sub}
-              </p>
-            ) : null}
-
-            {/* Form content */}
-            <div className="mt-7">{children}</div>
-          </div>
+        <div className="mb-8 flex justify-center">
+          <Logo />
         </div>
-      </div>
 
-      {/* Security footer */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.4 }}
-        className="mt-7 flex items-center justify-center gap-1.5 text-[11px] text-white/30"
-      >
-        <ShieldCheck size={13} weight="fill" className="text-accent/50" />
-        <span>256-bit TLS &middot; Paystack secured &middot; SOC 2</span>
-      </motion.div>
+        <div className="rounded-md border border-border bg-card px-6 py-7 sm:px-7 sm:py-8">
+          {badge ? (
+            <div className="mb-4 inline-flex items-center gap-1.5 rounded-sm border border-border-subtle bg-surface px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+              {badge}
+            </div>
+          ) : null}
+
+          <h1 className="text-[22px] font-medium tracking-[-0.02em] text-text sm:text-2xl">
+            {title}
+          </h1>
+          {sub ? (
+            <p className="mt-1.5 text-[13px] leading-relaxed text-text-muted">
+              {sub}
+            </p>
+          ) : null}
+
+          <div className="mt-6">{children}</div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-center gap-1.5 text-[12px] text-text-muted">
+          <ShieldCheck size={13} weight="fill" className="text-text-muted" />
+          <span>256-bit TLS &middot; Paystack secured &middot; SOC 2</span>
+        </div>
       </motion.div>
     </div>
   );
