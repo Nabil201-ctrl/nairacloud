@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Gift, Copy, CheckCircle, Users, ChartLineUp } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { EmptyState, PriceTag } from "@nairacloud/ui";
+import { EmptyState, PriceTag, Skeleton, StatGridSkeleton, CardSkeleton, ListSkeleton } from "@nairacloud/ui";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
@@ -78,8 +78,11 @@ export default function ReferralsPage() {
 
   if (loading) {
     return (
-      <div className="max-w-4xl">
-        <p className="text-[13px] text-text-muted">Loading referrals…</p>
+      <div className="max-w-4xl space-y-6">
+        <PageHeader title="" description="" />
+        <StatGridSkeleton items={3} />
+        <CardSkeleton lines={4} />
+        <ListSkeleton items={6} />
       </div>
     );
   }

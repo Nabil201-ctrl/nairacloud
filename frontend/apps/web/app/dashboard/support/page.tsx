@@ -7,6 +7,7 @@ import { Plus, ArrowUpRight } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
+import { TableSkeleton, Skeleton, ListSkeleton } from "@nairacloud/ui";
 
 type Ticket = { id: string; subject: string; category: string; status: string; lastUpdateAt: string; messages: { author: "you" | "support"; at: string; text: string }[] };
 
@@ -21,6 +22,7 @@ export default function SupportPage() {
   const [category, setCategory] = useState("Billing");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -29,6 +31,8 @@ export default function SupportPage() {
         setTickets(data.items ?? []);
       } catch (err) {
         console.error("Failed to load tickets", err);
+      } finally {
+        setLoading(false);
       }
     };
     void load();
@@ -53,17 +57,26 @@ export default function SupportPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Support"
-        description="Open on WhatsApp, closed within the day. Anchored Nigerian time."
+        title={loading ? "" : "Support"}
+        description={loading ? "" : "Open on WhatsApp, closed within the day. Anchored Nigerian time."}
         actions={
-          <PrimaryButton onClick={() => setShowNew(true)}>
+          <PrimaryButton onClick={() => setShowNew(true)} disabled={loading}>
             <Plus size={14} weight="bold" /> New ticket
           </PrimaryButton>
         }
       />
 
-      <DashCard padding={false} className="overflow-hidden">
-        <ul className="divide-y divide-border-faint">
+      {loading ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-9 w-48" />
+            <Skeleton className="h-9 w-32" />
+          </div>
+          <ListSkeleton items={6} />
+        </>
+      ) : (
+        <DashCard padding={false} className="overflow-hidden">
+          <ul className="divide-y divide-border-faint">
           {tickets.map((t) => (
             <li key={t.id}>
               <Link
@@ -88,7 +101,8 @@ export default function SupportPage() {
             <li className="px-4 py-8 text-center text-[13px] text-text-muted">No tickets yet.</li>
           )}
         </ul>
-      </DashCard>
+        </DashCard>
+      )}
 
       {showNew && (
         <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">

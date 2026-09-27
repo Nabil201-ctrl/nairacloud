@@ -8,6 +8,7 @@ import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton, SegmentedControl } from "@/components/dashboard";
+import { Skeleton, CardSkeleton, ListSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 
 const TABS = ["Profile", "Security", "Notifications", "Danger"] as const;
 type Tab = (typeof TABS)[number];
@@ -61,7 +62,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Profile, security, and notification preferences." />
+      <PageHeader title={loading ? "" : "Settings"} description={loading ? "" : "Profile, security, and notification preferences."} />
 
       <SegmentedControl
         options={TABS.map((t) => ({ value: t, label: t }))}
@@ -71,7 +72,11 @@ export default function SettingsPage() {
 
       <div>
         {loading ? (
-          <p className="text-[13px] text-text-muted">Loading settings…</p>
+          <>
+            <ListSkeleton items={4} />
+            <CardSkeleton lines={4} />
+            <EmptyStateSkeleton />
+          </>
         ) : error ? (
           <DashCard className="max-w-lg border-danger/40">
             <p className="text-[13px] text-danger">{error}</p>
