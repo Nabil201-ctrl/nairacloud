@@ -7,6 +7,7 @@ import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
+import { cn } from "@nairacloud/ui";
 
 type Instance = {
   id: string;
@@ -38,6 +39,17 @@ function greeting(): string {
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
+}
+
+function Skeleton({ className }: { className?: string }) {
+  return (
+    <div
+      className={cn(
+        "animate-pulse bg-surface-hover rounded",
+        className
+      )}
+    />
+  );
 }
 
 function planNameOf(plan: unknown): string {
@@ -76,6 +88,7 @@ export default function OverviewPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [balance, setBalance] = useState(0);
   const [displayName, setDisplayName] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -93,6 +106,8 @@ export default function OverviewPage() {
         setDisplayName(name);
       } catch (err) {
         console.error("Failed to load dashboard", err);
+      } finally {
+        setLoading(false);
       }
     };
     void load();
@@ -114,67 +129,128 @@ export default function OverviewPage() {
     [running, plans],
   );
 
+const statSkeleton = (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <DashCard className="elev-1">
+        <Skeleton className="h-3 w-3/4" />
+        <Skeleton className="mt-2 h-6 w-1/3" />
+        <Skeleton className="mt-1 h-3 w-1/4" />
+      </DashCard>
+      <DashCard className="elev-1">
+        <Skeleton className="h-3 w-3/4" />
+        <Skeleton className="mt-2 h-6 w-1/3" />
+      </DashCard>
+      <DashCard className="elev-1">
+        <Skeleton className="h-3 w-3/4" />
+        <Skeleton className="mt-2 h-6 w-1/3" />
+        <Skeleton className="mt-2 h-3 w-1/4" />
+      </DashCard>
+      <DashCard className="elev-1">
+        <Skeleton className="h-3 w-3/4" />
+        <Skeleton className="mt-2 h-6 w-1/3" />
+      </DashCard>
+    </div>
+  );
+
+  const instanceSkeleton = (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {[...Array(6)].map((_, idx) => (
+        <div key={idx} className="elev-1">
+          <DashCard className="p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <Skeleton className="h-9 w-9 rounded-md" />
+                <div className="min-w-0 space-y-1">
+                  <Skeleton className="h-4 w-48" />
+                  <Skeleton className="h-3 w-3/4" />
+                </div>
+              </div>
+              <Skeleton className="h-6 w-6 rounded" />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-faint pt-3">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-3 w-20" />
+            </div>
+          </DashCard>
+        </div>
+      ))}
+    </div>
+  );
+
+  const runRateSkeleton = (
+    <DashCard className="elev-1">
+      <Skeleton className="h-4 w-1/3" />
+      <Skeleton className="mt-2 h-4 w-full" />
+      <Skeleton className="mt-2 h-4 w-2/3" />
+      <Skeleton className="mt-3 h-8 w-24" />
+    </DashCard>
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`${greeting()}${displayName ? `, ${displayName}` : ""}`}
-        description="Here is what is happening with your infrastructure today."
+        title={loading ? "" : `${greeting()}${displayName ? `, ${displayName}` : ""}`}
+        description={loading ? "" : "Here is what is happening with your infrastructure today."}
         actions={
-          <PrimaryButton onClick={() => router.push("/dashboard/instances/new")}>
+          <PrimaryButton onClick={() => router.push("/dashboard/instances/new")} disabled={loading}>
             <Plus size={14} weight="bold" /> Deploy Instance
           </PrimaryButton>
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <DashCard className="elev-1">
-          <p className="text-[13px] text-text-muted">Active instances</p>
-          <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
-            {running.length}
-            <span className="ml-1 text-[13px] font-normal text-text-muted">/ {instances.length}</span>
-          </p>
-        </DashCard>
+      {loading ? statSkeleton : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <DashCard className="elev-1">
+            <p className="text-[13px] text-text-muted">Active instances</p>
+            <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
+              {running.length}
+              <span className="ml-1 text-[13px] font-normal text-text-muted">/ {instances.length}</span>
+            </p>
+          </DashCard>
 
-        <DashCard className="elev-1">
-          <p className="text-[13px] text-text-muted">Monthly run rate</p>
-          <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
-            <PriceTag amount={monthlySpend} />
-          </p>
-        </DashCard>
+          <DashCard className="elev-1">
+            <p className="text-[13px] text-text-muted">Monthly run rate</p>
+            <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
+              <PriceTag amount={monthlySpend} />
+            </p>
+          </DashCard>
 
-        <DashCard className="elev-1">
-          <p className="text-[13px] text-text-muted">Wallet balance</p>
-          <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
-            <PriceTag amount={balance} />
-          </p>
-          <a
-            href="/dashboard/billing/wallet"
-            className="mt-2 inline-flex items-center gap-1 text-[12px] text-text-secondary transition-colors hover:text-white"
-          >
-            Top up <ArrowRight size={12} />
-          </a>
-        </DashCard>
+          <DashCard className="elev-1">
+            <p className="text-[13px] text-text-muted">Wallet balance</p>
+            <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
+              <PriceTag amount={balance} />
+            </p>
+            <a
+              href="/dashboard/billing/wallet"
+              className="mt-2 inline-flex items-center gap-1 text-[12px] text-text-secondary transition-colors hover:text-white"
+            >
+              Top up <ArrowRight size={12} />
+            </a>
+          </DashCard>
 
-        <DashCard className="elev-1">
-          <p className="text-[13px] text-text-muted">Allocated storage</p>
-          <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
-            {totalStorage} GB
-          </p>
-        </DashCard>
-      </div>
+          <DashCard className="elev-1">
+            <p className="text-[13px] text-text-muted">Allocated storage</p>
+            <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
+              {totalStorage} GB
+            </p>
+          </DashCard>
+        </div>
+      )}
 
       <div className="space-y-4">
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[14px] font-medium text-white">Recent instances</h2>
-            {instances.length > 0 ? (
+            {!loading && instances.length > 0 ? (
               <a href="/dashboard/instances" className="text-[12px] text-text-muted transition-colors hover:text-text-secondary">
                 View all →
               </a>
             ) : null}
           </div>
 
-          {instances.length === 0 ? (
+          {loading ? (
+            instanceSkeleton
+          ) : instances.length === 0 ? (
             <EmptyState
               title="No instances deployed"
               body="Get your first cloud server online in minutes."
@@ -228,7 +304,7 @@ export default function OverviewPage() {
                       </span>
                       <span aria-hidden>·</span>
                       <span>{i.region || "Nigeria"}</span>
-</div>
+                    </div>
                     </DashCard>
                   </div>
                 );
@@ -237,19 +313,21 @@ export default function OverviewPage() {
           )}
         </div>
 
-        <DashCard className="elev-1">
-          <h3 className="text-[13px] font-medium text-white">Monthly run rate</h3>
-          <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
-            Active instances are billed at about{" "}
-            <strong className="font-mono font-medium text-white">
-              <PriceTag amount={monthlySpend} />
-            </strong>{" "}
-            per month based on your current plans.
-          </p>
-          <LinkButton href="/dashboard/usage" variant="secondary" className="mt-3 h-8 text-[12px]">
-            View usage <ArrowRight size={12} />
-          </LinkButton>
-        </DashCard>
+        {loading ? runRateSkeleton : (
+          <DashCard className="elev-1">
+            <h3 className="text-[13px] font-medium text-white">Monthly run rate</h3>
+            <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
+              Active instances are billed at about{" "}
+              <strong className="font-mono font-medium text-white">
+                <PriceTag amount={monthlySpend} />
+              </strong>{" "}
+              per month based on your current plans.
+            </p>
+            <LinkButton href="/dashboard/usage" variant="secondary" className="mt-3 h-8 text-[12px]">
+              View usage <ArrowRight size={12} />
+            </LinkButton>
+          </DashCard>
+        )}
       </div>
     </div>
   );
