@@ -226,14 +226,6 @@ export function DashboardShell({ name, email, children }: { name: string | null;
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <a
-              href="/status"
-              className="hidden items-center gap-1.5 rounded-full border border-border-subtle px-2.5 py-1 text-[11px] text-text-muted transition-colors hover:border-border hover:text-text-secondary sm:inline-flex"
-            >
-              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-              Systems normal
-            </a>
-
             <div className="relative" ref={profileRef}>
               <button
                 type="button"

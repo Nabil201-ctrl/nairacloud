@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Mono } from "next/font/google";
 import { IBM_Plex_Sans } from "next/font/google";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap", preload: false });
+const mono = IBM_Plex_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap", preload: false, weight: ["400", "500", "600", "700"] });
 const sans = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap", preload: true, weight: ["400", "500", "600", "700"] });
 
 export const metadata: Metadata = {

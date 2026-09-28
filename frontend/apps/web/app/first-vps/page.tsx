@@ -182,7 +182,7 @@ export default function FirstVpsPage() {
             </p>
           </Reveal>
           <Reveal delay={100}>
-            <TerminalPreview lines={[
+            <TerminalPreview showLineNumbers lines={[
               "$ apt update && apt upgrade -y",
               "$ apt install -y nginx",
               "$ systemctl enable --now nginx",
