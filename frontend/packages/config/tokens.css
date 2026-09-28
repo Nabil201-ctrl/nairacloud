@@ -1,41 +1,41 @@
 :root {
-  /* Page chrome */
-  --bg: #0a0a0a;
-  --sidebar: #0f0f0f;
-  --topnav: #0f0f0f;
+  /* Page chrome - Slate grey theme */
+  --bg: #1e2024;
+  --sidebar: #1a1c21;
+  --topnav: #1a1c21;
 
   /* Surfaces */
-  --main: #121212;
-  --card: #151515;
-  --surface: #1a1a1a;
-  --surface-secondary: #1a1a1a;
-  --surface-hover: #222222;
-  --nav-active: #1e3a34;
-  --nav-hover: #181818;
-  --control: #1e1e1e;
-  --control-active: #3a3a3a;
-  --segment: #1c1c1c;
-  --segment-active: #1e3a34;
-  --ring-track: #292929;
-  --mobile-nav: #151515;
+  --main: #25272c;
+  --card: #1f2126;
+  --surface: #2a2d33;
+  --surface-secondary: #2a2d33;
+  --surface-hover: #33373e;
+  --nav-active: #2d4a43;
+  --nav-hover: #25282e;
+  --control: #24272d;
+  --control-active: #3a3f47;
+  --segment: #282b31;
+  --segment-active: #2d4a43;
+  --ring-track: #363a42;
+  --mobile-nav: #1f2126;
 
   /* Borders — extremely subtle */
   --border: rgba(255, 255, 255, 0.08);
   --border-hover: rgba(255, 255, 255, 0.12);
   --border-subtle: rgba(255, 255, 255, 0.05);
   --border-faint: rgba(255, 255, 255, 0.03);
-  --border-control: #303030;
-  --border-segment: #242424;
-  --border-secondary: #292929;
+  --border-control: #3d4149;
+  --border-segment: #30343c;
+  --border-secondary: #363a42;
 
   /* Text */
-  --text: #ffffff;
-  --text-secondary: #a1a1a1;
-  --text-muted: #666666;
-  --muted: #666666;
-  --text-disabled: #444444;
-  --text-axis: #555555;
-  --text-hover: #aaaaaa;
+  --text: #f0f1f3;
+  --text-secondary: #a8adb5;
+  --text-muted: #6e747d;
+  --muted: #6e747d;
+  --text-disabled: #545961;
+  --text-axis: #5a6068;
+  --text-hover: #c8ccd2;
 
   /* Accent — green, use sparingly (charts, rings, live status, selected tabs) */
   --accent: #4ec9b0;
