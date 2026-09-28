@@ -1,23 +1,23 @@
 :root {
   /* Page chrome */
-  --bg: #000000;
-  --sidebar: #000000;
-  --topnav: #000000;
+  --bg: #0a0a0a;
+  --sidebar: #0f0f0f;
+  --topnav: #0f0f0f;
 
   /* Surfaces */
-  --main: #1a1a1a;
-  --card: #0d0d0d;
-  --surface: #101010;
-  --surface-secondary: #101010;
-  --surface-hover: #161616;
-  --nav-active: #202020;
-  --nav-hover: #111111;
-  --control: #181818;
+  --main: #121212;
+  --card: #151515;
+  --surface: #1a1a1a;
+  --surface-secondary: #1a1a1a;
+  --surface-hover: #222222;
+  --nav-active: #1e3a34;
+  --nav-hover: #181818;
+  --control: #1e1e1e;
   --control-active: #3a3a3a;
-  --segment: #151515;
-  --segment-active: #1a3d34;
+  --segment: #1c1c1c;
+  --segment-active: #1e3a34;
   --ring-track: #292929;
-  --mobile-nav: #111111;
+  --mobile-nav: #151515;
 
   /* Borders — extremely subtle */
   --border: rgba(255, 255, 255, 0.08);
