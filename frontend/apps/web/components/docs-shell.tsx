@@ -1,81 +1,162 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { cn } from "@nairacloud/ui";
-import { DOCS } from "@/lib/docs";
 import { List, X } from "@phosphor-icons/react/dist/ssr";
-import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { cn } from "@nairacloud/ui";
+import { Logo } from "@/components/logo";
+import { SidebarNavigation } from "@/components/sidebar-navigation";
+import { SidebarBottomCTA } from "@/components/sidebar-bottom-cta";
+import { SearchBar } from "@/components/search-bar";
 
-export function DocsShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const current = pathname.replace(/^\/docs\/?/, "") || null;
+export function DocsShell({
+  children,
+  rightRail,
+}: {
+  children: React.ReactNode;
+  rightRail?: React.ReactNode;
+}) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(false);
 
-  const navLinks = [
-    { href: "/docs", label: "Docs home", active: current === null },
-    ...DOCS.map((d) => ({ href: `/docs/${d.slug}`, label: d.title, active: current === d.slug })),
-  ];
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sync = () => setIsNarrow(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (sidebarOpen) document.body.style.overflow = "hidden";
+    else document.body.style.overflow = "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [sidebarOpen]);
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-10 px-4 py-10 md:flex-row md:py-16">
-      <Sheet>
-        <SheetTrigger asChild>
-          <button className="md:hidden flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover">
-            <List size={18} /> Documentation
+    <div className="min-h-screen bg-bg text-text">
+      <header className="sticky top-0 z-40 border-b border-border bg-bg/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-[88rem] items-center gap-3 px-4 sm:px-6">
+          <button
+            type="button"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-text-muted hover:bg-nav-hover hover:text-text lg:hidden"
+            aria-label="Open documentation menu"
+            aria-expanded={sidebarOpen}
+            onClick={() => setSidebarOpen(true)}
+          >
+            <List size={20} />
           </button>
-        </SheetTrigger>
-        <SheetContent className="w-72 p-0" side="left">
-          <SheetHeader className="px-4 py-4 border-b border-border">
-            <SheetTitle className="text-base">Documentation</SheetTitle>
-            <SheetDescription className="text-xs">Browse all guides and references</SheetDescription>
-          </SheetHeader>
-          <nav aria-label="Documentation" className="p-4 space-y-0.5">
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={cn(
-                  "block rounded-sm px-3 py-2.5 text-sm transition-colors",
-                  link.active ? "bg-accent/10 text-accent font-medium" : "text-text-muted hover:bg-surface-hover hover:text-text"
-                )}
-              >
-                {link.label}
-              </Link>
-            ))}
-            <div className="mt-6 rounded-md border border-border bg-surface p-4">
-              <p className="text-sm font-semibold">Stuck?</p>
-              <p className="mt-1 text-xs leading-relaxed text-text-muted">Support answers on WhatsApp, closed within the day.</p>
-              <a href="/dashboard/support" className="press mt-3 inline-block rounded-sm border border-border px-3 py-1.5 text-xs hover:border-border-hover">Open a ticket</a>
-            </div>
-          </nav>
-        </SheetContent>
-      </Sheet>
 
-      <nav aria-label="Documentation" className="hidden md:block shrink-0 w-52">
-        <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-text-muted">Documentation</p>
-        <ul className="mt-4 space-y-0.5">
-          {navLinks.map((link) => (
-            <li key={link.href}>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Logo size="sm" />
+            <span className="hidden sm:inline text-[12px] font-medium text-text-muted">/</span>
+            <Link
+              href="/docs"
+              className="hidden sm:inline text-[13px] font-semibold text-text hover:text-accent transition-colors"
+            >
+              Docs
+            </Link>
+          </div>
+
+          <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2 md:justify-between md:gap-4">
+            <div className="hidden min-w-0 flex-1 justify-center md:flex">
+              <div className="w-full max-w-md">
+                <SearchBar enableShortcut={!isNarrow} />
+              </div>
+            </div>
+            <div className="flex items-center gap-1 sm:gap-2">
+              <div className="md:hidden">
+                <SearchBar isMobile enableShortcut={isNarrow} />
+              </div>
               <Link
-                href={link.href}
-                className={cn(
-                  "block rounded-sm px-2.5 py-2 text-sm transition-colors",
-                  link.active ? "bg-surface-hover text-text" : "text-text-muted hover:bg-surface-hover hover:text-text"
-                )}
+                href="/pricing"
+                className="hidden sm:inline rounded-md px-2.5 py-1.5 text-[13px] font-medium text-text-muted hover:bg-nav-hover hover:text-text transition-colors"
               >
-                {link.label}
+                Pricing
               </Link>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-8 rounded-md border border-border bg-surface p-4">
-          <p className="text-sm font-semibold">Stuck?</p>
-          <p className="mt-1 text-xs leading-relaxed text-text-muted">Support answers on WhatsApp, closed within the day.</p>
-          <a href="/dashboard/support" className="press mt-3 inline-block rounded-sm border border-border px-3 py-1.5 text-xs hover:border-border-hover">Open a ticket</a>
+              <Link
+                href="/status"
+                className="hidden lg:inline rounded-md px-2.5 py-1.5 text-[13px] font-medium text-text-muted hover:bg-nav-hover hover:text-text transition-colors"
+              >
+                Status
+              </Link>
+              <Link
+                href="/login"
+                className="hidden sm:inline rounded-md px-2.5 py-1.5 text-[13px] font-medium text-text-muted hover:text-text transition-colors"
+              >
+                Log in
+              </Link>
+              <Link
+                href="/dashboard"
+                className="press inline-flex items-center rounded-md bg-text px-3 py-1.5 text-[12px] font-semibold text-bg hover:opacity-90 transition-opacity"
+              >
+                Dashboard
+              </Link>
+            </div>
+          </div>
         </div>
-      </nav>
-      {children}
+      </header>
+
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Documentation menu">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/70"
+            aria-label="Close documentation menu"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <aside
+            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-border bg-sidebar shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex h-14 items-center justify-between border-b border-border px-4">
+              <Logo size="sm" />
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-md text-text-muted hover:bg-nav-hover hover:text-text"
+                aria-label="Close documentation menu"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <SidebarNavigation onNavigate={() => setSidebarOpen(false)} />
+            <SidebarBottomCTA />
+          </aside>
+        </div>
+      )}
+
+      <div className="mx-auto flex max-w-[88rem]">
+        <aside
+          className={cn(
+            "hidden lg:flex sticky top-14 h-[calc(100vh-3.5rem)] w-64 shrink-0 flex-col",
+            "border-r border-border bg-sidebar"
+          )}
+        >
+          <SidebarNavigation />
+          <SidebarBottomCTA />
+        </aside>
+
+        <div className="min-w-0 flex-1">
+          <div
+            className={cn(
+              "px-4 py-8 sm:px-6 lg:px-8",
+              rightRail
+                ? "mx-auto flex w-full max-w-6xl justify-center gap-10"
+                : "mx-auto max-w-3xl"
+            )}
+          >
+            <div className="min-w-0 w-full max-w-3xl">{children}</div>
+            {rightRail ? (
+              <aside className="hidden w-56 shrink-0 xl:block" aria-label="On this page">
+                {rightRail}
+              </aside>
+            ) : null}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

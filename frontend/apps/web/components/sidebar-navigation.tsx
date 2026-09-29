@@ -3,60 +3,34 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CaretDown, CaretRight, BookOpen, Terminal, Gear, Lightning, Shield, Globe, Database, Key, Package, Cube } from "@phosphor-icons/react/dist/ssr";
+import {
+  CaretDown,
+  BookOpen,
+  Terminal,
+  Key,
+  Globe,
+  Package,
+  Pulse,
+  CreditCard,
+  Code,
+} from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
+import { getDocNavSections } from "@/lib/docs-nav";
 
-interface NavItem {
-  title: string;
-  href?: string;
-  icon?: React.ReactNode;
-  children?: NavItem[];
-  badge?: string;
-}
+const ICONS: Record<string, React.ReactNode> = {
+  "getting-started": <BookOpen size={13} weight="duotone" />,
+  "creating-an-instance": <Package size={13} weight="duotone" />,
+  "ssh-access": <Key size={13} weight="duotone" />,
+  "networking-firewall": <Globe size={13} weight="duotone" />,
+  "docker-caddy": <Terminal size={13} weight="duotone" />,
+  "vps-monitoring": <Pulse size={13} weight="duotone" />,
+  "billing-subscriptions": <CreditCard size={13} weight="duotone" />,
+  "api-reference": <Code size={13} weight="duotone" />,
+};
 
-interface NavSection {
-  label: string;
-  items: NavItem[];
-}
+const navigation = getDocNavSections();
 
-const navigation: NavSection[] = [
-  {
-    label: "Getting Started",
-    items: [
-      { title: "Introduction", href: "/docs/introduction", icon: <BookOpen size={13} weight="duotone" /> },
-      { title: "Quick Start", href: "/docs/quick-start", icon: <Lightning size={13} weight="duotone" /> },
-      { title: "Installation", href: "/docs/installation", icon: <Terminal size={13} weight="duotone" /> },
-      { title: "Configuration", href: "/docs/configuration", icon: <Gear size={13} weight="duotone" /> },
-    ],
-  },
-  {
-    label: "Core Concepts",
-    items: [
-      { title: "Architecture", href: "/docs/architecture", icon: <Cube size={13} weight="duotone" /> },
-      { title: "Authentication", href: "/docs/authentication", icon: <Shield size={13} weight="duotone" /> },
-      { title: "Database", href: "/docs/database", icon: <Database size={13} weight="duotone" /> },
-      { title: "API Routes", href: "/docs/api-routes", icon: <Globe size={13} weight="duotone" /> },
-    ],
-  },
-  {
-    label: "Features",
-    items: [
-      { title: "Real-time", href: "/docs/realtime", icon: <Lightning size={13} weight="duotone" /> },
-      { title: "File Storage", href: "/docs/storage", icon: <Package size={13} weight="duotone" /> },
-      { title: "Edge Functions", href: "/docs/edge", icon: <Key size={13} weight="duotone" /> },
-    ],
-  },
-  {
-    label: "Advanced",
-    items: [
-      { title: "Middleware", href: "/docs/middleware", icon: <Gear size={13} weight="duotone" /> },
-      { title: "Testing", href: "/docs/testing", icon: <Shield size={13} weight="duotone" /> },
-      { title: "Performance", href: "/docs/performance", icon: <Lightning size={13} weight="duotone" /> },
-    ],
-  },
-];
-
-export function SidebarNavigation() {
+export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const [expandedSections, setExpandedSections] = useState<string[]>(
     navigation.map((_, i) => `section-${i}`)
@@ -70,10 +44,25 @@ export function SidebarNavigation() {
     );
   };
 
-  const isActive = (href: string) => pathname === href || (href !== "/" && pathname.startsWith(href));
+  const isActive = (slug: string) => pathname === `/docs/${slug}`;
 
   return (
-    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6" aria-label="Documentation navigation">
+    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Documentation navigation">
+      <Link
+        href="/docs"
+        {...(onNavigate ? { onClick: onNavigate } : {})}
+        className={cn(
+          "flex items-center gap-2 mx-1 px-2 py-1.5 rounded-md text-[12px] font-medium transition-colors",
+          pathname === "/docs"
+            ? "text-accent bg-nav-active"
+            : "text-text-secondary hover:text-text hover:bg-nav-hover"
+        )}
+        {...(pathname === "/docs" ? { "aria-current": "page" as const } : {})}
+      >
+        <BookOpen size={13} weight="duotone" className="shrink-0" />
+        Docs home
+      </Link>
+
       {navigation.map((section, sectionIndex) => (
         <section key={section.label} className="space-y-1">
           <button
@@ -96,29 +85,25 @@ export function SidebarNavigation() {
           <ul
             role="list"
             className={cn(
-              "space-y-0.5 pl-2 overflow-hidden transition-all duration-200 ease-out",
+              "space-y-0.5 pl-1 overflow-hidden transition-all duration-200 ease-out",
               !expandedSections.includes(`section-${sectionIndex}`) && "max-h-0 opacity-0 pointer-events-none"
             )}
           >
             {section.items.map((item) => (
-              <li key={item.title}>
+              <li key={item.slug}>
                 <Link
-                  href={item.href || "#"}
+                  href={`/docs/${item.slug}`}
+                  {...(onNavigate ? { onClick: onNavigate } : {})}
                   className={cn(
                     "flex items-center gap-2 px-2 py-1.5 rounded-md text-[12px] font-medium transition-colors",
-                    isActive(item.href || "")
+                    isActive(item.slug)
                       ? "text-accent bg-nav-active"
                       : "text-text-secondary hover:text-text hover:bg-nav-hover"
                   )}
-                  aria-current={isActive(item.href || "") ? "page" : undefined}
+                  {...(isActive(item.slug) ? { "aria-current": "page" as const } : {})}
                 >
-                  {item.icon && <span className="shrink-0">{item.icon}</span>}
+                  <span className="shrink-0">{ICONS[item.slug]}</span>
                   <span className="truncate">{item.title}</span>
-                  {item.badge && (
-                    <span className="ml-auto px-1.5 py-0.5 text-[9px] font-medium text-accent bg-accent/10 rounded-full">
-                      {item.badge}
-                    </span>
-                  )}
                 </Link>
               </li>
             ))}

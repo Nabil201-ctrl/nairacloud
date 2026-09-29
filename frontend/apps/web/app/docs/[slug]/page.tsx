@@ -1,10 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight } from "@phosphor-icons/react/dist/ssr";
-import { DocsShell } from "@/components/docs-shell";
-import { SiteNav } from "@/components/site-nav";
-import { SiteFooter } from "@/components/site-footer";
 import { DOCS } from "@/lib/docs";
 import { DocPageClient } from "./doc-page-client";
 
@@ -27,15 +22,5 @@ export default function DocPage({ params }: { params: { slug: string } }) {
   const prev = DOCS[i - 1];
   const next = DOCS[i + 1];
 
-  return (
-    <>
-      <SiteNav />
-      <DocsShell>
-        <div className="flex-1 lg:grid lg:grid-cols-[1fr_200px] lg:gap-12">
-          <DocPageClient doc={doc} prev={prev} next={next} />
-        </div>
-      </DocsShell>
-      <SiteFooter />
-    </>
-  );
+  return <DocPageClient doc={doc} prev={prev} next={next} />;
 }

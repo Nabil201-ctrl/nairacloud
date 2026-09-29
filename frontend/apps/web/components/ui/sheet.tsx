@@ -17,8 +17,22 @@ function useSheetContext() {
   return context;
 }
 
-const Sheet = ({ children }: { children: React.ReactNode }) => {
-  const [open, setOpen] = React.useState(false);
+const Sheet = ({
+  children,
+  open: openProp,
+  onOpenChange,
+}: {
+  children: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) => {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const isControlled = openProp !== undefined;
+  const open = isControlled ? openProp : uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   return (
     <SheetContext.Provider value={{ open, onOpenChange: setOpen }}>
       {children}
