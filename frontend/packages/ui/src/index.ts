@@ -23,3 +23,8 @@ export {
   EmptyStateSkeleton,
 } from "./skeleton";
 
+export { LiveChatWidget, useLiveChat } from "./LiveChatWidget";
+export type { LiveChatConfig, LiveChatProvider } from "./LiveChatWidget";
+
+export { track, identify, reset, group, setPersonProperties, events, usePostHog } from "./analytics";
+

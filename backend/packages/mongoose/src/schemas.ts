@@ -417,6 +417,14 @@ const supportTicketSchema = new Schema(
     category: { type: String },
     subject: { type: String },
     status: { type: String, default: 'open' },
+    priority: { type: String, enum: ['low', 'normal', 'high', 'urgent'], default: 'normal' },
+    assigneeId: { type: String },
+    assignedAt: { type: Date },
+    dueAt: { type: Date },
+    slaBreachedAt: { type: Date },
+    firstResponseAt: { type: Date },
+    resolvedAt: { type: Date },
+    metadata: mixed,
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
@@ -430,6 +438,19 @@ const supportMessageSchema = new Schema(
     authorId: { type: String },
     body: { type: String },
     createdAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const supportMacroSchema = new Schema(
+  {
+    _id: stringId,
+    name: { type: String, required: true },
+    body: { type: String, required: true },
+    category: { type: String },
+    createdBy: { type: String },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
   },
   baseOpts,
 );
@@ -559,6 +580,7 @@ const UsageRollupModel = getModel('UsageRollup', usageRollupSchema);
 const AuditLogModel = getModel('AuditLog', auditLogSchema);
 const SupportTicketModel = getModel('SupportTicket', supportTicketSchema);
 const SupportMessageModel = getModel('SupportMessage', supportMessageSchema);
+const SupportMacroModel = getModel('SupportMacro', supportMacroSchema);
 const IncidentModel = getModel('Incident', incidentSchema);
 const NotificationModel = getModel('Notification', notificationSchema);
 const NotificationSettingsModel = getModel('NotificationSettings', notificationSettingsSchema);
@@ -590,6 +612,7 @@ export {
   RefreshTokenModel,
   SshKeyModel,
   SubscriptionModel,
+  SupportMacroModel,
   SupportMessageModel,
   SupportTicketModel,
   SystemSettingModel,

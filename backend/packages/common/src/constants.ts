@@ -30,6 +30,7 @@ export const QUEUES = {
   NODE_HEARTBEAT_WATCHDOG: 'node.heartbeat.watchdog',
   NODE_ONBOARDING: 'node.onboarding',
   ABUSE: 'abuse',
+  SUPPORT: 'support',
 } as const;
 
 export const JOBS = {
@@ -47,6 +48,9 @@ export const JOBS = {
   NODE_ONBOARD: 'node-onboard',
   ABUSE_SCAN: 'abuse-scan',
   TERMINATION_SWEEP: 'termination-sweep',
+  SLA_CHECK: 'sla-check',
+  SLA_BREACH_ALERT: 'sla-breach-alert',
+  AUTO_ASSIGN_TICKET: 'auto-assign-ticket',
 } as const;
 
 /** Pending wallet funding older than this is marked FAILED (expired). */
@@ -94,3 +98,12 @@ export const WS_EVENTS = {
   CONSOLE_INPUT: 'console.input',
   CONSOLE_RESIZE: 'console.resize',
 } as const;
+
+export const SLA_CONFIG = {
+  low: { firstResponseHours: 24, resolutionHours: 72 },
+  normal: { firstResponseHours: 8, resolutionHours: 24 },
+  high: { firstResponseHours: 4, resolutionHours: 12 },
+  urgent: { firstResponseHours: 1, resolutionHours: 4 },
+} as const;
+
+export const SUPPORT_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;

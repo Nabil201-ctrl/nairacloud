@@ -7,6 +7,7 @@ import { NodeOnboardingModule } from '../nodes/onboarding/node-onboarding.module
 import { ProvisioningModule } from '../provisioning/provisioning.module';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { UsageModule } from '../usage/usage.module';
+import { SupportModule } from '../support/support.module';
 import { AbuseProcessor } from './processors/abuse.processor';
 import { BillingWebhookProcessor } from './processors/billing.processor';
 import { HeartbeatWatchdogProcessor } from './processors/heartbeat.processor';
@@ -14,6 +15,7 @@ import { MetricsRollupProcessor } from './processors/metrics.processor';
 import { NotificationsProcessor } from './processors/notifications.processor';
 import { ProvisioningProcessor } from './processors/provisioning.processor';
 import { SubscriptionCronProcessor } from './processors/subscription.processor';
+import { SupportProcessor } from './processors/support.processor';
 
 @Module({
   imports: [
@@ -25,6 +27,7 @@ import { SubscriptionCronProcessor } from './processors/subscription.processor';
     NodesModule,
     NodeOnboardingModule,
     AbuseModule,
+    SupportModule,
   ],
   providers: [
     ProvisioningProcessor,
@@ -34,6 +37,7 @@ import { SubscriptionCronProcessor } from './processors/subscription.processor';
     MetricsRollupProcessor,
     HeartbeatWatchdogProcessor,
     AbuseProcessor,
+    SupportProcessor,
   ],
 })
 export class ProcessorsModule {}
