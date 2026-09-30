@@ -8,8 +8,7 @@ import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { GlobalExceptionFilter, TransformInterceptor, corsOrigins } from '@nairacloud/common';
 import * as Sentry from '@sentry/node';
-// Deep import: package exports require moduleResolution node16+, which this tsconfig does not use.
-import { PostHogInterceptor } from 'posthog-node/dist/entrypoints/nestjs';
+import { PostHogInterceptor } from 'posthog-node/nestjs';
 import { AppModule } from './app.module';
 import { PostHogService } from '@nairacloud/domain';
 
