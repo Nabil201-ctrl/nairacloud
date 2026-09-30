@@ -64,7 +64,7 @@ export default async function Home() {
     <div id="top" className="relative min-h-screen overflow-hidden">
       {/* Background */}
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute left-1/2 top-[-12%] h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-accent/25 blur-[120px] animate-pulseGlow" />
+        <div className="absolute left-1/2 top-[-12%] h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-accent/25 blur-[120px]" />
         <div className="absolute bottom-[-20%] right-[-10%] h-[420px] w-[420px] rounded-full bg-accent/10 blur-[100px]" />
         <div className="absolute left-[-15%] top-[40%] h-[280px] w-[280px] rounded-full bg-accent/8 blur-[90px]" />
         <div className="absolute inset-0 overflow-hidden opacity-40">
@@ -243,8 +243,7 @@ export default async function Home() {
               </p>
               <p>14:02:11 up 2 min, 1 user, load 0.08</p>
               <p>
-                <span className="text-accent">$</span>{" "}
-                <span className="inline-block h-4 w-2 animate-pulse bg-accent align-middle" />
+                <span className="text-accent">$</span>
               </p>
             </div>
           </div>
