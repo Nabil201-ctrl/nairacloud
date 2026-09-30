@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" fill="none">
+  <!-- Isometric illustration for Networking & Firewall -->
+  <defs>
+    <linearGradient id="gradInternet" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#3b82f6;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradFirewall" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#ef4444;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#dc2626;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradServer" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#6366f1;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#8b5cf6;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradDomain" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#f59e0b;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#f97316;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradTunnel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#22c55e;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#06b6d4;stop-opacity:1" />
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="4" dy="8" stdDeviation="8" flood-color="#000" flood-opacity="0.15"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  
+  <!-- Ground -->
+  <ellipse cx="200" cy="285" rx="180" ry="30" fill="#e0e7ff" opacity="0.2"/>
+  
+  <!-- INTERNET CLOUD (top-left) -->
+  <g transform="translate(30, 20)" filter="url(#shadow)">
+    <path d="M50 0 C30 0 15 15 15 35 C15 50 25 60 45 60 L85 60 C100 60 110 50 110 35 C110 15 95 0 75 0 Z" fill="url(#gradInternet)" opacity="0.9"/>
+    <path d="M50 0 C30 0 15 15 15 35 C15 50 25 60 45 60 L85 60 C100 60 110 50 110 35 C110 15 95 0 75 0 Z" fill="url(#gradInternet)" opacity="0.3"/>
+    <g transform="translate(40, 20)">
+      <circle cx="10" cy="10" r="8" fill="#fff" opacity="0.2"/>
+      <path d="M10 4 L10 16 M4 10 L16 10" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity="0.6"/>
+      <circle cx="10" cy="10" r="12" stroke="#fff" stroke-width="1" opacity="0.3"/>
+    </g>
+    <text x="50" y="85" text-anchor="middle" font-size="10" fill="#fff" font-weight="700">INTERNET</text>
+  </g>
+  
+  <!-- DOMAIN / DNS (top) -->
+  <g transform="translate(180, 10)" filter="url(#shadow)">
+    <path d="M0 20 L-15 5 L15 -15 L30 0 Z" fill="url(#gradDomain)" opacity="0.9"/>
+    <path d="M15 -15 L30 0 L30 30 L15 15 Z" fill="url(#gradDomain)" opacity="0.7"/>
+    <path d="M-15 5 L15 15 L30 30 L0 40 Z" fill="url(#gradDomain)" opacity="0.5"/>
+    <circle cx="10" cy="8" r="12" fill="#fff" opacity="0.2"/>
+    <text x="10" y="12" text-anchor="middle" font-size="14" fill="#fff" font-weight="bold">DNS</text>
+    <text x="15" y="55" text-anchor="middle" font-size="8" fill="#f59e0b" font-weight="600">your-domain.com</text>
+    <text x="15" y="65" text-anchor="middle" font-size="7" fill="#fde68a">A Record → 102.89.13.22</text>
+  </g>
+  
+  <!-- FIREWALL / GATEWAY (center-top) -->
+  <g transform="translate(150, 60)" filter="url(#shadow)">
+    <!-- Firewall box (isometric) -->
+    <path d="M0 50 L-15 35 L70 -15 L85 0 Z" fill="url(#gradFirewall)" opacity="0.9"/>
+    <path d="M85 0 L70 -15 L130 -45 L145 -30 Z" fill="url(#gradFirewall)" opacity="0.7"/>
+    <path d="M-15 35 L70 -15 L130 -45 L145 -30 L85 0 L0 50 Z" fill="url(#gradFirewall)" opacity="0.5"/>
+    
+    <!-- Shield icon -->
+    <g transform="translate(30, 5)">
+      <path d="M20 0 L40 10 L40 30 L20 40 L0 30 L0 10 Z" fill="#fff" opacity="0.2" stroke="#fff" stroke-width="1.5"/>
+      <path d="M20 8 L20 32" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+      <path d="M10 18 L20 28 L30 18" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </g>
+    
+    <!-- Port rules -->
+    <g transform="translate(10, 55)">
+      <!-- SSH Port - OPEN -->
+      <rect x="0" y="0" width="110" height="22" rx="4" fill="#fff" stroke="#bbf7d0" stroke-width="1.5"/>
+      <circle cx="12" cy="11" r="6" fill="#22c55e"/>
+      <text x="28" y="15" font-size="8" fill="#166534" font-weight="500">Port 22000 (SSH)</text>
+      <text x="95" y="15" text-anchor="end" font-size="7" fill="#22c55e" font-weight="600">OPEN</text>
+      
+      <!-- HTTP Port - BLOCKED (dashboard) -->
+      <rect x="0" y="28" width="110" height="22" rx="4" fill="#fff" stroke="#fecaca" stroke-width="1.5"/>
+      <circle cx="12" cy="39" r="6" fill="#ef4444"/>
+      <text x="28" y="43" font-size="8" fill="#991b1b" font-weight="500">Port 80 (HTTP)</text>
+      <text x="95" y="43" text-anchor="end" font-size="7" fill="#ef4444" font-weight="600">BLOCKED</text>
+      
+      <!-- HTTPS Port - BLOCKED (dashboard) -->
+      <rect x="0" y="56" width="110" height="22" rx="4" fill="#fff" stroke="#fecaca" stroke-width="1.5"/>
+      <circle cx="12" cy="67" r="6" fill="#ef4444"/>
+      <text x="28" y="71" font-size="8" fill="#991b1b" font-weight="500">Port 443 (HTTPS)</text>
+      <text x="95" y="71" text-anchor="end" font-size="7" fill="#ef4444" font-weight="600">BLOCKED</text>
+      
+      <!-- SMTP Port - BLOCKED (network) -->
+      <rect x="0" y="84" width="110" height="22" rx="4" fill="#fff" stroke="#fecaca" stroke-width="1.5"/>
+      <circle cx="12" cy="95" r="6" fill="#ef4444"/>
+      <text x="28" y="99" font-size="8" fill="#991b1b" font-weight="500">Port 25 (SMTP)</text>
+      <text x="95" y="99" text-anchor="end" font-size="7" fill="#ef4444" font-weight="600">BLOCKED*</text>
+      <text x="110" y="110" font-size="6" fill="#991b1b">*Network level</text>
+      
+      <!-- ICMP - ALLOWED -->
+      <rect x="0" y="112" width="110" height="22" rx="4" fill="#fff" stroke="#bbf7d0" stroke-width="1.5"/>
+      <circle cx="12" cy="123" r="6" fill="#22c55e"/>
+      <text x="28" y="127" font-size="8" fill="#166534" font-weight="500">ICMP (ping)</text>
+      <text x="95" y="127" text-anchor="end" font-size="7" fill="#22c55e" font-weight="600">ALLOWED</text>
+    </g>
+  </g>
+  
+  <!-- SERVER (center) -->
+  <g transform="translate(220, 130)" filter="url(#shadow)">
+    <!-- Server rack -->
+    <path d="M0 100 L-20 80 L80 0 L100 20 Z" fill="url(#gradServer)" opacity="0.9"/>
+    <path d="M100 20 L80 0 L160 -60 L180 -40 Z" fill="url(#gradServer)" opacity="0.7"/>
+    <path d="M-20 80 L80 0 L160 -60 L180 -40 L100 20 L0 100 Z" fill="url(#gradServer)" opacity="0.5"/>
+    
+    <!-- Server slots with services -->
+    <g transform="translate(15, 25)">
+      <rect x="0" y="0" width="12" height="10" rx="1" fill="#1e1e2e"/>
+      <rect x="0" y="14" width="12" height="10" rx="1" fill="#1e1e2e"/>
+      <rect x="0" y="28" width="12" height="10" rx="1" fill="#1e1e2e"/>
+      <rect x="0" y="42" width="12" height="10" rx="1" fill="#1e1e2e"/>
+    </g>
+    
+    <!-- Services running -->
+    <g transform="translate(45, 20)">
+      <rect x="0" y="0" width="80" height="18" rx="3" fill="#0f172a" stroke="#6366f1" stroke-width="1"/>
+      <circle cx="8" cy="9" r="4" fill="#22c55e"/>
+      <text x="20" y="13" font-size="7" fill="#a5b4fc">SSH Daemon :22000</text>
+    </g>
+    <g transform="translate(45, 45)">
+      <rect x="0" y="0" width="80" height="18" rx="3" fill="#0f172a" stroke="#f59e0b" stroke-width="1"/>
+      <circle cx="8" cy="9" r="4" fill="#f59e0b"/>
+      <text x="20" y="13" font-size="7" fill="#fde68a">Nginx :8080 (local)</text>
+    </g>
+    <g transform="translate(45, 70)">
+      <rect x="0" y="0" width="80" height="18" rx="3" fill="#0f172a" stroke="#06b6d4" stroke-width="1"/>
+      <circle cx="8" cy="9" r="4" fill="#06b6d4"/>
+      <text x="20" y="13" font-size="7" fill="#67e8f9">Caddy :443 (local)</text>
+    </g>
+    
+    <!-- IP Address badge -->
+    <g transform="translate(-15, 110)">
+      <rect x="0" y="0" width="120" height="28" rx="5" fill="#fff" stroke="#c7d2fe" stroke-width="1.5"/>
+      <circle cx="12" cy="14" r="6" fill="#6366f1"/>
+      <text x="60" y="19" text-anchor="middle" font-size="9" fill="#3730a3" font-weight="600" font-family="monospace">102.89.13.22</text>
+      <circle cx="108" cy="14" r="5" fill="#22c55e"/>
+    </g>
+  </g>
+  
+  <!-- SSH TUNNEL (bottom-left) -->
+  <g transform="translate(30, 180)" filter="url(#glow)">
+    <!-- Laptop -->
+    <path d="M0 50 L-10 40 L40 -10 L50 0 Z" fill="url(#gradLaptop)"/>
+    <path d="M40 -10 L50 0 L50 40 L40 30 Z" fill="#374151"/>
+    <path d="M-10 40 L40 30 L50 40 L0 50 Z" fill="#1f2937" opacity="0.6"/>
+    
+    <!-- Tunnel visualization -->
+    <path d="M50 20 Q100 -10 180 20 Q220 40 250 20" stroke="url(#gradTunnel)" stroke-width="3" fill="none" stroke-dasharray="10 6" opacity="0.8">
+      <animate attributeName="stroke-dashoffset" from="0" to="32" dur="2s" repeatCount="indefinite"/>
+    </path>
+    <polygon points="250,20 240,15 240,25" fill="url(#gradTunnel)"/>
+    
+    <!-- Tunnel label -->
+    <text x="120" y="-10" text-anchor="middle" font-size="7" fill="#22c55e" font-weight="600">ssh -L 8080:localhost:80</text>
+    <text x="120" y="0" text-anchor="middle" font-size="6" fill="#67e8f9">Local port forward</text>
+  </g>
+  
+  <!-- CONNECTION ARROWS -->
+  <!-- Domain to Firewall -->
+  <path d="M200 70 Q200 90 190 110" stroke="#f59e0b" stroke-width="2" fill="none" stroke-dasharray="6 4" opacity="0.7" marker-end="url(#arrowhead)"/>
+  <defs>
+    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#f59e0b"/>
+    </marker>
+  </defs>
+  
+  <!-- Internet to Firewall -->
+  <path d="M130 90 Q150 95 165 95" stroke="#06b6d4" stroke-width="2" fill="none" stroke-dasharray="6 4" opacity="0.7">
+    <animate attributeName="stroke-dashoffset" from="0" to="20" dur="1.5s" repeatCount="indefinite"/>
+  </path>
+  <polygon points="165,95 158,90 158,100" fill="#06b6d4"/>
+  
+  <!-- Firewall to Server -->
+  <path d="M235 150 Q245 155 255 150" stroke="#6366f1" stroke-width="3" fill="none" opacity="0.8">
+    <animate attributeName="stroke-dashoffset" from="0" to="20" dur="1.5s" repeatCount="indefinite"/>
+  </path>
+  <polygon points="255,150 248,145 248,155" fill="#6366f1"/>
+  
+  <!-- Legend -->
+  <g transform="translate(20, 245)" font-family="system-ui, sans-serif" font-size="7">
+    <rect x="0" y="0" width="170" height="50" rx="6" fill="#fff" stroke="#e5e7eb" stroke-width="1" opacity="0.95"/>
+    <circle cx="10" cy="12" r="4" fill="#22c55e"/>
+    <text x="20" y="15" fill="#166534">Open / Allowed</text>
+    <circle cx="10" cy="28" r="4" fill="#ef4444"/>
+    <text x="20" y="31" fill="#991b1b">Blocked / Closed</text>
+    <circle cx="10" cy="44" r="4" fill="#f59e0b"/>
+    <text x="20" y="47" fill="#92400e">DNS / Domain</text>
+    <circle cx="95" cy="12" r="4" fill="#6366f1"/>
+    <text x="105" y="15" fill="#3730a3">Server IP</text>
+    <circle cx="95" cy="28" r="4" fill="#06b6d4"/>
+    <text x="105" y="31" fill="#0e7490">Internet Traffic</text>
+    <path d="M95 40 L110 40" stroke="#22c55e" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="105" y="47" fill="#166534">SSH Tunnel</text>
+  </g>
+  
+  <!-- IPv6 notice -->
+  <g transform="translate(220, 250)" opacity="0.6">
+    <rect x="0" y="0" width="160" height="35" rx="6" fill="#fff" stroke="#fef3c7" stroke-width="1"/>
+    <text x="80" y="13" text-anchor="middle" font-size="7" fill="#92400e" font-weight="600">IPv6 on Roadmap</text>
+    <text x="80" y="26" text-anchor="middle" font-size="6" fill="#b45309">Currently NAT egress only</text>
+  </g>
+</svg>

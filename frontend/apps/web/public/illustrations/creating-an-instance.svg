@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" fill="none">
+  <!-- Isometric illustration for Creating an Instance -->
+  <defs>
+    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#6366f1;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#8b5cf6;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="grad2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#22c55e;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#16a34a;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="grad3" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#f59e0b;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#f97316;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="grad4" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#3b82f6;stop-opacity:1" />
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="4" dy="8" stdDeviation="8" flood-color="#000" flood-opacity="0.15"/>
+    </filter>
+  </defs>
+  
+  <!-- Ground -->
+  <ellipse cx="200" cy="270" rx="160" ry="25" fill="#e0e7ff" opacity="0.3"/>
+  
+  <!-- Step indicators (floating numbered circles) -->
+  <g font-family="system-ui, sans-serif" font-weight="bold" font-size="11">
+    <g transform="translate(30, 180)" filter="url(#shadow)">
+      <circle cx="15" cy="15" r="16" fill="url(#grad1)"/>
+      <text x="15" y="19" text-anchor="middle" fill="#fff" font-size="12">1</text>
+    </g>
+    <g transform="translate(110, 140)" filter="url(#shadow)">
+      <circle cx="15" cy="15" r="16" fill="url(#grad2)"/>
+      <text x="15" y="19" text-anchor="middle" fill="#fff" font-size="12">2</text>
+    </g>
+    <g transform="translate(190, 100)" filter="url(#shadow)">
+      <circle cx="15" cy="15" r="16" fill="url(#grad3)"/>
+      <text x="15" y="19" text-anchor="middle" fill="#fff" font-size="12">3</text>
+    </g>
+    <g transform="translate(270, 60)" filter="url(#shadow)">
+      <circle cx="15" cy="15" r="16" fill="url(#grad4)"/>
+      <text x="15" y="19" text-anchor="middle" fill="#fff" font-size="12">4</text>
+    </g>
+    <g transform="translate(340, 30)" filter="url(#shadow)">
+      <circle cx="15" cy="15" r="16" fill="#ef4444"/>
+      <text x="15" y="19" text-anchor="middle" fill="#fff" font-size="12">5</text>
+    </g>
+  </g>
+  
+  <!-- Connecting path between steps -->
+  <path d="M45 195 Q75 175 125 155 Q155 135 205 115 Q235 95 285 75 Q315 55 355 45" stroke="#c7d2fe" stroke-width="2" fill="none" stroke-dasharray="6 4" opacity="0.6"/>
+  
+  <!-- Step 1: Plan selection (cards) -->
+  <g transform="translate(20, 120)" filter="url(#shadow)">
+    <g>
+      <path d="M0 60 L-15 45 L35 -5 L50 10 Z" fill="#fff" stroke="#e0e7ff" stroke-width="1.5"/>
+      <path d="M35 -5 L50 10 L50 55 L35 40 Z" fill="#f5f3ff" stroke="#e0e7ff" stroke-width="1.5"/>
+      <path d="M0 60 L50 55 L50 10 L35 -5 L-15 45 L0 60" fill="#faf5ff" opacity="0.5"/>
+      <text x="17" y="25" text-anchor="middle" font-size="9" fill="#6366f1" font-weight="600">STARTER</text>
+      <text x="17" y="35" text-anchor="middle" font-size="8" fill="#a5b4fc">₦3,500/mo</text>
+    </g>
+    <g transform="translate(45, -10)">
+      <path d="M0 60 L-15 45 L35 -5 L50 10 Z" fill="#fff" stroke="#dcfce7" stroke-width="1.5"/>
+      <path d="M35 -5 L50 10 L50 55 L35 40 Z" fill="#f0fdf4" stroke="#dcfce7" stroke-width="1.5"/>
+      <text x="17" y="25" text-anchor="middle" font-size="9" fill="#22c55e" font-weight="600">BASIC</text>
+      <text x="17" y="35" text-anchor="middle" font-size="8" fill="#86efac">₦7,000/mo</text>
+    </g>
+    <g transform="translate(90, -20)">
+      <path d="M0 60 L-15 45 L35 -5 L50 10 Z" fill="#fff" stroke="#fef3c7" stroke-width="1.5"/>
+      <path d="M35 -5 L50 10 L50 55 L35 40 Z" fill="#fffbeb" stroke="#fef3c7" stroke-width="1.5"/>
+      <text x="17" y="25" text-anchor="middle" font-size="9" fill="#f59e0b" font-weight="600">STANDARD</text>
+      <text x="17" y="35" text-anchor="middle" font-size="8" fill="#fde68a">₦14,000/mo</text>
+    </g>
+  </g>
+  
+  <!-- Step 2: OS Selection -->
+  <g transform="translate(90, 70)" filter="url(#shadow)">
+    <rect x="0" y="0" width="80" height="50" rx="8" fill="#fff" stroke="#dcfce7" stroke-width="1.5"/>
+    <g transform="translate(8, 8)">
+      <circle cx="8" cy="8" r="7" fill="#e8f5e9" stroke="#22c55e" stroke-width="1.5"/>
+      <path d="M5 9 L8 12 L13 6" stroke="#22c55e" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="20" y="13" font-size="8" fill="#166534" font-weight="500">Ubuntu 24.04</text>
+    </g>
+    <g transform="translate(8, 28)">
+      <circle cx="8" cy="8" r="7" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+      <path d="M5 9 L8 12 L13 6" stroke="#6366f1" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="20" y="13" font-size="8" fill="#3730a3" font-weight="500">Ubuntu 22.04</text>
+    </g>
+    <g transform="translate(8, 48)">
+      <circle cx="8" cy="8" r="7" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/>
+      <text x="20" y="13" font-size="8" fill="#92400e" font-weight="500">Debian 12</text>
+    </g>
+  </g>
+  
+  <!-- Step 3: SSH Key -->
+  <g transform="translate(165, 25)" filter="url(#shadow)">
+    <path d="M0 50 L-10 40 L40 -10 L50 0 Z" fill="#fff" stroke="#fef3c7" stroke-width="1.5"/>
+    <path d="M40 -10 L50 0 L50 40 L40 30 Z" fill="#fffbeb" stroke="#fef3c7" stroke-width="1.5"/>
+    <path d="M-10 40 L40 30 L50 40 L0 50 Z" fill="#fef9c3" opacity="0.5"/>
+    <!-- Key icon -->
+    <g transform="translate(15, 10)">
+      <path d="M8 2 C11.3 2 14 4.7 14 8 C14 11.3 11.3 14 8 14 C4.7 14 2 11.3 2 8 C2 4.7 4.7 2 8 2 Z" fill="#f59e0b"/>
+      <circle cx="8" cy="8" r="3" fill="#fffbeb"/>
+      <rect x="8" y="5" width="12" height="6" rx="1" fill="#f59e0b"/>
+    </g>
+    <text x="25" y="55" text-anchor="middle" font-size="8" fill="#92400e" font-weight="500">SSH Key</text>
+  </g>
+  
+  <!-- Step 4: Name input -->
+  <g transform="translate(245, -10)" filter="url(#shadow)">
+    <rect x="0" y="0" width="100" height="35" rx="6" fill="#fff" stroke="#e0e7ff" stroke-width="1.5"/>
+    <text x="10" y="20" font-size="9" fill="#6366f1" font-family="monospace">my-server-01</text>
+    <rect x="75" y="5" width="20" height="25" rx="3" fill="#6366f1" opacity="0.1"/>
+    <path d="M80 15 L85 20 L92 12" stroke="#6366f1" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  
+  <!-- Step 5: Review & Deploy button -->
+  <g transform="translate(315, -40)" filter="url(#shadow)">
+    <rect x="0" y="0" width="90" height="50" rx="10" fill="url(#grad1)"/>
+    <text x="45" y="22" text-anchor="middle" font-size="10" fill="#fff" font-weight="700">Deploy</text>
+    <text x="45" y="34" text-anchor="middle" font-size="8" fill="#fff" opacity="0.9">Instance</text>
+    <circle cx="45" cy="44" r="3" fill="#fff" opacity="0.5"/>
+  </g>
+  
+  <!-- Result: Deployed server -->
+  <g transform="translate(220, 150)" filter="url(#shadow)">
+    <path d="M0 80 L-15 65 L70 -5 L85 10 Z" fill="url(#grad2)" opacity="0.9"/>
+    <path d="M70 -5 L85 10 L85 70 L70 55 Z" fill="url(#grad2)" opacity="0.7"/>
+    <path d="M-15 65 L70 55 L85 70 L85 10 L70 -5 L0 80 Z" fill="url(#grad2)" opacity="0.5"/>
+    <!-- Server details -->
+    <rect x="5" y="30" width="45" height="35" rx="3" fill="#0f172a"/>
+    <circle cx="27" cy="47" r="3" fill="#22c55e"/>
+    <rect x="10" y="33" width="35" height="12" rx="2" fill="#1e293b"/>
+    <line x1="15" y1="37" x2="40" y2="37" stroke="#64748b" stroke-width="1"/>
+    <line x1="15" y1="42" x2="35" y2="42" stroke="#64748b" stroke-width="1"/>
+    <!-- IP badge -->
+    <g transform="translate(-10, 75)">
+      <rect x="0" y="0" width="70" height="22" rx="4" fill="#fff" stroke="#bbf7d0" stroke-width="1.5"/>
+      <text x="35" y="15" text-anchor="middle" font-size="7" fill="#166534" font-family="monospace">102.89.13.22:22000</text>
+    </g>
+  </g>
+  
+  <!-- Floating sparkles -->
+  <g fill="#fff" opacity="0.8">
+    <circle cx="50" cy="50" r="2"><animate attributeName="opacity" values="0.8;0.2;0.8" dur="1.5s" repeatCount="indefinite"/></circle>
+    <circle cx="350" cy="100" r="1.5"><animate attributeName="opacity" values="0.8;0.2;0.8" dur="1.2s" repeatCount="indefinite"/></circle>
+    <circle cx="100" cy="30" r="2"><animate attributeName="opacity" values="0.8;0.2;0.8" dur="1.8s" repeatCount="indefinite"/></circle>
+    <circle cx="300" cy="200" r="1.5"><animate attributeName="opacity" values="0.8;0.2;0.8" dur="1.4s" repeatCount="indefinite"/></circle>
+  </g>
+</svg>

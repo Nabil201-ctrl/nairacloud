@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" fill="none">
+  <!-- Isometric illustration for VPS Monitoring -->
+  <defs>
+    <linearGradient id="gradServer" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#6366f1;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#8b5cf6;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradHealthy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#22c55e;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#16a34a;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradWarning" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#f59e0b;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#f97316;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradCritical" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#ef4444;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#dc2626;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="gradTerminal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#0f172a;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#1e293b;stop-opacity:1" />
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="4" dy="8" stdDeviation="8" flood-color="#000" flood-opacity="0.15"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  
+  <!-- Ground -->
+  <ellipse cx="200" cy="285" rx="180" ry="30" fill="#e0e7ff" opacity="0.2"/>
+  
+  <!-- SERVER (center) -->
+  <g transform="translate(140, 60)" filter="url(#shadow)">
+    <!-- Server rack -->
+    <path d="M0 120 L-20 100 L100 20 L120 40 Z" fill="url(#gradServer)" opacity="0.9"/>
+    <path d="M120 40 L100 20 L180 -40 L200 -20 Z" fill="url(#gradServer)" opacity="0.7"/>
+    <path d="M-20 100 L100 20 L180 -40 L200 -20 L120 40 L0 120 Z" fill="url(#gradServer)" opacity="0.5"/>
+    
+    <!-- CPU Meter -->
+    <g transform="translate(20, 25)">
+      <rect x="0" y="0" width="80" height="40" rx="6" fill="#0f172a" stroke="#6366f1" stroke-width="1"/>
+      <text x="40" y="14" text-anchor="middle" font-size="8" fill="#c7d2fe" font-weight="600">CPU Usage</text>
+      <!-- Bar -->
+      <rect x="10" y="20" width="60" height="12" rx="3" fill="#1e293b"/>
+      <rect x="10" y="20" width="36" height="12" rx="3" fill="url(#gradHealthy)"/>
+      <text x="72" y="29" text-anchor="end" font-size="8" fill="#22c55e" font-weight="600">45%</text>
+      <!-- Cores -->
+      <g transform="translate(10, 38)">
+        <rect x="0" y="0" width="14" height="8" rx="1" fill="#22c55e" opacity="0.3"/>
+        <text x="7" y="6" text-anchor="middle" font-size="5" fill="#22c55e">Core 1</text>
+        <rect x="18" y="0" width="14" height="8" rx="1" fill="#22c55e" opacity="0.3"/>
+        <text x="25" y="6" text-anchor="middle" font-size="5" fill="#22c55e">Core 2</text>
+        <rect x="36" y="0" width="14" height="8" rx="1" fill="#f59e0b" opacity="0.3"/>
+        <text x="43" y="6" text-anchor="middle" font-size="5" fill="#f59e0b">Core 3</text>
+        <rect x="54" y="0" width="14" height="8" rx="1" fill="#22c55e" opacity="0.3"/>
+        <text x="61" y="6" text-anchor="middle" font-size="5" fill="#22c55e">Core 4</text>
+      </g>
+    </g>
+    
+    <!-- Memory Meter -->
+    <g transform="translate(20, 75)">
+      <rect x="0" y="0" width="80" height="40" rx="6" fill="#0f172a" stroke="#6366f1" stroke-width="1"/>
+      <text x="40" y="14" text-anchor="middle" font-size="8" fill="#c7d2fe" font-weight="600">Memory</text>
+      <rect x="10" y="20" width="60" height="12" rx="3" fill="#1e293b"/>
+      <rect x="10" y="20" width="42" height="12" rx="3" fill="url(#gradWarning)"/>
+      <text x="72" y="29" text-anchor="end" font-size="8" fill="#f59e0b" font-weight="600">78%</text>
+      <text x="40" y="38" text-anchor="middle" font-size="6" fill="#64748b">3.1 GB / 4 GB</text>
+    </g>
+    
+    <!-- Disk Meter -->
+    <g transform="translate(20, 125)">
+      <rect x="0" y="0" width="80" height="40" rx="6" fill="#0f172a" stroke="#6366f1" stroke-width="1"/>
+      <text x="40" y="14" text-anchor="middle" font-size="8" fill="#c7d2fe" font-weight="600">Disk</text>
+      <rect x="10" y="20" width="60" height="12" rx="3" fill="#1e293b"/>
+      <rect x="10" y="20" width="18" height="12" rx="3" fill="url(#gradHealthy)"/>
+      <text x="72" y="29" text-anchor="end" font-size="8" fill="#22c55e" font-weight="600">22%</text>
+      <text x="40" y="38" text-anchor="middle" font-size="6" fill="#64748b">4.4 GB / 20 GB</text>
+    </g>
+    
+    <!-- Network -->
+    <g transform="translate(20, 175)">
+      <rect x="0" y="0" width="80" height="30" rx="6" fill="#0f172a" stroke="#6366f1" stroke-width="1"/>
+      <text x="40" y="14" text-anchor="middle" font-size="8" fill="#c7d2fe" font-weight="600">Network</text>
+      <g transform="translate(10, 16)">
+        <circle cx="6" cy="4" r="3" fill="#22c55e">
+          <animate attributeName="opacity" values="1;0.3;1" dur="1s" repeatCount="indefinite"/>
+        </circle>
+        <text x="16" y="8" font-size="6" fill="#22c55e">RX: 2.4 MB/s</text>
+        <circle cx="45" cy="4" r="3" fill="#06b6d4">
+          <animate attributeName="opacity" values="1;0.3;1" dur="1.2s" repeatCount="indefinite"/>
+        </circle>
+        <text x="55" y="8" font-size="6" fill="#06b6d4">TX: 1.1 MB/s</text>
+      </g>
+    </g>
+  </g>
+  
+  <!-- HTOP TERMINAL (left) -->
+  <g transform="translate(15, 50)" filter="url(#shadow)">
+    <path d="M0 80 L-15 65 L75 -5 L90 10 Z" fill="url(#gradTerminal)"/>
+    <path d="M75 -5 L90 10 L90 80 L75 65 Z" fill="#1e293b"/>
+    <path d="M-15 65 L75 65 L90 80 L90 10 L75 -5 L0 80 Z" fill="#0f172a" opacity="0.5"/>
+    
+    <g transform="translate(5, 8)" font-family="monospace" font-size="5">
+      <text x="0" y="0" fill="#22c55e">htop</text>
+      <text x="0" y="12" fill="#64748b">  CPU: [||||||||        ] 45%</text>
+      <text x="0" y="22" fill="#64748b">  Mem: [||||||||||||    ] 78%</text>
+      <text x="0" y="32" fill="#64748b">  Swp: [                ]  0%</text>
+      <text x="0" y="44" fill="#a5b4fc">  PID USER      PRI  NI  VIRT   RES   SHR S CPU% MEM%   TIME+  Command</text>
+      <text x="0" y="54" fill="#fde68a">  1234 root       20   0  456M  123M  45M S  12.  3.1  0:45.22 nginx</text>
+      <text x="0" y="64" fill="#fde68a">  1235 root       20   0  789M  234M  67M S   8.  5.8  1:23.45 docker</text>
+      <text x="0" y="74" fill="#67e8f9">  1236 root       20   0  234M   89M  34M S   2.  2.2  0:12.11 caddy</text>
+      <text x="0" y="84" fill="#64748b">  1237 root       20   0  123M   45M  23M S   0.  1.1  0:05.33 sshd</text>
+      <text x="0" y="94" fill="#64748b">  1238 root       20   0   56M   23M  12M S   0.  0.5  0:01.02 systemd</text>
+      <text x="0" y="106" fill="#64748b">  1239 root       20   0   34M   12M   8M S   0.  0.3  0:00.45 cron</text>
+    </g>
+  </g>
+  
+  <!-- JOURNALCTL / LOGS (right) -->
+  <g transform="translate(280, 50)" filter="url(#shadow)">
+    <path d="M0 80 L-15 65 L75 -5 L90 10 Z" fill="url(#gradTerminal)"/>
+    <path d="M75 -5 L90 10 L90 80 L75 65 Z" fill="#1e293b"/>
+    <path d="M-15 65 L75 65 L90 80 L90 10 L75 -5 L0 80 Z" fill="#0f172a" opacity="0.5"/>
+    
+    <g transform="translate(5, 8)" font-family="monospace" font-size="4.5">
+      <text x="0" y="0" fill="#f59e0b">journalctl -u nginx -f</text>
+      <text x="0" y="12" fill="#64748b">-- Logs begin at Mon 2026-06-15 --</text>
+      <text x="0" y="22" fill="#86efac">Jun 15 10:23:45 server nginx[1234]: 102.89.13.22 - - [15/Jun/2026:10:23:45] "GET /api/health HTTP/1.1" 200</text>
+      <text x="0" y="32" fill="#86efac">Jun 15 10:23:46 server nginx[1234]: 102.89.13.22 - - [15/Jun/2026:10:23:46] "GET /api/users HTTP/1.1" 200</text>
+      <text x="0" y="42" fill="#fde68a">Jun 15 10:23:47 server nginx[1234]: 102.89.13.22 - - [15/Jun/2026:10:23:47] "POST /api/login HTTP/1.1" 200</text>
+      <text x="0" y="52" fill="#ef4444">Jun 15 10:23:48 server nginx[1234]: 102.89.13.22 - - [15/Jun/2026:10:23:48] "GET /admin HTTP/1.1" 403</text>
+      <text x="0" y="62" fill="#86efac">Jun 15 10:23:49 server nginx[1234]: 102.89.13.22 - - [15/Jun/2026:10:23:49] "GET /api/health HTTP/1.1" 200</text>
+      <text x="0" y="72" fill="#86efac">Jun 15 10:23:50 server nginx[1234]: 102.89.13.22 - - [15/Jun/2026:10:23:50] "GET /api/posts HTTP/1.1" 200</text>
+      <text x="0" y="82" fill="#86efac">Jun 15 10:23:51 server nginx[1234]: 102.89.13.22 - - [15/Jun/2026:10:23:51] "GET /api/health HTTP/1.1" 200</text>
+      <text x="0" y="92" fill="#64748b">-- Reached end of journal --</text>
+    </g>
+  </g>
+  
+  <!-- DOCKER STATS (bottom left) -->
+  <g transform="translate(15, 210)" filter="url(#shadow)">
+    <rect x="0" y="0" width="180" height="75" rx="6" fill="#0f172a" stroke="#22c55e" stroke-width="1"/>
+    <text x="90" y="16" text-anchor="middle" font-size="8" fill="#22c55e" font-weight="600">Docker Stats</text>
+    <g transform="translate(10, 22)" font-family="monospace" font-size="5">
+      <text x="0" y="0" fill="#a5b4fc">CONTAINER     CPU%    MEM%    NET I/O     BLOCK I/O</text>
+      <text x="0" y="10" fill="#67e8f9">api-service   12.5%   3.1%    2.4M/1.1M   45M/12M</text>
+      <text x="0" y="20" fill="#86efac">web-frontend  8.2%    5.8%    1.2M/890K   23M/8M</text>
+      <text x="0" y="30" fill="#67e8f9">caddy         2.1%    2.2%    4.5M/3.2M   12M/4M</text>
+      <text x="0" y="40" fill="#67e8f9">postgres      1.5%    8.5%    560K/230K   67M/23M</text>
+      <text x="0" y="50" fill="#64748b">redis         0.3%    0.8%    120K/89K    2M/1M</text>
+    </g>
+  </g>
+  
+  <!-- ALERT RULES (bottom right) -->
+  <g transform="translate(205, 210)" filter="url(#shadow)">
+    <rect x="0" y="0" width="180" height="75" rx="6" fill="#0f172a" stroke="#f59e0b" stroke-width="1"/>
+    <text x="90" y="16" text-anchor="middle" font-size="8" fill="#f59e0b" font-weight="600">Alert Rules</text>
+    <g transform="translate(10, 22)" font-family="system-ui, sans-serif" font-size="6.5">
+      <g transform="translate(0, 0)">
+        <circle cx="6" cy="6" r="5" fill="#ef4444"/>
+        <text x="16" y="10" fill="#ef4444" font-weight="500">CPU > 90%</text>
+        <text x="16" y="18" fill="#64748b" font-size="5">Critical - Page immediately</text>
+      </g>
+      <g transform="translate(0, 28)">
+        <circle cx="6" cy="6" r="5" fill="#f59e0b"/>
+        <text x="16" y="10" fill="#f59e0b" font-weight="500">Memory > 85%</text>
+        <text x="16" y="18" fill="#64748b" font-size="5">Warning - Notify in 5 min</text>
+      </g>
+      <g transform="translate(0, 56)">
+        <circle cx="6" cy="6" r="5" fill="#f59e0b"/>
+        <text x="16" y="10" fill="#f59e0b" font-weight="500">Disk > 90%</text>
+        <text x="16" y="18" fill="#64748b" font-size="5">Warning - Notify in 10 min</text>
+      </g>
+    </g>
+  </g>
+  
+  <!-- COMMANDS REFERENCE (bottom) -->
+  <g transform="translate(20, 285)" font-family="monospace" font-size="5.5" fill="#64748b" opacity="0.8">
+    <text x="0" y="0">Quick commands: htop | df -h | docker stats --no-stream | journalctl -u <service> -f | ss -tlnp</text>
+  </g>
+</svg>
