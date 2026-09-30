@@ -18,3 +18,5 @@ export { NotificationsModule } from './notifications/notifications.module';
 export { MailModule } from './mail/mail.module';
 export { MongooseModule } from '@nairacloud/mongoose';
 export { ProviderAdapterModule } from '@nairacloud/provider-adapter';
+export { PostHogService } from './posthog/posthog.service';
+export { PostHogModule } from './posthog/posthog.module';

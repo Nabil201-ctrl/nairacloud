@@ -3,19 +3,36 @@
 import posthog from "posthog-js";
 
 const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://app.posthog.com";
+const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com";
 
-if (POSTHOG_KEY && typeof window !== "undefined") {
+function tracingHostnames(): string[] {
+  const hosts = new Set<string>();
+  for (const raw of [process.env.NEXT_PUBLIC_API_URL, process.env.NEXT_PUBLIC_WS_URL]) {
+    if (!raw) continue;
+    try {
+      hosts.add(new URL(raw).hostname);
+    } catch {
+      /* ignore invalid URLs */
+    }
+  }
+  hosts.add("localhost");
+  hosts.add("api.nairacloud.xyz");
+  return [...hosts];
+}
+
+if (POSTHOG_KEY && typeof window !== "undefined" && !(posthog as { __loaded?: boolean }).__loaded) {
   posthog.init(POSTHOG_KEY, {
     api_host: POSTHOG_HOST,
     person_profiles: "identified_only",
     capture_pageview: true,
     capture_pageleave: true,
+    capture_exceptions: true,
+    tracing_headers: tracingHostnames(),
     persistence: "localStorage",
     loaded: (ph) => {
       if (process.env.NODE_ENV === "development") ph.debug();
     },
-  });
+  } as Parameters<typeof posthog.init>[1]);
 }
 
 export { posthog };

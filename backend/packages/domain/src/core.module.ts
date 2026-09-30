@@ -35,6 +35,7 @@ import { UsageModule } from './usage/usage.module';
 import { UsersModule } from './users/users.module';
 import { ReferralsModule } from './referrals/referrals.module';
 import { AbuseModule } from './abuse/abuse.module';
+import { PostHogModule } from './posthog/posthog.module';
 
 @Module({
   imports: [
@@ -77,6 +78,7 @@ import { AbuseModule } from './abuse/abuse.module';
     InternalModule,
     NotificationsModule,
     AbuseModule,
+    PostHogModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },

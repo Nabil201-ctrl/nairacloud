@@ -1,6 +1,6 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
-import { Job } from 'bullmq';
+import { Job, Queue } from 'bullmq';
 import { JOBS, QUEUES, SLA_CONFIG } from '@nairacloud/common';
 import { SupportTicketModel } from '@nairacloud/mongoose';
 import { SupportService } from '../../support/support.service';
@@ -9,7 +9,10 @@ import { SupportService } from '../../support/support.service';
 export class SupportProcessor extends WorkerHost {
   private readonly logger = new Logger(SupportProcessor.name);
 
-  constructor(private readonly support: SupportService) {
+  constructor(
+    private readonly support: SupportService,
+    @InjectQueue(QUEUES.SUPPORT) private readonly queue: Queue,
+  ) {
     super();
   }
 

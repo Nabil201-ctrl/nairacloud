@@ -1,8 +1,12 @@
+import { withPostHogConfig } from "@posthog/nextjs-config";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   output: 'standalone',
+  // Required for instrumentation.ts on Next.js 14.x
+  experimental: { instrumentationHook: true },
   async headers() {
     return [
       {
@@ -27,4 +31,18 @@ const nextConfig = {
     ];
   },
 };
-export default nextConfig;
+
+const personalApiKey = process.env.POSTHOG_PERSONAL_API_KEY;
+const projectId = process.env.POSTHOG_PROJECT_ID ?? "636902";
+
+export default personalApiKey
+  ? withPostHogConfig(nextConfig, {
+      personalApiKey,
+      projectId,
+      host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com",
+      sourcemaps: {
+        enabled: process.env.NODE_ENV === "production",
+        deleteAfterUpload: true,
+      },
+    })
+  : nextConfig;

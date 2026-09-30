@@ -8,7 +8,10 @@ import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { GlobalExceptionFilter, TransformInterceptor, corsOrigins } from '@nairacloud/common';
 import * as Sentry from '@sentry/node';
+// Deep import: package exports require moduleResolution node16+, which this tsconfig does not use.
+import { PostHogInterceptor } from 'posthog-node/dist/entrypoints/nestjs';
 import { AppModule } from './app.module';
+import { PostHogService } from '@nairacloud/domain';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -21,6 +24,15 @@ async function bootstrap() {
   const sentryDsn = config.get<string>('SENTRY_DSN');
   if (sentryDsn) {
     Sentry.init({ dsn: sentryDsn, environment: config.get('NODE_ENV') });
+  }
+
+  const posthogService = app.get(PostHogService);
+  const posthogClient = posthogService.getClient();
+  if (posthogClient) {
+    (global as any).posthog = posthogClient;
+    app.useGlobalInterceptors(
+      new PostHogInterceptor(posthogClient, { captureExceptions: true }),
+    );
   }
 
   const httpAdapter = app.getHttpAdapter().getInstance();
@@ -36,7 +48,14 @@ async function bootstrap() {
   app.enableCors({
     origin: origins.length ? origins : true,
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Request-Id'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-CSRF-Token',
+      'X-Request-Id',
+      'X-POSTHOG-SESSION-ID',
+      'X-POSTHOG-DISTINCT-ID',
+    ],
     exposedHeaders: ['X-Request-Id', 'X-CSRF-Token'],
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
   });
