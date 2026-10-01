@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { WaitlistForm } from "@/components/waitlist-form";
 import { getWaitlistCount } from "@/lib/mongo";
+import { Analytics } from "@vercel/analytics/react";
 
 export const revalidate = 60;
 
@@ -241,6 +242,7 @@ export default async function Home() {
           <span className="font-mono uppercase tracking-[0.12em]">Your cloud. Built for Nigeria.</span>
         </div>
       </footer>
+      <Analytics />
     </div>
   );
 }
