@@ -9,6 +9,7 @@ import { HoverCard } from "@/components/hover-card";
 import { AnimatedTerminal } from "@/components/animated-terminal";
 import { AnimatedCounter } from "@/components/animated-counter";
 import { getPlans, getPublicStats, formatSpecs, type Plan } from "@/lib/public";
+import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "NairaCloud — Your cloud. Built for Nigeria.",
@@ -65,8 +66,8 @@ export default async function Home() {
 
             <Reveal delay={300} className="w-full">
               <div className="mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center lg:justify-start">
-                <a href="/signup" className="press group relative flex items-center justify-center gap-2 rounded-lg bg-accent px-7 py-3.5 text-base font-bold text-accent-fg hover:bg-accent-hover">
-                  Start deploying
+                <a href={WAITLIST_URL} className="press group relative flex items-center justify-center gap-2 rounded-lg bg-accent px-7 py-3.5 text-base font-bold text-accent-fg hover:bg-accent-hover">
+                  Join waitlist
                   <ArrowRight weight="bold" className="transition-transform group-hover:translate-x-1" />
                 </a>
                 <a href="/pricing" className="press flex items-center justify-center rounded-lg border border-border/70 bg-surface/70 px-7 py-3.5 text-base font-semibold text-text hover:border-border-hover hover:bg-surface">
@@ -183,7 +184,7 @@ export default async function Home() {
                       </li>
                     </ul>
                     
-                    <a href="/signup" className="press block w-full rounded-lg bg-surface hover:bg-surface-hover border border-border/80 py-3 text-center text-sm font-semibold transition-colors">Deploy {p.name}</a>
+                    <a href={WAITLIST_URL} className="press block w-full rounded-lg bg-surface hover:bg-surface-hover border border-border/80 py-3 text-center text-sm font-semibold transition-colors">Join waitlist</a>
                   </HoverCard>
                 </Reveal>
               ))}
@@ -227,8 +228,8 @@ export default async function Home() {
             <p className="mx-auto mt-8 max-w-2xl text-xl text-text-muted">Join the fastest growing cloud platform designed exclusively for the African builder.</p>
             
             <div className="mt-12 flex flex-col sm:flex-row items-center justify-center gap-4">
-              <a href="/signup" className="press rounded-lg bg-text px-10 py-4 font-bold text-bg hover:bg-text/90 transition-colors w-full sm:w-auto">
-                Create free account
+              <a href={WAITLIST_URL} className="press rounded-lg bg-text px-10 py-4 font-bold text-bg hover:bg-text/90 transition-colors w-full sm:w-auto">
+                Join waitlist
               </a>
               <a href="/docs" className="press rounded-lg border border-border/80 bg-surface px-10 py-4 font-semibold text-text hover:bg-surface-hover transition-colors w-full sm:w-auto">
                 Read the docs

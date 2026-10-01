@@ -5,6 +5,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { Faq } from "@/components/faq";
 import { Reveal } from "@/components/reveal";
 import { getPlans, formatSpecs } from "@/lib/public";
+import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -47,7 +48,7 @@ export default async function PricingPage() {
                     {soldOut ? (
                       <div className="mt-5"><CapacityBanner plan={p.name} /></div>
                     ) : (
-                      <a href="/signup" className={`press mt-5 rounded-sm px-4 py-2 text-center text-sm font-semibold ${popular ? "bg-accent text-accent-fg hover:bg-accent-hover" : "border border-border hover:border-accent hover:text-accent"}`}>Choose {p.name}</a>
+                      <a href={WAITLIST_URL} className={`press mt-5 rounded-sm px-4 py-2 text-center text-sm font-semibold ${popular ? "bg-accent text-accent-fg hover:bg-accent-hover" : "border border-border hover:border-accent hover:text-accent"}`}>Join waitlist</a>
                     )}
                   </article>
                 </Reveal>
@@ -65,7 +66,7 @@ export default async function PricingPage() {
       <section className="border-t border-border">
         <div className="mx-auto max-w-6xl px-4 py-16 text-center">
           <h2 className="text-2xl font-bold tracking-tight md:text-4xl">Start free. Upgrade when it hurts.</h2>
-          <a href="/signup" className="press mt-6 inline-block rounded-sm bg-accent px-8 py-3.5 font-semibold text-accent-fg hover:bg-accent-hover">Deploy your server</a>
+          <a href={WAITLIST_URL} className="press mt-6 inline-block rounded-sm bg-accent px-8 py-3.5 font-semibold text-accent-fg hover:bg-accent-hover">Join waitlist</a>
         </div>
       </section>
       <SiteFooter />

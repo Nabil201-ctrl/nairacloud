@@ -8,6 +8,7 @@ import { Logo } from "@/components/logo";
 import { SidebarNavigation } from "@/components/sidebar-navigation";
 import { SidebarBottomCTA } from "@/components/sidebar-bottom-cta";
 import { SearchBar } from "@/components/search-bar";
+import { WAITLIST_URL } from "@/lib/site";
 
 export function DocsShell({
   children,
@@ -82,12 +83,12 @@ export function DocsShell({
               >
                 Status
               </Link>
-              <Link
-                href="/login"
+              <a
+                href={WAITLIST_URL}
                 className="hidden sm:inline rounded-md px-2.5 py-1.5 text-[13px] font-medium text-text-muted hover:text-text transition-colors"
               >
-                Log in
-              </Link>
+                Join waitlist
+              </a>
               <Link
                 href="/dashboard"
                 className="press inline-flex items-center rounded-md bg-text px-3 py-1.5 text-[12px] font-semibold text-bg hover:opacity-90 transition-opacity"

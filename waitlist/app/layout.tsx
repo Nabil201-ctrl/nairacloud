@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   description:
     "Serious cloud for Nigeria. Pay in naira, deploy in minutes. Join the waitlist for early access.",
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL ?? "https://nairacloud-waitlist.vercel.app",
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://join.nairacloud.xyz",
   ),
   icons: { icon: "/icon.svg" },
   alternates: { canonical: "/" },

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { List, X } from "@phosphor-icons/react";
 import { Logo } from "./logo";
+import { WAITLIST_URL } from "@/lib/site";
 
 const LINKS = [
   { href: "/docs", label: "Docs" },
@@ -30,7 +31,7 @@ export function SiteNav() {
         </div>
         
         <div className="hidden md:flex items-center gap-2">
-          <a href="/signup" className="press inline-flex items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-[13px] font-bold text-accent-fg hover:bg-accent-hover transition-colors"><span className="h-1.5 w-1.5 rounded-full bg-accent-fg/70" />Start deploying</a>
+          <a href={WAITLIST_URL} className="press inline-flex items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-[13px] font-bold text-accent-fg hover:bg-accent-hover transition-colors"><span className="h-1.5 w-1.5 rounded-full bg-accent-fg/70" />Join waitlist</a>
         </div>
         
         <button
@@ -60,7 +61,7 @@ export function SiteNav() {
             </div>
             
             <div className="mt-8 flex flex-col gap-4">
-              <a href="/signup" className="press rounded-xl bg-accent px-4 py-4 text-center text-base font-bold text-accent-fg hover:bg-accent-hover transition-colors">Start deploying</a>
+              <a href={WAITLIST_URL} className="press rounded-xl bg-accent px-4 py-4 text-center text-base font-bold text-accent-fg hover:bg-accent-hover transition-colors">Join waitlist</a>
             </div>
           </div>
         </div>

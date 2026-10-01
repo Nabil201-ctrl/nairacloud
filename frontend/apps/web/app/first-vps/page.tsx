@@ -16,6 +16,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { Reveal } from "@/components/reveal";
 import { HeroBackground } from "@/components/hero-background";
 import { HoverCard } from "@/components/hover-card";
+import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Your First VPS",
@@ -69,8 +70,8 @@ export default function FirstVpsPage() {
               using the kind of server your business will actually grow on.
             </p>
             <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
-              <a href="/signup" className="press inline-flex items-center gap-2 rounded-lg bg-accent px-8 py-3.5 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
-                Create free account <ArrowRight size={16} weight="bold" />
+              <a href={WAITLIST_URL} className="press inline-flex items-center gap-2 rounded-lg bg-accent px-8 py-3.5 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
+                Join waitlist <ArrowRight size={16} weight="bold" />
               </a>
               <a href="/pricing" className="press rounded-lg border border-border/80 bg-surface px-8 py-3.5 font-semibold text-text transition-colors hover:bg-surface-hover">
                 See the plans
@@ -230,8 +231,8 @@ export default function FirstVpsPage() {
             <h2 className="text-4xl font-bold tracking-tighter text-balance sm:text-5xl">The first server is the hardest.<br /><span className="text-text-muted">We make it the easiest one.</span></h2>
             <p className="mx-auto mt-8 max-w-2xl text-lg text-text-muted">Deploy now, pay in naira, and you'll be SSH-ing into your own box within minutes.</p>
             <div className="mt-10">
-              <a href="/signup" className="press inline-flex items-center gap-2 rounded-lg bg-accent px-10 py-4 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
-                Create free account <ArrowRight size={16} weight="bold" />
+              <a href={WAITLIST_URL} className="press inline-flex items-center gap-2 rounded-lg bg-accent px-10 py-4 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
+                Join waitlist <ArrowRight size={16} weight="bold" />
               </a>
             </div>
             <p className="mt-8 font-mono text-xs tracking-widest text-text-muted uppercase">Built for builders in Nigeria</p>

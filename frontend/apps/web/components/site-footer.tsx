@@ -1,11 +1,12 @@
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
 import { Logo } from "./logo";
 import { StatusBadge } from "./status-badge";
+import { WAITLIST_URL } from "@/lib/site";
 
 const COLS: Array<{ head: string; links: Array<{ href: string; label: string }> }> = [
   { head: "Product", links: [{ href: "/first-vps", label: "First VPS" }, { href: "/docs", label: "Docs" }, { href: "/pricing", label: "Pricing" }, { href: "/status", label: "Status" }] },
   { head: "Company", links: [{ href: "/terms", label: "Terms" }, { href: "/privacy", label: "Privacy" }, { href: "/aup", label: "Acceptable use" }] },
-  { head: "Account", links: [{ href: "/login", label: "Log in" }, { href: "/signup", label: "Sign up" }] },
+  { head: "Account", links: [{ href: WAITLIST_URL, label: "Join waitlist" }] },
 ];
 
 export function SiteFooter() {
@@ -20,7 +21,7 @@ export function SiteFooter() {
               <h2 className="mt-3 text-3xl font-bold tracking-tight text-text sm:text-4xl">Build locally. Ship seriously.</h2>
               <p className="mt-3 text-sm leading-relaxed text-text-muted sm:text-base">Naira billing, high-performance compute, and an infrastructure team in your timezone.</p>
             </div>
-            <a href="/signup" className="press inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 py-3.5 text-sm font-bold text-accent-fg hover:bg-accent-hover">Create your account <ArrowUpRight size={17} weight="bold" /></a>
+            <a href={WAITLIST_URL} className="press inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 py-3.5 text-sm font-bold text-accent-fg hover:bg-accent-hover">Join the waitlist <ArrowUpRight size={17} weight="bold" /></a>
           </div>
         </div>
       </div>
