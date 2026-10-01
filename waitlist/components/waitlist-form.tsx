@@ -54,7 +54,7 @@ export function WaitlistForm() {
 
   if (status === "success") {
     return (
-      <div className="rounded-2xl border border-accent/30 bg-accent/10 p-6 text-left shadow-xl sm:p-7">
+      <div className="rounded-xl border border-accent/30 bg-accent/10 p-6 text-left sm:p-7">
         <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg">
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
             <path
@@ -66,7 +66,7 @@ export function WaitlistForm() {
             />
           </svg>
         </div>
-        <h3 className="text-xl font-semibold tracking-tight text-text">
+        <h3 className="text-xl font-bold tracking-tight text-text">
           {alreadyJoined ? "Welcome back." : "You're in."}
         </h3>
         <p className="mt-2 text-sm leading-relaxed text-text-muted">
@@ -110,7 +110,7 @@ export function WaitlistForm() {
             placeholder="Name (optional)"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-text-muted focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
+            className="w-full rounded-lg border border-border/70 bg-surface/70 px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-text-muted hover:border-border-hover focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
           />
         </label>
         <label className="block">
@@ -123,7 +123,7 @@ export function WaitlistForm() {
             placeholder="you@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-text-muted focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
+            className="w-full rounded-lg border border-border/70 bg-surface/70 px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-text-muted hover:border-border-hover focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
           />
         </label>
       </div>
@@ -131,7 +131,7 @@ export function WaitlistForm() {
       <button
         type="submit"
         disabled={status === "loading"}
-        className="press group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-accent px-5 py-3.5 text-sm font-semibold text-accent-fg hover:bg-accent-hover transition disabled:cursor-not-allowed disabled:opacity-70"
+        className="press group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-lg bg-accent px-5 py-3.5 text-base font-bold text-accent-fg transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-70"
       >
         {status === "loading" ? (
           <span className="inline-flex items-center gap-2">
@@ -146,7 +146,7 @@ export function WaitlistForm() {
               height="16"
               viewBox="0 0 16 16"
               fill="none"
-              className="transition-transform group-hover:translate-x-0.5"
+              className="transition-transform group-hover:translate-x-1"
               aria-hidden
             >
               <path
@@ -162,7 +162,7 @@ export function WaitlistForm() {
       </button>
 
       {status === "error" && message ? (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {message}
         </p>
       ) : (
