@@ -7,9 +7,9 @@
     "backend/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present"
+    "build:all": "npm run build --workspaces --if-present",
+    "typecheck:all": "npm run typecheck --workspaces --if-present",
+    "lint:all": "npm run lint --workspaces --if-present"
   },
   "devDependencies": {
     "typescript": "^5.6.2"

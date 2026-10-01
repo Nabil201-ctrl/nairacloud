@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getWaitlistCollection } from "@/lib/mongo";
+import { sendWaitlistConfirmation } from "@/lib/email";
 
 const bodySchema = z.object({
   email: z.string().trim().email("Enter a valid email").max(254),
@@ -55,6 +56,12 @@ export async function POST(req: Request) {
     });
 
     const position = await col.countDocuments();
+
+    // Send confirmation email (non-blocking)
+    sendWaitlistConfirmation(email, name, position).catch((err) =>
+      console.error("waitlist email failed", err)
+    );
+
     return NextResponse.json({
       ok: true,
       alreadyJoined: false,
