@@ -225,7 +225,7 @@ export default async function Home() {
             </p>
             <a
               href="#join"
-              className="press mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-text px-6 py-3 text-sm font-semibold text-bg hover:bg-text/90 transition"
+              className="press mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-6 py-3 text-sm font-semibold text-accent-fg hover:bg-accent-hover transition"
             >
               Request early access
             </a>

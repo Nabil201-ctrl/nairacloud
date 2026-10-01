@@ -131,11 +131,11 @@ export function WaitlistForm() {
       <button
         type="submit"
         disabled={status === "loading"}
-        className="press group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-text px-5 py-3.5 text-sm font-semibold text-bg hover:bg-text/90 transition disabled:cursor-not-allowed disabled:opacity-70"
+        className="press group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-accent px-5 py-3.5 text-sm font-semibold text-accent-fg hover:bg-accent-hover transition disabled:cursor-not-allowed disabled:opacity-70"
       >
         {status === "loading" ? (
           <span className="inline-flex items-center gap-2">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-bg/20 border-t-bg" />
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent-fg/20 border-t-accent-fg" />
             Joining…
           </span>
         ) : (
