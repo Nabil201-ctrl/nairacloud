@@ -1,16 +1,32 @@
-@import "../../../frontend/packages/config/tokens.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+}
+
+html,
 body {
-  background: var(--bg);
-  color: var(--text);
+  background: #000;
+  min-height: 100%;
+}
+
+body {
+  overflow-x: hidden;
+  color: #f5f5f5;
   font-family: var(--font-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: var(--accent); color: var(--accent-fg); }
+::selection {
+  background: rgba(78, 201, 176, 0.35);
+  color: #fff;
+}
 
-.press { transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease; }
-.press:active { opacity: 0.92; }
+.press {
+  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+.press:active {
+  opacity: 0.92;
+}

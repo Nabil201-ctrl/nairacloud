@@ -91,8 +91,9 @@ We'll email you when early access opens. In the meantime, feel free to check out
 
     console.log("[MAIL] Sent waitlist confirmation:", data?.message_ids ?? data);
     return { ok: true, messageId: data?.message_ids ?? data };
-  } catch (err) {
-    const detail = err.response?.data ?? err.message ?? String(err);
+  } catch (err: unknown) {
+    const axiosErr = err as { response?: { data?: unknown }; message?: string };
+    const detail = axiosErr.response?.data ?? axiosErr.message ?? String(err);
     console.error("[MAIL] Failed to send waitlist confirmation:", detail);
     return { ok: false, error: String(detail) };
   }
