@@ -1,33 +1,18 @@
-import nodemailer from "nodemailer";
+import axios from "axios";
 
-let transporter: nodemailer.Transporter | null = null;
+const MAILTRAP_API_TOKEN = process.env.MAILTRAP_API_TOKEN;
+const EMAIL_FROM = process.env.EMAIL_FROM ?? "NairaCloud <noreply@nairacloud.xyz>";
 
-function getTransporter() {
-  if (transporter) return transporter;
-
-  const host = process.env.MAILTRAP_HOST ?? "sandbox.smtp.mailtrap.io";
-  const port = Number(process.env.MAILTRAP_PORT ?? 2525);
-  const user = process.env.MAILTRAP_USER;
-  const pass = process.env.MAILTRAP_PASS;
-
-  if (!user || !pass) {
-    console.warn("Mailtrap credentials not configured, emails will be logged only");
-    return null;
+function parseFromAddress(raw: string): { email: string; name?: string } {
+  const match = raw.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  if (match) {
+    const name = match[1]?.replace(/^["']|["']$/g, "").trim();
+    return name ? { email: match[2].trim(), name } : { email: match[2].trim() };
   }
-
-  transporter = nodemailer.createTransport({
-    host,
-    port,
-    auth: { user, pass },
-    secure: port === 465,
-  });
-
-  return transporter;
+  return { email: raw.trim() };
 }
 
 export async function sendWaitlistConfirmation(email: string, name?: string, position?: number) {
-  const transporter = getTransporter();
-
   const subject = "You're on the NairaCloud waitlist 🚀";
   const text = `
 Hi${name ? ` ${name}` : ""},
@@ -78,7 +63,8 @@ We'll email you when early access opens. In the meantime, feel free to check out
 </html>
   `.trim();
 
-  if (!transporter) {
+  if (!MAILTRAP_API_TOKEN) {
+    console.warn("[MAIL] MAILTRAP_API_TOKEN not configured, logging only");
     console.log("[MAIL] Would send waitlist confirmation to:", email);
     console.log("[MAIL] Subject:", subject);
     console.log("[MAIL] Text:", text);
@@ -86,17 +72,28 @@ We'll email you when early access opens. In the meantime, feel free to check out
   }
 
   try {
-    const info = await transporter.sendMail({
-      from: "NairaCloud <waitlist@nairacloud.xyz>",
-      to: email,
+    const payload = {
+      from: parseFromAddress(EMAIL_FROM),
+      to: [{ email }],
       subject,
-      text,
       html,
+      text,
+      category: "Transactional",
+    };
+
+    const { data } = await axios.post("https://send.api.mailtrap.io/api/send", payload, {
+      headers: {
+        Authorization: `Bearer ${MAILTRAP_API_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      timeout: 15_000,
     });
-    console.log("[MAIL] Sent waitlist confirmation:", info.messageId);
-    return { ok: true, messageId: info.messageId };
+
+    console.log("[MAIL] Sent waitlist confirmation:", data?.message_ids ?? data);
+    return { ok: true, messageId: data?.message_ids ?? data };
   } catch (err) {
-    console.error("[MAIL] Failed to send waitlist confirmation:", err);
-    return { ok: false, error: String(err) };
+    const detail = err.response?.data ?? err.message ?? String(err);
+    console.error("[MAIL] Failed to send waitlist confirmation:", detail);
+    return { ok: false, error: String(detail) };
   }
 }
