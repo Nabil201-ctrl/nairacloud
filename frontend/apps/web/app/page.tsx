@@ -76,10 +76,7 @@ export default async function Home() {
             </Reveal>
 
             <Reveal delay={400}>
-              <div className="mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2 font-mono text-[11px] uppercase tracking-[0.12em] text-text-muted lg:justify-start">
-                <span>Paystack checkout</span><span className="text-accent">•</span><span>Instant SSH access</span><span className="text-accent">•</span><span>Low latency</span>
-              </div>
-              {from && <p className="mt-4 font-mono text-[13px] text-text-muted">Instances from <PriceTag amount={from.priceNgn} className="text-text font-bold" /> /month</p>}
+              {from && <p className="mt-8 font-mono text-[13px] text-text-muted">Instances from <PriceTag amount={from.priceNgn} className="text-text font-bold" /> /month</p>}
             </Reveal>
           </div>
 

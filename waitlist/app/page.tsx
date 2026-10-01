@@ -93,16 +93,8 @@ export default async function Home() {
                 </span>
               </h1>
               <p className="mx-auto mt-7 max-w-xl text-base leading-relaxed text-text-muted sm:text-lg lg:mx-0">
-                High-performance compute priced in naira, paid with Paystack, ready to SSH in
-                minutes. Join the waitlist for early access.
+                High-performance compute priced in naira. Join the waitlist for early access.
               </p>
-              <div className="mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2 font-mono text-[11px] uppercase tracking-[0.12em] text-text-muted lg:justify-start">
-                <span>Paystack checkout</span>
-                <span className="text-accent">•</span>
-                <span>Instant SSH access</span>
-                <span className="text-accent">•</span>
-                <span>Low latency</span>
-              </div>
             </div>
 
             <div id="join" className="mx-auto w-full max-w-xl scroll-mt-28 lg:mx-0">
