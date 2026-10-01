@@ -238,10 +238,7 @@ export default async function Home() {
               </a>
             </div>
 
-            <p className="mt-6 text-sm text-text-muted">
-              Already have an account?{" "}
-              <a href="/login" className="font-semibold text-text underline-offset-4 transition-colors hover:text-accent hover:underline">Log in</a>
-            </p>
+            
 
             <p className="mt-4 text-xs text-text-muted/75">
               By creating an account you agree to our{" "}

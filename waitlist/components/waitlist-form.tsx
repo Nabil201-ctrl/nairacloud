@@ -54,7 +54,7 @@ export function WaitlistForm() {
 
   if (status === "success") {
     return (
-      <div className="animate-fade-up rounded-2xl border border-accent/30 bg-accent/10 p-6 text-left shadow-glow sm:p-7">
+      <div className="rounded-2xl border border-accent/30 bg-accent/10 p-6 text-left shadow-xl sm:p-7">
         <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-fg">
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
             <path
@@ -69,7 +69,7 @@ export function WaitlistForm() {
         <h3 className="text-xl font-semibold tracking-tight text-text">
           {alreadyJoined ? "Welcome back." : "You're in."}
         </h3>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
+        <p className="mt-2 text-sm leading-relaxed text-text-muted">
           {message} We&apos;ll email you when early access opens
           {position ? (
             <>
@@ -86,7 +86,7 @@ export function WaitlistForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="animate-fade-up space-y-3" style={{ animationDelay: "180ms" }}>
+    <form onSubmit={onSubmit} className="space-y-3">
       {/* Honeypot — hidden from users */}
       <label className="absolute -left-[9999px] top-auto h-px w-px overflow-hidden" aria-hidden="true">
         Company
@@ -110,7 +110,7 @@ export function WaitlistForm() {
             placeholder="Name (optional)"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-faint focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
+            className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-text-muted focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
           />
         </label>
         <label className="block">
@@ -123,7 +123,7 @@ export function WaitlistForm() {
             placeholder="you@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-faint focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
+            className="w-full rounded-xl border border-border bg-surface px-4 py-3.5 text-sm text-text outline-none transition placeholder:text-text-muted focus:border-accent/50 focus:ring-2 focus:ring-accent/20"
           />
         </label>
       </div>
@@ -131,12 +131,11 @@ export function WaitlistForm() {
       <button
         type="submit"
         disabled={status === "loading"}
-        className="press group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-white px-5 py-3.5 text-sm font-semibold text-black transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-70"
+        className="press group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-text px-5 py-3.5 text-sm font-semibold text-bg hover:bg-text/90 transition disabled:cursor-not-allowed disabled:opacity-70"
       >
-        <span className="absolute inset-0 bg-gradient-to-r from-transparent via-accent/20 to-transparent opacity-0 transition group-hover:opacity-100" />
         {status === "loading" ? (
           <span className="inline-flex items-center gap-2">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-black/20 border-t-black" />
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-bg/20 border-t-bg" />
             Joining…
           </span>
         ) : (
@@ -167,7 +166,7 @@ export function WaitlistForm() {
           {message}
         </p>
       ) : (
-        <p className="text-center text-xs text-faint sm:text-left">
+        <p className="text-center text-xs text-text-muted sm:text-left">
           No spam. We&apos;ll only write when access opens.
         </p>
       )}

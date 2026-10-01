@@ -30,7 +30,6 @@ export function SiteNav() {
         </div>
         
         <div className="hidden md:flex items-center gap-2">
-          <a href="/login" className="px-2 text-[13px] font-medium text-text-muted transition-colors hover:text-text">Log in</a>
           <a href="/signup" className="press inline-flex items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-[13px] font-bold text-accent-fg hover:bg-accent-hover transition-colors"><span className="h-1.5 w-1.5 rounded-full bg-accent-fg/70" />Start deploying</a>
         </div>
         
@@ -61,7 +60,6 @@ export function SiteNav() {
             </div>
             
             <div className="mt-8 flex flex-col gap-4">
-              <a href="/login" className="press rounded-xl border border-border/80 px-4 py-4 text-center text-base font-medium hover:bg-surface transition-colors">Log in</a>
               <a href="/signup" className="press rounded-xl bg-accent px-4 py-4 text-center text-base font-bold text-accent-fg hover:bg-accent-hover transition-colors">Start deploying</a>
             </div>
           </div>

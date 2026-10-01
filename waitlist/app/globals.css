@@ -1,63 +1,16 @@
+@import "../../../frontend/packages/config/tokens.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  color-scheme: dark;
-}
-
-html,
 body {
-  background: #000;
-  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-body {
-  overflow-x: hidden;
-}
+::selection { background: var(--accent); color: var(--accent-fg); }
 
-::selection {
-  background: rgba(78, 201, 176, 0.35);
-  color: #fff;
-}
-
-@keyframes gridDrift {
-  0% {
-    transform: translateY(0);
-  }
-  100% {
-    transform: translateY(64px);
-  }
-}
-
-.grid-drift {
-  animation: gridDrift 18s linear infinite;
-}
-
-@keyframes shimmer {
-  0% {
-    background-position: 0% 50%;
-  }
-  100% {
-    background-position: 200% 50%;
-  }
-}
-
-.text-shimmer {
-  background: linear-gradient(
-    90deg,
-    #4ec9b0 0%,
-    #f5f5f5 40%,
-    #4ec9b0 80%,
-    #f5f5f5 100%
-  );
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 6s linear infinite;
-}
-
-.press:active {
-  transform: scale(0.98);
-}
+.press { transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease; }
+.press:active { opacity: 0.92; }
