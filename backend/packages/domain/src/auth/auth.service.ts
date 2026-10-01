@@ -30,6 +30,8 @@ import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
 import { otpEmail, passwordResetEmail } from '../mail/templates';
 import { ReferralService } from '../referrals/referrals.service';
+import { LegalAcceptanceService } from '../legal-acceptance/legal-acceptance.service';
+import { CookieConsentService } from '../cookie-consent/cookie-consent.service';
 import type { SignupDto } from './dto/auth.dto';
 
 const ARGON_OPTS: argon2.Options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 };
@@ -44,10 +46,16 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly mail: MailService,
     private readonly referrals: ReferralService,
+    private readonly legalAcceptance: LegalAcceptanceService,
+    private readonly cookieConsent: CookieConsentService,
     @injectRedis() private readonly redis: Redis,
   ) {}
 
-  async signup(dto: SignupDto, ip: string) {
+  async signup(
+    dto: SignupDto,
+    ip: string,
+    legalAcceptances?: Array<{ documentType: string; version: string }>,
+  ) {
     const email = dto.email.toLowerCase().trim();
     const signupKey = REDIS_KEYS.signupIp(ip);
     const hits = await this.redis.incr(signupKey);
@@ -58,9 +66,28 @@ export class AuthService {
 
     const existing = await UserModel.findOne({ email });
     if (existing) {
-      // Do not leak whether the email is registered.
       this.logger.warn(`signup collision for ${email}`);
       return { message: 'Check your email for a verification code.' };
+    }
+
+    if (!legalAcceptances || legalAcceptances.length === 0) {
+      throw new AppError(
+        'LEGAL_ACCEPTANCE_REQUIRED',
+        'Acceptance of Terms of Use and Privacy Policy is required',
+        400,
+      );
+    }
+
+    const requiredDocs = ['terms', 'privacy'];
+    for (const required of requiredDocs) {
+      const accepted = legalAcceptances.find((a) => a.documentType === required);
+      if (!accepted) {
+        throw new AppError(
+          'LEGAL_ACCEPTANCE_REQUIRED',
+          `Acceptance of ${required} is required`,
+          400,
+        );
+      }
     }
 
     const passwordHash = await argon2.hash(dto.password, ARGON_OPTS);
@@ -90,6 +117,8 @@ export class AuthService {
       );
     });
     const user = await UserModel.findOne({ _id: userId });
+
+    await this.legalAcceptance.acceptMultiple(userId, legalAcceptances as any, 'signup', ip);
 
     await this.issueAndSendOtp(user.email, user.name);
 
@@ -125,10 +154,22 @@ export class AuthService {
 
     await UserModel.updateOne(
       { _id: user.id },
-      { $set: { emailVerifiedAt: new Date(), status: UserStatus.ACTIVE, lastLoginAt: new Date(), lastLoginIp: ip } },
+      {
+        $set: {
+          emailVerifiedAt: new Date(),
+          status: UserStatus.ACTIVE,
+          lastLoginAt: new Date(),
+          lastLoginIp: ip,
+        },
+      },
     );
     const updated = await UserModel.findOne({ _id: user.id });
     await this.redis.del(key, attemptsKey);
+
+    await this.cookieConsent.mergeSessionToUser(email, updated.id);
+
+    const pendingLegal = await this.legalAcceptance.getPendingAcceptances(updated.id);
+    const hasPendingLegal = pendingLegal.length > 0;
 
     const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
     const tokens = await this.issueTokens(
@@ -145,6 +186,8 @@ export class AuthService {
     return {
       message: 'Email verified. You can continue.',
       user: this.safeUser(updated, org?.organizationId ?? ''),
+      pendingLegalAcceptances: pendingLegal,
+      hasPendingLegal,
       ...tokens,
     };
   }
@@ -186,6 +229,11 @@ export class AuthService {
       { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
     );
 
+    await this.cookieConsent.mergeSessionToUser(email, user.id);
+
+    const pendingLegal = await this.legalAcceptance.getPendingAcceptances(user.id);
+    const hasPendingLegal = pendingLegal.length > 0;
+
     const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
     const tokens = await this.issueTokens(
       {
@@ -200,6 +248,8 @@ export class AuthService {
 
     return {
       user: this.safeUser(user, org?.organizationId ?? ''),
+      pendingLegalAcceptances: pendingLegal,
+      hasPendingLegal,
       ...tokens,
     };
   }

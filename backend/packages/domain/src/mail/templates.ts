@@ -20,7 +20,10 @@ function wrap(title: string, bodyHtml: string): string {
 </html>`;
 }
 
-export function otpEmail(name: string | null, otp: string): { subject: string; html: string; text: string } {
+export function otpEmail(
+  name: string | null,
+  otp: string,
+): { subject: string; html: string; text: string } {
   const greeting = name ?? 'there';
   return {
     subject: 'Verify your NairaCloud email',
@@ -105,10 +108,16 @@ export function suspensionEmail(hostname: string): { subject: string; html: stri
   };
 }
 
-export function abuseSuspensionEmail(hostname: string | null): { subject: string; html: string; text: string } {
+export function abuseSuspensionEmail(hostname: string | null): {
+  subject: string;
+  html: string;
+  text: string;
+} {
   const accountWide = !hostname;
   return {
-    subject: accountWide ? 'Account suspended — Acceptable Use Policy' : `Instance ${hostname} suspended — Acceptable Use Policy`,
+    subject: accountWide
+      ? 'Account suspended — Acceptable Use Policy'
+      : `Instance ${hostname} suspended — Acceptable Use Policy`,
     text: accountWide
       ? `Your account has been suspended for violating our Acceptable Use Policy. Reply to this email to appeal; an engineer will review it.`
       : `Your instance ${hostname} has been suspended for violating our Acceptable Use Policy. Reply to this email to appeal; an engineer will review it.`,
@@ -123,7 +132,10 @@ export function abuseSuspensionEmail(hostname: string | null): { subject: string
   };
 }
 
-export function welcomeEmail(name: string | null, loginUrl: string): {
+export function welcomeEmail(
+  name: string | null,
+  loginUrl: string,
+): {
   subject: string;
   html: string;
   text: string;
@@ -159,7 +171,7 @@ export function invoiceEmail(input: {
   }).format(input.amountNgn);
   const paid = input.paidAt.toUTCString();
   return {
-    subject: `Invoice ${input.number} — NairaCloud`,
+    subject: `Invoice ${input.number} u2014 NairaCloud`,
     text: `Hi ${greeting}, you have been charged ${formatted} for ${input.planName} (${input.hostname}). Invoice ${input.number}, paid on ${paid}. View your invoice at ${input.dashboardUrl}`,
     html: wrap(
       `Invoice ${input.number}`,
@@ -174,6 +186,121 @@ export function invoiceEmail(input: {
        </table>
        <p style="padding-top:16px;">View and download all your invoices from the dashboard.</p>
        <p style="padding-top:8px;"><a href="${input.dashboardUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:8px;">Open billing dashboard</a></p>`,
+    ),
+  };
+}
+
+export function subprocessorNotificationEmail(input: {
+  userName: string;
+  subprocessorName: string;
+  purpose: string;
+  location: string;
+  transferMechanism: string;
+  objectionDeadline: string;
+  objectionUrl: string;
+}): { subject: string; html: string; text: string } {
+  return {
+    subject: `New Subprocessor Added — NairaCloud`,
+    text: `Hi ${input.userName},\n\nWe have added a new subprocessor: ${input.subprocessorName}.\nPurpose: ${input.purpose}\nLocation: ${input.location}\nTransfer mechanism: ${input.transferMechanism}\n\nYou can object by ${input.objectionDeadline} at: ${input.objectionUrl}`,
+    html: wrap(
+      'New Subprocessor Added',
+      `<p>Hi ${input.userName},</p>
+       <p>We have added a new subprocessor: <strong style="color:#F4F4F6;">${input.subprocessorName}</strong>.</p>
+       <p><strong>Purpose:</strong> ${input.purpose}<br/>
+       <strong>Location:</strong> ${input.location}<br/>
+       <strong>Transfer mechanism:</strong> ${input.transferMechanism}</p>
+       <p>You have until <strong>${input.objectionDeadline}</strong> to object.</p>
+       <p style="padding-top:8px;"><a href="${input.objectionUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:8px;">View details / Object</a></p>`,
+    ),
+  };
+}
+
+export function dsarVerificationEmail(input: {
+  verifyUrl: string;
+  type: string;
+  expiresHours: number;
+}): { subject: string; html: string; text: string } {
+  return {
+    subject: `Verify your ${input.type} request — NairaCloud`,
+    text: `Click to verify your ${input.type} request: ${input.verifyUrl}\nThis link expires in ${input.expiresHours} hours.`,
+    html: wrap(
+      `Verify your ${input.type} request`,
+      `<p>We received a ${input.type} request for your account.</p>
+       <p>Please verify your identity by clicking the button below:</p>
+       <p style="padding-top:8px;"><a href="${input.verifyUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:8px;">Verify Request</a></p>
+       <p style="padding-top:16px;font-size:12px;color:#71717A;">This link expires in ${input.expiresHours} hours.</p>`,
+    ),
+  };
+}
+
+export function breachNotificationDpaEmail(input: {
+  incidentId: string;
+  title: string;
+  severity: string;
+  detectedAt: string;
+  personalDataAffected: boolean;
+  dataCategories: string[];
+  estimatedSubjects: number;
+  description: string;
+  containmentActions: string[];
+}): { subject: string; html: string; text: string } {
+  return {
+    subject: `[URGENT] Data Breach Notification - ${input.severity.toUpperCase()} - ${input.title}`,
+    text: `Incident ID: ${input.incidentId}\nTitle: ${input.title}\nSeverity: ${input.severity}\nDetected: ${input.detectedAt}\nPersonal Data Affected: ${input.personalDataAffected ? 'YES' : 'NO'}\nData Categories: ${input.dataCategories.join(', ') || 'N/A'}\nEstimated Subjects: ${input.estimatedSubjects || 'Unknown'}\n\nDescription:\n${input.description}\n\nContainment Actions:\n${input.containmentActions.join('\n') || 'None yet'}\n\nContact: dpo@nairacloud.xyz`,
+    html: wrap(
+      'Data Breach Notification (DPA)',
+      `<p><strong>Incident ID:</strong> ${input.incidentId}</p>
+       <p><strong>Title:</strong> ${input.title}</p>
+       <p><strong>Severity:</strong> ${input.severity}</p>
+       <p><strong>Detected:</strong> ${input.detectedAt}</p>
+       <p><strong>Personal Data Affected:</strong> ${input.personalDataAffected ? 'YES' : 'NO'}</p>
+       <p><strong>Data Categories:</strong> ${input.dataCategories.join(', ') || 'N/A'}</p>
+       <p><strong>Estimated Subjects:</strong> ${input.estimatedSubjects || 'Unknown'}</p>
+       <p><strong>Description:</strong> ${input.description}</p>
+       <p><strong>Containment Actions:</strong> ${input.containmentActions.join('<br/>') || 'None yet'}</p>
+       <p style="padding-top:16px;color:#71717A;">Contact: dpo@nairacloud.xyz</p>`,
+    ),
+  };
+}
+
+export function breachNotificationUserEmail(input: {
+  userName: string;
+  incidentTitle: string;
+  description: string;
+  detectedAt: string;
+  dataCategories: string[];
+  actionsTaken: string[];
+  contactEmail: string;
+}): { subject: string; html: string; text: string } {
+  return {
+    subject: `Important: Security Incident Notification — NairaCloud`,
+    text: `Hi ${input.userName},\n\nWe are writing to inform you of a security incident that may have affected your personal data.\n\nIncident: ${input.incidentTitle}\nDescription: ${input.description}\nDetected: ${input.detectedAt}\nData Categories: ${input.dataCategories.join(', ')}\nActions Taken: ${input.actionsTaken.join(', ')}\n\nContact: ${input.contactEmail}`,
+    html: wrap(
+      'Security Incident Notification',
+      `<p>Hi ${input.userName},</p>
+       <p>We are writing to inform you of a security incident that may have affected your personal data.</p>
+       <p><strong>Incident:</strong> ${input.incidentTitle}</p>
+       <p><strong>Description:</strong> ${input.description}</p>
+       <p><strong>Detected:</strong> ${input.detectedAt}</p>
+       <p><strong>Data Categories:</strong> ${input.dataCategories.join(', ')}</p>
+       <p><strong>Actions Taken:</strong> ${input.actionsTaken.join(', ')}</p>
+       <p style="padding-top:16px;">If you have questions, contact us at <a href="mailto:${input.contactEmail}">${input.contactEmail}</a></p>`,
+    ),
+  };
+}
+
+export function subprocessorObjectionReminderEmail(input: {
+  subprocessorName: string;
+  pendingObjections: number;
+  deadline: string;
+}): { subject: string; html: string; text: string } {
+  return {
+    subject: `Reminder: Pending subprocessor objections — ${input.subprocessorName}`,
+    text: `${input.pendingObjections} pending objections for ${input.subprocessorName}. Deadline: ${input.deadline}`,
+    html: wrap(
+      'Pending Subprocessor Objections',
+      `<p><strong>${input.pendingObjections}</strong> pending objections for <strong style="color:#F4F4F6;">${input.subprocessorName}</strong>.</p>
+       <p>Deadline: <strong>${input.deadline}</strong></p>`,
     ),
   };
 }

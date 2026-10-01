@@ -15,6 +15,7 @@ export { WalletService } from './billing/wallet.service';
 export { ReferralService } from './referrals/referrals.service';
 export { ReferralsModule } from './referrals/referrals.module';
 export { NotificationsModule } from './notifications/notifications.module';
+export { MailService } from './mail/mail.service';
 export { MailModule } from './mail/mail.module';
 export { MongooseModule } from '@nairacloud/mongoose';
 export { ProviderAdapterModule } from '@nairacloud/provider-adapter';

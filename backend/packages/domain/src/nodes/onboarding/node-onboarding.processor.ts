@@ -5,12 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
-import {
-  JOBS,
-  QUEUES,
-  aes256GcmDecrypt,
-  aes256GcmEncrypt,
-} from '@nairacloud/common';
+import { JOBS, QUEUES, aes256GcmDecrypt, aes256GcmEncrypt } from '@nairacloud/common';
 import { NodeModel, NodeStatus } from '@nairacloud/mongoose';
 import { RealtimePublisher } from '../../realtime/realtime.publisher';
 import { AlertsService } from '../../alerts/alerts.service';
@@ -30,10 +25,30 @@ type BootstrapImage = {
 };
 
 const BOOTSTRAP_IMAGES: BootstrapImage[] = [
-  { logical: 'ubuntu-22.04', base: 'ubuntu:22.04', tag: 'nairacloud/bootstrap:ubuntu-22.04', install: 'apt-get' },
-  { logical: 'ubuntu-24.04', base: 'ubuntu:24.04', tag: 'nairacloud/bootstrap:ubuntu-24.04', install: 'apt-get' },
-  { logical: 'debian-12', base: 'debian:12', tag: 'nairacloud/bootstrap:debian-12', install: 'apt-get' },
-  { logical: 'almalinux-9', base: 'almalinux:9', tag: 'nairacloud/bootstrap:almalinux-9', install: 'dnf' },
+  {
+    logical: 'ubuntu-22.04',
+    base: 'ubuntu:22.04',
+    tag: 'nairacloud/bootstrap:ubuntu-22.04',
+    install: 'apt-get',
+  },
+  {
+    logical: 'ubuntu-24.04',
+    base: 'ubuntu:24.04',
+    tag: 'nairacloud/bootstrap:ubuntu-24.04',
+    install: 'apt-get',
+  },
+  {
+    logical: 'debian-12',
+    base: 'debian:12',
+    tag: 'nairacloud/bootstrap:debian-12',
+    install: 'apt-get',
+  },
+  {
+    logical: 'almalinux-9',
+    base: 'almalinux:9',
+    tag: 'nairacloud/bootstrap:almalinux-9',
+    install: 'dnf',
+  },
 ];
 
 const ENTRYPOINT_SH = `#!/bin/sh
@@ -223,12 +238,29 @@ export class NodeOnboardingProcessor extends WorkerHost {
           onLive: (ev) => onLive(cmd, ev),
         });
         const stored = r.out.trim().slice(0, 16_000);
-        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: stored, code: r.code });
-        this.publish(node, hostForLive, { step: 'output', cmd, out: stored.slice(-800), code: r.code });
+        log.push({
+          at: new Date().toISOString(),
+          stage: 'onboard',
+          cmd,
+          out: stored,
+          code: r.code,
+        });
+        this.publish(node, hostForLive, {
+          step: 'output',
+          cmd,
+          out: stored.slice(-800),
+          code: r.code,
+        });
         return r;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        log.push({ at: new Date().toISOString(), stage: 'onboard', cmd, out: msg.slice(0, 1000), code: -1 });
+        log.push({
+          at: new Date().toISOString(),
+          stage: 'onboard',
+          cmd,
+          out: msg.slice(0, 1000),
+          code: -1,
+        });
         this.publish(node, hostForLive, { step: 'error', cmd, out: msg.slice(0, 500) });
         throw err;
       }
@@ -241,8 +273,12 @@ export class NodeOnboardingProcessor extends WorkerHost {
 
     try {
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY', '');
-      const password = node.sshPasswordEnc ? aes256GcmDecrypt(node.sshPasswordEnc, encKey) : undefined;
-      const privateKey = node.sshKeyPrivateEnc ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey) : undefined;
+      const password = node.sshPasswordEnc
+        ? aes256GcmDecrypt(node.sshPasswordEnc, encKey)
+        : undefined;
+      const privateKey = node.sshKeyPrivateEnc
+        ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey)
+        : undefined;
       // Agents authenticate against the control plane's global AGENT_HMAC_SECRET
       // (see AgentHmacGuard) — the node agent calls /internal/nodes/* on the
       // control plane, which validates with that same config value. A stale
@@ -268,7 +304,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const binary = this.resolveAgentBinary();
       await mustExec('mkdir -p /opt/nairacloud');
       await session.writeFile('/opt/nairacloud/node-agent', binary);
-      await mustExec('install -m 0755 /opt/nairacloud/node-agent /usr/local/bin/nairacloud-node-agent');
+      await mustExec(
+        'install -m 0755 /opt/nairacloud/node-agent /usr/local/bin/nairacloud-node-agent',
+      );
 
       const controlPlaneUrl =
         this.config.get<string>('CONTROL_PLANE_URL') ??
@@ -297,7 +335,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
         SSH_PORT_START: '22000',
         HEARTBEAT_SECONDS: '15',
       };
-      await session.writeFile('/etc/systemd/system/nairacloud-agent.service', systemdUnit(agentEnv));
+      await session.writeFile(
+        '/etc/systemd/system/nairacloud-agent.service',
+        systemdUnit(agentEnv),
+      );
       await session.writeFile(
         '/opt/nairacloud/agent.env',
         Object.entries(agentEnv)
@@ -314,7 +355,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
       await this.startNodeAgent(session, exec, mustExec);
       await exec('sleep 2', 15_000);
 
-      const health = await mustExec(`curl -fsS http://127.0.0.1:${agentPort}/agent/v1/health`, 30_000);
+      const health = await mustExec(
+        `curl -fsS http://127.0.0.1:${agentPort}/agent/v1/health`,
+        30_000,
+      );
       // /capacity is HMAC-protected. An unsigned curl returns 401 and used to fail onboard
       // even when the agent was already healthy.
       await mustExec(signedAgentGet(agentHmacSecret, '/agent/v1/capacity', agentPort), 30_000);
@@ -332,7 +376,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
           $set: {
             ip: host,
             agentUrl: `${this.config.get<string>('NODE_AGENT_SCHEME', 'http')}://${host}:${agentPort}`,
-            agentHmacSecret: encKey ? aes256GcmEncrypt(agentHmacSecret, encKey) : node.agentHmacSecret,
+            agentHmacSecret: encKey
+              ? aes256GcmEncrypt(agentHmacSecret, encKey)
+              : node.agentHmacSecret,
             agentVersion: AGENT_VERSION,
             hostname: hostname || null,
             onboardedAt: new Date(),
@@ -344,7 +390,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
       );
       await this.realtime.nodeStatus(node.id, keepStatus);
       this.publish(node, host, { step: 'complete' });
-      await this.alerts.admin('node.onboarded', `Node ${node.name} (${host}) onboarded`, { nodeId: node.id });
+      await this.alerts.admin('node.onboarded', `Node ${node.name} (${host}) onboarded`, {
+        nodeId: node.id,
+      });
       this.logger.log(`node ${node.name} online. health=${health.slice(0, 120)}`);
 
       return { ok: true, ip: host };
@@ -446,10 +494,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
   private async systemdBusUp(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
   ): Promise<boolean> {
-    const r = await exec(
-      'timeout 10 systemctl is-system-running 2>&1 || true',
-      20_000,
-    );
+    const r = await exec('timeout 10 systemctl is-system-running 2>&1 || true', 20_000);
     const out = r.out.toLowerCase();
     return !/(failed to connect|connection refused|system bus.*(not found|unavailable)|cannot connect)/.test(
       out,
@@ -476,7 +521,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
       this.logger.log('docker missing — installing via get.docker.com');
       await exec('curl -fsSL https://get.docker.com | sh', 600_000);
       if ((await exec('docker --version')).code !== 0) {
-        await exec('dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo', 60_000);
+        await exec(
+          'dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo',
+          60_000,
+        );
         await mustExec('dnf -y install docker-ce docker-ce-cli containerd.io', 600_000);
       }
     }
@@ -489,7 +537,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
     }
 
     const startAttempts = [
-      ...(await this.systemdBusUp(exec) ? ['systemctl enable --now docker'] : []),
+      ...((await this.systemdBusUp(exec)) ? ['systemctl enable --now docker'] : []),
       'service docker start',
       'dockerd >/var/log/dockerd-nairacloud.log 2>&1 & sleep 2',
     ];
@@ -528,7 +576,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
         this.logger.log('nairacloud-agent started via systemd');
         return;
       }
-      this.logger.warn(`systemd start failed (${systemd.out.slice(0, 200)}); falling back to nohup`);
+      this.logger.warn(
+        `systemd start failed (${systemd.out.slice(0, 200)}); falling back to nohup`,
+      );
     } else {
       this.logger.warn('systemd system bus is not available; starting the agent with nohup');
     }
@@ -590,10 +640,7 @@ echo "agent running pid=\${pid}"
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     port: number,
   ): Promise<void> {
-    await exec(
-      "(ufw status | grep -q 'Status: active') && ufw allow " + port + "/tcp",
-      30_000,
-    );
+    await exec("(ufw status | grep -q 'Status: active') && ufw allow " + port + '/tcp', 30_000);
     await exec(
       `command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --permanent --add-port=${port}/tcp && firewall-cmd --reload`,
       30_000,

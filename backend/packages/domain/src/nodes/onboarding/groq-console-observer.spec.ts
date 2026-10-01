@@ -30,11 +30,16 @@ describe('decideKnownPrompt', () => {
   });
 
   it('types the Add node SSH password and does not reveal it', () => {
-    const d = decideKnownPrompt("root@203.0.113.10's password:", { password: 's3cret-pass', user: 'root' });
+    const d = decideKnownPrompt("root@203.0.113.10's password:", {
+      password: 's3cret-pass',
+      user: 'root',
+    });
     expect(d?.shouldInput).toBe(true);
     expect(d?.inputText).toBe('s3cret-pass\n');
     expect(d?.displayText).toBe('SSH password');
-    expect(JSON.stringify({ display: d?.displayText, reason: d?.reason })).not.toContain('s3cret-pass');
+    expect(JSON.stringify({ display: d?.displayText, reason: d?.reason })).not.toContain(
+      's3cret-pass',
+    );
   });
 
   it('types the Add node SSH user at a username prompt', () => {

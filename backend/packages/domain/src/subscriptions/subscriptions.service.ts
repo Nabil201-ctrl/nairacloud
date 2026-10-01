@@ -50,7 +50,9 @@ export class SubscriptionsService {
         return {
           ...sub.toJSON(),
           plan: plan?.toJSON() ?? null,
-          instance: instance ? { id: instance.id, hostname: instance.hostname, status: instance.status } : null,
+          instance: instance
+            ? { id: instance.id, hostname: instance.hostname, status: instance.status }
+            : null,
         };
       }),
     );
@@ -74,10 +76,7 @@ export class SubscriptionsService {
       const plan = await PlanModel.findOne({ _id: dto.planId });
       if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
       await SubscriptionModel.updateOne({ _id: id }, { $set: { planId: plan.id } });
-      await InstanceModel.updateOne(
-        { _id: sub.instanceId },
-        { $set: { planId: plan.id } },
-      );
+      await InstanceModel.updateOne({ _id: sub.instanceId }, { $set: { planId: plan.id } });
       return { message: `Plan changed to ${plan.name}`, plan: plan.toJSON() };
     }
     throw new AppError('BAD_REQUEST', 'Specify action=cancel|upgrade|downgrade', 400);
@@ -120,7 +119,9 @@ export class SubscriptionsService {
       if (walletFirst) {
         try {
           const ok = await this.db.withTransaction(async (tx) => {
-            const existingPay = await PaymentModel.findOne({ reference: walletPaymentRef }).session(tx);
+            const existingPay = await PaymentModel.findOne({ reference: walletPaymentRef }).session(
+              tx,
+            );
             if (existingPay?.status === PaymentStatus.SUCCESS) return true;
 
             const debited = await this.wallet.deductInTx(tx, {
@@ -153,7 +154,9 @@ export class SubscriptionsService {
             }
 
             const invoiceNumber = await nextInvoiceNumber(tx);
-            const paymentRow = await PaymentModel.findOne({ reference: walletPaymentRef }).session(tx);
+            const paymentRow = await PaymentModel.findOne({ reference: walletPaymentRef }).session(
+              tx,
+            );
             if (!paymentRow) return false;
             await InvoiceModel.create(
               [
@@ -195,7 +198,8 @@ export class SubscriptionsService {
               : null;
             await this.notifications.invoicePaid({
               userId: sub.userId,
-              number: inv?.number ?? `NC-${String(await InvoiceModel.countDocuments()).padStart(6, '0')}`,
+              number:
+                inv?.number ?? `NC-${String(await InvoiceModel.countDocuments()).padStart(6, '0')}`,
               amountNgn: plan.priceNgn,
               planName: plan.name,
               hostname: instance.hostname,
@@ -277,7 +281,8 @@ export class SubscriptionsService {
             : null;
           await this.notifications.invoicePaid({
             userId: sub.userId,
-            number: inv?.number ?? `NC-${String(await InvoiceModel.countDocuments()).padStart(6, '0')}`,
+            number:
+              inv?.number ?? `NC-${String(await InvoiceModel.countDocuments()).padStart(6, '0')}`,
             amountNgn: plan.priceNgn,
             planName: plan.name,
             hostname: instance.hostname,
@@ -285,10 +290,7 @@ export class SubscriptionsService {
             dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
           });
         } else {
-          await PaymentModel.updateOne(
-            { reference },
-            { $set: { status: PaymentStatus.FAILED } },
-          );
+          await PaymentModel.updateOne({ reference }, { $set: { status: PaymentStatus.FAILED } });
           await this.enterGrace(sub, instance);
           graced++;
         }
@@ -306,10 +308,7 @@ export class SubscriptionsService {
     let suspended = 0;
     for (const sub of expiredGrace) {
       const instance = await InstanceModel.findOne({ _id: sub.instanceId });
-      await SubscriptionModel.updateOne(
-        { _id: sub.id },
-        { $set: { status: 'SUSPENDED' } },
-      );
+      await SubscriptionModel.updateOne({ _id: sub.id }, { $set: { status: 'SUSPENDED' } });
       if (!instance) continue;
       await InstanceModel.updateOne(
         { _id: instance.id },
@@ -354,16 +353,10 @@ export class SubscriptionsService {
     };
   }
 
-  private async enterGrace(
-    sub: { id: string; userId: string },
-    instance: { hostname: string },
-  ) {
+  private async enterGrace(sub: { id: string; userId: string }, instance: { hostname: string }) {
     const days = Number(this.config.get('GRACE_PERIOD_DAYS', 3));
     const graceEndsAt = new Date(Date.now() + days * 86400_000);
-    await SubscriptionModel.updateOne(
-      { _id: sub.id },
-      { $set: { status: 'GRACE', graceEndsAt } },
-    );
+    await SubscriptionModel.updateOne({ _id: sub.id }, { $set: { status: 'GRACE', graceEndsAt } });
     await this.notifications.paymentFailed(sub.userId, instance.hostname, graceEndsAt);
   }
 }

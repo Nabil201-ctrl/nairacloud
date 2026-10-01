@@ -124,7 +124,10 @@ export class ReferralService {
   async creditReferral(userId: string) {
     const referral = await ReferralModel.findOne({ userId });
     if (!referral) return;
-    const history = await ReferralHistoryModel.find({ referralId: referral.id, status: ReferralStatus.PENDING });
+    const history = await ReferralHistoryModel.find({
+      referralId: referral.id,
+      status: ReferralStatus.PENDING,
+    });
     if (history.length === 0) return;
 
     for (const entry of history) {

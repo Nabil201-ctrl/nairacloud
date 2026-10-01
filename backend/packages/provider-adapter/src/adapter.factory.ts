@@ -36,7 +36,12 @@ export class AdapterRegistry {
     return this.resolve(provider, nodeId, undefined);
   }
 
-  forNode(node: { id: string; provider: string; agentUrl?: string; hmacSecret?: string }): ProviderAdapter {
+  forNode(node: {
+    id: string;
+    provider: string;
+    agentUrl?: string;
+    hmacSecret?: string;
+  }): ProviderAdapter {
     if (node.agentUrl) {
       this.endpoints.set(node.id, {
         id: node.id,
@@ -49,7 +54,11 @@ export class AdapterRegistry {
     return this.resolve(node.provider, node.id, node.hmacSecret);
   }
 
-  private resolve(provider: string, nodeId: string | undefined, hmacSecret: string | undefined): ProviderAdapter {
+  private resolve(
+    provider: string,
+    nodeId: string | undefined,
+    hmacSecret: string | undefined,
+  ): ProviderAdapter {
     const key = nodeId ? `${provider}:${nodeId}` : provider;
     const cached = this.cache.get(key);
     if (cached) return cached;

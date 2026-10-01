@@ -112,3 +112,88 @@ export const ReferralStatus = {
   CANCELLED: 'CANCELLED',
 } as const;
 export type ReferralStatus = (typeof ReferralStatus)[keyof typeof ReferralStatus];
+
+export const LegalDocumentType = {
+  TERMS: 'terms',
+  PRIVACY: 'privacy',
+  COOKIES: 'cookies',
+  ACCEPTABLE_USE: 'acceptable-use',
+  DPA: 'dpa',
+} as const;
+export type LegalDocumentType = (typeof LegalDocumentType)[keyof typeof LegalDocumentType];
+
+export const LegalAcceptanceMethod = {
+  SIGNUP: 'signup',
+  LOGIN: 'login',
+  SETTINGS: 'settings',
+  FORCED: 'forced',
+  API: 'api',
+} as const;
+export type LegalAcceptanceMethod =
+  (typeof LegalAcceptanceMethod)[keyof typeof LegalAcceptanceMethod];
+
+export const DataSubjectRequestType = {
+  ACCESS: 'access',
+  RECTIFICATION: 'rectification',
+  ERASURE: 'erasure',
+  PORTABILITY: 'portability',
+  RESTRICTION: 'restriction',
+  OBJECTION: 'objection',
+  WITHDRAW_CONSENT: 'withdraw-consent',
+} as const;
+export type DataSubjectRequestType =
+  (typeof DataSubjectRequestType)[keyof typeof DataSubjectRequestType];
+
+export const DataSubjectRequestStatus = {
+  PENDING: 'pending',
+  VERIFYING: 'verifying',
+  PROCESSING: 'processing',
+  COMPLETED: 'completed',
+  REJECTED: 'rejected',
+  CANCELLED: 'cancelled',
+} as const;
+export type DataSubjectRequestStatus =
+  (typeof DataSubjectRequestStatus)[keyof typeof DataSubjectRequestStatus];
+
+export const BreachSeverity = {
+  LOW: 'low',
+  MEDIUM: 'medium',
+  HIGH: 'high',
+  CRITICAL: 'critical',
+} as const;
+export type BreachSeverity = (typeof BreachSeverity)[keyof typeof BreachSeverity];
+
+export const BreachStatus = {
+  DETECTED: 'detected',
+  CONTAINED: 'contained',
+  INVESTIGATING: 'investigating',
+  NOTIFIED_DPA: 'notified-dpa',
+  NOTIFIED_USERS: 'notified-users',
+  RESOLVED: 'resolved',
+} as const;
+export type BreachStatus = (typeof BreachStatus)[keyof typeof BreachStatus];
+
+export const LegalAuditEventType = {
+  TERMS_ACCEPTED: 'terms_accepted',
+  PRIVACY_ACCEPTED: 'privacy_accepted',
+  COOKIES_ACCEPTED: 'cookies_accepted',
+  COOKIES_WITHDRAWN: 'cookies_withdrawn',
+  DSAR_SUBMITTED: 'dsar_submitted',
+  DSAR_VERIFIED: 'dsar_verified',
+  DSAR_COMPLETED: 'dsar_completed',
+  DSAR_REJECTED: 'dsar_rejected',
+  BREACH_DETECTED: 'breach_detected',
+  BREACH_NOTIFIED_DPA: 'breach_notified_dpa',
+  BREACH_NOTIFIED_USERS: 'breach_notified_users',
+  BREACH_RESOLVED: 'breach_resolved',
+  SUBPROCESSOR_ADDED: 'subprocessor_added',
+  SUBPROCESSOR_REMOVED: 'subprocessor_removed',
+  SUBPROCESSOR_OBJECTION: 'subprocessor_objection',
+  LEGAL_VERSION_CHANGED: 'legal_version_changed',
+  DATA_EXPORTED: 'data_exported',
+  DATA_DELETED: 'data_deleted',
+  RECTIFICATION_REQUESTED: 'rectification_requested',
+  RESTRICTION_REQUESTED: 'restriction_requested',
+  OBJECTION_PROCESSED: 'objection_processed',
+} as const;
+export type LegalAuditEventType = (typeof LegalAuditEventType)[keyof typeof LegalAuditEventType];

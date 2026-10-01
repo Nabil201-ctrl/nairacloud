@@ -19,7 +19,11 @@ export class SupportMacroService {
     return macro;
   }
 
-  async update(userId: string, id: string, dto: { name?: string; body?: string; category?: string }) {
+  async update(
+    userId: string,
+    id: string,
+    dto: { name?: string; body?: string; category?: string },
+  ) {
     const macro = await SupportMacroModel.findById(id);
     if (!macro) throw new AppError('NOT_FOUND', 'Macro not found', 404);
     if (macro.createdBy !== userId) throw new AppError('FORBIDDEN', 'Not your macro', 403);

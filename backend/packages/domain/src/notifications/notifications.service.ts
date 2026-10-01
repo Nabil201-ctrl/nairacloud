@@ -73,7 +73,12 @@ export class NotificationsService {
       'billing.invoice',
       tpl.subject,
       `Invoice ${input.number} for ${input.amountNgn} NGN — plan ${input.planName}`,
-      { number: input.number, amountNgn: input.amountNgn, planName: input.planName, hostname: input.hostname },
+      {
+        number: input.number,
+        amountNgn: input.amountNgn,
+        planName: input.planName,
+        hostname: input.hostname,
+      },
     );
     if (settings?.emailBillingAlerts !== false) {
       try {
@@ -88,7 +93,11 @@ export class NotificationsService {
     const user = await UserModel.findOne({ _id: input.userId });
     if (!user) return;
     const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
-    const tpl = orderPlacedEmail({ name: user.name, hostname: input.hostname, planName: input.planName });
+    const tpl = orderPlacedEmail({
+      name: user.name,
+      hostname: input.hostname,
+      planName: input.planName,
+    });
     await this.deliverInApp(
       input.userId,
       'instance.order',

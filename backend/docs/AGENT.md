@@ -6,15 +6,15 @@ Go process on NODE-01 / NODE-02. Abstracts the container runtime so `ProviderAda
 
 HMAC: `X-Timestamp` (unix seconds, ±300s) and `X-Signature` = hex(HMAC-SHA256(secret, timestamp+METHOD+path+body)).
 
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/agent/v1/instances` | create container |
-| DELETE | `/agent/v1/instances/:id` | destroy |
-| POST | `/agent/v1/instances/:id/start\|stop\|restart\|rebuild` | lifecycle |
-| GET | `/agent/v1/instances/:id/metrics` | docker stats |
-| POST | `/agent/v1/instances/:id/console` | console ticket |
-| GET | `/agent/v1/capacity` | host snapshot |
-| GET | `/agent/v1/health` | liveness (no HMAC) |
+| Method | Path                                                    | Purpose            |
+| ------ | ------------------------------------------------------- | ------------------ |
+| POST   | `/agent/v1/instances`                                   | create container   |
+| DELETE | `/agent/v1/instances/:id`                               | destroy            |
+| POST   | `/agent/v1/instances/:id/start\|stop\|restart\|rebuild` | lifecycle          |
+| GET    | `/agent/v1/instances/:id/metrics`                       | docker stats       |
+| POST   | `/agent/v1/instances/:id/console`                       | console ticket     |
+| GET    | `/agent/v1/capacity`                                    | host snapshot      |
+| GET    | `/agent/v1/health`                                      | liveness (no HMAC) |
 
 Logical images (`ubuntu-22.04`, …) map to `nairacloud/bootstrap:*` tags. Those images should run sshd as PID 1, inject `SSH_PUBLIC_KEY`, and drop port 25.
 
@@ -30,12 +30,12 @@ SSH host ports are **persistent**, not pick-an-unused-port at each lifecycle cal
 
 Same HMAC.
 
-| Method | Path |
-|---|---|
-| POST | `/internal/nodes/register` |
-| POST | `/internal/nodes/:id/heartbeat` |
-| POST | `/internal/nodes/:id/metrics` |
-| POST | `/internal/jobs/:jobId/ack\|complete\|fail` |
+| Method | Path                                        |
+| ------ | ------------------------------------------- |
+| POST   | `/internal/nodes/register`                  |
+| POST   | `/internal/nodes/:id/heartbeat`             |
+| POST   | `/internal/nodes/:id/metrics`               |
+| POST   | `/internal/jobs/:jobId/ack\|complete\|fail` |
 
 Heartbeat every 10–30s. Missing >60s → DEGRADED; >5min → OFFLINE.
 

@@ -64,7 +64,11 @@ export class SupportMacroController {
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdateMacroDto) {
+  update(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateMacroDto,
+  ) {
     return this.macros.update(user.id, id, dto);
   }
 

@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
@@ -293,7 +304,8 @@ export class AdminController {
     }
     if (dto.version) {
       const byVersion = (await AgentReleaseModel.findOne({ version: dto.version }).lean()) as any;
-      if (!byVersion) throw new AppError('NOT_FOUND', `No agent release with version ${dto.version}`, 404);
+      if (!byVersion)
+        throw new AppError('NOT_FOUND', `No agent release with version ${dto.version}`, 404);
       return byVersion;
     }
     const active = (await AgentReleaseModel.findOne({ active: true }).lean()) as any;
@@ -341,13 +353,26 @@ export class AdminController {
     }
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
     if (dto.sha256 && dto.sha256.trim().toLowerCase() !== sha256) {
-      throw new AppError('VALIDATION', `sha256 mismatch: uploaded ${sha256}, expected ${dto.sha256.trim().toLowerCase()}`, 400);
+      throw new AppError(
+        'VALIDATION',
+        `sha256 mismatch: uploaded ${sha256}, expected ${dto.sha256.trim().toLowerCase()}`,
+        400,
+      );
     }
     const existing = (await AgentReleaseModel.findOne({ version: dto.version }).lean()) as any;
     if (existing) {
       await AgentReleaseModel.updateOne(
         { _id: existing._id },
-        { $set: { sha256, data: file.buffer, sizeBytes: file.size, fileName: file.originalname, notes: dto.notes, updatedAt: new Date() } },
+        {
+          $set: {
+            sha256,
+            data: file.buffer,
+            sizeBytes: file.size,
+            fileName: file.originalname,
+            notes: dto.notes,
+            updatedAt: new Date(),
+          },
+        },
       );
       const updated = (await AgentReleaseModel.findOne({ _id: existing._id }).lean()) as any;
       return this.toAgentRelease(updated);
@@ -399,7 +424,11 @@ export class AdminController {
     const release = (await AgentReleaseModel.findOne({ _id: id }).lean()) as any;
     if (!release) throw new AppError('NOT_FOUND', 'Agent release not found', 404);
     if (release.active) {
-      throw new AppError('VALIDATION', 'Cannot delete the active release; activate another release first', 400);
+      throw new AppError(
+        'VALIDATION',
+        'Cannot delete the active release; activate another release first',
+        400,
+      );
     }
     await AgentReleaseModel.deleteOne({ _id: id });
     return { deleted: true, id, version: release.version };
@@ -467,10 +496,7 @@ export class AdminController {
     summary:
       'Placed orders in lifecycle order (newest first). stage: PENDING (awaiting capacity), PROVISIONING, LIVE, SUSPENDED, ERROR.',
   })
-  async adminOrders(
-    @Query() q: PaginationQueryDto,
-    @Query('stage') stage?: string,
-  ) {
+  async adminOrders(@Query() q: PaginationQueryDto, @Query('stage') stage?: string) {
     const where: Record<string, unknown> = {
       deletedAt: null,
       status: { $ne: InstanceStatus.DELETED },
@@ -509,7 +535,11 @@ export class AdminController {
         const [plan, user, node] = await Promise.all([
           (await PlanModel.findOne({ _id: i.planId }).lean()) as any,
           (await UserModel.findOne({ _id: i.userId }).select({ email: 1, name: 1 }).lean()) as any,
-          i.nodeId ? ((await NodeModel.findOne({ _id: i.nodeId }).select({ name: 1, provider: 1, region: 1 }).lean()) as any) : null,
+          i.nodeId
+            ? ((await NodeModel.findOne({ _id: i.nodeId })
+                .select({ name: 1, provider: 1, region: 1 })
+                .lean()) as any)
+            : null,
         ]);
         const out = { ...i };
         delete out.rootPasswordEnc;
@@ -517,7 +547,16 @@ export class AdminController {
           ...out,
           id: String(i._id),
           stage: orderStage(i.status),
-          plan: plan ? { id: String(plan._id), name: plan.name, cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb, priceNgn: plan.priceNgn } : null,
+          plan: plan
+            ? {
+                id: String(plan._id),
+                name: plan.name,
+                cpu: plan.cpu,
+                ramMb: plan.ramMb,
+                storageGb: plan.storageGb,
+                priceNgn: plan.priceNgn,
+              }
+            : null,
           user: user ? { id: String(user._id), email: user.email, name: user.name } : null,
           node: node ? { ...node, id: String(node._id) } : null,
         };
@@ -718,7 +757,10 @@ export class AdminController {
 
   @Post('customers/:id/terminate')
   @Audit({ action: 'customer.terminate', resource: 'User' })
-  @ApiOperation({ summary: 'Terminate an account for AUP violation. Instances are stopped now and data is removed after 14 days.' })
+  @ApiOperation({
+    summary:
+      'Terminate an account for AUP violation. Instances are stopped now and data is removed after 14 days.',
+  })
   async terminateCustomer(@Param('id') id: string) {
     const user = await UserModel.findOne({ _id: id });
     if (!user) throw new AppError('NOT_FOUND', 'Customer not found', 404);
@@ -739,7 +781,9 @@ export class AdminController {
     );
     const hostname = instances[0]?.hostname ?? null;
     await this.notifications.abuseSuspended(id, hostname);
-    return { message: 'Account terminated; instances stopped and scheduled for deletion in 14 days' };
+    return {
+      message: 'Account terminated; instances stopped and scheduled for deletion in 14 days',
+    };
   }
 
   @Get('plans')
@@ -783,8 +827,12 @@ export class AdminController {
       (await UserModel.find({ _id: { $in: [...new Set(rows.map((s) => s.userId))] } })
         .select({ email: 1 })
         .lean()) as any[],
-      (await PlanModel.find({ _id: { $in: [...new Set(rows.map((s) => s.planId))] } }).lean()) as any[],
-      (await InstanceModel.find({ _id: { $in: [...new Set(rows.map((s) => s.instanceId))] } }).lean()) as any[],
+      (await PlanModel.find({
+        _id: { $in: [...new Set(rows.map((s) => s.planId))] },
+      }).lean()) as any[],
+      (await InstanceModel.find({
+        _id: { $in: [...new Set(rows.map((s) => s.instanceId))] },
+      }).lean()) as any[],
     ]);
     const userMap = new Map(users.map((u) => [String(u._id), u]));
     const planMap = new Map(plans.map((p) => [String(p._id), p]));
@@ -792,9 +840,7 @@ export class AdminController {
     return rows.map((s) => ({
       ...s,
       id: String(s._id),
-      user: userMap.get(s.userId)
-        ? { email: userMap.get(s.userId)!.email }
-        : null,
+      user: userMap.get(s.userId) ? { email: userMap.get(s.userId)!.email } : null,
       plan: planMap.get(s.planId)
         ? { ...planMap.get(s.planId)!, id: String(planMap.get(s.planId)!._id) }
         : null,
@@ -834,7 +880,11 @@ export class AdminController {
 
   @Post('abuse-queue/:id/resolve')
   @Audit({ action: 'abuse.resolve', resource: 'AbuseCase' })
-  resolveAbuse(@Param('id') id: string, @Body() dto: AbuseResolveDto, @CurrentUser() user: AuthenticatedUser) {
+  resolveAbuse(
+    @Param('id') id: string,
+    @Body() dto: AbuseResolveDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     return this.abuse.resolve(id, user.id, dto.status, dto.action ?? 'none');
   }
 

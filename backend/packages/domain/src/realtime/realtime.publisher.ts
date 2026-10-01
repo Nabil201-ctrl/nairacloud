@@ -40,19 +40,11 @@ export class RealtimePublisher {
   }
 
   instanceStatus(instanceId: string, userId: string, status: string): Promise<void> {
-    return this.emit(
-      'instance.status.changed',
-      { instanceId, status },
-      `user:${userId}`,
-    );
+    return this.emit('instance.status.changed', { instanceId, status }, `user:${userId}`);
   }
 
   provisioningProgress(instanceId: string, userId: string, step: string): Promise<void> {
-    return this.emit(
-      'instance.provisioning.progress',
-      { instanceId, step },
-      `user:${userId}`,
-    );
+    return this.emit('instance.provisioning.progress', { instanceId, step }, `user:${userId}`);
   }
 
   probeProgress(data: ProbeProgressData): Promise<void> {

@@ -8,7 +8,10 @@ export class InvoicesService {
     const where = { userId };
     const [total, items] = await Promise.all([
       InvoiceModel.countDocuments(where),
-      InvoiceModel.find(where).sort({ createdAt: 'desc' }).skip((page - 1) * limit).limit(limit),
+      InvoiceModel.find(where)
+        .sort({ createdAt: 'desc' })
+        .skip((page - 1) * limit)
+        .limit(limit),
     ]);
     return { items, meta: paginationMeta(page, limit, total) };
   }

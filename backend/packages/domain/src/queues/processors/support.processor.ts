@@ -39,12 +39,19 @@ export class SupportProcessor extends WorkerHost {
       status: { $in: ['open', 'pending'] },
       $or: [
         { dueAt: { $lt: now }, slaBreachedAt: { $exists: false } },
-        { firstResponseAt: { $exists: false }, createdAt: { $lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
+        {
+          firstResponseAt: { $exists: false },
+          createdAt: { $lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+        },
       ],
     });
 
     for (const ticket of tickets) {
-      await this.queue.add(JOBS.SLA_BREACH_ALERT, { ticketId: ticket.id }, { attempts: 3, backoff: 5000 });
+      await this.queue.add(
+        JOBS.SLA_BREACH_ALERT,
+        { ticketId: ticket.id },
+        { attempts: 3, backoff: 5000 },
+      );
     }
   }
 

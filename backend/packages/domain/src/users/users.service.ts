@@ -66,9 +66,18 @@ export class UsersService {
     await Promise.all([
       UserModel.updateOne(
         { _id: userId },
-        { $set: { status: UserStatus.DELETED, deletedAt: new Date(), email: `deleted+${userId}@invalid` } },
+        {
+          $set: {
+            status: UserStatus.DELETED,
+            deletedAt: new Date(),
+            email: `deleted+${userId}@invalid`,
+          },
+        },
       ),
-      RefreshTokenModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } }),
+      RefreshTokenModel.updateMany(
+        { userId, revokedAt: null },
+        { $set: { revokedAt: new Date() } },
+      ),
       ApiKeyModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: new Date() } }),
     ]);
     return { message: 'Account deleted' };

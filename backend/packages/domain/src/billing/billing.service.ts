@@ -102,7 +102,11 @@ export class BillingService {
     await this.webhooks.add(
       JOBS.PROCESS_WEBHOOK,
       { event: payload.event, data: payload.data, raw: payload },
-      { attempts: 5, backoff: { type: 'exponential', delay: 2000 }, jobId: payload.data?.reference },
+      {
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 2000 },
+        jobId: payload.data?.reference,
+      },
     );
     return { received: true };
   }
@@ -123,10 +127,7 @@ export class BillingService {
           return;
         }
         await this.onChargeSuccess(reference, payload.data);
-      } else if (
-        payload.event === 'charge.failed' ||
-        payload.data?.status === 'failed'
-      ) {
+      } else if (payload.event === 'charge.failed' || payload.data?.status === 'failed') {
         const walletTx = await WalletTransactionModel.findOne({ reference });
         if (walletTx) {
           await this.wallet.failFunding(reference);
@@ -344,7 +345,10 @@ export class BillingService {
     const where = userId ? { userId } : {};
     const [total, rows] = await Promise.all([
       PaymentModel.countDocuments(where),
-      PaymentModel.find(where).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      PaymentModel.find(where)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
     ]);
     const items = rows.map((p) => {
       const raw = (p.rawPayload ?? {}) as Record<string, any>;

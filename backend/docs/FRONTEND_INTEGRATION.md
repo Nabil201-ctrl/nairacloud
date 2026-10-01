@@ -32,8 +32,8 @@ COOKIE_SAMESITE=lax
 The API enables `credentials: true`. The SPA **must** use:
 
 ```ts
-fetch(url, { credentials: 'include', headers })
-axios.create({ withCredentials: true })
+fetch(url, { credentials: 'include', headers });
+axios.create({ withCredentials: true });
 ```
 
 ## Auth (browser)
@@ -44,11 +44,11 @@ axios.create({ withCredentials: true })
 
 Login sets three cookies:
 
-| Cookie | httpOnly | Purpose |
-|---|---|---|
-| `nc_access` | yes | JWT access, 15 min |
-| `nc_refresh` | yes | JWT refresh, 7 days |
-| `nc_csrf` | **no** | Double-submit CSRF |
+| Cookie       | httpOnly | Purpose             |
+| ------------ | -------- | ------------------- |
+| `nc_access`  | yes      | JWT access, 15 min  |
+| `nc_refresh` | yes      | JWT refresh, 7 days |
+| `nc_csrf`    | **no**   | Double-submit CSRF  |
 
 On every mutating request (`POST/PATCH/PUT/DELETE`) send:
 
@@ -81,7 +81,12 @@ JWT Bearer is also accepted as a fallback to the access cookie.
 Success:
 
 ```json
-{ "success": true, "data": {}, "meta": { "page": 1, "limit": 20, "total": 0, "totalPages": 1 }, "requestId": "..." }
+{
+  "success": true,
+  "data": {},
+  "meta": { "page": 1, "limit": 20, "total": 0, "totalPages": 1 },
+  "requestId": "..."
+}
 ```
 
 Stable codes the UI should switch on: `UNAUTHORIZED`, `FORBIDDEN`, `CSRF_REJECTED`, `EMAIL_UNVERIFIED`, `INVALID_CREDENTIALS`, `OTP_INVALID`, `OTP_EXPIRED`, `NO_CAPACITY`, `PAYMENT_REQUIRED`, `ALREADY_PAID`, `INVALID_SIGNATURE`, `RATE_LIMITED`, `HOSTNAME_TAKEN`, `SUSPENDED`, `NOT_RUNNING`.
@@ -124,12 +129,12 @@ Handshake: `{ auth: { token } }` using the access JWT **or** send cookies.
 
 Join is automatic (`user:{id}`; admins also join `admin`).
 
-| Event | Payload |
-|---|---|
-| `instance.status.changed` | `{ instanceId, status }` |
-| `instance.provisioning.progress` | `{ instanceId, step }` |
-| `alert.new` | `{ alert }` |
-| `node.status.changed` | admin only |
+| Event                            | Payload                  |
+| -------------------------------- | ------------------------ |
+| `instance.status.changed`        | `{ instanceId, status }` |
+| `instance.provisioning.progress` | `{ instanceId, step }`   |
+| `alert.new`                      | `{ alert }`              |
+| `node.status.changed`            | admin only               |
 
 Console:
 

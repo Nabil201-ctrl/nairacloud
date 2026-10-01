@@ -74,10 +74,7 @@ export class MailService {
 
   private async sendMailtrap(message: MailMessage): Promise<void> {
     const token = this.config.get<string>('MAILTRAP_API_TOKEN');
-    const fromRaw = this.config.get<string>(
-      'EMAIL_FROM',
-      'NairaCloud <noreply@nairacloud.xyz>',
-    );
+    const fromRaw = this.config.get<string>('EMAIL_FROM', 'NairaCloud <noreply@nairacloud.xyz>');
     if (!token) {
       this.logger.warn('MAILTRAP_API_TOKEN missing; falling back to console');
       this.logger.log(`[console-mail] to=${message.to} subject=${message.subject}`);

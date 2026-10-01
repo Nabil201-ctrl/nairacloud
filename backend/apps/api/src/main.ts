@@ -29,17 +29,13 @@ async function bootstrap() {
   const posthogClient = posthogService.getClient();
   if (posthogClient) {
     (global as any).posthog = posthogClient;
-    app.useGlobalInterceptors(
-      new PostHogInterceptor(posthogClient, { captureExceptions: true }),
-    );
+    app.useGlobalInterceptors(new PostHogInterceptor(posthogClient, { captureExceptions: true }));
   }
 
   const httpAdapter = app.getHttpAdapter().getInstance();
   httpAdapter.set('trust proxy', 1);
 
-  app.use(
-    helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }),
-  );
+  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
   app.use(compression());
   app.use(cookieParser());
 

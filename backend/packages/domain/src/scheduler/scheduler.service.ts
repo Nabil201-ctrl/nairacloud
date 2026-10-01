@@ -4,9 +4,7 @@ import { MongooseService, NodeModel, NodeStatus, type Node } from '@nairacloud/m
 
 export type ResourceAsk = { cpu: number; ramMb: number; storageGb: number };
 
-export type ScheduleResult =
-  | { ok: true; node: Node }
-  | { ok: false; reason: 'NO_CAPACITY' };
+export type ScheduleResult = { ok: true; node: Node } | { ok: false; reason: 'NO_CAPACITY' };
 
 @Injectable()
 export class SchedulerService {

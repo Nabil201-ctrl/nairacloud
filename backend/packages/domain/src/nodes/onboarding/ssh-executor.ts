@@ -80,7 +80,7 @@ export class SshSession {
       this.conn.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
         finish(
           prompts.map((p) =>
-            /password|passphrase/i.test(p.prompt) ? opts.password ?? '' : opts.user,
+            /password|passphrase/i.test(p.prompt) ? (opts.password ?? '') : opts.user,
           ),
         );
       });
@@ -111,7 +111,11 @@ export class SshSession {
     await this.openConnection(this.connectOpts);
   }
 
-  exec(command: string, timeoutMs = 120_000, opts: boolean | SshExecOptions = true): Promise<ExecResult> {
+  exec(
+    command: string,
+    timeoutMs = 120_000,
+    opts: boolean | SshExecOptions = true,
+  ): Promise<ExecResult> {
     return this.execOnce(command, timeoutMs, opts).catch(async (err) => {
       if (!isChannelOpenFailure(err) || !this.connectOpts) throw err;
       await this.reconnect();
@@ -179,109 +183,115 @@ export class SshSession {
         } catch {
           /* ignore */
         }
-        const partial = out.join('').replace(/\n?__NC_DONE__:\d+\s*/g, '').trim().slice(-400);
-        reject(new Error(
-          `SSH exec timeout after ${timeoutMs}ms: ${command.slice(0, 80)}${partial ? `\n${partial}` : ''}`,
-        ));
+        const partial = out
+          .join('')
+          .replace(/\n?__NC_DONE__:\d+\s*/g, '')
+          .trim()
+          .slice(-400);
+        reject(
+          new Error(
+            `SSH exec timeout after ${timeoutMs}ms: ${command.slice(0, 80)}${partial ? `\n${partial}` : ''}`,
+          ),
+        );
       }, timeoutMs);
 
-      this.conn.exec(
-        command,
-        usePty ? { pty: true } : {},
-        (err, stream) => {
-          if (err) {
-            clearTimeout(timer);
-            return reject(err);
-          }
-          streamRef = stream;
+      this.conn.exec(command, usePty ? { pty: true } : {}, (err, stream) => {
+        if (err) {
+          clearTimeout(timer);
+          return reject(err);
+        }
+        streamRef = stream;
 
-          const finish = (exitCode: number | null | undefined) => {
-            if (settled) return;
-            settled = true;
-            stopTimers();
-            clearTimeout(timer);
-            const raw = out.join('');
-            const marked = raw.match(/__NC_DONE__:(\d+)/);
-            const text = raw.replace(/\n?__NC_DONE__:\d+\s*/g, '').trim();
-            resolve({ code: marked ? Number(marked[1]) : (exitCode ?? 0), out: text });
-          };
+        const finish = (exitCode: number | null | undefined) => {
+          if (settled) return;
+          settled = true;
+          stopTimers();
+          clearTimeout(timer);
+          const raw = out.join('');
+          const marked = raw.match(/__NC_DONE__:(\d+)/);
+          const text = raw.replace(/\n?__NC_DONE__:\d+\s*/g, '').trim();
+          resolve({ code: marked ? Number(marked[1]) : (exitCode ?? 0), out: text });
+        };
 
-          const processChunk = (chunk: Buffer) => {
-            const str = redactSecrets(chunk.toString('utf8'), this.promptContext);
-            out.push(str);
-            queueChunk(str);
-            // Probe commands append this marker. Some SSH servers never close
-            // the channel after a short command, which used to time out nproc.
-            if (/__NC_DONE__:(\d+)/.test(out.join(''))) finish(0);
+        const processChunk = (chunk: Buffer) => {
+          const str = redactSecrets(chunk.toString('utf8'), this.promptContext);
+          out.push(str);
+          queueChunk(str);
+          // Probe commands append this marker. Some SSH servers never close
+          // the channel after a short command, which used to time out nproc.
+          if (/__NC_DONE__:(\d+)/.test(out.join(''))) finish(0);
 
-            if (enableGroqObserver && handledPrompts < 12) {
-              if (promptTimer) clearTimeout(promptTimer);
-              promptTimer = setTimeout(async () => {
-                const currentBuffer = out.join('');
-                try {
-                  const known = decideKnownPrompt(currentBuffer, this.promptContext);
-                  if (!known && !looksLikePrompt(currentBuffer)) return;
+          if (enableGroqObserver && handledPrompts < 12) {
+            if (promptTimer) clearTimeout(promptTimer);
+            promptTimer = setTimeout(async () => {
+              const currentBuffer = out.join('');
+              try {
+                const known = decideKnownPrompt(currentBuffer, this.promptContext);
+                if (!known && !looksLikePrompt(currentBuffer)) return;
 
-                  let decision = known;
-                  if (!decision) {
-                    onLive?.({ kind: 'ai-watching', reason: 'Groq is reading the prompt' });
-                    decision = await analyzeConsoleOutput(currentBuffer, this.promptContext);
-                  }
-
-                  if (decision.held) {
-                    const key = decision.reason ?? 'hold';
-                    if (key !== lastHoldKey) {
-                      lastHoldKey = key;
-                      onLive?.({ kind: 'ai-hold', reason: decision.reason ?? 'Prompt left unanswered' });
-                    }
-                    return;
-                  }
-
-                  if (decision.shouldInput && decision.inputText) {
-                    handledPrompts++;
-                    const shown = decision.displayText || decision.inputText.replace(/\n$/, '') || 'ENTER';
-                    const logNote = `\n[groq-ai auto-input: ${shown}]\n`;
-                    out.push(logNote);
-                    queueChunk(logNote);
-                    onLive?.({
-                      kind: 'ai-input',
-                      input: shown,
-                      reason: decision.reason ?? 'Answered prompt',
-                      source: decision.source ?? 'pattern',
-                    });
-                    try {
-                      stream.write(decision.inputText);
-                    } catch {
-                      /* session already closed */
-                    }
-                  }
-                } catch {
-                  /* keep the command running */
+                let decision = known;
+                if (!decision) {
+                  onLive?.({ kind: 'ai-watching', reason: 'Groq is reading the prompt' });
+                  decision = await analyzeConsoleOutput(currentBuffer, this.promptContext);
                 }
-              }, 600);
-            }
-          };
 
-          stream.on('data', processChunk);
-          if (stream.stderr) stream.stderr.on('data', processChunk);
+                if (decision.held) {
+                  const key = decision.reason ?? 'hold';
+                  if (key !== lastHoldKey) {
+                    lastHoldKey = key;
+                    onLive?.({
+                      kind: 'ai-hold',
+                      reason: decision.reason ?? 'Prompt left unanswered',
+                    });
+                  }
+                  return;
+                }
 
-          // With a PTY, ssh2 often emits `exit` and never `close` until the
-          // whole connection drops. Waiting only on `close` makes `nproc` hit
-          // the 20s timeout even though the command already finished.
-          stream.on('exit', (exitCode: number | null) => finish(exitCode));
-          stream.on('close', (exitCode: number | null) => finish(exitCode));
-          stream.on('error', (serr: Error) => {
-            if (settled) return;
-            settled = true;
-            stopTimers();
-            clearTimeout(timer);
-            reject(serr);
-          });
-          // Tell the remote stdin is closed so a command cannot sit waiting
-          // for input. Prompt-answering sessions keep stdin open.
-          if (!usePty && !enableGroqObserver) stream.end();
-        },
-      );
+                if (decision.shouldInput && decision.inputText) {
+                  handledPrompts++;
+                  const shown =
+                    decision.displayText || decision.inputText.replace(/\n$/, '') || 'ENTER';
+                  const logNote = `\n[groq-ai auto-input: ${shown}]\n`;
+                  out.push(logNote);
+                  queueChunk(logNote);
+                  onLive?.({
+                    kind: 'ai-input',
+                    input: shown,
+                    reason: decision.reason ?? 'Answered prompt',
+                    source: decision.source ?? 'pattern',
+                  });
+                  try {
+                    stream.write(decision.inputText);
+                  } catch {
+                    /* session already closed */
+                  }
+                }
+              } catch {
+                /* keep the command running */
+              }
+            }, 600);
+          }
+        };
+
+        stream.on('data', processChunk);
+        if (stream.stderr) stream.stderr.on('data', processChunk);
+
+        // With a PTY, ssh2 often emits `exit` and never `close` until the
+        // whole connection drops. Waiting only on `close` makes `nproc` hit
+        // the 20s timeout even though the command already finished.
+        stream.on('exit', (exitCode: number | null) => finish(exitCode));
+        stream.on('close', (exitCode: number | null) => finish(exitCode));
+        stream.on('error', (serr: Error) => {
+          if (settled) return;
+          settled = true;
+          stopTimers();
+          clearTimeout(timer);
+          reject(serr);
+        });
+        // Tell the remote stdin is closed so a command cannot sit waiting
+        // for input. Prompt-answering sessions keep stdin open.
+        if (!usePty && !enableGroqObserver) stream.end();
+      });
     });
   }
 

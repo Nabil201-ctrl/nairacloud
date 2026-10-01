@@ -107,13 +107,18 @@ export class InstancesService {
     let rootPassword: string | undefined;
     let rootPasswordEnc: string | undefined;
     if (authMethod === 'password') {
-      rootPassword = dto.rootPassword && dto.rootPassword.length >= 16 ? dto.rootPassword : randomPassword();
+      rootPassword =
+        dto.rootPassword && dto.rootPassword.length >= 16 ? dto.rootPassword : randomPassword();
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
       if (!encKey) throw new AppError('NOT_CONFIGURED', 'Credential encryption key not set', 500);
       rootPasswordEnc = aes256GcmEncrypt(rootPassword, encKey);
     } else {
       if (!dto.sshKeyId) {
-        throw new AppError('SSH_KEY_REQUIRED', 'An SSH key is required when authMethod is ssh-key', 400);
+        throw new AppError(
+          'SSH_KEY_REQUIRED',
+          'An SSH key is required when authMethod is ssh-key',
+          400,
+        );
       }
       ssh = await SshKeyModel.findOne({ _id: dto.sshKeyId, userId });
       if (!ssh) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
@@ -316,7 +321,12 @@ export class InstancesService {
         const [plan, node] = await Promise.all([
           PlanModel.findOne({ _id: i.planId }),
           i.nodeId
-            ? NodeModel.findOne({ _id: i.nodeId }).select({ name: 1, region: 1, provider: 1, ip: 1 })
+            ? NodeModel.findOne({ _id: i.nodeId }).select({
+                name: 1,
+                region: 1,
+                provider: 1,
+                ip: 1,
+              })
             : null,
         ]);
         const row = i.toJSON() as any;
@@ -324,7 +334,9 @@ export class InstancesService {
         return {
           ...row,
           plan: plan?.toJSON() ?? null,
-          node: node ? { name: node.name, region: node.region, provider: node.provider, ip: node.ip } : null,
+          node: node
+            ? { name: node.name, region: node.region, provider: node.provider, ip: node.ip }
+            : null,
         };
       }),
     );
@@ -342,7 +354,7 @@ export class InstancesService {
       instance.nodeId ? NodeModel.findOne({ _id: instance.nodeId }) : null,
       SubscriptionModel.findOne({ instanceId: instance.id, status: { $ne: 'CANCELLED' } }),
     ]);
-    const json = (instance.toJSON() as any);
+    const json = instance.toJSON() as any;
     const isOwner = instance.userId === userId;
     let rootPassword: string | undefined;
     if (isOwner && json.authMethod === 'password' && json.rootPasswordEnc) {
@@ -459,7 +471,12 @@ export class InstancesService {
     );
     return {
       message: 'Instance updated',
-      instance: updated ? { ...updated.toJSON(), plan: (await PlanModel.findOne({ _id: updated.planId }))?.toJSON() ?? null } : null,
+      instance: updated
+        ? {
+            ...updated.toJSON(),
+            plan: (await PlanModel.findOne({ _id: updated.planId }))?.toJSON() ?? null,
+          }
+        : null,
     };
   }
 
@@ -468,10 +485,7 @@ export class InstancesService {
     if (instance.status === InstanceStatus.DELETED) {
       throw new AppError('ALREADY_DELETED', 'Instance already deleted', 409);
     }
-    await InstanceModel.updateOne(
-      { _id: id },
-      { $set: { status: InstanceStatus.DELETING } },
-    );
+    await InstanceModel.updateOne({ _id: id }, { $set: { status: InstanceStatus.DELETING } });
     await this.provisioning.add(
       JOBS.DELETE_INSTANCE,
       { instanceId: id },
@@ -487,7 +501,9 @@ export class InstancesService {
     const points = await UsageMetricModel.find({
       instanceId: id,
       timestamp: { $gte: since },
-    }).sort({ timestamp: 1 }).limit(2000);
+    })
+      .sort({ timestamp: 1 })
+      .limit(2000);
     return { range, points };
   }
 
@@ -548,7 +564,10 @@ export class InstancesService {
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
-      hmacSecret = aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''));
+      hmacSecret = aes256GcmDecrypt(
+        node.agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
     }
     // Resolve the adapter from the NODE's persisted agentUrl/secret so power
     // actions keep working after an api restart (the in-memory registry is

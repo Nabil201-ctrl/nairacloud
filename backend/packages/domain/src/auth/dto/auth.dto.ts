@@ -1,5 +1,25 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsEmail,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class LegalAcceptanceDto {
+  @ApiProperty({ enum: ['terms', 'privacy', 'cookies', 'acceptable-use', 'dpa'] })
+  @IsString()
+  documentType!: string;
+
+  @ApiProperty({ example: '1.0.0' })
+  @IsString()
+  version!: string;
+}
 
 export class SignupDto {
   @ApiProperty({ example: 'ada@example.com' })
@@ -10,7 +30,7 @@ export class SignupDto {
   @IsString()
   @MinLength(8)
   @MaxLength(128)
-  @Matches(/^(?=.*[A-Za-l])(?=.*\d).+$/, {
+  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, {
     message: 'password must contain at least one letter and one number',
   })
   password!: string;
@@ -25,6 +45,15 @@ export class SignupDto {
   @IsOptional()
   @IsString()
   referralCode?: string;
+
+  @ApiProperty({
+    type: [LegalAcceptanceDto],
+    description: 'Required: terms and privacy acceptances',
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LegalAcceptanceDto)
+  legalAcceptances!: LegalAcceptanceDto[];
 }
 
 export class LoginDto {

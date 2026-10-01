@@ -22,8 +22,7 @@ export const ALL_QUEUES = [
       useFactory: (config: ConfigService) => {
         const url = config.get<string>('REDIS_URL');
         const tlsEnabled =
-          config.get<boolean>('REDIS_TLS') === true ||
-          Boolean(url?.startsWith('rediss://'));
+          config.get<boolean>('REDIS_TLS') === true || Boolean(url?.startsWith('rediss://'));
         return {
           connection: {
             host: config.get('REDIS_HOST', 'localhost'),

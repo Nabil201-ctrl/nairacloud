@@ -44,7 +44,11 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true },
     name: { type: String },
     role: { type: String, enum: Object.values(Role), default: Role.CUSTOMER },
-    status: { type: String, enum: Object.values(UserStatus), default: UserStatus.PENDING_VERIFICATION },
+    status: {
+      type: String,
+      enum: Object.values(UserStatus),
+      default: UserStatus.PENDING_VERIFICATION,
+    },
     emailVerifiedAt: { type: Date },
     twoFactorEnabled: { type: Boolean, default: false },
     twoFactorSecret: { type: String },
@@ -330,7 +334,11 @@ const walletTransactionSchema = new Schema(
     walletId: { type: String },
     amount: { type: Number },
     type: { type: String, enum: Object.values(WalletTxnType) },
-    status: { type: String, enum: Object.values(WalletTxnStatus), default: WalletTxnStatus.PENDING },
+    status: {
+      type: String,
+      enum: Object.values(WalletTxnStatus),
+      default: WalletTxnStatus.PENDING,
+    },
     reference: { type: String },
     description: { type: String },
     metadata: mixed,
@@ -531,6 +539,230 @@ const alertEmailCooldownSchema = new Schema(
   baseOpts,
 );
 
+// ── Legal Compliance ───────────────────────────────────────────────────────────
+
+const legalAcceptanceSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, required: true, index: true },
+    documentType: {
+      type: String,
+      enum: ['terms', 'privacy', 'cookies', 'acceptable-use', 'dpa'],
+      required: true,
+    },
+    version: { type: String, required: true },
+    acceptedAt: { type: Date, default: Date.now },
+    ip: { type: String },
+    userAgent: { type: String },
+    method: {
+      type: String,
+      enum: ['signup', 'login', 'settings', 'forced', 'api'],
+      default: 'signup',
+    },
+    createdAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const cookieConsentSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, index: true },
+    sessionId: { type: String, index: true },
+    essential: { type: Boolean, default: true },
+    analytics: { type: Boolean, default: false },
+    preferences: { type: Boolean, default: false },
+    marketing: { type: Boolean, default: false },
+    bannerVersion: { type: String },
+    ipHash: { type: String },
+    userAgent: { type: String },
+    consentAt: { type: Date, default: Date.now },
+    withdrawnAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const dataSubjectRequestSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, required: true, index: true },
+    type: {
+      type: String,
+      enum: [
+        'access',
+        'rectification',
+        'erasure',
+        'portability',
+        'restriction',
+        'objection',
+        'withdraw-consent',
+      ],
+      required: true,
+    },
+    status: {
+      type: String,
+      enum: ['pending', 'verifying', 'processing', 'completed', 'rejected', 'cancelled'],
+      default: 'pending',
+    },
+    requestData: { type: mixed },
+    responseData: { type: mixed },
+    verificationToken: { type: String },
+    verificationExpiresAt: { type: Date },
+    verifiedAt: { type: Date },
+    completedAt: { type: Date },
+    rejectedReason: { type: String },
+    assignedTo: { type: String },
+    ip: { type: String },
+    userAgent: { type: String },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const breachNotificationSchema = new Schema(
+  {
+    _id: stringId,
+    incidentId: { type: String, required: true, index: true },
+    title: { type: String, required: true },
+    description: { type: String },
+    severity: { type: String, enum: ['low', 'medium', 'high', 'critical'], default: 'medium' },
+    status: {
+      type: String,
+      enum: [
+        'detected',
+        'contained',
+        'investigating',
+        'notified-dpa',
+        'notified-users',
+        'resolved',
+      ],
+      default: 'detected',
+    },
+    personalDataAffected: { type: Boolean, default: false },
+    dataCategories: [{ type: String }],
+    estimatedSubjects: { type: Number },
+    dpaNotifiedAt: { type: Date },
+    dpaReference: { type: String },
+    usersNotifiedAt: { type: Date },
+    notificationChannels: [{ type: String }],
+    containmentActions: [{ type: String }],
+    rootCause: { type: String },
+    preventionMeasures: [{ type: String }],
+    detectedAt: { type: Date, default: Date.now },
+    resolvedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const subprocessorSchema = new Schema(
+  {
+    _id: stringId,
+    name: { type: String, required: true },
+    legalEntity: { type: String },
+    purpose: { type: String, required: true },
+    location: { type: String },
+    transferMechanism: { type: String },
+    certifications: [{ type: String }],
+    dpAddendumSigned: { type: Boolean, default: false },
+    dpAddendumDate: { type: Date },
+    isActive: { type: Boolean, default: true },
+    addedAt: { type: Date, default: Date.now },
+    removedAt: { type: Date },
+    noticeSentAt: { type: Date },
+    objectionDeadline: { type: Date },
+    metadata: mixed,
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const subprocessorObjectionSchema = new Schema(
+  {
+    _id: stringId,
+    subprocessorId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    reason: { type: String },
+    status: {
+      type: String,
+      enum: ['pending', 'accepted', 'rejected', 'resolved'],
+      default: 'pending',
+    },
+    resolvedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const legalAuditLogSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, index: true },
+    eventType: {
+      type: String,
+      enum: [
+        'terms_accepted',
+        'privacy_accepted',
+        'cookies_accepted',
+        'cookies_withdrawn',
+        'dsar_submitted',
+        'dsar_verified',
+        'dsar_completed',
+        'dsar_rejected',
+        'breach_detected',
+        'breach_notified_dpa',
+        'breach_notified_users',
+        'breach_resolved',
+        'subprocessor_added',
+        'subprocessor_removed',
+        'subprocessor_objection',
+        'legal_version_changed',
+        'data_exported',
+        'data_deleted',
+        'rectification_requested',
+        'restriction_requested',
+        'objection_processed',
+      ],
+      required: true,
+    },
+    documentType: { type: String },
+    documentVersion: { type: String },
+    details: mixed,
+    ip: { type: String },
+    userAgent: { type: String },
+    requestId: { type: String },
+    correlationId: { type: String },
+    timestamp: { type: Date, default: Date.now },
+  },
+  { ...baseOpts, autoIndex: true },
+);
+
+const legalVersionSchema = new Schema(
+  {
+    _id: stringId,
+    documentType: {
+      type: String,
+      enum: ['terms', 'privacy', 'cookies', 'acceptable-use', 'dpa'],
+      required: true,
+      unique: true,
+    },
+    version: { type: String, required: true },
+    effectiveDate: { type: Date, required: true },
+    changeSummary: { type: String },
+    requiresReacceptance: { type: Boolean, default: false },
+    publishedAt: { type: Date, default: Date.now },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 const agentReleaseSchema = new Schema(
   {
     _id: stringId,
@@ -587,6 +819,14 @@ const NotificationSettingsModel = getModel('NotificationSettings', notificationS
 const AbuseCaseModel = getModel('AbuseCase', abuseCaseSchema);
 const SystemSettingModel = getModel('SystemSetting', systemSettingSchema);
 const AlertEmailCooldownModel = getModel('AlertEmailCooldown', alertEmailCooldownSchema);
+const LegalAcceptanceModel = getModel('LegalAcceptance', legalAcceptanceSchema);
+const CookieConsentModel = getModel('CookieConsent', cookieConsentSchema);
+const DataSubjectRequestModel = getModel('DataSubjectRequest', dataSubjectRequestSchema);
+const BreachNotificationModel = getModel('BreachNotification', breachNotificationSchema);
+const SubprocessorModel = getModel('Subprocessor', subprocessorSchema);
+const SubprocessorObjectionModel = getModel('SubprocessorObjection', subprocessorObjectionSchema);
+const LegalAuditLogModel = getModel('LegalAuditLog', legalAuditLogSchema);
+const LegalVersionModel = getModel('LegalVersion', legalVersionSchema);
 const AgentReleaseModel = getModel('AgentRelease', agentReleaseSchema);
 
 export {
@@ -596,9 +836,15 @@ export {
   AlertEmailCooldownModel,
   ApiKeyModel,
   AuditLogModel,
+  BreachNotificationModel,
+  CookieConsentModel,
+  DataSubjectRequestModel,
   IncidentModel,
   InstanceModel,
   InvoiceModel,
+  LegalAcceptanceModel,
+  LegalAuditLogModel,
+  LegalVersionModel,
   NodeModel,
   NotificationModel,
   NotificationSettingsModel,
@@ -611,6 +857,8 @@ export {
   ReferralModel,
   RefreshTokenModel,
   SshKeyModel,
+  SubprocessorModel,
+  SubprocessorObjectionModel,
   SubscriptionModel,
   SupportMacroModel,
   SupportMessageModel,
@@ -623,3 +871,20 @@ export {
   WalletModel,
   WalletTransactionModel,
 };
+
+export type UserDocument = typeof UserModel extends Model<infer D> ? D : never;
+export type OrganizationDocument = typeof OrganizationModel extends Model<infer D> ? D : never;
+export type InstanceDocument = typeof InstanceModel extends Model<infer D> ? D : never;
+export type AuditLogDocument = typeof AuditLogModel extends Model<infer D> ? D : never;
+export type LegalAcceptanceDocument =
+  typeof LegalAcceptanceModel extends Model<infer D> ? D : never;
+export type LegalVersionDocument = typeof LegalVersionModel extends Model<infer D> ? D : never;
+export type CookieConsentDocument = typeof CookieConsentModel extends Model<infer D> ? D : never;
+export type DataSubjectRequestDocument =
+  typeof DataSubjectRequestModel extends Model<infer D> ? D : never;
+export type BreachNotificationDocument =
+  typeof BreachNotificationModel extends Model<infer D> ? D : never;
+export type SubprocessorDocument = typeof SubprocessorModel extends Model<infer D> ? D : never;
+export type SubprocessorObjectionDocument =
+  typeof SubprocessorObjectionModel extends Model<infer D> ? D : never;
+export type LegalAuditLogDocument = typeof LegalAuditLogModel extends Model<infer D> ? D : never;

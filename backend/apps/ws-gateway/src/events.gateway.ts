@@ -121,9 +121,7 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
       .find((p) => p.startsWith(`${cookieName}=`))
       ?.split('=')[1];
     const token =
-      fromAuth ??
-      (header?.startsWith('Bearer ') ? header.slice(7) : undefined) ??
-      fromCookie;
+      fromAuth ?? (header?.startsWith('Bearer ') ? header.slice(7) : undefined) ?? fromCookie;
     if (!token) throw new Error('no token');
     return this.jwt.verifyAsync<JwtPayload>(token, {
       secret: this.config.getOrThrow('JWT_ACCESS_SECRET'),

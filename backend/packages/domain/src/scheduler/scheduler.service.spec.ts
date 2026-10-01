@@ -1,13 +1,15 @@
 import { SchedulerService } from './scheduler.service';
 import { NodeModel, NodeStatus } from '@nairacloud/mongoose';
 
-function node(partial: Partial<{
-  allocatedRamMb: number;
-  allocatedCpu: number;
-  allocatedStorageGb: number;
-  status: NodeStatus;
-  id: string;
-}>) {
+function node(
+  partial: Partial<{
+    allocatedRamMb: number;
+    allocatedCpu: number;
+    allocatedStorageGb: number;
+    status: NodeStatus;
+    id: string;
+  }>,
+) {
   return {
     id: partial.id ?? 'n1',
     name: 'NODE-01',

@@ -88,16 +88,18 @@ describe('WalletService', () => {
       return query(row);
     });
 
-    jest.spyOn(WalletTransactionModel, 'updateMany').mockImplementation((filter: any, update: any) => {
-      const row = state.txs.get(filter?.reference);
-      if (!row || row.status !== filter?.status) {
-        return query({ matchedCount: 0, modifiedCount: 0 });
-      }
-      row.status = update?.$set?.status;
-      if (update?.$set?.metadata !== undefined) row.metadata = update.$set.metadata;
-      if (update?.$set?.description !== undefined) row.description = update.$set.description;
-      return query({ matchedCount: 1, modifiedCount: 1 });
-    });
+    jest
+      .spyOn(WalletTransactionModel, 'updateMany')
+      .mockImplementation((filter: any, update: any) => {
+        const row = state.txs.get(filter?.reference);
+        if (!row || row.status !== filter?.status) {
+          return query({ matchedCount: 0, modifiedCount: 0 });
+        }
+        row.status = update?.$set?.status;
+        if (update?.$set?.metadata !== undefined) row.metadata = update.$set.metadata;
+        if (update?.$set?.description !== undefined) row.description = update.$set.description;
+        return query({ matchedCount: 1, modifiedCount: 1 });
+      });
 
     jest.spyOn(WalletTransactionModel, 'create').mockImplementation((async (docs: any) => {
       const list = Array.isArray(docs) ? docs : [docs];
@@ -123,9 +125,11 @@ describe('WalletService', () => {
       });
     }) as any);
 
-    jest.spyOn(UserModel, 'findOne').mockImplementation((filter: any) =>
-      query(filter?._id === 'u1' ? { id: 'u1', email: 'u1@example.com' } : null),
-    );
+    jest
+      .spyOn(UserModel, 'findOne')
+      .mockImplementation((filter: any) =>
+        query(filter?._id === 'u1' ? { id: 'u1', email: 'u1@example.com' } : null),
+      );
 
     paystack = {
       initialize: jest.fn(),
@@ -139,7 +143,9 @@ describe('WalletService', () => {
       },
     } as unknown as ConfigService;
 
-    const db = { withTransaction: jest.fn((run: (s: any) => Promise<unknown>) => run({})) as never } as unknown as MongooseService;
+    const db = {
+      withTransaction: jest.fn((run: (s: any) => Promise<unknown>) => run({})) as never,
+    } as unknown as MongooseService;
     service = new WalletService(db, paystack as any, config);
   });
 

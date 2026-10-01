@@ -100,7 +100,10 @@ export class AlertsService {
           .map((l) => `<li>${escapeHtml(l)}</li>`)
           .join('')}</ul>`
       : `<p>No extra details were recorded.</p>`;
-    const trunc = lines.length > MAX_DETAIL_LINES ? `<p>… and ${lines.length - MAX_DETAIL_LINES} more details (see the dashboard).</p>` : '';
+    const trunc =
+      lines.length > MAX_DETAIL_LINES
+        ? `<p>… and ${lines.length - MAX_DETAIL_LINES} more details (see the dashboard).</p>`
+        : '';
     const text = `${title}${lines.length ? `\n${shown.join('\n')}` : ''}`;
     for (const email of recipients) {
       try {
@@ -113,13 +116,17 @@ export class AlertsService {
       } catch (err) {
         // A provider outage/quota must never fail the caller (e.g. a node
         // heartbeat) just because the alert email could not be delivered.
-        this.logger.error(`Failed to send ADMIN ALERT email to ${email}: ${(err as Error).message}`);
+        this.logger.error(
+          `Failed to send ADMIN ALERT email to ${email}: ${(err as Error).message}`,
+        );
       }
     }
   }
 
   async resolved(type: string, metadata?: object) {
-    await AlertEmailCooldownModel.deleteOne({ key: this.cooldownKey(type, metadata) }).catch(() => undefined);
+    await AlertEmailCooldownModel.deleteOne({ key: this.cooldownKey(type, metadata) }).catch(
+      () => undefined,
+    );
   }
 
   private cooldownKey(type: string, metadata?: object): string {

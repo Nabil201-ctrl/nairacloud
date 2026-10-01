@@ -11,10 +11,7 @@ export type CommandLogEntry = {
   code: number;
 };
 
-export function pushCommandLog(
-  current: unknown,
-  ...entries: CommandLogEntry[]
-): CommandLogEntry[] {
+export function pushCommandLog(current: unknown, ...entries: CommandLogEntry[]): CommandLogEntry[] {
   const arr = Array.isArray(current) ? (current as CommandLogEntry[]) : [];
   return [...arr, ...entries];
 }

@@ -107,11 +107,9 @@ function buildSellPlans(sell: CapacitySlice): ProbePlan[] {
   return plans;
 }
 
-const DOCKER_PS =
-  "docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}'";
+const DOCKER_PS = "docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}'";
 
 @Injectable()
-
 export class NodeOnboardingService {
   private readonly logger = new Logger(NodeOnboardingService.name);
 
@@ -124,9 +122,7 @@ export class NodeOnboardingService {
 
   async onboard(dto: OnboardNodeDto) {
     const existing = await NodeModel.findOne({ name: dto.name });
-    const active =
-      existing &&
-      (existing.status === NodeStatus.PROVISIONING);
+    const active = existing && existing.status === NodeStatus.PROVISIONING;
     if (active) throw new AppError('NODE_EXISTS', 'Node already onboarded', 409);
     if (!dto.sshPassword && !dto.sshPrivateKey) {
       throw new AppError('VALIDATION_ERROR', 'Provide an sshPassword or an sshPrivateKey', 400);
@@ -154,18 +150,19 @@ export class NodeOnboardingService {
       reservedCpu: dto.reservedCpu ?? DEFAULT_CAPACITY.reservedCpu,
       reservedRamMb: dto.reservedRamMb ?? DEFAULT_CAPACITY.reservedRamMb,
       reservedStorageGb: dto.reservedStorageGb ?? DEFAULT_CAPACITY.reservedStorageGb,
-      commandLog: Array.isArray(dto.commandLog) && dto.commandLog.length
-        ? pushCommandLog(
-            existing?.commandLog,
-            ...(dto.commandLog as any[]).map((e) => ({
-              at: e.at || new Date().toISOString(),
-              stage: e.stage || 'probe',
-              cmd: e.cmd,
-              out: e.out ?? '',
-              code: typeof e.code === 'number' ? e.code : 0,
-            }))
-          )
-        : undefined,
+      commandLog:
+        Array.isArray(dto.commandLog) && dto.commandLog.length
+          ? pushCommandLog(
+              existing?.commandLog,
+              ...(dto.commandLog as any[]).map((e) => ({
+                at: e.at || new Date().toISOString(),
+                stage: e.stage || 'probe',
+                cmd: e.cmd,
+                out: e.out ?? '',
+                code: typeof e.code === 'number' ? e.code : 0,
+              })),
+            )
+          : undefined,
       status: NodeStatus.PROVISIONING,
       onboardError: null,
     };
@@ -186,10 +183,16 @@ export class NodeOnboardingService {
       );
     }
     await this.realtime.nodeStatus(node.id, NodeStatus.PROVISIONING);
-    await this.queue.add(JOBS.NODE_ONBOARD, { nodeId: node.id }, {
-      attempts: 3, backoff: { type: 'exponential', delay: 15_000 },
-      removeOnComplete: { age: 24 * 3600 }, removeOnFail: { age: 7 * 24 * 3600 },
-    });
+    await this.queue.add(
+      JOBS.NODE_ONBOARD,
+      { nodeId: node.id },
+      {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 15_000 },
+        removeOnComplete: { age: 24 * 3600 },
+        removeOnFail: { age: 7 * 24 * 3600 },
+      },
+    );
     this.logger.log(`node ${dto.name} (${dto.ip}) queued`);
     return node;
   }
@@ -201,7 +204,8 @@ export class NodeOnboardingService {
   async retryOnboard(nodeId: string) {
     const node = await NodeModel.findOne({ _id: nodeId });
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
-    if (!node.ip) throw new AppError('VALIDATION_ERROR', 'Node has no IP/hostname to SSH into', 400);
+    if (!node.ip)
+      throw new AppError('VALIDATION_ERROR', 'Node has no IP/hostname to SSH into', 400);
     if (!node.sshPasswordEnc && !node.sshKeyPrivateEnc) {
       throw new AppError(
         'VALIDATION_ERROR',
@@ -246,7 +250,13 @@ export class NodeOnboardingService {
         return;
       }
       if (ev.kind === 'ai-input') {
-        publish({ step: 'ai-input', cmd, aiInput: ev.input, aiReason: ev.reason, aiSource: ev.source });
+        publish({
+          step: 'ai-input',
+          cmd,
+          aiInput: ev.input,
+          aiReason: ev.reason,
+          aiSource: ev.source,
+        });
         return;
       }
       if (ev.kind === 'ai-watching') publish({ step: 'ai-watching', cmd, aiReason: ev.reason });
@@ -287,13 +297,22 @@ export class NodeOnboardingService {
       });
       publish({ step: 'connected' });
       const cpu = Math.max(1, parseInt(await record('nproc'), 10) || 1);
-      const memKb = parseInt(await record("grep '^MemTotal' /proc/meminfo | awk '{print $2}'"), 10) || 0;
+      const memKb =
+        parseInt(await record("grep '^MemTotal' /proc/meminfo | awk '{print $2}'"), 10) || 0;
       const ramMb = Math.max(512, Math.round(memKb / 1024));
-      const storageGb = Math.max(1, Math.round((parseInt(await record("df -B1 / | tail -1 | awk '{print $2}'"), 10) || 0) / 1_000_000_000));
-      const os = await record("(. /etc/os-release >/dev/null 2>&1 && echo \"$PRETTY_NAME\") || uname -o");
+      const storageGb = Math.max(
+        1,
+        Math.round(
+          (parseInt(await record("df -B1 / | tail -1 | awk '{print $2}'"), 10) || 0) /
+            1_000_000_000,
+        ),
+      );
+      const os = await record(
+        '(. /etc/os-release >/dev/null 2>&1 && echo "$PRETTY_NAME") || uname -o',
+      );
       const arch = await record('uname -m');
 
-            // Detect Docker and enumerate live containers so the control plane can
+      // Detect Docker and enumerate live containers so the control plane can
       // reconcile their resource usage before selling capacity on this box.
       let dockerInstalled = false;
       let containers: ProbeResult['containers'] = [];

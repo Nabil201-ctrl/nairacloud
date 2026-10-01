@@ -4,7 +4,11 @@ import { InstanceModel, PlanModel, UsageMetricModel, UsageRollupModel } from '@n
 @Injectable()
 export class UsageService {
   async summary(userId: string) {
-    const instances = await InstanceModel.find({ userId, deletedAt: null, status: { $ne: 'DELETED' } });
+    const instances = await InstanceModel.find({
+      userId,
+      deletedAt: null,
+      status: { $ne: 'DELETED' },
+    });
     const planIds = [...new Set(instances.map((i) => i.planId))];
     const plans = await PlanModel.find({ _id: { $in: planIds } });
     const planById = new Map<string, string>(plans.map((p) => [p.id, p.name]));

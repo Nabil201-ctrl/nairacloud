@@ -46,7 +46,9 @@ export class CreateInstanceDto {
   @IsIn(['ssh-key', 'password'])
   authMethod?: 'ssh-key' | 'password' = 'ssh-key';
 
-  @ApiPropertyOptional({ description: 'Root password (required when authMethod is password). Omit to generate one.' })
+  @ApiPropertyOptional({
+    description: 'Root password (required when authMethod is password). Omit to generate one.',
+  })
   @IsOptional()
   @IsString()
   @MinLength(16)

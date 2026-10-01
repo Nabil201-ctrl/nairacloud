@@ -36,6 +36,13 @@ import { UsersModule } from './users/users.module';
 import { ReferralsModule } from './referrals/referrals.module';
 import { AbuseModule } from './abuse/abuse.module';
 import { PostHogModule } from './posthog/posthog.module';
+import { LegalModule } from './legal/legal.module';
+import { LegalAcceptanceModule } from './legal-acceptance/legal-acceptance.module';
+import { CookieConsentModule } from './cookie-consent/cookie-consent.module';
+import { DataSubjectRightsModule } from './data-subject-rights/data-subject-rights.module';
+import { BreachNotificationModule } from './breach-notification/breach-notification.module';
+import { SubprocessorManagementModule } from './subprocessor-management/subprocessor-management.module';
+import { LegalAuditLogModule } from './legal-audit/legal-audit.module';
 
 @Module({
   imports: [
@@ -79,6 +86,13 @@ import { PostHogModule } from './posthog/posthog.module';
     NotificationsModule,
     AbuseModule,
     PostHogModule,
+    LegalModule,
+    LegalAcceptanceModule,
+    CookieConsentModule,
+    DataSubjectRightsModule,
+    BreachNotificationModule,
+    SubprocessorManagementModule,
+    LegalAuditLogModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },

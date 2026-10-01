@@ -6,9 +6,7 @@ import { injectRedis } from '../redis/redis.module';
 
 @Injectable()
 export class StatusPageService {
-  constructor(
-    @injectRedis() private readonly redis: Redis,
-  ) {}
+  constructor(@injectRedis() private readonly redis: Redis) {}
 
   async publicStatus() {
     const cached = await this.redis.get(REDIS_KEYS.statusPage);
@@ -53,7 +51,12 @@ export class StatusPageService {
       NodeModel.countDocuments({ status: 'ONLINE' }),
     ]);
     const payload = { activeInstances, customers, onlineNodes: nodes };
-    await this.redis.set(REDIS_KEYS.publicStats, JSON.stringify(payload), 'EX', STATUS_CACHE_TTL_SECONDS);
+    await this.redis.set(
+      REDIS_KEYS.publicStats,
+      JSON.stringify(payload),
+      'EX',
+      STATUS_CACHE_TTL_SECONDS,
+    );
     return payload;
   }
 

@@ -1,11 +1,11 @@
 # NairaCloud Internal Wallet Ledger + Paystack Funding (Hardening Design)
 
-| Field | Value |
-|---|---|
-| **Author** | TBD |
-| **Date** | 2026-09-16 |
-| **Status** | Draft (rev 5 — OQ3: defer admin wallet adjust post-MVP) |
-| **Scope** | Hardening / completion of existing wallet + Paystack funding (not greenfield) |
+| Field                | Value                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Author**           | TBD                                                                                                          |
+| **Date**             | 2026-09-16                                                                                                   |
+| **Status**           | Draft (rev 5 — OQ3: defer admin wallet adjust post-MVP)                                                      |
+| **Scope**            | Hardening / completion of existing wallet + Paystack funding (not greenfield)                                |
 | **Primary packages** | `backend/packages/domain/src/billing`, `backend/packages/prisma`, `frontend/apps/web`, `frontend/apps/admin` |
 
 ---
@@ -29,15 +29,15 @@ This design **formalizes that architecture as the platform standard**, audits ga
 
 **Wallet service** — [`backend/packages/domain/src/billing/wallet.service.ts`](backend/packages/domain/src/billing/wallet.service.ts)
 
-| Method | Behavior today |
-|---|---|
-| `getWallet` | Upsert wallet; return balance + last 50 txs |
-| `fundWallet` | Reject `< ₦100`; create PENDING CREDIT; Paystack `initialize` (`amountKobo = amountNgn * 100`); callback `/billing/wallet-callback` |
-| `verifyFunding` | Owner-scoped verify via Paystack; **any non-`success` → FAILED** (breaks async bank_transfer/USSD) |
-| `processWalletWebhook` | Verify + credit (idempotent if already SUCCESS) |
-| `failFunding` | PENDING → FAILED |
-| `credit` / `creditToUser` | **Increments balance before** flipping PENDING→SUCCESS (double-credit race) |
-| `deduct` | Check balance then decrement + DEBIT SUCCESS tx (non-atomic vs concurrent spend) |
+| Method                    | Behavior today                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `getWallet`               | Upsert wallet; return balance + last 50 txs                                                                                         |
+| `fundWallet`              | Reject `< ₦100`; create PENDING CREDIT; Paystack `initialize` (`amountKobo = amountNgn * 100`); callback `/billing/wallet-callback` |
+| `verifyFunding`           | Owner-scoped verify via Paystack; **any non-`success` → FAILED** (breaks async bank_transfer/USSD)                                  |
+| `processWalletWebhook`    | Verify + credit (idempotent if already SUCCESS)                                                                                     |
+| `failFunding`             | PENDING → FAILED                                                                                                                    |
+| `credit` / `creditToUser` | **Increments balance before** flipping PENDING→SUCCESS (double-credit race)                                                         |
+| `deduct`                  | Check balance then decrement + DEBIT SUCCESS tx (non-atomic vs concurrent spend)                                                    |
 
 **Billing / Paystack path separation**
 
@@ -166,15 +166,15 @@ flowchart TB
 2. **Funding success:** only after (a) HMAC-verified webhook **or** authenticated `POST /wallet/verify`, **and** (b) verify returns terminal `success`, **and** (c) paid kobo equals expected `tx.amount * 100` (and `currency === 'NGN'` when present).
 3. **Funding verify state machine** (shared by `verifyFunding` and `processWalletWebhook`):
 
-| Paystack `data.status` (or event) | Ledger action |
-|---|---|
-| `success` + amount match | Conditional PENDING→SUCCESS + credit `tx.amount` |
-| `success` + amount **mismatch** | PENDING→**FAILED**, metadata `reason: amount_mismatch`, **do not credit either amount**, alert |
-| `failed`, `abandoned`, `reversed` | PENDING→FAILED |
-| `charge.failed` webhook | `failFunding` (PENDING→FAILED) |
-| `pending`, `ongoing`, unknown / network blip | **Leave PENDING**; API returns `{ status: 'PENDING' }` |
+| Paystack `data.status` (or event)            | Ledger action                                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `success` + amount match                     | Conditional PENDING→SUCCESS + credit `tx.amount`                                               |
+| `success` + amount **mismatch**              | PENDING→**FAILED**, metadata `reason: amount_mismatch`, **do not credit either amount**, alert |
+| `failed`, `abandoned`, `reversed`            | PENDING→FAILED                                                                                 |
+| `charge.failed` webhook                      | `failFunding` (PENDING→FAILED)                                                                 |
+| `pending`, `ongoing`, unknown / network blip | **Leave PENDING**; API returns `{ status: 'PENDING' }`                                         |
 
-   Today’s “any non-success → FAILED” in `verifyFunding` is a bug relative to `bank_transfer` / USSD and **must be fixed**.
+Today’s “any non-success → FAILED” in `verifyFunding` is a bug relative to `bank_transfer` / USSD and **must be fixed**.
 
 4. **Redirect is never success.** Callback pages only trigger verify + poll.
 5. **Spend:** only via atomic `WalletService.deduct`.
@@ -187,34 +187,34 @@ flowchart TB
 
 ### Keep (already correct direction)
 
-| Area | Keep |
-|---|---|
-| Separate models | `Wallet`/`WalletTransaction` vs `Payment` |
-| Reference prefixes | `wallet_fund_*`, `wallet_debit_*`, `wallet_${instanceId}`, `nc_*`, `nc_renew_*`, `referral_credit_*` |
-| Webhook pipeline | Signature → enqueue → Redis `lock:webhook:{ref}` → branch wallet vs payment |
-| Instance create wallet-first | Try deduct before forcing checkout |
-| Referral credits into wallet | `creditToUser` |
-| NGN whole-naira storage | Do not migrate to kobo |
+| Area                         | Keep                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Separate models              | `Wallet`/`WalletTransaction` vs `Payment`                                                                                |
+| Reference prefixes           | `wallet_fund_*`, `wallet_debit_*`, `wallet_${instanceId}`, `nc_*`, `nc_renew_*`, `referral_credit_*`                     |
+| Webhook pipeline             | Signature → enqueue → Redis `lock:webhook:{ref}` → branch wallet vs payment                                              |
+| Instance create wallet-first | Try deduct before forcing checkout                                                                                       |
+| Referral credits into wallet | `creditToUser`                                                                                                           |
+| NGN whole-naira storage      | Do not migrate to kobo                                                                                                   |
 | Conditional capacity pattern | Mirror [`SchedulerService.reserveCapacity`](backend/packages/domain/src/scheduler/scheduler.service.ts) for wallet debit |
 
 ### Fix (correctness / security)
 
-| Gap | Severity | Fix | Files |
-|---|---|---|---|
-| `deduct` TOCTOU | **High** | See **Atomic deduct** snippet below. `FOR UPDATE` **not** required when using conditional `UPDATE … WHERE balance >= amt`. | `wallet.service.ts` |
-| Credit ignores Paystack paid amount | **High** | **Mandatory** on wallet **and** `Payment` (`onChargeSuccess` / `retryVerification`): `verified.amount === expectedKobo` and `currency === 'NGN'` when present. | `wallet.service.ts`, `billing.service.ts`, `paystack.client.ts` |
-| Amount-mismatch disposition | **High** | Always mark terminal **FAILED** with metadata `{ reason: 'amount_mismatch', expectedKobo, paidKobo }`; emit metric/alert; **never** auto-credit paid or expected amount. Ops: Paystack refund or audited admin adjust. Retry-verify will not “fix” a true mismatch. | both services |
-| Double-credit window | **High** | **Normative order** in `creditFromPending(reference)`: (1) `UPDATE … SET status=SUCCESS WHERE reference=? AND status='PENDING'`; (2) if count≠1 return; (3) `balance += amount`. Merge-blocking race test in PR1. Referral path: insert SUCCESS with unique ref (unique violation = skip). | `wallet.service.ts` |
-| Premature FAILED on async verify | **High** | Apply state machine above; callback poll returns PENDING until timeout UX. | `wallet.service.ts`, callback page |
-| Min amount drift | **Medium** | **Resolved:** `MIN_WALLET_FUND_NGN = 1000` (KD5). | `constants.ts`, controller, service, UI |
-| Missing callbacks | **High (UX)** | Add callback pages; land early (after PR1/PR2) for E2E funding. | `frontend/apps/web` |
-| Renewals ignore wallet | **High** | Wallet-first `dailySweep` — see **Renewal control flow** below. | `subscriptions.service.ts`, module |
-| Create path money loss / orphans | **High** | Wallet path: one TX deduct + Payment + Sub + Invoice; insufficient → rollback + `fund_required`. Checkout path: intentional unpaid CREATING + `instanceId` (KD15 Option B). | `instances.service.ts` |
-| Admin conflation + DTO drift | **Medium** | Separate ledger APIs; map Payment list DTO; real balance on customer detail. | admin controller + UI |
-| No invoice on wallet create / any renewal | **Medium** | Invoice PAID on wallet-paid create (**PR6**) **and** on both wallet and card renewal success (**PR5**). | instances + subscriptions |
-| Renewal debit vs markers not atomic | **Critical** | Idempotent wallet renewal: skip if SUCCESS `wallet_renew_{subId}_{period}` exists; else `deductInTx` + Payment + Invoice + `addMonth` in **one** transaction with deterministic debit ref `wallet_debit_renew_{subId}_{period}`. | `subscriptions.service.ts`, `wallet.service.ts` |
-| `nextBillingDate` drift | **Medium** | Standardize on `addMonth` everywhere. | instances, billing, subscriptions |
-| `FundWalletDto` `@Min(1)` | **Low** | `@Min(MIN_WALLET_FUND_NGN)` | `billing.controller.ts` |
+| Gap                                       | Severity      | Fix                                                                                                                                                                                                                                                                                        | Files                                                           |
+| ----------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| `deduct` TOCTOU                           | **High**      | See **Atomic deduct** snippet below. `FOR UPDATE` **not** required when using conditional `UPDATE … WHERE balance >= amt`.                                                                                                                                                                 | `wallet.service.ts`                                             |
+| Credit ignores Paystack paid amount       | **High**      | **Mandatory** on wallet **and** `Payment` (`onChargeSuccess` / `retryVerification`): `verified.amount === expectedKobo` and `currency === 'NGN'` when present.                                                                                                                             | `wallet.service.ts`, `billing.service.ts`, `paystack.client.ts` |
+| Amount-mismatch disposition               | **High**      | Always mark terminal **FAILED** with metadata `{ reason: 'amount_mismatch', expectedKobo, paidKobo }`; emit metric/alert; **never** auto-credit paid or expected amount. Ops: Paystack refund or audited admin adjust. Retry-verify will not “fix” a true mismatch.                        | both services                                                   |
+| Double-credit window                      | **High**      | **Normative order** in `creditFromPending(reference)`: (1) `UPDATE … SET status=SUCCESS WHERE reference=? AND status='PENDING'`; (2) if count≠1 return; (3) `balance += amount`. Merge-blocking race test in PR1. Referral path: insert SUCCESS with unique ref (unique violation = skip). | `wallet.service.ts`                                             |
+| Premature FAILED on async verify          | **High**      | Apply state machine above; callback poll returns PENDING until timeout UX.                                                                                                                                                                                                                 | `wallet.service.ts`, callback page                              |
+| Min amount drift                          | **Medium**    | **Resolved:** `MIN_WALLET_FUND_NGN = 1000` (KD5).                                                                                                                                                                                                                                          | `constants.ts`, controller, service, UI                         |
+| Missing callbacks                         | **High (UX)** | Add callback pages; land early (after PR1/PR2) for E2E funding.                                                                                                                                                                                                                            | `frontend/apps/web`                                             |
+| Renewals ignore wallet                    | **High**      | Wallet-first `dailySweep` — see **Renewal control flow** below.                                                                                                                                                                                                                            | `subscriptions.service.ts`, module                              |
+| Create path money loss / orphans          | **High**      | Wallet path: one TX deduct + Payment + Sub + Invoice; insufficient → rollback + `fund_required`. Checkout path: intentional unpaid CREATING + `instanceId` (KD15 Option B).                                                                                                                | `instances.service.ts`                                          |
+| Admin conflation + DTO drift              | **Medium**    | Separate ledger APIs; map Payment list DTO; real balance on customer detail.                                                                                                                                                                                                               | admin controller + UI                                           |
+| No invoice on wallet create / any renewal | **Medium**    | Invoice PAID on wallet-paid create (**PR6**) **and** on both wallet and card renewal success (**PR5**).                                                                                                                                                                                    | instances + subscriptions                                       |
+| Renewal debit vs markers not atomic       | **Critical**  | Idempotent wallet renewal: skip if SUCCESS `wallet_renew_{subId}_{period}` exists; else `deductInTx` + Payment + Invoice + `addMonth` in **one** transaction with deterministic debit ref `wallet_debit_renew_{subId}_{period}`.                                                           | `subscriptions.service.ts`, `wallet.service.ts`                 |
+| `nextBillingDate` drift                   | **Medium**    | Standardize on `addMonth` everywhere.                                                                                                                                                                                                                                                      | instances, billing, subscriptions                               |
+| `FundWalletDto` `@Min(1)`                 | **Low**       | `@Min(MIN_WALLET_FUND_NGN)`                                                                                                                                                                                                                                                                | `billing.controller.ts`                                         |
 
 ### Atomic deduct (normative implementation)
 
@@ -286,17 +286,17 @@ Order **flip then increment** is mandatory (merge-blocking race test in PR1).
 
 ### Add
 
-| Addition | Why | Where |
-|---|---|---|
-| Explicit Paystack `channels` | Naira-first rails | `paystack.client.ts` |
-| Pending funding expiry | **24h** after `createdAt` → FAILED (`reason: expired`) | cron job + `JOBS` |
-| Verify metadata | channel, paid kobo, fees | `WalletTransaction.metadata` |
-| Admin wallet APIs + Payment DTOs | Real ledger + truthful Payment list | `admin.controller.ts` |
-| Custom Prometheus counters | Via `@willsoto/nestjs-prometheus` `makeCounterProvider` | domain + `apps/api` |
-| `WalletModule` extraction | Break Billing↔Subscriptions cycle; share `deductInTx` | new `wallet.module.ts` |
-| Deploy UX rewrite | Stop fake “live”; honor `provisioning` / `fund_required` / `checkout` (KD15) | `instances/new/page.tsx` (PR3b after PR6) |
-| Docs | Wallet money-truth | `backend/docs/*` |
-| Tests | Race credit, race deduct, amount mismatch, async PENDING | `*.spec.ts` |
+| Addition                         | Why                                                                          | Where                                     |
+| -------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------- |
+| Explicit Paystack `channels`     | Naira-first rails                                                            | `paystack.client.ts`                      |
+| Pending funding expiry           | **24h** after `createdAt` → FAILED (`reason: expired`)                       | cron job + `JOBS`                         |
+| Verify metadata                  | channel, paid kobo, fees                                                     | `WalletTransaction.metadata`              |
+| Admin wallet APIs + Payment DTOs | Real ledger + truthful Payment list                                          | `admin.controller.ts`                     |
+| Custom Prometheus counters       | Via `@willsoto/nestjs-prometheus` `makeCounterProvider`                      | domain + `apps/api`                       |
+| `WalletModule` extraction        | Break Billing↔Subscriptions cycle; share `deductInTx`                        | new `wallet.module.ts`                    |
+| Deploy UX rewrite                | Stop fake “live”; honor `provisioning` / `fund_required` / `checkout` (KD15) | `instances/new/page.tsx` (PR3b after PR6) |
+| Docs                             | Wallet money-truth                                                           | `backend/docs/*`                          |
+| Tests                            | Race credit, race deduct, amount mismatch, async PENDING                     | `*.spec.ts`                               |
 
 ---
 
@@ -391,11 +391,11 @@ sequenceDiagram
 
 **Normative create-path rules (KD15 — locked, Option B):**
 
-| Client intent | Body | Server behavior | `next.action` |
-|---|---|---|---|
-| Prepaid (default) | `payWith: 'wallet'` or omit | One TX: CREATING + `deductInTx` + Payment `wallet_{id}` + Sub + Invoice; enqueue after commit | `provisioning` + `instanceId` |
-| Prepaid, insufficient | same | **Roll back** CREATING; **no** `instanceId` | `fund_required` + recreate payload |
-| Card / Paystack | `payWith: 'checkout'` | Persist unpaid CREATING **intentionally**; no wallet debit | `checkout` + `instanceId` (client calls existing checkout) |
+| Client intent         | Body                        | Server behavior                                                                               | `next.action`                                              |
+| --------------------- | --------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Prepaid (default)     | `payWith: 'wallet'` or omit | One TX: CREATING + `deductInTx` + Payment `wallet_{id}` + Sub + Invoice; enqueue after commit | `provisioning` + `instanceId`                              |
+| Prepaid, insufficient | same                        | **Roll back** CREATING; **no** `instanceId`                                                   | `fund_required` + recreate payload                         |
+| Card / Paystack       | `payWith: 'checkout'`       | Persist unpaid CREATING **intentionally**; no wallet debit                                    | `checkout` + `instanceId` (client calls existing checkout) |
 
 Additional rules:
 
@@ -646,14 +646,14 @@ Ship `WalletModule` extraction in **PR1** (or PR5 at latest, but PR1 preferred s
 
 ### Existing (keep contracts; tighten validation)
 
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/v1/billing/wallet` | `{ balance, transactions[] }` — balance in NGN |
-| POST | `/v1/billing/wallet/fund` | Body `{ amount }` NGN; min **1000**; `{ checkoutUrl, reference }` |
-| POST | `/v1/billing/wallet/verify` | `{ reference }` → `{ status: 'SUCCESS'\|'PENDING'\|'FAILED', balance? }` — **PENDING is success HTTP 200**, not error |
-| POST | `/v1/billing/webhooks/paystack` | Unchanged |
-| POST | `/v1/billing/checkout` | Unchanged + channels |
-| POST | `/v1/instances` | Body may include `payWith?: 'wallet'\|'checkout'` (default `wallet`). Wallet success → `provisioning`; wallet insufficient → `fund_required` (no `instanceId`); `payWith:'checkout'` → persist CREATING + `next.action='checkout'` + `instanceId` for existing `POST /v1/billing/checkout` (KD15) |
+| Method | Path                            | Notes                                                                                                                                                                                                                                                                                             |
+| ------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/billing/wallet`            | `{ balance, transactions[] }` — balance in NGN                                                                                                                                                                                                                                                    |
+| POST   | `/v1/billing/wallet/fund`       | Body `{ amount }` NGN; min **1000**; `{ checkoutUrl, reference }`                                                                                                                                                                                                                                 |
+| POST   | `/v1/billing/wallet/verify`     | `{ reference }` → `{ status: 'SUCCESS'\|'PENDING'\|'FAILED', balance? }` — **PENDING is success HTTP 200**, not error                                                                                                                                                                             |
+| POST   | `/v1/billing/webhooks/paystack` | Unchanged                                                                                                                                                                                                                                                                                         |
+| POST   | `/v1/billing/checkout`          | Unchanged + channels                                                                                                                                                                                                                                                                              |
+| POST   | `/v1/instances`                 | Body may include `payWith?: 'wallet'\|'checkout'` (default `wallet`). Wallet success → `provisioning`; wallet insufficient → `fund_required` (no `instanceId`); `payWith:'checkout'` → persist CREATING + `next.action='checkout'` + `instanceId` for existing `POST /v1/billing/checkout` (KD15) |
 
 **DTO:**
 
@@ -688,12 +688,12 @@ Default channels (wallet fund + checkout): `['card', 'bank', 'ussd', 'bank_trans
 
 ### Admin APIs
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/v1/admin/customers/:id/wallet` | `{ balance, transactions }` from ledger |
-| GET | `/v1/admin/wallet-transactions` | Paginated ledger (status, type, q) |
-| POST | `/v1/admin/wallet-transactions/:reference/retry-verify` | Re-verify funding; no-op / re-alert on amount_mismatch (MVP) |
-| POST | `/v1/admin/customers/:id/wallet/adjust` | **Deferred — PR7b only** (audited CREDIT/DEBIT). Not in launch PR7. |
+| Method | Path                                                    | Purpose                                                             |
+| ------ | ------------------------------------------------------- | ------------------------------------------------------------------- |
+| GET    | `/v1/admin/customers/:id/wallet`                        | `{ balance, transactions }` from ledger                             |
+| GET    | `/v1/admin/wallet-transactions`                         | Paginated ledger (status, type, q)                                  |
+| POST   | `/v1/admin/wallet-transactions/:reference/retry-verify` | Re-verify funding; no-op / re-alert on amount_mismatch (MVP)        |
+| POST   | `/v1/admin/customers/:id/wallet/adjust`                 | **Deferred — PR7b only** (audited CREDIT/DEBIT). Not in launch PR7. |
 
 **Admin Payment list DTO** (fix `/v1/admin/payments` response mapping — do not change Prisma names in DB):
 
@@ -701,11 +701,11 @@ Default channels (wallet fund + checkout): `['card', 'bank', 'ussd', 'bank_trans
 {
   id: string;
   reference: string;
-  customerId: string;      // from userId
-  amount: number;          // from amountNgn (NGN)
+  customerId: string; // from userId
+  amount: number; // from amountNgn (NGN)
   status: 'Success' | 'Failed' | 'Pending'; // map enum
-  channel: string;         // from rawPayload/metadata or '—'
-  webhookAt: string;       // updatedAt or createdAt ISO
+  channel: string; // from rawPayload/metadata or '—'
+  webhookAt: string; // updatedAt or createdAt ISO
   createdAt: string;
 }
 ```
@@ -714,10 +714,10 @@ Keep endpoint Payment-centric. Retitle UI to **“Paystack & recognition payment
 
 ### Frontend routes
 
-| Route | Behavior |
-|---|---|
+| Route                      | Behavior                                                            |
+| -------------------------- | ------------------------------------------------------------------- |
 | `/billing/wallet-callback` | `reference` → verify; poll while PENDING; never trust query success |
-| `/billing/callback` | Instance checkout return; poll instance until not CREATING |
+| `/billing/callback`        | Instance checkout return; poll instance until not CREATING          |
 
 ---
 
@@ -729,11 +729,11 @@ Whole-NGN `Wallet.balance` / `WalletTransaction.amount`. No kobo migration.
 
 ### Additive
 
-| Change | Rationale |
-|---|---|
-| `WalletTransaction.updatedAt` | PENDING→SUCCESS timing |
-| Index `(status, createdAt)` | Expiry job (**24h** horizon — decided) |
-| Optional `channel String?` | Admin filters (else metadata) |
+| Change                        | Rationale                              |
+| ----------------------------- | -------------------------------------- |
+| `WalletTransaction.updatedAt` | PENDING→SUCCESS timing                 |
+| Index `(status, createdAt)`   | Expiry job (**24h** horizon — decided) |
+| Optional `channel String?`    | Admin filters (else metadata)          |
 
 **Mismatch metadata example:**
 
@@ -791,17 +791,17 @@ Whole-NGN `Wallet.balance` / `WalletTransaction.amount`. No kobo migration.
 
 ## Security & Privacy Considerations
 
-| Threat | Mitigation |
-|---|---|
-| Spoofed funding via redirect | Ignore query success; verify API + webhook HMAC |
-| Webhook forgery | HMAC SHA512 raw body; timing-safe compare |
-| Double credit | Flip PENDING→SUCCESS **before** increment; unique reference; Redis webhook lock |
-| Amount tampering | Require paid kobo == expected; FAILED+alert on mismatch; **both** wallet and Payment paths |
-| Overdraft | Conditional `balance >= amt` update |
-| Async false failure | Do not FAILED on `pending`/`ongoing` |
-| CSRF on fund | Existing CSRF; verify may `@SkipCsrf` but still authenticated |
-| Admin adjust abuse | ADMIN + AuditLog |
-| PII in metadata | Channel/amount only |
+| Threat                       | Mitigation                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------ |
+| Spoofed funding via redirect | Ignore query success; verify API + webhook HMAC                                            |
+| Webhook forgery              | HMAC SHA512 raw body; timing-safe compare                                                  |
+| Double credit                | Flip PENDING→SUCCESS **before** increment; unique reference; Redis webhook lock            |
+| Amount tampering             | Require paid kobo == expected; FAILED+alert on mismatch; **both** wallet and Payment paths |
+| Overdraft                    | Conditional `balance >= amt` update                                                        |
+| Async false failure          | Do not FAILED on `pending`/`ongoing`                                                       |
+| CSRF on fund                 | Existing CSRF; verify may `@SkipCsrf` but still authenticated                              |
+| Admin adjust abuse           | ADMIN + AuditLog                                                                           |
+| PII in metadata              | Channel/amount only                                                                        |
 
 ---
 
@@ -809,15 +809,15 @@ Whole-NGN `Wallet.balance` / `WalletTransaction.amount`. No kobo migration.
 
 Register custom metrics with `@willsoto/nestjs-prometheus` (`makeCounterProvider` / `makeGaugeProvider`) in the billing domain module (API already has `PrometheusModule.register` in [`apps/api/src/app.module.ts`](backend/apps/api/src/app.module.ts); default metrics only today—add providers alongside Wallet/Billing services).
 
-| Metric | Type | Labels |
-|---|---|---|
-| `nairacloud_wallet_fund_initialized_total` | counter | — |
-| `nairacloud_wallet_credit_total` | counter | `source` |
-| `nairacloud_wallet_debit_total` | counter | `reason` |
-| `nairacloud_wallet_debit_rejected_total` | counter | — |
-| `nairacloud_wallet_amount_mismatch_total` | counter | `path=wallet\|payment` |
-| `nairacloud_wallet_verify_pending_total` | counter | — |
-| `nairacloud_wallet_pending_funding` | gauge | — |
+| Metric                                     | Type    | Labels                 |
+| ------------------------------------------ | ------- | ---------------------- |
+| `nairacloud_wallet_fund_initialized_total` | counter | —                      |
+| `nairacloud_wallet_credit_total`           | counter | `source`               |
+| `nairacloud_wallet_debit_total`            | counter | `reason`               |
+| `nairacloud_wallet_debit_rejected_total`   | counter | —                      |
+| `nairacloud_wallet_amount_mismatch_total`  | counter | `path=wallet\|payment` |
+| `nairacloud_wallet_verify_pending_total`   | counter | —                      |
+| `nairacloud_wallet_pending_funding`        | gauge   | —                      |
 
 **Alerts:** amount mismatch > 0 / 5m; pending funding age; signature failure spikes.
 
@@ -837,25 +837,25 @@ Register custom metrics with `@willsoto/nestjs-prometheus` (`makeCounterProvider
 
 ## Gap audit summary
 
-| Pattern / requirement | Status |
-|---|---|
-| App-owned ledger | **Present** |
-| Paystack funding ingress | **Present** |
-| Redirect ≠ success | **Documented; callback pages missing** |
-| Webhook + verify | **Present** |
-| Async verify state machine | **Missing (bug today)** |
-| Idempotent reference | **Present** |
-| Atomic debit | **Missing** |
-| Credit flip-before-increment | **Missing** |
-| Amount match (wallet + Payment) | **Missing** |
-| Channels explicit | **Missing** |
-| Pending expiry (24h) | **Missing** |
-| Pay instance from wallet | **Present** (needs transactional integrity) |
-| Wallet-first renewals | **Missing** |
-| Admin real ledger + Payment DTOs | **Missing** |
-| Frontend min = backend min | **Mismatch → resolve to ₦1,000** |
-| `addMonth` everywhere | **Missing on wallet create** |
-| Medium P2P / Dedicated VA sync | **Out of scope** |
+| Pattern / requirement            | Status                                      |
+| -------------------------------- | ------------------------------------------- |
+| App-owned ledger                 | **Present**                                 |
+| Paystack funding ingress         | **Present**                                 |
+| Redirect ≠ success               | **Documented; callback pages missing**      |
+| Webhook + verify                 | **Present**                                 |
+| Async verify state machine       | **Missing (bug today)**                     |
+| Idempotent reference             | **Present**                                 |
+| Atomic debit                     | **Missing**                                 |
+| Credit flip-before-increment     | **Missing**                                 |
+| Amount match (wallet + Payment)  | **Missing**                                 |
+| Channels explicit                | **Missing**                                 |
+| Pending expiry (24h)             | **Missing**                                 |
+| Pay instance from wallet         | **Present** (needs transactional integrity) |
+| Wallet-first renewals            | **Missing**                                 |
+| Admin real ledger + Payment DTOs | **Missing**                                 |
+| Frontend min = backend min       | **Mismatch → resolve to ₦1,000**            |
+| `addMonth` everywhere            | **Missing on wallet create**                |
+| Medium P2P / Dedicated VA sync   | **Out of scope**                            |
 
 ---
 

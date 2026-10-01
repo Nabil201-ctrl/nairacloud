@@ -45,7 +45,8 @@ export class PlansService {
       throw new AppError('VALIDATION_ERROR', 'Slug must be 2-48 chars of a-z, 0-9, and -', 400);
     }
     const clash = await PlanModel.findOne({ $or: [{ name }, { slug }] });
-    if (clash) throw new AppError('PLAN_EXISTS', 'A plan with that name or slug already exists', 409);
+    if (clash)
+      throw new AppError('PLAN_EXISTS', 'A plan with that name or slug already exists', 409);
     const max = await PlanModel.findOne().sort({ sortOrder: -1 }).select({ sortOrder: 1 });
     return PlanModel.create({
       name,

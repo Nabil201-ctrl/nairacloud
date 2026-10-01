@@ -167,7 +167,10 @@ export class ProvisioningService {
    * block the rest.
    */
   async sweepWaitlist(): Promise<void> {
-    const waitlisted = await InstanceModel.find({ status: InstanceStatus.WAITLISTED, deletedAt: null });
+    const waitlisted = await InstanceModel.find({
+      status: InstanceStatus.WAITLISTED,
+      deletedAt: null,
+    });
     if (waitlisted.length === 0) return;
     let fulfilled = 0;
     for (const instance of waitlisted) {
@@ -177,7 +180,9 @@ export class ProvisioningService {
         const after = await InstanceModel.findById(instance.id).select('status');
         if (after?.status === InstanceStatus.RUNNING) fulfilled++;
       } catch (err) {
-        this.logger.warn(`waitlist sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`);
+        this.logger.warn(
+          `waitlist sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`,
+        );
       }
     }
     if (fulfilled) this.logger.log(`waitlist sweep: ${fulfilled} instance(s) provisioned`);
@@ -262,10 +267,18 @@ export class ProvisioningService {
   }
 
   /** Resolve a ProviderAdapter for a node, honoring its persisted agentUrl/secret. */
-  private adapterFor(node: { id: string; provider: string; agentUrl?: string | null; agentHmacSecret?: string | null }) {
+  private adapterFor(node: {
+    id: string;
+    provider: string;
+    agentUrl?: string | null;
+    agentHmacSecret?: string | null;
+  }) {
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
-      hmacSecret = aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''));
+      hmacSecret = aes256GcmDecrypt(
+        node.agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
     }
     return this.adapters.forNode({
       id: node.id,

@@ -75,7 +75,10 @@ export function decideKnownPrompt(
     };
   }
 
-  if (HOST_KEY_PROMPT.test(lastLines) && (YES_NO.test(lastLines) || /continue connecting/i.test(lastLines))) {
+  if (
+    HOST_KEY_PROMPT.test(lastLines) &&
+    (YES_NO.test(lastLines) || /continue connecting/i.test(lastLines))
+  ) {
     return {
       shouldInput: true,
       inputText: 'yes\n',
@@ -151,7 +154,12 @@ export async function analyzeConsoleOutput(
   if (known) return known;
   if (!looksLikePrompt(consoleBuffer)) return { shouldInput: false };
 
-  const lastLines = redactSecrets(consoleBuffer, ctx).trim().split('\n').slice(-8).join('\n').slice(-1500);
+  const lastLines = redactSecrets(consoleBuffer, ctx)
+    .trim()
+    .split('\n')
+    .slice(-8)
+    .join('\n')
+    .slice(-1500);
   const apiKey = process.env.GROQ_API_KEY;
   const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
   if (!apiKey) return { shouldInput: false };

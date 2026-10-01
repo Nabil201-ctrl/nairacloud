@@ -7,7 +7,12 @@ import {
   randomToken,
 } from '@nairacloud/common';
 import type { ClientSession } from '@nairacloud/mongoose';
-import { MongooseService, UserModel, WalletModel, WalletTransactionModel } from '@nairacloud/mongoose';
+import {
+  MongooseService,
+  UserModel,
+  WalletModel,
+  WalletTransactionModel,
+} from '@nairacloud/mongoose';
 import { PaystackClient, type PaystackVerifyResult } from './paystack.client';
 
 const TERMINAL_FAIL_STATUSES = new Set(['failed', 'abandoned', 'reversed']);
@@ -172,7 +177,9 @@ export class WalletService {
       { $set: { status: 'FAILED', metadata: { reason: 'expired' } } },
     );
     if (result.modifiedCount > 0) {
-      this.logger.log(`wallet.expire_pending count=${result.modifiedCount} olderThanHours=${olderThanHours}`);
+      this.logger.log(
+        `wallet.expire_pending count=${result.modifiedCount} olderThanHours=${olderThanHours}`,
+      );
     }
     return result.modifiedCount;
   }
@@ -183,46 +190,46 @@ export class WalletService {
   async creditToUser(userId: string, amountNgn: number, reference: string, description: string) {
     if (amountNgn <= 0) return;
     await this.db.withTransaction(async (session) => {
-        const existing = await WalletTransactionModel.findOne({ reference }).session(session);
-        if (existing?.status === 'SUCCESS') return;
+      const existing = await WalletTransactionModel.findOne({ reference }).session(session);
+      if (existing?.status === 'SUCCESS') return;
 
-        const wallet = await WalletModel.findOneAndUpdate(
-          { userId },
-          { $setOnInsert: { userId, balance: 0 } },
-          { upsert: true, new: true, session },
-        );
+      const wallet = await WalletModel.findOneAndUpdate(
+        { userId },
+        { $setOnInsert: { userId, balance: 0 } },
+        { upsert: true, new: true, session },
+      );
 
-        if (existing) {
-          const flipped = await WalletTransactionModel.updateMany(
-            { reference, status: 'PENDING' },
-            { $set: { status: 'SUCCESS', description } },
-          ).session(session);
-          if (flipped.modifiedCount !== 1) return;
-        } else {
-          try {
-            await WalletTransactionModel.create(
-              [
-                {
-                  walletId: wallet.id,
-                  amount: amountNgn,
-                  type: 'CREDIT',
-                  status: 'SUCCESS',
-                  reference,
-                  description,
-                },
-              ],
-              { session },
-            );
-          } catch (err) {
-            if (isDuplicateKey(err)) {
-              return;
-            }
-            throw err;
+      if (existing) {
+        const flipped = await WalletTransactionModel.updateMany(
+          { reference, status: 'PENDING' },
+          { $set: { status: 'SUCCESS', description } },
+        ).session(session);
+        if (flipped.modifiedCount !== 1) return;
+      } else {
+        try {
+          await WalletTransactionModel.create(
+            [
+              {
+                walletId: wallet.id,
+                amount: amountNgn,
+                type: 'CREDIT',
+                status: 'SUCCESS',
+                reference,
+                description,
+              },
+            ],
+            { session },
+          );
+        } catch (err) {
+          if (isDuplicateKey(err)) {
+            return;
           }
+          throw err;
         }
+      }
 
-        await WalletModel.updateOne({ userId }, { $inc: { balance: amountNgn } }).session(session);
-      });
+      await WalletModel.updateOne({ userId }, { $inc: { balance: amountNgn } }).session(session);
+    });
   }
 
   /**
@@ -374,10 +381,9 @@ export class WalletService {
       const wallet = await WalletModel.findOne({ _id: row.walletId }).session(session);
       if (!wallet) return;
 
-      await WalletModel.updateOne(
-        { _id: wallet.id },
-        { $inc: { balance: row.amount } },
-      ).session(session);
+      await WalletModel.updateOne({ _id: wallet.id }, { $inc: { balance: row.amount } }).session(
+        session,
+      );
     });
   }
 

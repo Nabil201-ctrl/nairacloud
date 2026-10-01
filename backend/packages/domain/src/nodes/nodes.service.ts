@@ -75,7 +75,11 @@ export class NodesService {
       lastHeartbeatAt: new Date(),
       status: NodeStatus.ONLINE,
     };
-    const node = await NodeModel.findOneAndUpdate({ name: dto.name }, { $set: set }, { upsert: true, new: true });
+    const node = await NodeModel.findOneAndUpdate(
+      { name: dto.name },
+      { $set: set },
+      { upsert: true, new: true },
+    );
     // Newly-added server: raise allocated_* to observed usage so the
     // scheduler never sells capacity that is already consumed by live
     // instances (including pre-existing containers).
@@ -101,7 +105,11 @@ export class NodesService {
     if (!node) return null;
     const keep = node.status === NodeStatus.DRAINING || node.status === NodeStatus.MAINTENANCE;
     const next = keep ? node.status : NodeStatus.ONLINE;
-    const set: Record<string, unknown> = { lastHeartbeatAt: new Date(), lastHeartbeatMeta: snapshot, status: next };
+    const set: Record<string, unknown> = {
+      lastHeartbeatAt: new Date(),
+      lastHeartbeatMeta: snapshot,
+      status: next,
+    };
     if (snapshot.agentVersion) {
       set.agentVersion = snapshot.agentVersion;
     }
@@ -115,7 +123,9 @@ export class NodesService {
     // capacity already consumed by live instances (incl. pre-existing ones).
     await this.reconcileCapacity(id, snapshot);
     const ramOver85 = !!(
-      snapshot.ramUsedMb && node.totalRamMb && snapshot.ramUsedMb / node.totalRamMb > 0.85
+      snapshot.ramUsedMb &&
+      node.totalRamMb &&
+      snapshot.ramUsedMb / node.totalRamMb > 0.85
     );
     if (ramOver85) {
       await this.alerts.admin('node.ram_high', `Node ${node.name} RAM > 85%`, {
@@ -130,7 +140,9 @@ export class NodesService {
 
   async watchdog(): Promise<{ degraded: number; offline: number }> {
     const now = Date.now();
-    const nodes = await NodeModel.find({ status: { $in: [NodeStatus.ONLINE, NodeStatus.DEGRADED] } });
+    const nodes = await NodeModel.find({
+      status: { $in: [NodeStatus.ONLINE, NodeStatus.DEGRADED] },
+    });
     let degraded = 0;
     let offline = 0;
     for (const node of nodes) {

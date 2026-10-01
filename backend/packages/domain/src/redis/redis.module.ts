@@ -12,8 +12,7 @@ export function injectRedis() {
 function createRedis(config: ConfigService): Redis {
   const url = config.get<string>('REDIS_URL');
   const tlsEnabled =
-    config.get<boolean>('REDIS_TLS') === true ||
-    Boolean(url?.startsWith('rediss://'));
+    config.get<boolean>('REDIS_TLS') === true || Boolean(url?.startsWith('rediss://'));
   const common = {
     maxRetriesPerRequest: null as null,
     enableReadyCheck: true,

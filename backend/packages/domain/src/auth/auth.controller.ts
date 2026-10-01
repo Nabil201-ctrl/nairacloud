@@ -29,7 +29,7 @@ export class AuthController {
   @Post('signup')
   @ApiOperation({ summary: 'Create an account and send a 6-digit email OTP' })
   signup(@Body() dto: SignupDto, @Req() req: Request) {
-    return this.auth.signup(dto, clientIp(req));
+    return this.auth.signup(dto, clientIp(req), dto.legalAcceptances);
   }
 
   @Public()
@@ -72,7 +72,11 @@ export class AuthController {
   @ApiOperation({
     summary: 'Log in. Sets nc_access, nc_refresh (httpOnly) and nc_csrf cookies.',
   })
-  async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const result = await this.auth.login(
       dto.email,
       dto.password,

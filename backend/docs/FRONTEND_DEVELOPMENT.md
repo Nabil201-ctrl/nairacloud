@@ -60,11 +60,13 @@ frontend/
 ## 2. Development Setup
 
 ### Prerequisites
+
 - Node.js 20+
 - pnpm (or npm/yarn)
 - Backend API running locally or remote
 
 ### Install & Run
+
 ```bash
 cd frontend
 npm install
@@ -78,6 +80,7 @@ cd apps/admin && npm run dev
 ### Environment Variables
 
 **apps/web/.env.local**
+
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:3000
 NEXT_PUBLIC_WS_URL=http://localhost:3002
@@ -85,12 +88,14 @@ NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY=pk_test_xxx
 ```
 
 **apps/admin/.env.local**
+
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:3000
 NEXT_PUBLIC_WS_URL=http://localhost:3002
 ```
 
 ### Typecheck & Lint
+
 ```bash
 # Per app
 cd apps/web && npm run typecheck && npm run lint
@@ -107,16 +112,17 @@ cd packages/api-client && npm run typecheck
 
 ### Two Apps, Separate Deployments
 
-| Aspect | `apps/web` (Customer) | `apps/admin` (Admin) |
-|--------|----------------------|---------------------|
-| **Route prefix** | `/` (marketing), `/dashboard/*`, `/login`, etc. | `/admin/*` |
-| **Port (dev)** | 3001 | 3003 |
-| **Auth** | Customer + middleware walls | `role=ADMIN` only (fail-closed) |
-| **CSP** | Standard | Stricter (no analytics, no unsafe-eval) |
-| **CORS origin** | `https://app.nairacloud.xyz` | `https://admin.nairacloud.xyz` |
-| **Bundle** | Marketing + dashboard | Admin panel only |
+| Aspect           | `apps/web` (Customer)                           | `apps/admin` (Admin)                    |
+| ---------------- | ----------------------------------------------- | --------------------------------------- |
+| **Route prefix** | `/` (marketing), `/dashboard/*`, `/login`, etc. | `/admin/*`                              |
+| **Port (dev)**   | 3001                                            | 3003                                    |
+| **Auth**         | Customer + middleware walls                     | `role=ADMIN` only (fail-closed)         |
+| **CSP**          | Standard                                        | Stricter (no analytics, no unsafe-eval) |
+| **CORS origin**  | `https://app.nairacloud.xyz`                    | `https://admin.nairacloud.xyz`          |
+| **Bundle**       | Marketing + dashboard                           | Admin panel only                        |
 
 ### Package Dependency Graph
+
 ```
 apps/web  ──► @nairacloud/ui, @nairacloud/api-client
 apps/admin──► @nairacloud/ui, @nairacloud/api-client
@@ -127,47 +133,50 @@ apps/admin──► @nairacloud/ui, @nairacloud/api-client
 ## 4. API Client (`@nairacloud/api-client`)
 
 ### Core Pattern
+
 ```typescript
 // apps/web/lib/api.ts
-import { createClient } from "@nairacloud/api-client";
+import { createClient } from '@nairacloud/api-client';
 
 const api = createClient(process.env.NEXT_PUBLIC_API_URL!);
 
 export async function getInstances() {
-  return api.get<Instance[]>("/v1/instances");
+  return api.get<Instance[]>('/v1/instances');
 }
 
 export async function createInstance(data: CreateInstanceDto) {
-  return api.post<Instance>("/v1/instances", data);
+  return api.post<Instance>('/v1/instances', data);
 }
 ```
 
 ### Features Built In
-| Feature | Implementation |
-|---------|----------------|
-| **Cookie auth** | `credentials: 'include'` on every request |
-| **CSRF protection** | Reads `nc_csrf` cookie → sends `X-CSRF-Token` header on mutations |
-| **Auto-refresh** | On `401 UNAUTHORIZED` → calls `POST /v1/auth/refresh` → retries once |
-| **CSRF recovery** | On `403 CSRF_REJECTED` → refresh → retry |
-| **Typed errors** | `ApiError` with `code`, `message`, `requestId` |
+
+| Feature              | Implementation                                                        |
+| -------------------- | --------------------------------------------------------------------- |
+| **Cookie auth**      | `credentials: 'include'` on every request                             |
+| **CSRF protection**  | Reads `nc_csrf` cookie → sends `X-CSRF-Token` header on mutations     |
+| **Auto-refresh**     | On `401 UNAUTHORIZED` → calls `POST /v1/auth/refresh` → retries once  |
+| **CSRF recovery**    | On `403 CSRF_REJECTED` → refresh → retry                              |
+| **Typed errors**     | `ApiError` with `code`, `message`, `requestId`                        |
 | **Envelope parsing** | Strips `{ success, data, meta, requestId }` → returns `data` directly |
 
 ### Error Handling
+
 ```typescript
-import { ApiError, ApiErrorCode } from "@nairacloud/api-client";
+import { ApiError, ApiErrorCode } from '@nairacloud/api-client';
 
 try {
-  await api.post("/v1/instances", payload);
+  await api.post('/v1/instances', payload);
 } catch (e) {
   if (e instanceof ApiError) {
     switch (e.code) {
-      case "NO_CAPACITY":
+      case 'NO_CAPACITY':
         // Show waitlist banner
         break;
-      case "HOSTNAME_TAKEN":
+      case 'HOSTNAME_TAKEN':
         // Inline form error
         break;
-      case "PAYMENT_REQUIRED":
+      case 'PAYMENT_REQUIRED':
         // Redirect to checkout
         break;
     }
@@ -176,6 +185,7 @@ try {
 ```
 
 ### Stable Error Codes (UI switches on these)
+
 ```
 UNAUTHORIZED | FORBIDDEN | CSRF_REJECTED | EMAIL_UNVERIFIED
 INVALID_CREDENTIALS | OTP_INVALID | OTP_EXPIRED
@@ -188,21 +198,22 @@ SUSPENDED | NOT_RUNNING | RATE_LIMITED
 ## 5. UI Components (`@nairacloud/ui`)
 
 ### Design Tokens (Single Source)
+
 Defined in `packages/config/tokens.css` as CSS variables. **Never use raw hex in components.**
 
 ```css
 /* Key tokens */
 --bg: #000000;
---main: #1A1A1A;
---card: #0D0D0D;
+--main: #1a1a1a;
+--card: #0d0d0d;
 --surface: #101010;
 --surface-hover: #161616;
---border: rgba(255,255,255,0.08);
---border-subtle: rgba(255,255,255,0.05);
---text: #FFFFFF;
---text-secondary: #A1A1A1;
+--border: rgba(255, 255, 255, 0.08);
+--border-subtle: rgba(255, 255, 255, 0.05);
+--text: #ffffff;
+--text-secondary: #a1a1a1;
 --text-muted: #666666;
---accent: #4ec9b0;        /* Only accent color - use sparingly */
+--accent: #4ec9b0; /* Only accent color - use sparingly */
 --accent-hover: #6dd3c0;
 --accent-fg: #000000;
 --danger: #f48771;
@@ -212,23 +223,25 @@ Defined in `packages/config/tokens.css` as CSS variables. **Never use raw hex in
 
 ### Available Components
 
-| Component | Purpose | Key Props |
-|-----------|---------|-----------|
-| `StatusDot` | Instance/node status (Running/Stopped/Error/Suspended) | `status: InstanceStatus` |
-| `ResourceGauge` | CPU/RAM/Disk radial or bar gauge | `value: number, max?: number, label?: string` |
-| `PlanCard` | Plan selection in deploy wizard | `plan: Plan, onSelect, disabled?, capacityBanner?` |
-| `CopyField` | Click-to-copy (IP, SSH cmd, API key) | `value: string, label?: string` |
-| `TerminalPreview` | Styled mono block (read-only) | `lines: string[]` |
-| `EmptyState` | Illustration + CTA for empty lists | `icon, title, description, action` |
-| `CapacityBanner` | "Plan unavailable — join waitlist" | `planName: string` |
-| `PriceTag` | ₦ mono formatted currency | `amount: number` (kobo), `formatNaira()` util |
-| `Timeline` | Audit log / incident feed | `items: TimelineItem[]` |
-| `Skeleton` family | Loading placeholders | `CardSkeleton`, `TableSkeleton`, etc. |
+| Component         | Purpose                                                | Key Props                                          |
+| ----------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| `StatusDot`       | Instance/node status (Running/Stopped/Error/Suspended) | `status: InstanceStatus`                           |
+| `ResourceGauge`   | CPU/RAM/Disk radial or bar gauge                       | `value: number, max?: number, label?: string`      |
+| `PlanCard`        | Plan selection in deploy wizard                        | `plan: Plan, onSelect, disabled?, capacityBanner?` |
+| `CopyField`       | Click-to-copy (IP, SSH cmd, API key)                   | `value: string, label?: string`                    |
+| `TerminalPreview` | Styled mono block (read-only)                          | `lines: string[]`                                  |
+| `EmptyState`      | Illustration + CTA for empty lists                     | `icon, title, description, action`                 |
+| `CapacityBanner`  | "Plan unavailable — join waitlist"                     | `planName: string`                                 |
+| `PriceTag`        | ₦ mono formatted currency                              | `amount: number` (kobo), `formatNaira()` util      |
+| `Timeline`        | Audit log / incident feed                              | `items: TimelineItem[]`                            |
+| `Skeleton` family | Loading placeholders                                   | `CardSkeleton`, `TableSkeleton`, etc.              |
 
 ### shadcn/ui Primitives (Installed in `@nairacloud/ui`)
+
 `button`, `input`, `select`, `dropdown-menu`, `dialog`, `sheet`, `tabs`, `table`, `badge`, `card`, `toast` (sonner), `tooltip`, `progress`, `skeleton`, `command`, `avatar`, `separator`, `switch`, `checkbox`, `radio-group`, `alert`, `popover`, `accordion`, `pagination`
 
 ### Usage
+
 ```tsx
 import { StatusDot, PriceTag, CardSkeleton } from "@nairacloud/ui";
 
@@ -242,6 +255,7 @@ import { StatusDot, PriceTag, CardSkeleton } from "@nairacloud/ui";
 ## 6. Authentication Flow
 
 ### Middleware Walls (`apps/web/middleware.ts`)
+
 ```typescript
 // Unverified → /verify-email
 // Authed on /login|/signup → /dashboard
@@ -249,18 +263,21 @@ import { StatusDot, PriceTag, CardSkeleton } from "@nairacloud/ui";
 ```
 
 ### Auth Pages (Route Inventory)
+
 ```
 /signup → /verify-email → /login → /forgot-password → /reset-password → /onboarding
 ```
 
 ### Cookie Session (No localStorage JWTs)
-| Cookie | httpOnly | Max-Age | Purpose |
-|--------|----------|---------|---------|
-| `nc_access` | ✅ | 15 min | JWT access token |
-| `nc_refresh` | ✅ | 7 days | JWT refresh token |
-| `nc_csrf` | ❌ | Session | Double-submit CSRF token |
+
+| Cookie       | httpOnly | Max-Age | Purpose                  |
+| ------------ | -------- | ------- | ------------------------ |
+| `nc_access`  | ✅       | 15 min  | JWT access token         |
+| `nc_refresh` | ✅       | 7 days  | JWT refresh token        |
+| `nc_csrf`    | ❌       | Session | Double-submit CSRF token |
 
 ### Programmatic Auth (API Keys)
+
 ```typescript
 // Header for API key auth (bypasses CSRF)
 Authorization: Bearer nc_live_<secret>
@@ -271,71 +288,78 @@ Authorization: Bearer nc_live_<secret>
 ## 7. Realtime (WebSocket)
 
 ### Connection
+
 ```typescript
-import { io } from "socket.io-client";
+import { io } from 'socket.io-client';
 
 const socket = io(NEXT_PUBLIC_WS_URL, {
-  path: "/ws",
+  path: '/ws',
   auth: { token: accessToken }, // or rely on cookies
-  transports: ["websocket", "polling"],
+  transports: ['websocket', 'polling'],
 });
 ```
 
 ### Events
-| Event | Direction | Payload |
-|-------|-----------|---------|
-| `instance.status.changed` | Server → Client | `{ instanceId, status }` |
-| `instance.provisioning.progress` | Server → Client | `{ instanceId, step }` |
-| `alert.new` | Server → Client | `{ alert }` |
-| `node.status.changed` | Server → Client (admin) | `{ nodeId, status }` |
-| `console.data` | Server → Client | `{ data }` |
-| `console.subscribe` | Client → Server | `{ instanceId, token }` |
-| `console.input` | Client → Server | `{ data }` |
+
+| Event                            | Direction               | Payload                  |
+| -------------------------------- | ----------------------- | ------------------------ |
+| `instance.status.changed`        | Server → Client         | `{ instanceId, status }` |
+| `instance.provisioning.progress` | Server → Client         | `{ instanceId, step }`   |
+| `alert.new`                      | Server → Client         | `{ alert }`              |
+| `node.status.changed`            | Server → Client (admin) | `{ nodeId, status }`     |
+| `console.data`                   | Server → Client         | `{ data }`               |
+| `console.subscribe`              | Client → Server         | `{ instanceId, token }`  |
+| `console.input`                  | Client → Server         | `{ data }`               |
 
 ### Console (xterm.js)
+
 ```typescript
 // 1. Get short-lived token (60s TTL)
 const { token } = await api.get<{ token: string }>(`/v1/instances/${id}/console-token`);
 
 // 2. Subscribe
-socket.emit("console.subscribe", { instanceId: id, token });
+socket.emit('console.subscribe', { instanceId: id, token });
 
 // 3. Listen for output
-socket.on("console.data", ({ data }) => term.write(data));
+socket.on('console.data', ({ data }) => term.write(data));
 
 // 4. Send input
-term.onData((data) => socket.emit("console.input", { data }));
+term.onData((data) => socket.emit('console.input', { data }));
 ```
 
 ### Fallback
+
 If socket drops → 5s polling fallback for instance status.
 
 ---
 
 ## 8. Key UX Patterns (Enforced)
 
-| Pattern | Rule |
-|---------|------|
-| **Destructive actions** | Always `<Dialog>` confirm; Delete Instance = type hostname |
-| **Loading** | `<Skeleton>` for tables/cards — never blank white flash |
-| **Empty states** | Always illustration + one clear CTA — never "No data" |
-| **Errors** | Toast (transient) / inline `<Alert>` (form) / full page (404/500) |
-| **Realtime** | WebSocket first, 5s polling fallback |
-| **Currency** | Always `₦` + mono font (`PriceTag` / `formatNaira()`) |
-| **Capacity** | Never silently fail — disabled card + `<CapacityBanner>` + waitlist |
-| **Mobile** | Sidebar → hamburger/bottom sheet; tables → stacked cards <768px |
+| Pattern                 | Rule                                                                |
+| ----------------------- | ------------------------------------------------------------------- |
+| **Destructive actions** | Always `<Dialog>` confirm; Delete Instance = type hostname          |
+| **Loading**             | `<Skeleton>` for tables/cards — never blank white flash             |
+| **Empty states**        | Always illustration + one clear CTA — never "No data"               |
+| **Errors**              | Toast (transient) / inline `<Alert>` (form) / full page (404/500)   |
+| **Realtime**            | WebSocket first, 5s polling fallback                                |
+| **Currency**            | Always `₦` + mono font (`PriceTag` / `formatNaira()`)               |
+| **Capacity**            | Never silently fail — disabled card + `<CapacityBanner>` + waitlist |
+| **Mobile**              | Sidebar → hamburger/bottom sheet; tables → stacked cards <768px     |
 
 ---
 
 ## 9. Route Inventory (from `FRONTEND_PLAN.md` §7)
 
 ### Public
+
 `/` `/pricing` `/status` `/docs/*` `/terms` `/privacy` `/aup`
 
 ### Auth
+
 `/signup` `/login` `/verify-email` `/forgot-password` `/reset-password` `/onboarding`
 
 ### Dashboard (Customer)
+
 ```
 /dashboard
 /dashboard/instances
@@ -353,6 +377,7 @@ If socket drops → 5s polling fallback for instance status.
 ```
 
 ### Admin (role=ADMIN)
+
 ```
 /admin
 /admin/nodes
@@ -376,6 +401,7 @@ If socket drops → 5s polling fallback for instance status.
 ## 10. Build & Deploy
 
 ### Build Commands
+
 ```bash
 # Customer app
 cd apps/web && npm run build    # Output: .next/standalone
@@ -385,6 +411,7 @@ cd apps/admin && npm run build  # Output: .next/standalone
 ```
 
 ### Docker (Production)
+
 ```dockerfile
 # apps/web/Dockerfile / apps/admin/Dockerfile
 FROM node:20-alpine AS base
@@ -393,12 +420,14 @@ CMD ["node", "server.js"]
 ```
 
 ### Deploy Targets
-| App | Domain | Port |
-|-----|--------|------|
-| web | `app.nairacloud.xyz` | 3001 |
+
+| App   | Domain                 | Port |
+| ----- | ---------------------- | ---- |
+| web   | `app.nairacloud.xyz`   | 3001 |
 | admin | `admin.nairacloud.xyz` | 3003 |
 
 ### Environment (Production)
+
 ```env
 # Both apps
 NEXT_PUBLIC_API_URL=https://api.nairacloud.xyz
@@ -411,6 +440,7 @@ NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY=pk_live_xxx
 ## 11. Testing
 
 ### E2E (Playwright)
+
 ```bash
 # Install browsers
 npm run test:e2e:install
@@ -428,6 +458,7 @@ npx playwright test --headed
 ```
 
 ### Test Structure
+
 ```
 apps/web/tests/
   ├── fixtures.ts         # Auth fixtures, test users
@@ -442,15 +473,19 @@ apps/admin/tests/
 ```
 
 ### Selectors
+
 Use `data-testid` attributes:
+
 ```tsx
 <button data-testid="create-instance">Create</button>
 ```
+
 ```typescript
 await page.click('[data-testid="create-instance"]');
 ```
 
 ### CI
+
 Runs on PRs via GitHub Actions (see `.github/workflows/ci.yml`).
 
 ---
@@ -474,6 +509,7 @@ Runs on PRs via GitHub Actions (see `.github/workflows/ci.yml`).
 ## 13. Common Tasks
 
 ### Add a New API Endpoint to Client
+
 ```typescript
 // 1. Backend: Add endpoint, regenerate openapi.json
 // 2. Frontend: Use api.post/get/patch/del directly (no codegen needed)
@@ -481,6 +517,7 @@ Runs on PRs via GitHub Actions (see `.github/workflows/ci.yml`).
 ```
 
 ### Add a New UI Component
+
 ```bash
 # 1. Create in packages/ui/src/NewComponent.tsx
 # 2. Export from packages/ui/src/index.ts
@@ -489,6 +526,7 @@ Runs on PRs via GitHub Actions (see `.github/workflows/ci.yml`).
 ```
 
 ### Update Design Tokens
+
 ```bash
 # 1. Edit packages/config/tokens.css
 # 2. Rebuild apps (tokens are CSS vars, no rebuild strictly needed)
@@ -496,6 +534,7 @@ Runs on PRs via GitHub Actions (see `.github/workflows/ci.yml`).
 ```
 
 ### Debug CSRF Issues
+
 ```bash
 # Check cookies in browser DevTools:
 # nc_access (HttpOnly), nc_refresh (HttpOnly), nc_csrf (readable)
@@ -555,16 +594,16 @@ npm run test:e2e:admin
 
 ## 16. Related Documentation
 
-| File | Purpose |
-|------|---------|
-| `FRONTEND_PLAN.md` | Product spec (routes, features, UX) |
-| `SOURCE_OF_TRUTH.md` | Execution rules (brand, security, quality) |
-| `ENDPOINTS.md` | Complete API endpoint reference |
-| `TESTING.md` | Playwright testing guide |
+| File                                   | Purpose                                        |
+| -------------------------------------- | ---------------------------------------------- |
+| `FRONTEND_PLAN.md`                     | Product spec (routes, features, UX)            |
+| `SOURCE_OF_TRUTH.md`                   | Execution rules (brand, security, quality)     |
+| `ENDPOINTS.md`                         | Complete API endpoint reference                |
+| `TESTING.md`                           | Playwright testing guide                       |
 | `backend/docs/FRONTEND_INTEGRATION.md` | API integration details (CORS, auth, realtime) |
-| `backend/docs/ARCHITECTURE.md` | System architecture (backend perspective) |
+| `backend/docs/ARCHITECTURE.md`         | System architecture (backend perspective)      |
 
 ---
 
-*Last updated: 2026-09-28*
-*Source of truth: `frontend/SOURCE_OF_TRUTH.md` and `frontend/FRONTEND_PLAN.md`*
+_Last updated: 2026-09-28_
+_Source of truth: `frontend/SOURCE_OF_TRUTH.md` and `frontend/FRONTEND_PLAN.md`_

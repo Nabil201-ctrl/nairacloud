@@ -22,7 +22,10 @@ export class AuditLogService {
     };
     const [total, items] = await Promise.all([
       AuditLogModel.countDocuments(where),
-      AuditLogModel.find(where).sort({ timestamp: 'desc' }).skip((page - 1) * limit).limit(limit),
+      AuditLogModel.find(where)
+        .sort({ timestamp: 'desc' })
+        .skip((page - 1) * limit)
+        .limit(limit),
     ]);
     return { items, meta: paginationMeta(page, limit, total) };
   }

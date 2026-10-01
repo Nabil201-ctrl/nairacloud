@@ -7,7 +7,6 @@ import { WAITLIST_URL } from "@/lib/site";
 
 const LINKS = [
   { href: "/docs", label: "Docs" },
-  { href: "/pricing", label: "Pricing" },
 ];
 
 export function SiteNav() {

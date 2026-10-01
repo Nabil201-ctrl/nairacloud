@@ -1,15 +1,23 @@
 import { Injectable, Inject } from '@nestjs/common';
-import { AppError, SUPPORT_CATEGORIES, paginationMeta, SLA_CONFIG, QUEUES, JOBS } from '@nairacloud/common';
+import {
+  AppError,
+  SUPPORT_CATEGORIES,
+  paginationMeta,
+  SLA_CONFIG,
+  QUEUES,
+  JOBS,
+} from '@nairacloud/common';
 import { SupportMessageModel, SupportTicketModel } from '@nairacloud/mongoose';
 import { Queue } from 'bullmq';
 
 @Injectable()
 export class SupportService {
-  constructor(
-    @Inject(`BullQueue_${QUEUES.SUPPORT}`) private readonly supportQueue: Queue,
-  ) {}
+  constructor(@Inject(`BullQueue_${QUEUES.SUPPORT}`) private readonly supportQueue: Queue) {}
 
-  async create(userId: string, dto: { category: string; subject: string; body: string; priority?: string }) {
+  async create(
+    userId: string,
+    dto: { category: string; subject: string; body: string; priority?: string },
+  ) {
     if (!SUPPORT_CATEGORIES.includes(dto.category as (typeof SUPPORT_CATEGORIES)[number])) {
       throw new AppError('INVALID_CATEGORY', 'Unknown support category', 400);
     }
@@ -39,7 +47,10 @@ export class SupportService {
     const where = role === 'ADMIN' || role === 'SUPPORT' ? {} : { userId };
     const [total, items] = await Promise.all([
       SupportTicketModel.countDocuments(where),
-      SupportTicketModel.find(where).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      SupportTicketModel.find(where)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
     ]);
     return { items, meta: paginationMeta(page, limit, total) };
   }
@@ -133,8 +144,17 @@ export class SupportService {
 
     const [total, breached, atRisk] = await Promise.all([
       SupportTicketModel.countDocuments({ ...where, status: { $in: ['open', 'pending'] } }),
-      SupportTicketModel.countDocuments({ ...where, slaBreachedAt: { $exists: true }, status: { $in: ['open', 'pending'] } }),
-      SupportTicketModel.countDocuments({ ...where, dueAt: { $lt: new Date(now.getTime() + 2 * 60 * 60 * 1000) }, slaBreachedAt: { $exists: false }, status: { $in: ['open', 'pending'] } }),
+      SupportTicketModel.countDocuments({
+        ...where,
+        slaBreachedAt: { $exists: true },
+        status: { $in: ['open', 'pending'] },
+      }),
+      SupportTicketModel.countDocuments({
+        ...where,
+        dueAt: { $lt: new Date(now.getTime() + 2 * 60 * 60 * 1000) },
+        slaBreachedAt: { $exists: false },
+        status: { $in: ['open', 'pending'] },
+      }),
     ]);
 
     return { total, breached, atRisk };

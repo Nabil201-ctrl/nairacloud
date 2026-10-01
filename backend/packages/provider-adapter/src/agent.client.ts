@@ -71,7 +71,9 @@ export class AgentClient {
   }
 
   async rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<ProviderInstanceRef> {
-    const { data } = await this.request('POST', `/agent/v1/instances/${ref.instanceId}/rebuild`, { image });
+    const { data } = await this.request('POST', `/agent/v1/instances/${ref.instanceId}/rebuild`, {
+      image,
+    });
     return data as ProviderInstanceRef;
   }
 

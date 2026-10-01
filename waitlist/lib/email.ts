@@ -1,16 +1,9 @@
-import axios from "axios";
+import { Resend } from "resend";
 
-const MAILTRAP_API_TOKEN = process.env.MAILTRAP_API_TOKEN;
+const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const EMAIL_FROM = process.env.EMAIL_FROM ?? "NairaCloud <noreply@nairacloud.xyz>";
 
-function parseFromAddress(raw: string): { email: string; name?: string } {
-  const match = raw.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
-  if (match) {
-    const name = match[1]?.replace(/^["']|["']$/g, "").trim();
-    return name ? { email: match[2].trim(), name } : { email: match[2].trim() };
-  }
-  return { email: raw.trim() };
-}
+const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
 
 export async function sendWaitlistConfirmation(email: string, name?: string, position?: number) {
   const subject = "You're on the NairaCloud waitlist 🚀";
@@ -63,8 +56,8 @@ We'll email you when early access opens. In the meantime, feel free to check out
 </html>
   `.trim();
 
-  if (!MAILTRAP_API_TOKEN) {
-    console.warn("[MAIL] MAILTRAP_API_TOKEN not configured, logging only");
+  if (!resend) {
+    console.warn("[MAIL] RESEND_API_KEY not configured, logging only");
     console.log("[MAIL] Would send waitlist confirmation to:", email);
     console.log("[MAIL] Subject:", subject);
     console.log("[MAIL] Text:", text);
@@ -72,29 +65,24 @@ We'll email you when early access opens. In the meantime, feel free to check out
   }
 
   try {
-    const payload = {
-      from: parseFromAddress(EMAIL_FROM),
-      to: [{ email }],
+    const { data, error } = await resend.emails.send({
+      from: EMAIL_FROM,
+      to: [email],
       subject,
       html,
       text,
-      category: "Transactional",
-    };
-
-    const { data } = await axios.post("https://send.api.mailtrap.io/api/send", payload, {
-      headers: {
-        Authorization: `Bearer ${MAILTRAP_API_TOKEN}`,
-        "Content-Type": "application/json",
-      },
-      timeout: 15_000,
     });
 
-    console.log("[MAIL] Sent waitlist confirmation:", data?.message_ids ?? data);
-    return { ok: true, messageId: data?.message_ids ?? data };
+    if (error) {
+      console.error("[MAIL] Failed to send waitlist confirmation:", error);
+      return { ok: false, error: error.message };
+    }
+
+    console.log("[MAIL] Sent waitlist confirmation:", data?.id);
+    return { ok: true, messageId: data?.id };
   } catch (err: unknown) {
-    const axiosErr = err as { response?: { data?: unknown }; message?: string };
-    const detail = axiosErr.response?.data ?? axiosErr.message ?? String(err);
+    const detail = err instanceof Error ? err.message : String(err);
     console.error("[MAIL] Failed to send waitlist confirmation:", detail);
-    return { ok: false, error: String(detail) };
+    return { ok: false, error: detail };
   }
 }

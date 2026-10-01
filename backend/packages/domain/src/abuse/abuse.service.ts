@@ -36,12 +36,7 @@ export class AbuseService {
     private readonly config: ConfigService,
   ) {}
 
-  async flag(dto: {
-    instanceId?: string;
-    userId?: string;
-    reason: string;
-    evidence?: object;
-  }) {
+  async flag(dto: { instanceId?: string; userId?: string; reason: string; evidence?: object }) {
     return AbuseCaseModel.create(dto);
   }
 
@@ -49,7 +44,10 @@ export class AbuseService {
     const where = { status: AbuseStatus.OPEN };
     const [total, items] = await Promise.all([
       AbuseCaseModel.countDocuments(where),
-      AbuseCaseModel.find(where).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      AbuseCaseModel.find(where)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
     ]);
     const instanceIds = items.map((i) => i.instanceId).filter(Boolean) as string[];
     const userIds = items.map((i) => i.userId).filter(Boolean) as string[];
@@ -61,11 +59,9 @@ export class AbuseService {
     const userById = new Map(users.map((u) => [u.id, u]));
     const rows = items.map((c) => {
       const row = c.toJSON() as any;
-      row.instance = c.instanceId ? instanceById.get(c.instanceId) ?? null : null;
+      row.instance = c.instanceId ? (instanceById.get(c.instanceId) ?? null) : null;
       const u = c.userId ? userById.get(c.userId) : null;
-      row.user = u
-        ? { id: u.id, email: u.email }
-        : null;
+      row.user = u ? { id: u.id, email: u.email } : null;
       return row;
     });
     return { items: rows, meta: paginationMeta(page, limit, total) };
@@ -85,7 +81,11 @@ export class AbuseService {
     if (instances.length === 0) return 0;
 
     const ids = instances.map((i) => i.id);
-    const rows = await UsageMetricModel.aggregate<{ _id: string; samples: number; avgCpuPct: number }>([
+    const rows = await UsageMetricModel.aggregate<{
+      _id: string;
+      samples: number;
+      avgCpuPct: number;
+    }>([
       { $match: { instanceId: { $in: ids }, timestamp: { $gte: since } } },
       { $group: { _id: '$instanceId', samples: { $sum: 1 }, avgCpuPct: { $avg: '$cpuPct' } } },
     ]);
@@ -116,7 +116,12 @@ export class AbuseService {
       await this.alerts.admin(
         'abuse.sustained_max_cpu',
         `Sustained high CPU on ${instance.hostname} — review in abuse queue`,
-        { instanceId: instance.id, hostname: instance.hostname, avgCpuPct: stat.avgCpuPct, samples: stat.samples },
+        {
+          instanceId: instance.id,
+          hostname: instance.hostname,
+          avgCpuPct: stat.avgCpuPct,
+          samples: stat.samples,
+        },
       );
       flagged++;
     }
@@ -132,7 +137,12 @@ export class AbuseService {
    *  - terminateAccount  → TERMINATED; instances are destroyed after 14 days
    * The customer always receives an AUP notice so they can reply to appeal.
    */
-  async resolve(id: string, resolvedBy: string, status: 'RESOLVED' | 'DISMISSED', action: ResolveAction = 'none') {
+  async resolve(
+    id: string,
+    resolvedBy: string,
+    status: 'RESOLVED' | 'DISMISSED',
+    action: ResolveAction = 'none',
+  ) {
     const row = await AbuseCaseModel.findById(id);
     if (!row) throw new AppError('NOT_FOUND', 'Abuse case not found', 404);
 
@@ -144,10 +154,7 @@ export class AbuseService {
       }
     }
 
-    await AbuseCaseModel.updateOne(
-      { _id: id },
-      { status, resolvedAt: new Date(), resolvedBy },
-    );
+    await AbuseCaseModel.updateOne({ _id: id }, { status, resolvedAt: new Date(), resolvedBy });
     return AbuseCaseModel.findById(id);
   }
 
@@ -198,7 +205,12 @@ export class AbuseService {
     }
     await UserModel.updateOne(
       { _id: userId },
-      { $set: { status: terminate ? UserStatus.TERMINATED : UserStatus.SUSPENDED, terminatedAt: terminate ? new Date() : undefined } },
+      {
+        $set: {
+          status: terminate ? UserStatus.TERMINATED : UserStatus.SUSPENDED,
+          terminatedAt: terminate ? new Date() : undefined,
+        },
+      },
     );
     await this.notifications.abuseSuspended(userId, null);
     this.logger.warn(`account ${userId} ${terminate ? 'terminated' : 'suspended'} for abuse`);
@@ -243,15 +255,29 @@ export class AbuseService {
     }
     await InstanceModel.updateOne(
       { _id: instanceId },
-      { $set: { status: InstanceStatus.DELETED, deletedAt: new Date(), errorMessage: 'Removed after account termination' } },
+      {
+        $set: {
+          status: InstanceStatus.DELETED,
+          deletedAt: new Date(),
+          errorMessage: 'Removed after account termination',
+        },
+      },
     );
   }
 
   /** Resolve a ProviderAdapter for a node, honoring agentUrl/agentHmacSecret. */
-  private adapterFor(node: { id: string; provider: string; agentUrl?: string | null; agentHmacSecret?: string | null }) {
+  private adapterFor(node: {
+    id: string;
+    provider: string;
+    agentUrl?: string | null;
+    agentHmacSecret?: string | null;
+  }) {
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
-      hmacSecret = aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''));
+      hmacSecret = aes256GcmDecrypt(
+        node.agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
     }
     return this.adapters.forNode({
       id: node.id,

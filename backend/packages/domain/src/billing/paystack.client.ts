@@ -60,8 +60,7 @@ export class PaystackClient {
 
   verifySignature(rawBody: Buffer | string, signature: string | undefined): boolean {
     if (!signature) return false;
-    const secret =
-      process.env.PAYSTACK_WEBHOOK_SECRET || this.secret;
+    const secret = process.env.PAYSTACK_WEBHOOK_SECRET || this.secret;
     const computed = hmacSha512Hex(secret, rawBody);
     return timingSafeEqualStr(computed, signature);
   }

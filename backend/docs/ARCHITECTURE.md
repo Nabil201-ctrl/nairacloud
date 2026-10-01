@@ -20,12 +20,12 @@ worker/api ──HMAC/mTLS──► apps/node-agent (Go) on each node
 
 ## Packages
 
-| Package | Responsibility |
-|---|---|
-| `packages/mongoose` | Mongo schemas, models, enums (`User`, `Instance`, `Plan`, `Node`, ...) |
-| `packages/common` | DTOs, guards, env, crypto, error envelope, queue/job constants |
-| `packages/provider-adapter` | `ProviderAdapter` + InterServer/Contabo |
-| `packages/domain` | Nest feature modules used by api + worker |
+| Package                     | Responsibility                                                         |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `packages/mongoose`         | Mongo schemas, models, enums (`User`, `Instance`, `Plan`, `Node`, ...) |
+| `packages/common`           | DTOs, guards, env, crypto, error envelope, queue/job constants         |
+| `packages/provider-adapter` | `ProviderAdapter` + InterServer/Contabo                                |
+| `packages/domain`           | Nest feature modules used by api + worker                              |
 
 ## ProviderAdapter
 
