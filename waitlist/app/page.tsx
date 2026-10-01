@@ -66,29 +66,11 @@ export default async function Home() {
             className="h-8 w-auto object-contain object-left sm:h-9"
           />
         </div>
-        <div className="flex items-center gap-3">
-          {count > 0 && (
-            <span className="hidden rounded-full border border-border bg-surface/80 px-3 py-1 font-mono text-[11px] text-text-muted sm:inline">
-              <span className="text-accent">{count.toLocaleString()}</span> on the list
-            </span>
-          )}
-          <span className="rounded-full border border-border bg-surface/80 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">
-            Early access
-          </span>
-        </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-5 pb-20 pt-8 sm:px-8 sm:pt-14 lg:pt-16">
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
           <div className="text-center lg:text-left">
-            <div className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-xs font-medium text-accent">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-accent opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
-              </span>
-              Launching soon in Nigeria
-            </div>
-
             <h1 className="mt-7 text-4xl font-bold leading-[1.02] tracking-[-0.055em] sm:text-6xl lg:text-[4.25rem]">
               Serious cloud.
               <br />
@@ -99,16 +81,6 @@ export default async function Home() {
               High-performance compute priced in naira, paid with Paystack, ready
               to SSH in minutes. Join the waitlist for early access.
             </p>
-
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 font-mono text-[11px] uppercase tracking-[0.12em] text-text-muted lg:justify-start">
-              <span>Paystack checkout</span>
-              <span className="text-accent">•</span>
-              <span>Instant SSH access</span>
-              <span className="text-accent">•</span>
-              <span>Naira pricing</span>
-              <span className="text-accent">•</span>
-              <span>Lagos-friendly latency</span>
-            </div>
           </div>
 
           <div id="join" className="mx-auto w-full max-w-xl scroll-mt-24 lg:mx-0">
