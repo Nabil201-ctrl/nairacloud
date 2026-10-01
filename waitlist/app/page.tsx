@@ -247,12 +247,7 @@ export default async function Home() {
       <footer className="border-t border-border/70 bg-surface/20">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-6 py-8 font-mono text-[11px] text-text-muted sm:flex-row">
           <p>© {new Date().getFullYear()} NairaCloud. All rights reserved.</p>
-          <div className="flex items-center gap-4">
-            <a href="https://www.nairacloud.xyz" className="transition-colors hover:text-text">
-              nairacloud.xyz
-            </a>
-            <span className="uppercase tracking-[0.12em]">Your cloud. Built for Nigeria.</span>
-          </div>
+          <span className="uppercase tracking-[0.12em]">Your cloud. Built for Nigeria.</span>
         </div>
       </footer>
       <Analytics />
