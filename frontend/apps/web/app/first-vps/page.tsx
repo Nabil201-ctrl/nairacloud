@@ -35,7 +35,7 @@ const INCLUDES = [
 ];
 
 const STEPS = [
-  { n: "01", title: "Create your account", body: "Sign up with a real email, enter the verification code, and you're on the dashboard." },
+  { n: "01", title: "Join the waitlist", body: "Drop your email on the waitlist. We'll invite you when early access opens." },
   { n: "02", title: "Deploy an instance", body: "Pick a plan, name your server, choose an OS. Free plans need no payment, so provisioning starts the moment you confirm." },
   { n: "03", title: "SSH in", body: "Use the exact connection string from the dashboard. Root access, right away." },
   { n: "04", title: "Make it yours", body: "Install software, point your domain at it, and start shipping." },
@@ -66,7 +66,7 @@ export default function FirstVpsPage() {
           </Reveal>
           <Reveal delay={150}>
             <p className="mx-auto mt-8 max-w-xl text-lg leading-relaxed text-text-muted">
-              You've never run a VPS before? Perfect. This guide walks you from a blank signup to a live website —
+              You've never run a VPS before? Perfect. This guide walks you from the waitlist to a live website —
               using the kind of server your business will actually grow on.
             </p>
             <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
@@ -128,7 +128,7 @@ export default function FirstVpsPage() {
           <div>
             <Reveal>
               <p className="eyebrow">How it works</p>
-              <h2 className="mt-4 text-3xl font-bold tracking-tight md:text-4xl">From signup to SSH in four steps.</h2>
+              <h2 className="mt-4 text-3xl font-bold tracking-tight md:text-4xl">From waitlist to SSH in four steps.</h2>
             </Reveal>
             <div className="mt-10 space-y-8">
               {STEPS.map((s, i) => (

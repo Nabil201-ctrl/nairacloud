@@ -52,8 +52,8 @@ export const DOCS: DocSection[] = [
           <li>Every instance is reachable on a public IP with root access over SSH. Instances share the node's public address, and each one gets its own SSH port, which never changes.</li>
           <li>You pay per server, per month, in naira. A plan change takes effect immediately; your next invoice uses the new price.</li>
         </ul>
-        <h2>Create an account</h2>
-        <p>Sign up with an email and a password of at least eight characters, with a letter and a number. We email you a six-digit code to confirm the address. From then on, one Paystack card can pay for every server you run.</p>
+        <h2>Join the waitlist</h2>
+        <p>Early access is invite-only for now. Join the waitlist at join.nairacloud.xyz with your email. When your seat opens, you'll get an invite to get started and deploy.</p>
         <h2>Your first deploy</h2>
         <p>Go to the dashboard and pick <span className="font-mono">Deploy Instance</span>. You choose a plan, an operating system, an SSH key, and a name for your server. The whole flow is a handful of short steps and takes about a minute.</p>
         <ul>

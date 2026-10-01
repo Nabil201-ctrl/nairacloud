@@ -239,7 +239,7 @@ export default async function Home() {
             
 
             <p className="mt-4 text-xs text-text-muted/75">
-              By creating an account you agree to our{" "}
+              By joining the waitlist you agree to our{" "}
               <a href="/terms" className="font-medium text-text underline-offset-4 transition-colors hover:text-accent hover:underline">Terms of Service</a>{" "}
               and{" "}
               <a href="/privacy" className="font-medium text-text underline-offset-4 transition-colors hover:text-accent hover:underline">Privacy Policy</a>.
