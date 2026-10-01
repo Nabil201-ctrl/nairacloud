@@ -50,7 +50,7 @@ export default async function Home() {
       <section className="relative mx-auto max-w-7xl px-4 pb-20 pt-28 sm:px-6 md:pb-28 md:pt-36 lg:pt-44">
         <HeroBackground />
         <div className="grid items-center gap-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-12">
-          <div className="text-center lg:text-left">
+          <div className="text-center md:text-center lg:text-left">
             <Reveal delay={100} className="w-full">
               <h1 className="mt-7 max-w-3xl text-5xl font-bold leading-[0.98] tracking-[-0.065em] text-text sm:text-6xl md:text-7xl lg:text-[5.4rem]">
                 Serious cloud.<br />
@@ -65,7 +65,7 @@ export default async function Home() {
             </Reveal>
 
             <Reveal delay={300} className="w-full">
-              <div className="mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center lg:justify-start">
+              <div className="mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center md:justify-center lg:justify-start">
                 <a href={WAITLIST_URL} className="press group relative flex items-center justify-center gap-2 rounded-lg bg-accent px-7 py-3.5 text-base font-bold text-accent-fg hover:bg-accent-hover">
                   Join waitlist
                   <ArrowRight weight="bold" className="transition-transform group-hover:translate-x-1" />

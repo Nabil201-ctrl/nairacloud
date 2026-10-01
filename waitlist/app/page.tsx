@@ -84,7 +84,7 @@ export default async function Home() {
         <section className="relative mx-auto max-w-7xl px-4 pb-16 pt-28 sm:px-6 md:pb-24 md:pt-36 lg:pt-40">
           <HeroBackground />
           <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-12">
-            <div className="text-center lg:text-left">
+            <div className="text-center md:text-center lg:text-left">
               <h1 className="mt-2 max-w-3xl text-5xl font-bold leading-[0.98] tracking-[-0.065em] text-text sm:text-6xl md:text-7xl lg:text-[5rem]">
                 Serious cloud.
                 <br />
