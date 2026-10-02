@@ -37,38 +37,41 @@ export function TableOfContents({ headings }: { headings: Heading[] }) {
 
   return (
     <nav
-      className="sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto"
+      className="sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto pl-1"
       aria-label="Table of contents"
     >
-      <p className="px-2 py-2 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-        On this page
-      </p>
-      <ul className="space-y-0.5 text-[12px]" role="list">
-        {headings.map((h) => (
-          <li key={h.id} className={cn(h.level === 3 && "pl-3")}>
-            <a
-              href={`#${h.id}`}
-              className={cn(
-                "block rounded-md px-2 py-1.5 leading-relaxed transition-colors",
-                activeId === h.id
-                  ? "bg-accent/10 font-medium text-accent"
-                  : "text-text-muted hover:bg-nav-hover hover:text-text"
-              )}
-              onClick={(e) => {
-                e.preventDefault();
-                const el = document.getElementById(h.id);
-                if (el) {
-                  el.scrollIntoView({ behavior: "smooth", block: "start" });
-                  history.pushState(null, "", `#${h.id}`);
-                  setActiveId(h.id);
-                }
-              }}
-            >
-              {h.text}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <div className="mb-3 flex items-center gap-2 text-[12px] font-medium text-neutral-400">
+        <span className="text-[14px]">≡</span> On this page
+      </div>
+      <div className="relative border-l border-neutral-800/80 space-y-1 text-[13px]">
+        {headings.map((h) => {
+          const isActive = activeId === h.id || (!activeId && headings[0]?.id === h.id);
+          return (
+            <div key={h.id} className={cn(h.level === 3 && "pl-3")}>
+              <a
+                href={`#${h.id}`}
+                className={cn(
+                  "block -ml-px border-l-2 leading-relaxed transition-colors py-1 pl-3.5",
+                  isActive
+                    ? "border-white font-medium text-white"
+                    : "border-transparent text-neutral-400 hover:text-white hover:border-neutral-700"
+                )}
+                onClick={(e) => {
+                  e.preventDefault();
+                  const el = document.getElementById(h.id);
+                  if (el) {
+                    el.scrollIntoView({ behavior: "smooth", block: "start" });
+                    history.pushState(null, "", `#${h.id}`);
+                    setActiveId(h.id);
+                  }
+                }}
+              >
+                {h.text}
+              </a>
+            </div>
+          );
+        })}
+      </div>
     </nav>
   );
 }

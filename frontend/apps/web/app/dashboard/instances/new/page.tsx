@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PriceTag, CapacityBanner, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
@@ -33,7 +33,46 @@ const APPS = [
 const APP_SLUG: Record<string, string> = {
   WordPress: "wordpress",
 };
-const PROVISION_STEPS = ["Payment verified", "Server assigned", "Instance booting", "Network configured", "Ready"];
+type ProvisionStep = {
+  id: string;
+  title: string;
+  description: string;
+  detail?: string;
+  showActions?: boolean;
+};
+
+const PROVISION_STEPS: ProvisionStep[] = [
+  {
+    id: "payment",
+    title: "Payment verified",
+    description: "Transaction confirmed and wallet balance debited for monthly compute resources.",
+    detail: "tx_auto_confirmed · Wallet payment ok",
+  },
+  {
+    id: "server",
+    title: "Server assigned",
+    description: "Dedicated host node resources allocated on Nairacloud Lagos cloud network.",
+    detail: "Host Region: Nigeria (lg-01)",
+  },
+  {
+    id: "boot",
+    title: "Instance booting",
+    description: "Writing OS disk image to NVMe array and initializing kernel boot sequence.",
+    detail: "OS Kernel: Linux 6.x · NVMe SSD",
+  },
+  {
+    id: "network",
+    title: "Network & Security",
+    description: "Opening SSH port 22, assigning public IPv4, and configuring host firewall rules.",
+    showActions: true,
+  },
+  {
+    id: "ready",
+    title: "Server ready",
+    description: "Your cloud instance is live and ready for secure SSH connections.",
+    detail: "Status: RUNNING · 100% Provisioned",
+  },
+];
 
 function generateRootPassword(length = 20): string {
   const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -642,36 +681,125 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 function Provisioning({ progress, hostname }: { progress: number; hostname: string }) {
   return (
-    <DashCard className="p-6">
-      <h2 className="mb-6 text-[20px] font-medium tracking-tight text-white">
-        Provisioning <span className="font-mono text-accent">{hostname}</span>…
-      </h2>
-      <ul className="space-y-4">
-        {PROVISION_STEPS.map((label, i) => {
-          const done = i < progress;
-          const active = i === progress;
+    <div className="mx-auto max-w-2xl py-4">
+      {/* Resend-style Top Header */}
+      <div className="mb-10 flex items-center gap-4">
+        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-b from-[#1c1c1c] to-[#0d0d0d] shadow-2xl shadow-black/60">
+          <div className="absolute inset-0 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:8px_8px] opacity-10" />
+          <Globe size={32} className="relative z-10 text-white/90" weight="duotone" />
+        </div>
+        <div>
+          <h1 className="text-[24px] font-semibold tracking-tight text-white sm:text-[28px]">
+            Provision server
+          </h1>
+          <p className="mt-0.5 text-[13px] text-text-muted">
+            Setting up your virtual server on Nairacloud cloud network.
+          </p>
+        </div>
+      </div>
+
+      {/* Resend-style Stepper Timeline */}
+      <div className="space-y-1">
+        {PROVISION_STEPS.map((step, i) => {
+          const isCompleted = i < progress || progress >= PROVISION_STEPS.length;
+          const isActive = i === progress && progress < PROVISION_STEPS.length;
+
           return (
-            <li
-              key={label}
-              className={`flex items-center gap-3 text-[13px] transition-opacity ${done || active ? "opacity-100" : "opacity-40"}`}
-            >
-              <span
-                aria-hidden
-                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors ${
-                  done
-                    ? "bg-accent text-accent-fg"
-                    : active
-                      ? "border border-accent bg-accent/20 text-accent"
-                      : "border border-border-subtle bg-surface"
-                }`}
-              >
-                {done ? <Check size={10} weight="bold" /> : active ? <span className="h-1.5 w-1.5 rounded-full bg-accent" /> : ""}
-              </span>
-              <span className={`font-mono ${done || active ? "text-white" : "text-text-muted"}`}>{label}</span>
-            </li>
+            <div key={step.id} className="group relative flex items-start gap-5">
+              {/* Timeline vertical line & node */}
+              <div className="relative flex flex-col items-center self-stretch">
+                {/* Node Circle */}
+                <div className="relative z-10 mt-1 flex items-center justify-center">
+                  {isCompleted ? (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-emerald-500/80 bg-[#0d1c15] text-emerald-400 shadow-sm shadow-emerald-950">
+                      <Check size={11} weight="bold" />
+                    </span>
+                  ) : isActive ? (
+                    <span className="relative flex h-5 w-5 items-center justify-center">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/40 opacity-75" />
+                      <span className="relative flex h-5 w-5 items-center justify-center rounded-full border-2 border-emerald-400 bg-emerald-950 text-emerald-400">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900/80" />
+                  )}
+                </div>
+
+                {/* Vertical Line to Next Step */}
+                {i < PROVISION_STEPS.length - 1 && (
+                  <div
+                    className={`w-[1.5px] flex-1 my-1 transition-colors duration-300 ${
+                      i < progress ? "bg-emerald-500/40" : "bg-neutral-800"
+                    }`}
+                  />
+                )}
+              </div>
+
+              {/* Step Content Card / Row */}
+              <div className="flex-1 pb-8">
+                {isActive ? (
+                  /* Active Step Card - Sleek dark green tinted card with border glow */
+                  <div className="rounded-2xl border border-emerald-500/40 bg-[#0c1a14] p-5 shadow-xl shadow-emerald-950/20 ring-1 ring-emerald-500/10">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-[15px] font-semibold text-white">{step.title}</h3>
+                      <CircleNotch size={15} className="animate-spin text-emerald-400" />
+                    </div>
+                    <p className="mt-1 text-[13px] leading-relaxed text-emerald-200/70">
+                      {step.description}
+                    </p>
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-[#12241c] px-3.5 py-2 font-mono text-[13px] text-emerald-300">
+                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                    </div>
+                  </div>
+                ) : isCompleted ? (
+                  /* Completed Step Card - Clean emerald dark card matching Resend reference */
+                  <div className="rounded-2xl border border-emerald-500/25 bg-[#091510] p-5">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-[15px] font-semibold text-white">{step.title}</h3>
+                      <Check size={15} weight="bold" className="text-emerald-400" />
+                    </div>
+                    <p className="mt-1 text-[13px] leading-relaxed text-neutral-400">
+                      {step.description}
+                    </p>
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-neutral-800 bg-[#141414] px-3.5 py-2 font-mono text-[13px] text-neutral-200">
+                      <span className="text-[14px]">🇳🇬</span>
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                    </div>
+                  </div>
+                ) : (
+                  /* Upcoming Step - Subtle unexpanded style */
+                  <div className="pt-0.5">
+                    <h3 className="text-[15px] font-semibold text-neutral-400">{step.title}</h3>
+                    <p className="mt-1 text-[13px] leading-relaxed text-neutral-500">
+                      {step.description}
+                    </p>
+                    {step.showActions && (
+                      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-[12px] font-medium text-black opacity-80"
+                        >
+                          <CaretRight size={12} weight="bold" /> Auto configure
+                        </button>
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-[#161616] px-4 py-1.5 text-[12px] font-medium text-neutral-300 opacity-80"
+                        >
+                          Manual setup
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           );
         })}
-      </ul>
-    </DashCard>
+      </div>
+    </div>
   );
 }
