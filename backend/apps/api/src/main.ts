@@ -50,7 +50,7 @@ async function bootstrap() {
       'X-Request-Id',
       'X-POSTHOG-SESSION-ID',
       'X-POSTHOG-DISTINCT-ID',
-      'x-posthog-window-id',
+      'X-POSTHOG-WINDOW-ID',
     ],
     exposedHeaders: ['X-Request-Id', 'X-CSRF-Token'],
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
