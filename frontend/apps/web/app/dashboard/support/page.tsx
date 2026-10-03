@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Plus, ArrowSquareOut } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
+import { DashCard, PageHeader, PrimaryButton, SecondaryButton, LinkButton } from "@/components/dashboard";
 import { Skeleton, GridSkeleton } from "@nairacloud/ui";
 
 const FREESCOUT_URL =
