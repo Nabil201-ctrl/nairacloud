@@ -5,12 +5,21 @@
 
 :root { --font-mono: "JetBrains Mono", ui-monospace, monospace; }
 
+/* Shared Tailwind font-sans expects --font-sans; Geist exposes --font-geist-sans. */
+html {
+  --font-sans: var(--font-geist-sans);
+}
+
 html, body {
   min-height: 100%;
   overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
   -webkit-overflow-scrolling: touch;
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

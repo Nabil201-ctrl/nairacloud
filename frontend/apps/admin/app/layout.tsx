@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Admin · NairaCloud", robots: { inde
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${GeistSans.variable} ${mono.variable}`}>
-      <body className="grain">
+      <body className="font-sans grain">
         <a href="#main" className="sr-only">Skip to content</a>
         <Providers>
           <AdminShell>

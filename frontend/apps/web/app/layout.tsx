@@ -32,7 +32,7 @@ export const viewport: Viewport = { themeColor: "#000000" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
-      <body className="antialiased selection:bg-accent selection:text-accent-fg">
+      <body className="font-sans antialiased selection:bg-accent selection:text-accent-fg">
         <a href="#main" className="sr-only">Skip to content</a>
         <Providers>
           <main id="main">{children}</main>

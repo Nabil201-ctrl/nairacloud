@@ -47,7 +47,8 @@ module.exports = {
         "mobile-nav": "var(--radius-mobile-nav)",
       },
       fontFamily: {
-        sans: ["var(--font-geist-sans)", "Inter", "system-ui", "sans-serif"],
+        // Apps must define --font-sans (web: IBM Plex; admin: aliased from Geist).
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
       transitionDuration: {
