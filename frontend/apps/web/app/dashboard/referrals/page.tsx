@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { EmptyState, PriceTag, Skeleton, StatGridSkeleton, CardSkeleton, GridSkeleton } from "@nairacloud/ui";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
+import { WAITLIST_URL } from "@/lib/site";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
 
 type ReferralHistoryItem = {
@@ -62,10 +63,8 @@ export default function ReferralsPage() {
 
   const referralLink = useMemo(() => {
     if (!data?.referralCode) return "";
-    const base =
-      (typeof process !== "undefined" && process.env.NEXT_PUBLIC_WEB_URL?.replace(/\/$/, "")) ||
-      (typeof window !== "undefined" ? window.location.origin : "");
-    return `${base}/signup?ref=${encodeURIComponent(data.referralCode)}`;
+    // Waitlist/testing: public share links go to join.nairacloud.xyz, not /signup.
+    return `${WAITLIST_URL}?ref=${encodeURIComponent(data.referralCode)}`;
   }, [data?.referralCode]);
 
   const copyLink = () => {

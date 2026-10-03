@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { loginSchema } from "@/lib/validation";
 import { AuthLayout } from "@/components/auth-layout";
 import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
+import { WAITLIST_URL } from "@/lib/site";
 import { WarningCircle } from "@phosphor-icons/react";
 
 export default function LoginPage() {
@@ -110,10 +111,10 @@ export default function LoginPage() {
           <p className="text-[13px] text-text-muted">
             New to NairaCloud?{" "}
             <a
-              href="/signup"
+              href={WAITLIST_URL}
               className="font-medium text-accent transition-colors hover:text-accent-hover"
             >
-              Create an account
+              Join the waitlist
             </a>
           </p>
         </div>
