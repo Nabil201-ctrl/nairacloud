@@ -5,7 +5,7 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap", preload: false, weight: ["400", "500", "600", "700"] });
-const sans = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap", preload: true, weight: ["400", "500", "600", "700"] });
+const sans = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap", preload: false, weight: ["400", "500", "600", "700"] });
 
 export const metadata: Metadata = {
   title: { default: "NairaCloud — Your cloud. Built for Nigeria.", template: "%s · NairaCloud" },
