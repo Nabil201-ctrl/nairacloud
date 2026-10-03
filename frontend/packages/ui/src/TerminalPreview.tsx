@@ -19,17 +19,14 @@ function highlightLine(line: string): React.ReactNode {
     );
   }
 
-  // Match comment lines
   if (line.trim().startsWith("#")) {
     return <span className="text-text-muted/70 italic">{line}</span>;
   }
 
-  // Default output line
   return highlightOutput(line);
 }
 
 function highlightCommand(text: string): React.ReactNode {
-  // Simple tokenization for common shell patterns
   const tokens = text.split(/(\s+|&&|\|\||;|<|>|\||`|\$\(|\$\{|\$\w+|\$\d+)/).filter(Boolean);
 
   return tokens.map((token, i) => {
@@ -39,15 +36,24 @@ function highlightCommand(text: string): React.ReactNode {
     if (/^`|^\$\(|^\$\{/.test(token)) return <span key={i} className="text-yellow-400">{token}</span>;
     if (/^\$\w+|^\$\d+/.test(token)) return <span key={i} className="text-yellow-400">{token}</span>;
     if (/^\-{1,2}[\w-]+/.test(token)) return <span key={i} className="text-cyan-400">{token}</span>;
-    if (/^[~\/].*\.[\w]+|^[~\/][\w\-\/\.]*/.test(token) && !/^\s/.test(token)) return <span key={i} className="text-green-400">{token}</span>;
+    if (/^[~\/].*\.[\w]+|^[~\/][\w\-\/\.]*/.test(token) && !/^\s/.test(token)) {
+      return (
+        <span key={i} className="text-green-400">
+          {token}
+        </span>
+      );
+    }
     if (/^[\w-]+=/.test(token)) return <span key={i} className="text-orange-400">{token}</span>;
     if (/^\d+$/.test(token)) return <span key={i} className="text-purple-400">{token}</span>;
-    return <span key={i} className="text-text">{token}</span>;
+    return (
+      <span key={i} className="text-text">
+        {token}
+      </span>
+    );
   });
 }
 
 function highlightOutput(text: string): React.ReactNode {
-  // Highlight common output patterns
   const tokens = text
     .split(
       /(\s+|https?:\/\/[^\s]+|[\w.-]+@[\w.-]+\.\w+|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|\b\d+\.\d+\.\d+\b|error|Error|ERROR|warning|Warning|WARN|success|Success|OK|FAIL|fail|Fail)/gi,
@@ -60,16 +66,58 @@ function highlightOutput(text: string): React.ReactNode {
     if (/[\w.-]+@[\w.-]+\.\w+/.test(token)) return <span key={i} className="text-cyan-400">{token}</span>;
     if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(token)) return <span key={i} className="text-green-400">{token}</span>;
     if (/^\d+\.\d+\.\d+$/.test(token)) return <span key={i} className="text-purple-400">{token}</span>;
-    if (/^(error|Error|ERROR|FAIL|fail|Fail)$/i.test(token)) return <span key={i} className="text-red-400 font-medium">{token}</span>;
-    if (/^(warning|Warning|WARN)$/i.test(token)) return <span key={i} className="text-yellow-400 font-medium">{token}</span>;
-    if (/^(success|Success|OK)$/i.test(token)) return <span key={i} className="text-green-400 font-medium">{token}</span>;
-    return <span key={i} className="text-text-secondary">{token}</span>;
+    if (/^(error|Error|ERROR|FAIL|fail|Fail)$/i.test(token)) {
+      return (
+        <span key={i} className="font-medium text-red-400">
+          {token}
+        </span>
+      );
+    }
+    if (/^(warning|Warning|WARN)$/i.test(token)) {
+      return (
+        <span key={i} className="font-medium text-yellow-400">
+          {token}
+        </span>
+      );
+    }
+    if (/^(success|Success|OK)$/i.test(token)) {
+      return (
+        <span key={i} className="font-medium text-green-400">
+          {token}
+        </span>
+      );
+    }
+    return (
+      <span key={i} className="text-text-secondary">
+        {token}
+      </span>
+    );
   });
 }
 
-export function TerminalPreview({ lines, showLineNumbers = false }: { lines: string[]; showLineNumbers?: boolean }) {
+export type TerminalPreviewProps = {
+  lines: string[];
+  showLineNumbers?: boolean;
+  /** Shown in the header chip. Defaults to "bash". */
+  language?: string;
+  /** Optional title that replaces the language label. */
+  title?: string;
+};
+
+/**
+ * Docs/marketing code snippet. Each line is its own CSS grid row so the
+ * gutter number always stays beside that line (never stacked above the block).
+ */
+export function TerminalPreview({
+  lines,
+  showLineNumbers = false,
+  language = "bash",
+  title,
+}: TerminalPreviewProps) {
   const [copied, setCopied] = useState(false);
   const content = lines.join("\n");
+  const label = title ?? language;
+  const gutterWidth = String(Math.max(lines.length, 1)).length;
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(content);
@@ -78,11 +126,15 @@ export function TerminalPreview({ lines, showLineNumbers = false }: { lines: str
   };
 
   return (
-    <div className="relative overflow-hidden rounded-md border border-border bg-bg" style={{ fontFamily: "var(--font-mono)" }}>
-      <div className="absolute right-2 top-2 z-10">
+    <div className="nc-code-block group relative my-4 overflow-hidden rounded-lg border border-border bg-[#0a0a0a]">
+      <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-surface/50 px-3 py-2">
+        <span className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-text-muted">
+          {label}
+        </span>
         <button
+          type="button"
           onClick={handleCopy}
-          className="group flex items-center gap-1.5 rounded-sm bg-surface/80 px-2.5 py-1.5 text-[10px] font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border/70 bg-bg/80 px-2 py-1 text-[10px] font-medium text-text-muted transition-colors hover:border-border hover:bg-surface-hover hover:text-text"
           aria-label="Copy to clipboard"
         >
           {copied ? (
@@ -92,28 +144,45 @@ export function TerminalPreview({ lines, showLineNumbers = false }: { lines: str
             </>
           ) : (
             <>
-              <Copy size={12} weight="bold" className="transition-transform group-hover:scale-110" />
+              <Copy size={12} weight="bold" />
               <span>Copy</span>
             </>
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto p-4 text-xs leading-relaxed text-text">
-        <code className="block min-w-0">
-          {lines.map((line, i) => (
-            <span key={i} className="flex gap-3">
-              {showLineNumbers && (
-                <span className="w-5 shrink-0 select-none text-right tabular-nums text-text-muted/50">
-                  {i + 1}
-                </span>
-              )}
-              <span className="min-w-0 flex-1 whitespace-pre-wrap break-all">
-                {highlightLine(line) || "\u00A0"}
+
+      <div
+        role="region"
+        aria-label={`${label} code snippet`}
+        className="overflow-x-auto py-3 text-[12px] leading-6 text-text"
+        style={{ fontFamily: "var(--font-mono), ui-monospace, monospace" }}
+      >
+        {lines.map((line, i) => (
+          <div
+            key={i}
+            className="grid items-start"
+            style={{
+              gridTemplateColumns: showLineNumbers
+                ? `minmax(${Math.max(gutterWidth + 1, 2)}ch, auto) minmax(0, 1fr)`
+                : "minmax(0, 1fr)",
+            }}
+          >
+            {showLineNumbers && (
+              <span
+                aria-hidden="true"
+                className="select-none border-r border-border/50 px-3 text-right tabular-nums text-text-muted/40"
+              >
+                {i + 1}
               </span>
+            )}
+            <span
+              className={`min-w-0 whitespace-pre pr-4 ${showLineNumbers ? "pl-3" : "pl-4"}`}
+            >
+              {highlightLine(line) || "\u00A0"}
             </span>
-          ))}
-        </code>
-      </pre>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

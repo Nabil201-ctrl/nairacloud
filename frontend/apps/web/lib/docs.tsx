@@ -216,7 +216,7 @@ export const DOCS: DocSection[] = [
             <li className="pl-2">Ten days in, move up to BASIC (N7,000/mo). The change applies right away; the next invoice uses the new price. No partial refunds or charges -- the plan just changes at the next cycle.</li>
             <li className="pl-2">Delete the server and billing ends.</li>
           </ol>
-          <TerminalPreview showLineNumbers lines={["Invoice NC-2026-00042", "STARTER -- my-site   N3,500.00", "Paid on 12 Jun 2026"]} />
+          <TerminalPreview showLineNumbers language="text" title="invoice" lines={["Invoice NC-2026-00042", "STARTER -- my-site   N3,500.00", "Paid on 12 Jun 2026"]} />
           <p>Every step shows up in email and in Billing - Invoices, so you always know where your naira went.</p>
         </TryIt>
       </>
@@ -235,7 +235,7 @@ export const DOCS: DocSection[] = [
         <p>Create API keys under <em>API & Keys</em>. The key is shown once, right at creation, and starts with <span className="font-mono">nc_live_</span> so you can spot it in logs. Keys currently have the same reach as the dashboard; scoped keys are on the roadmap.</p>
         <h2>Sending a request</h2>
         <p>Every endpoint lives under <span className="font-mono">https://api.nairacloud.xyz</span>. Send your key in the <span className="font-mono">Authorization</span> header:</p>
-        <TerminalPreview lines={['$ curl -s https://api.nairacloud.xyz/v1/instances \\', '    -H "Authorization: Bearer nc_live_..."']} />
+        <TerminalPreview showLineNumbers language="bash" lines={['$ curl -s https://api.nairacloud.xyz/v1/instances \\', '    -H "Authorization: Bearer nc_live_..."']} />
         <p>Every response is JSON. Successes have <span className="font-mono">success: true</span> and <span className="font-mono">data</span>. Errors are objects with <span className="font-mono">success: false</span>, a machine-readable <span className="font-mono">code</span> and a plain-English <span className="font-mono">message</span> inside <span className="font-mono">error</span>, plus a <span className="font-mono">requestId</span> you can quote to support.</p>
         <h2>Lifecycle</h2>
         <ul>
@@ -270,7 +270,7 @@ export const DOCS: DocSection[] = [
         <h2>Why Docker + Caddy</h2>
         <p>Docker runs isolated services. Caddy handles TLS automatically.</p>
         <h2>Project structure</h2>
-        <TerminalPreview showLineNumbers lines={[
+        <TerminalPreview showLineNumbers language="text" title="paths" lines={[
           "~/apps/api/docker-compose.yml",
           "~/apps/api/Caddyfile",
         ]} />

@@ -144,3 +144,11 @@ html { scroll-behavior: smooth; }
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.85em;
 }
+/* Code snippet boxes manage their own mono size; do not inherit prose <code> shrink. */
+.docs-body .nc-code-block {
+  margin-top: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+.docs-body .nc-code-block code {
+  font-size: inherit;
+}

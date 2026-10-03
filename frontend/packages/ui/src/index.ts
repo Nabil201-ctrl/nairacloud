@@ -6,6 +6,7 @@ export { PlanCard } from "./PlanCard";
 export type { Plan } from "./PlanCard";
 export { CopyField } from "./CopyField";
 export { TerminalPreview } from "./TerminalPreview";
+export type { TerminalPreviewProps } from "./TerminalPreview";
 export { EmptyState, type EmptyStateVariant } from "./EmptyState";
 export { EmptyInstances, EmptySshKeys, EmptyGeneric } from "./components/EmptyStateIllustrations";
 export { CapacityBanner } from "./CapacityBanner";
