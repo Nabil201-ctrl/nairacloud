@@ -172,27 +172,13 @@ export default function DeployWizard() {
     return null;
   };
 
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <Skeleton className="h-9 w-48" />
-          <Skeleton className="h-9 w-32" />
-        </div>
-        <CardSkeleton lines={4} />
-        <CardSkeleton lines={4} />
-        <CardSkeleton lines={4} />
-        <CardSkeleton lines={4} />
-      </div>
-    );
-  }
-
   const imageSlug = () => {
     if (!os) return null;
     if (imageType === "os") return OS_SLUG[os] ?? null;
     return APP_SLUG[os] ?? null;
   };
 
+  // Must stay above any conditional return — changing hook count when loading flips crashes the page.
   useEffect(() => {
     if (!provisioning || !pollInstanceId) return;
     if (progress < PROVISION_STEPS.length - 1) {
@@ -234,6 +220,21 @@ export default function DeployWizard() {
       cancelled = true;
     };
   }, [provisioning, pollInstanceId, progress, hostname, router]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <Skeleton className="h-9 w-48" />
+          <Skeleton className="h-9 w-32" />
+        </div>
+        <CardSkeleton lines={4} />
+        <CardSkeleton lines={4} />
+        <CardSkeleton lines={4} />
+        <CardSkeleton lines={4} />
+      </div>
+    );
+  }
 
   const deploy = async () => {
     if (!canDeploy || !plan || !os || deploying) return;

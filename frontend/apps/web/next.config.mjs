@@ -8,6 +8,19 @@ const nextConfig = {
   // Required for instrumentation.ts on Next.js 14.x
   experimental: { instrumentationHook: true },
   async headers() {
+    // PostHog lazy-loads exception-autocapture, surveys, tracing-headers, and remote config
+    // from us-assets.i.posthog.com; without these hosts script-src blocks them in production.
+    const posthogScript = "https://us-assets.i.posthog.com https://us.i.posthog.com";
+    const scriptSrc = [
+      "'self'",
+      "'unsafe-inline'",
+      process.env.NODE_ENV === "development" ? "'unsafe-eval'" : "",
+      "https://js.paystack.co",
+      "https://cdn.jsdelivr.net",
+      posthogScript,
+    ]
+      .filter(Boolean)
+      .join(" ");
     return [
       {
         source: "/:path*",
@@ -19,11 +32,11 @@ const nextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              `script-src 'self' 'unsafe-inline' ${process.env.NODE_ENV === 'development' ? "'unsafe-eval'" : ""} https://js.paystack.co https://cdn.jsdelivr.net`,
+              `script-src ${scriptSrc}`,
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' data: https://fonts.gstatic.com",
               "img-src 'self' data: https:",
-              "connect-src 'self' http://localhost:3000 http://localhost:3002 https://api.nairacloud.xyz wss://api.nairacloud.xyz https://bot.nairacloud.xyz https:",
+              "connect-src 'self' http://localhost:3000 http://localhost:3002 https://api.nairacloud.xyz wss://api.nairacloud.xyz https://bot.nairacloud.xyz https://us.i.posthog.com https://us-assets.i.posthog.com https:",
               "frame-src https://js.paystack.co https://checkout.paystack.com https://bot.nairacloud.xyz",
             ].join("; "),
           },
