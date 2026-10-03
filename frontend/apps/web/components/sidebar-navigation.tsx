@@ -13,6 +13,7 @@ import {
   Pulse,
   CreditCard,
   Code,
+  MagnifyingGlass,
 } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
 import { getDocNavSections } from "@/lib/docs-nav";
@@ -55,13 +56,12 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
           className="group flex items-center justify-between rounded-xl border border-neutral-800 bg-[#121212] px-3 py-2 text-[13px] text-neutral-400 transition-colors hover:border-neutral-700 hover:text-neutral-200"
         >
           <div className="flex items-center gap-2">
-            <span className="text-[13px]">🔍</span>
+            <MagnifyingGlass size={14} weight="bold" className="shrink-0 text-neutral-500" />
             <span>Search...</span>
           </div>
-          <div className="flex items-center gap-1">
-            <span className="font-mono text-[10px] text-neutral-500 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded">Ctrl K</span>
-            <span className="text-emerald-400 text-[12px]">✨</span>
-          </div>
+          <span className="font-mono text-[10px] text-neutral-500 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded">
+            Ctrl K
+          </span>
         </Link>
       </div>
 

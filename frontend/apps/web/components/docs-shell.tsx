@@ -6,9 +6,6 @@ import { List, X } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
 import { Logo } from "@/components/logo";
 import { SidebarNavigation } from "@/components/sidebar-navigation";
-import { SidebarBottomCTA } from "@/components/sidebar-bottom-cta";
-import { SearchBar } from "@/components/search-bar";
-import { WAITLIST_URL } from "@/lib/site";
 
 export function DocsShell({
   children,
@@ -75,12 +72,6 @@ export function DocsShell({
               className="hidden sm:inline text-[13px] font-medium text-neutral-300 hover:text-white transition-colors"
             >
               Sign In
-            </Link>
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-black hover:bg-neutral-200 transition-colors"
-            >
-              Dashboard
             </Link>
           </div>
         </div>
