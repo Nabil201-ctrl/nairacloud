@@ -9,6 +9,17 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
+        // Waitlist/testing: keep authenticated app surfaces out of the index.
+        disallow: [
+          "/dashboard/",
+          "/login/",
+          "/signup/",
+          "/onboarding/",
+          "/verify-email/",
+          "/forgot-password/",
+          "/reset-password/",
+          "/api/",
+        ],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,
