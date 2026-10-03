@@ -128,7 +128,7 @@ export const DOCS: DocSection[] = [
     illustration: "/illustrations/networking-firewall.png",
     body: (
       <>
-        <Illustration src="/illustrations/ssh-access.png" alt="SSH access - key exchange and encrypted connection" />
+        <Illustration src="/illustrations/networking-firewall.png" alt="SSH access - key exchange and encrypted connection" />
         <h2>What SSH is</h2>
         <p>SSH is the safe way to get into your server from your laptop. Instead of a password, you use a <em>key</em> -- a pair of files: one public (yours to share, we keep it) and one private (never leaves your machine).</p>
         <h2>Adding an SSH key</h2>
