@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { X, Send, Loader2, MessageSquare } from "@phosphor-icons/react/dist/ssr";
+import { X } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
 
 type AiChatBubbleProps = {
@@ -88,7 +88,7 @@ export function AiChatBubble({ email, name }: AiChatBubbleProps) {
         className="fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-white/10 border border-white/20 text-white shadow-xl backdrop-blur-sm transition-all hover:bg-white/20 hover:border-white/30"
         aria-label="Open AI Support"
       >
-        <MessageSquare size={22} />
+        <X size={22} />
       </button>
 
       {isOpen && (
@@ -99,7 +99,7 @@ export function AiChatBubble({ email, name }: AiChatBubbleProps) {
           <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-3 bg-neutral-900/50 backdrop-blur-sm">
             <div className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-accent/20 text-accent">
-                <MessageSquare size={18} />
+                <X size={18} />
               </div>
               <div>
                 <p className="text-sm font-semibold text-white">AI Support</p>
@@ -139,7 +139,7 @@ export function AiChatBubble({ email, name }: AiChatBubbleProps) {
             {isLoading && (
               <div className="flex gap-2 justify-start">
                 <div className="rounded-2xl rounded-tl-sm bg-neutral-800/50 px-4 py-2.5 text-sm border border-neutral-700">
-                  <Loader2 size={16} className="animate-spin text-accent" />
+                  <span className="animate-spin inline-block text-accent">Loading...</span>
                 </div>
               </div>
             )}
@@ -165,7 +165,7 @@ export function AiChatBubble({ email, name }: AiChatBubbleProps) {
                 className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-fg hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
                 aria-label="Send message"
               >
-                <Send size={18} />
+                <X size={18} />
               </button>
             </form>
           </div>
