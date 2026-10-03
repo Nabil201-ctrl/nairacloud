@@ -290,7 +290,7 @@ export const DOCS: DocSection[] = [
     title: "VPS monitoring - htop, logs, and staying ahead of trouble",
     description: "Keep your server healthy with htop, journalctl, Docker stats, and simple alerting.",
     related: ["ssh-access", "docker-caddy", "creating-an-instance"],
-    illustration: "/illustrations/vps-monitoring.png",
+    illustration: "/illustrations/sending.png",
     body: (
       <>
         <Illustration src="/illustrations/vps-monitoring.png" alt="VPS monitoring - htop, logs, docker stats, and alerts" />
