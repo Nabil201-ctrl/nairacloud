@@ -125,7 +125,7 @@ export const DOCS: DocSection[] = [
     title: "SSH access",
     description: "Keys, fingerprints, and the one-liner into your box.",
     related: ["getting-started", "creating-an-instance", "api-reference"],
-    illustration: "/illustrations/ssh-access.png",
+    illustration: "/illustrations/networking-firewall.png",
     body: (
       <>
         <Illustration src="/illustrations/ssh-access.png" alt="SSH access - key exchange and encrypted connection" />
