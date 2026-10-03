@@ -41,10 +41,10 @@ export const DOCS: DocSection[] = [
     title: "Getting started",
     description: "The first ten minutes with NairaCloud -- accounts, plans, and your first server.",
     related: ["creating-an-instance", "ssh-access", "billing-subscriptions"],
-    illustration: "/illustrations/getting-started.png",
+    illustration: "/illustrations/getting-started.webp",
     body: (
       <>
-        <Illustration src="/illustrations/getting-started.png" alt="Getting started with NairaCloud - server deployment flow" />
+        <Illustration src="/illustrations/getting-started.webp" alt="Getting started with NairaCloud - server deployment flow" />
         <h2>What NairaCloud is</h2>
         <p>NairaCloud rents you a little server in the cloud, priced in naira and paid through Paystack. No dollar card, no forex math, no surprise bank conversions -- what the pricing page says is what your card pays.</p>
         <ul>
@@ -82,10 +82,10 @@ export const DOCS: DocSection[] = [
     title: "Creating an instance",
     description: "Plan, OS, key, name, review -- the deploy flow end to end.",
     related: ["getting-started", "ssh-access", "networking-firewall"],
-    illustration: "/illustrations/creating-an-instance.png",
+    illustration: "/illustrations/creating-an-instance.webp",
     body: (
       <>
-        <Illustration src="/illustrations/creating-an-instance.png" alt="Creating an instance - 5 step deployment flow" />
+        <Illustration src="/illustrations/creating-an-instance.webp" alt="Creating an instance - 5 step deployment flow" />
         <h2>The five steps</h2>
         <ol>
           <li><strong>Plan</strong> -- STARTER for websites, BASIC for bots and backends, STANDARD for production, PRO for heavy loads.</li>
@@ -125,10 +125,10 @@ export const DOCS: DocSection[] = [
     title: "SSH access",
     description: "Keys, fingerprints, and the one-liner into your box.",
     related: ["getting-started", "creating-an-instance", "api-reference"],
-    illustration: "/illustrations/networking-firewall.png",
+    illustration: "/illustrations/networking-firewall.webp",
     body: (
       <>
-        <Illustration src="/illustrations/networking-firewall.png" alt="SSH access - key exchange and encrypted connection" />
+        <Illustration src="/illustrations/networking-firewall.webp" alt="SSH access - key exchange and encrypted connection" />
         <h2>What SSH is</h2>
         <p>SSH is the safe way to get into your server from your laptop. Instead of a password, you use a <em>key</em> -- a pair of files: one public (yours to share, we keep it) and one private (never leaves your machine).</p>
         <h2>Adding an SSH key</h2>
@@ -162,10 +162,10 @@ export const DOCS: DocSection[] = [
     title: "Networking & firewall",
     description: "Your public IP, the ports we open, and pointing a domain at your server.",
     related: ["creating-an-instance", "ssh-access", "api-reference"],
-    illustration: "/illustrations/networking-firewall.png",
+    illustration: "/illustrations/networking-firewall.webp",
     body: (
       <>
-        <Illustration src="/illustrations/networking-firewall.png" alt="Networking and firewall - ports, DNS, and SSH tunnels" />
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Networking and firewall - ports, DNS, and SSH tunnels" />
         <h2>Your public address</h2>
         <p>Think of your server's address on the internet. Every instance is reachable on the node's public IPv4 address, and each instance owns a unique SSH port on it. Your address and port stay the same across start, stop, and even rebuild. They only change when you delete the server and make a new one.</p>
         <h2>What's reachable</h2>
@@ -194,10 +194,10 @@ export const DOCS: DocSection[] = [
     title: "Billing & subscriptions",
     description: "Naira pricing, Paystack cards, mid-month plan changes, and the grace window.",
     related: ["getting-started", "api-reference"],
-    illustration: "/illustrations/billing-subscriptions.png",
+    illustration: "/illustrations/billing-subscriptions.webp",
     body: (
       <>
-        <Illustration src="/illustrations/billing-subscriptions.png" alt="Billing and subscriptions - plans, payment methods, and invoices" />
+        <Illustration src="/illustrations/billing-subscriptions.webp" alt="Billing and subscriptions - plans, payment methods, and invoices" />
         <h2>How you're charged</h2>
         <ul>
           <li>Prices are per server, per month, in naira. Currency conversion is the card network's problem, never yours.</li>
@@ -227,10 +227,10 @@ export const DOCS: DocSection[] = [
     title: "API reference",
     description: "Script your cloud -- deploy, start, stop, rebuild, delete, all over HTTPS.",
     related: ["ssh-access", "networking-firewall", "billing-subscriptions"],
-    illustration: "/illustrations/api-reference.png",
+    illustration: "/illustrations/api-reference.webp",
     body: (
       <>
-        <Illustration src="/illustrations/api-reference.png" alt="API reference - client, gateway, and infrastructure" />
+        <Illustration src="/illustrations/api-reference.webp" alt="API reference - client, gateway, and infrastructure" />
         <h2>Keys</h2>
         <p>Create API keys under <em>API & Keys</em>. The key is shown once, right at creation, and starts with <span className="font-mono">nc_live_</span> so you can spot it in logs. Keys currently have the same reach as the dashboard; scoped keys are on the roadmap.</p>
         <h2>Sending a request</h2>
@@ -263,10 +263,10 @@ export const DOCS: DocSection[] = [
     title: "Docker & Caddy - reverse proxy superpowers",
     description: "Run multiple apps on one server with Docker Compose, Caddy auto-HTTPS, and structured error handling.",
     related: ["creating-an-instance", "networking-firewall", "ssh-access"],
-    illustration: "/illustrations/docker-caddy.png",
+    illustration: "/illustrations/docker-caddy.webp",
     body: (
       <>
-        <Illustration src="/illustrations/docker-caddy.png" alt="Docker and Caddy - containerized services with reverse proxy" />
+        <Illustration src="/illustrations/docker-caddy.webp" alt="Docker and Caddy - containerized services with reverse proxy" />
         <h2>Why Docker + Caddy</h2>
         <p>Docker runs isolated services. Caddy handles TLS automatically.</p>
         <h2>Project structure</h2>
@@ -290,10 +290,10 @@ export const DOCS: DocSection[] = [
     title: "VPS monitoring - htop, logs, and staying ahead of trouble",
     description: "Keep your server healthy with htop, journalctl, Docker stats, and simple alerting.",
     related: ["ssh-access", "docker-caddy", "creating-an-instance"],
-    illustration: "/illustrations/sending.png",
+    illustration: "/illustrations/instant-boot.webp",
     body: (
       <>
-        <Illustration src="/illustrations/vps-monitoring.png" alt="VPS monitoring - htop, logs, docker stats, and alerts" />
+        <Illustration src="/illustrations/instant-boot.webp" alt="VPS monitoring - htop, logs, docker stats, and alerts" />
         <h2>Check system health</h2>
         <ol>
           <li>Run htop to see CPU and memory</li>
