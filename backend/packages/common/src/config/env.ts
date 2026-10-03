@@ -100,6 +100,9 @@ export const envSchema = z.object({
     .union([z.boolean(), z.string()])
     .transform((v) => !(v === false || v === 'false'))
     .default(true),
+
+  GROQ_API_KEY: z.string().optional().default(''),
+  GROQ_MODEL: z.string().optional().default('llama-3.3-70b-versatile'),
 });
 
 export type Env = z.infer<typeof envSchema>;

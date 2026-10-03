@@ -35,7 +35,7 @@ import { UsageModule } from './usage/usage.module';
 import { UsersModule } from './users/users.module';
 import { ReferralsModule } from './referrals/referrals.module';
 import { AbuseModule } from './abuse/abuse.module';
-import { PostHogModule } from './posthog/posthog.module';
+
 import { LegalModule } from './legal/legal.module';
 import { LegalAcceptanceModule } from './legal-acceptance/legal-acceptance.module';
 import { CookieConsentModule } from './cookie-consent/cookie-consent.module';
@@ -85,7 +85,7 @@ import { LegalAuditLogModule } from './legal-audit/legal-audit.module';
     InternalModule,
     NotificationsModule,
     AbuseModule,
-    PostHogModule,
+    
     LegalModule,
     LegalAcceptanceModule,
     CookieConsentModule,

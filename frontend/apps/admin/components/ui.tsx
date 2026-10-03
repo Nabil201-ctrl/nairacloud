@@ -38,18 +38,32 @@ export function LivePulse({ status = "ONLINE", className }: { status?: "ONLINE" 
   );
 }
 
-export function SecurityBadge({ level = "9", label = "ROOT ADMIN", className }: { level?: string; label?: string; className?: string }) {
+export function SecurityBadge({
+  level = "9",
+  label = "ROOT ADMIN",
+  className,
+  compact = false,
+}: {
+  level?: string;
+  label?: string;
+  className?: string;
+  /** Shorter badge for narrow headers (hides level suffix). */
+  compact?: boolean;
+}) {
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-danger/10 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-danger shadow-[0_0_12px_rgba(255,92,92,0.25)] select-none",
+        "inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-danger/10 font-mono text-[10px] font-bold uppercase tracking-wider text-danger shadow-[0_0_12px_rgba(255,92,92,0.25)] select-none",
+        compact ? "px-2 py-0.5" : "px-2.5 py-0.5",
         className
       )}
       title="Restricted Control Plane Session"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-danger animate-pulse" />
-      <span>{label}</span>
-      <span className="text-danger/60 font-mono text-[9px] border-l border-danger/30 pl-1.5">L{level}</span>
+      <span>{compact ? (label.length > 5 ? "ADM" : label) : label}</span>
+      {!compact && (
+        <span className="text-danger/60 font-mono text-[9px] border-l border-danger/30 pl-1.5">L{level}</span>
+      )}
     </div>
   );
 }

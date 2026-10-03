@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth-server";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { SupportFab } from "@/components/support-fab";
-import { TypebotBubble } from "@/components/typebot-bubble";
+import { AiChatBubble } from "@/components/ai-chat-bubble";
 import { LiveChatWidget } from "@nairacloud/ui";
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: { default: "Dashboard · NairaCloud", template: "%s · NairaCloud" } };
@@ -25,7 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <DashboardShell name={user.name} email={user.email}>
       {children}
       <SupportFab />
-      <TypebotBubble email={user.email} name={user.name} />
+      <AiChatBubble email={user.email} name={user.name} />
       <LiveChatWidget />
     </DashboardShell>
   );

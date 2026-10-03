@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import {
@@ -22,15 +22,12 @@ import {
   CaretLeft,
   CaretRight,
   MagnifyingGlass,
-  Command as CommandIcon,
-  Pulse,
-  Broadcast,
   Package,
   CloudArrowUp,
   BookOpen,
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
-import { SecurityBadge, LivePulse } from "./ui";
+import { SecurityBadge } from "./ui";
 import { GroqAgent } from "./groq-chat";
 import { useRealtime } from "@/hooks/use-realtime";
 
@@ -82,6 +79,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const { isConnected } = useRealtime();
+  const closeMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const hamburgerRef = useRef<HTMLButtonElement>(null);
+  const mobileDrawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -90,12 +90,34 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (mobileMenuOpen) {
       document.body.style.overflow = "hidden";
+      requestAnimationFrame(() => closeMenuBtnRef.current?.focus());
     } else {
       document.body.style.overflow = "";
     }
     return () => {
       document.body.style.overflow = "";
     };
+  }, [mobileMenuOpen]);
+
+  // React 18: set inert via DOM so off-screen drawer links are not focusable
+  useEffect(() => {
+    const el = mobileDrawerRef.current;
+    if (!el) return;
+    if (mobileMenuOpen) el.removeAttribute("inert");
+    else el.setAttribute("inert", "");
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+        requestAnimationFrame(() => hamburgerRef.current?.focus());
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [mobileMenuOpen]);
 
   // Determine page title & section
@@ -135,8 +157,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   href={it.href}
                   aria-current={active ? "page" : undefined}
                   title={collapsed && !isMobile ? it.label : undefined}
+                  onClick={() => {
+                    if (isMobile) setMobileMenuOpen(false);
+                  }}
                   className={cn(
-                    "group relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium transition-all duration-150",
+                    "group relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-medium transition-all duration-150",
                     active
                       ? "bg-surface/90 border border-border/80 text-text shadow-sm shadow-black/20"
                       : "text-text-muted border border-transparent hover:bg-surface/50 hover:text-text",
@@ -172,7 +197,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 
   const footerContent = (isMobile = false) => (
-    <div className="border-t border-border/60 p-3 bg-surface/30">
+    <div className="border-t border-border/60 p-3 bg-surface/30 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {(!collapsed || isMobile) ? (
         <div className="space-y-3">
           <div className="flex items-center gap-3 px-2 py-1">
@@ -189,7 +214,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             href={WEB_URL}
             target="_blank"
             rel="noreferrer"
-            className="flex w-full items-center justify-center gap-2 rounded-md border border-border/70 bg-surface/40 py-2 text-xs font-semibold text-text-muted transition-colors hover:border-accent/40 hover:bg-surface hover:text-text"
+            className="flex w-full items-center justify-center gap-2 rounded-md border border-border/70 bg-surface/40 py-2.5 text-xs font-semibold text-text-muted transition-colors hover:border-accent/40 hover:bg-surface hover:text-text"
           >
             <span>Client Portal</span>
             <ArrowSquareOut size={13} className="text-text-muted" />
@@ -212,11 +237,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 
   if (pathname === "/login") {
-    return <div className="min-h-screen w-full bg-bg text-text antialiased">{children}</div>;
+    return <div className="min-h-dvh w-full bg-bg text-text antialiased">{children}</div>;
   }
 
   return (
-    <div className="flex min-h-screen w-full bg-bg text-text antialiased">
+    <div className="flex h-dvh w-full overflow-hidden bg-bg text-text antialiased">
       {/* Mobile Drawer Overlay */}
       {mobileMenuOpen && (
         <div
@@ -228,29 +253,40 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Sidebar Drawer */}
       <aside
+        ref={mobileDrawerRef}
+        id="admin-mobile-nav"
+        role="dialog"
+        aria-modal={mobileMenuOpen}
+        aria-label="Admin navigation"
+        aria-hidden={!mobileMenuOpen}
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border/70 bg-surface shadow-2xl transition-transform duration-300 ease-in-out md:hidden",
-          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[min(18rem,calc(100%-3rem))] flex-col border-r border-border/70 bg-surface shadow-2xl transition-transform duration-300 ease-in-out md:hidden",
+          "pt-[env(safe-area-inset-top)]",
+          mobileMenuOpen ? "translate-x-0 pointer-events-auto" : "-translate-x-full pointer-events-none"
         )}
       >
-        <div className="flex h-16 items-center justify-between px-5 border-b border-border/60 bg-surface/50">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent/15 border border-accent/30 text-accent font-mono font-bold text-xs">
+        <div className="flex h-14 shrink-0 items-center justify-between px-4 border-b border-border/60 bg-surface/50">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/15 border border-accent/30 text-accent font-mono font-bold text-xs">
               ₦
             </div>
-            <span className="font-mono text-xs font-bold tracking-wider uppercase text-text">NairaCloud Admin</span>
+            <span className="font-mono text-xs font-bold tracking-wider uppercase text-text truncate">NairaCloud Admin</span>
           </div>
           <button
+            ref={closeMenuBtnRef}
             type="button"
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={() => {
+              setMobileMenuOpen(false);
+              requestAnimationFrame(() => hamburgerRef.current?.focus());
+            }}
             aria-label="Close navigation"
-            className="press rounded-md border border-border/70 p-1.5 text-text-muted hover:bg-surface-hover hover:text-text"
+            className="press shrink-0 rounded-md border border-border/70 p-1.5 text-text-muted hover:bg-surface-hover hover:text-text"
           >
             <X size={16} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col justify-between">
+        <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
           {navContent(true)}
           {footerContent(true)}
         </div>
@@ -259,11 +295,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar */}
       <aside
         className={cn(
-          "hidden shrink-0 flex-col border-r border-border/60 bg-[linear-gradient(180deg,var(--surface)_0%,var(--bg)_100%)] md:flex shadow-[4px_0_24px_rgba(0,0,0,0.3)] z-20 transition-all duration-200 h-screen sticky top-0",
+          "hidden h-full shrink-0 flex-col border-r border-border/60 bg-[linear-gradient(180deg,var(--surface)_0%,var(--bg)_100%)] md:flex shadow-[4px_0_24px_rgba(0,0,0,0.3)] z-20 transition-[width] duration-200",
           collapsed ? "w-16" : "w-60"
         )}
       >
-        <div className="flex h-14 items-center justify-between px-4 border-b border-border/60">
+        <div className="flex h-14 shrink-0 items-center justify-between px-4 border-b border-border/60">
           {!collapsed && (
             <Link href="/" className="flex items-center gap-2.5 overflow-hidden transition-opacity hover:opacity-85">
               <div className="flex h-6 w-6 items-center justify-center rounded bg-accent/15 border border-accent/40 text-accent font-mono font-bold text-xs shadow-[0_0_8px_rgba(0,217,160,0.3)]">
@@ -293,7 +329,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {collapsed && (
-          <div className="p-2 border-b border-border/40 flex justify-center">
+          <div className="p-2 border-b border-border/40 flex justify-center shrink-0">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
@@ -305,36 +341,39 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto scrollbar-none flex flex-col justify-between">
+        <div className="flex min-h-0 flex-1 flex-col justify-between overflow-hidden">
           {navContent(false)}
           {footerContent(false)}
         </div>
       </aside>
 
       {/* Main Column */}
-      <div className="min-w-0 flex-1 flex flex-col min-h-screen relative">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {/* Global SaaS Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-border/60 bg-bg/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-bg/85 px-3 backdrop-blur-md sm:px-6 lg:px-8 pt-[env(safe-area-inset-top)]">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {/* Mobile Hamburger */}
             <button
+              ref={hamburgerRef}
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open mobile menu"
-              className="press rounded-md border border-border/70 p-1.5 text-text-muted hover:bg-surface hover:text-text md:hidden"
+              aria-label="Open navigation menu"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="admin-mobile-nav"
+              className="press shrink-0 rounded-md border border-border/70 p-1.5 text-text-muted hover:bg-surface hover:text-text md:hidden"
             >
               <List size={18} />
             </button>
 
             {/* Breadcrumbs */}
-            <div className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-text-muted">
               <span className="hidden sm:inline-block font-mono text-[11px] uppercase tracking-wider text-text-muted/60">{section}</span>
               <span className="hidden sm:inline-block text-text-muted/40">/</span>
-              <span className="font-semibold text-text truncate">{title}</span>
+              <span className="truncate font-semibold text-text">{title}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             {/* Command Palette Trigger */}
             <button
               type="button"
@@ -346,19 +385,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 });
                 document.dispatchEvent(event);
               }}
-              className="group flex items-center gap-2 rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 text-xs text-text-muted transition-all hover:border-accent/40 hover:bg-surface hover:text-text"
+              aria-label="Open command palette"
+              className="group flex items-center gap-2 rounded-md border border-border/70 bg-surface/40 p-1.5 text-xs text-text-muted transition-all hover:border-accent/40 hover:bg-surface hover:text-text sm:px-2.5 sm:py-1"
             >
               <MagnifyingGlass size={13} className="text-text-muted group-hover:text-accent transition-colors" />
               <span className="hidden md:inline font-mono text-[11px]">Command Palette</span>
-              <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded bg-surface border border-border/80 px-1.5 py-0.2 font-mono text-[10px] text-text-muted">
+              <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded bg-surface border border-border/80 px-1.5 py-0.5 font-mono text-[10px] text-text-muted">
                 ⌘K
               </kbd>
             </button>
 
-            {/* Realtime Socket Status */}
+            {/* Realtime Socket Status — icon-only under sm */}
             <div
               className={cn(
-                "hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider",
+                "inline-flex items-center gap-1.5 rounded-full border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider sm:px-2",
                 isConnected
                   ? "border-accent/30 bg-accent/10 text-accent"
                   : "border-warning/30 bg-warning/10 text-warning"
@@ -366,16 +406,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               title={isConnected ? "WebSocket stream connected" : "WebSocket disconnected (polling active)"}
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", isConnected ? "bg-accent shadow-[0_0_6px_rgba(0,217,160,0.8)] animate-pulse" : "bg-warning")} />
-              <span>{isConnected ? "WS: LIVE" : "POLLING"}</span>
+              <span className="hidden sm:inline">{isConnected ? "WS: LIVE" : "POLLING"}</span>
+              <span className="sr-only sm:hidden">{isConnected ? "WebSocket live" : "Polling"}</span>
             </div>
 
-            {/* Red Admin Security Badge */}
-            <SecurityBadge level="9" label="ADMIN" />
+            <SecurityBadge level="9" label="ADMIN" className="hidden sm:inline-flex" />
+            <SecurityBadge level="9" label="ADMIN" compact className="sm:hidden" />
           </div>
         </header>
 
-        {/* Main Content Area */}
-        <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 sm:py-8 min-w-0">
+        {/* Main Content Area — owns vertical scroll */}
+        <main
+          id="main"
+          className="mx-auto min-h-0 w-full max-w-7xl flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+        >
           {children}
         </main>
 

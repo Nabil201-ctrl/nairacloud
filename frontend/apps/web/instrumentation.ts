@@ -1,5 +1,5 @@
 export async function register() {
-  // No-op — PostHog server client is created lazily in onRequestError.
+  // No-op
 }
 
 export const onRequestError = async (
@@ -8,10 +8,6 @@ export const onRequestError = async (
   _context: unknown,
 ) => {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-
-  const { getPostHogServer } = await import("./lib/posthog-server");
-  const posthog = getPostHogServer();
-  if (!posthog) return;
 
   let distinctId: string | undefined;
   const cookieHeader = request.headers?.cookie;
@@ -27,6 +23,4 @@ export const onRequestError = async (
       }
     }
   }
-
-  await posthog.captureExceptionImmediate(err, distinctId);
 };

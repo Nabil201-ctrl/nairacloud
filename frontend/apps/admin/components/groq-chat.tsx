@@ -118,34 +118,40 @@ export function GroqAgent() {
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 backdrop-blur-sm animate-fade-in p-3 sm:items-center sm:p-6"
           onClick={() => { setIsOpen(false); setSearchQuery(""); setSelectedIndex(0); }}
         >
           <div
-            className="relative w-full max-w-2xl animate-slide-down"
+            className="relative mt-[12vh] w-full max-w-2xl animate-slide-down sm:mt-0"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-surface/95 border border-border/40 rounded-t-2xl shadow-2xl overflow-hidden">
-              <div className="flex items-center gap-3 px-4 py-3 border-b border-border/40 bg-surface/80">
-                <span className="text-accent flex-shrink-0 text-xl">⌘</span>
+            <div className="overflow-hidden rounded-2xl border border-border/40 bg-surface/95 shadow-2xl">
+              <div className="flex items-center gap-3 border-b border-border/40 bg-surface/80 px-4 py-3">
+                <span className="flex-shrink-0 text-xl text-accent">⌘</span>
                 <input
                   ref={inputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => { setSearchQuery(e.target.value); setSelectedIndex(0); }}
                   placeholder="Type a command or search..."
-                  className="flex-1 bg-transparent border-none outline-none text-base text-text placeholder:text-text-muted font-mono"
+                  className="min-w-0 flex-1 border-none bg-transparent font-mono text-base text-text outline-none placeholder:text-text-muted"
                   autoFocus
                 />
-                <div className="flex items-center gap-2 text-[10px] text-text-muted font-mono">
-                  <kbd className="px-1.5 py-0.5 bg-surface border border-border/40 rounded">⌘K</kbd>
-                  <span className="text-text-muted/40">to open</span>
-                  <kbd className="px-1.5 py-0.5 bg-surface border border-border/40 rounded">Esc</kbd>
-                  <span className="text-text-muted/40">to close</span>
+                <div className="hidden items-center gap-2 font-mono text-[10px] text-text-muted sm:flex">
+                  <kbd className="rounded border border-border/40 bg-surface px-1.5 py-0.5">Esc</kbd>
+                  <span className="text-text-muted/40">close</span>
                 </div>
+                <button
+                  type="button"
+                  className="press rounded-md border border-border/70 p-1.5 text-text-muted hover:bg-surface hover:text-text sm:hidden"
+                  aria-label="Close command palette"
+                  onClick={() => { setIsOpen(false); setSearchQuery(""); setSelectedIndex(0); }}
+                >
+                  <X size={14} />
+                </button>
               </div>
 
-              <div className="max-h-[500px] overflow-y-auto scrollbar-none">
+              <div className="max-h-[min(500px,70dvh)] overflow-y-auto scrollbar-none">
                 {Object.keys(groupedCommands).length === 0 ? (
                   <div className="p-8 text-center text-text-muted">
                     <span className="text-text-muted/50">No commands found</span>
