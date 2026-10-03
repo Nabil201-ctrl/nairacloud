@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, ArrowUpRight } from "@phosphor-icons/react";
+import { Plus, ArrowSquareOut } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
+import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
 import { Skeleton, GridSkeleton } from "@nairacloud/ui";
+
+const FREESCOUT_URL =
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_FREESCOUT_URL?.replace(/\/$/, "")) ||
+  "https://support.nairacloud.xyz";
 
 type Ticket = { id: string; subject: string; category: string; status: string; lastUpdateAt: string; messages: { author: "you" | "support"; at: string; text: string }[] };
 
@@ -60,9 +64,20 @@ export default function SupportPage() {
         title={loading ? "" : "Support"}
         description={loading ? "" : "Open on WhatsApp, closed within the day. Anchored Nigerian time."}
         actions={
-          <PrimaryButton onClick={() => setShowNew(true)} disabled={loading}>
-            <Plus size={14} weight="bold" /> New ticket
-          </PrimaryButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <LinkButton
+              href={FREESCOUT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="secondary"
+            >
+              <ArrowSquareOut size={14} weight="bold" />
+              Agent desk
+            </LinkButton>
+            <PrimaryButton onClick={() => setShowNew(true)} disabled={loading}>
+              <Plus size={14} weight="bold" /> New ticket
+            </PrimaryButton>
+          </div>
         }
       />
 
