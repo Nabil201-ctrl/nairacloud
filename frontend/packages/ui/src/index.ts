@@ -27,14 +27,3 @@ export {
 export { LiveChatWidget, useLiveChat } from "./LiveChatWidget";
 export type { LiveChatConfig, LiveChatProvider } from "./LiveChatWidget";
 
-export {
-  posthog,
-  track,
-  identify,
-  reset,
-  group,
-  setPersonProperties,
-  events,
-  usePostHog,
-} from "./analytics";
-

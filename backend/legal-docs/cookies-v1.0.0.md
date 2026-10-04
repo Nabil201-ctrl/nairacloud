@@ -45,15 +45,7 @@ Withdrawal does not affect prior processing lawfulness.
 
 | Name | Provider | Purpose | Duration | Data Collected |
 |------|----------|---------|----------|----------------|
-| `posthog` | PostHog (self-hosted option) | Product analytics: feature usage, funnels, errors | 1 year | Pseudonymous ID, event names, timestamps, page URLs, referrer, device/browser info (no PII) |
 | `_ga`, `_gid` | Google Analytics (if enabled) | Web analytics | 2 years / 24h | Pseudonymous ID, pages, events |
-
-**PostHog Configuration**:
-- Hosted on EU infrastructure (optional self-hosted)
-- IP anonymization enabled
-- No session replay by default
-- Data Processing Agreement in place (SCCs)
-- Opt-out: Dashboard → Privacy Settings or `posthog.opt_out_capturing()`
 
 ### 3.3 Preferences (Optional — Consent Required)
 
@@ -77,7 +69,6 @@ We do not use advertising/marketing cookies (no Google Ads, Meta Pixel, etc.). I
 | nc_refresh | HTTP Cookie | Essential | 30 days | Contract (Art. 6.1.b) | NairaCloud |
 | nc_csrf | HTTP Cookie | Essential | Session | Legitimate Interest (Art. 6.1.f) | NairaCloud |
 | __Host-session | HTTP Cookie | Essential | Session | Contract (Art. 6.1.b) | NairaCloud |
-| posthog | HTTP Cookie | Analytics | 1 year | Consent (Art. 6.1.a) | NairaCloud / PostHog |
 | theme | localStorage | Preferences | 1 year | Consent (Art. 6.1.a) | NairaCloud |
 | language | localStorage | Preferences | 1 year | Consent (Art. 6.1.a) | NairaCloud |
 
@@ -117,7 +108,6 @@ Blocking essential cookies breaks login, dashboard, API access.
 
 ### 6.3 Dashboard Controls
 Settings → Privacy → Cookies:
-- Toggle analytics (PostHog)
 - Toggle preferences
 - View consent log
 - "Delete All Cookies" button (logs you out)
@@ -139,7 +129,6 @@ All HTTP cookies use:
 |--------|----------------|----------|-----------|
 | nc_access/nc_refresh | Yes (user ID in JWT) | Nigeria, EU (MongoDB) | Encryption, SCCs |
 | nc_csrf | No (random token) | Nigeria | — |
-| posthog | Pseudonymous ID | US (PostHog) / EU (self-hosted) | SCCs + UK Addendum |
 | theme/language | No | Local only | — |
 
 ## 9. Retention & Deletion
@@ -147,7 +136,6 @@ All HTTP cookies use:
 | Category | Max Retention | Deletion Trigger |
 |----------|---------------|------------------|
 | Essential | Per duration above | Logout, expiry, account deletion |
-| Analytics | 13 months (PostHog default) | Consent withdrawal, account deletion |
 | Preferences | 1 year | Consent withdrawal, manual clear |
 
 **Account Deletion**: All cookies purged within 30 days (grace period for recovery).

@@ -178,7 +178,7 @@ Processor shall, at Controller's request and expense:
 | Destination | Mechanism |
 |-------------|-----------|
 | EEA → Nigeria | SCCs 2021/914 + Supplementary Measures |
-| EEA → US | SCCs 2021/914 + UK Addendum + Supplementary Measures (PostHog, SendGrid, Sentry) |
+| EEA → US | SCCs 2021/914 + UK Addendum + Supplementary Measures (SendGrid, Sentry) |
 | Nigeria → EEA | Adequacy (not applicable), SCCs |
 | Other | SCCs + Supplementary Measures per EDPB Rec. 01/2020 |
 
@@ -227,7 +227,6 @@ Conducted for all third-country transfers. Updated annually or on legal change.
 |--------------|---------|--------------|----------|-------------------|----------------|
 | Paystack | Payment processing | Paystack Technology Nigeria Ltd | Nigeria (NG) | Local law + Contract | PCI DSS Level 1, ISO 27001 |
 | SendGrid (Twilio) | Transactional email | Twilio Inc. | US | SCCs + UK Addendum | SOC 2 Type II, ISO 27001, PCI DSS |
-| PostHog | Product analytics | PostHog Inc. | US | SCCs + UK Addendum | SOC 2 Type II, ISO 27001 |
 | MongoDB Atlas | Managed database | MongoDB Inc. | EU (Frankfurt), US, NG | SCCs + Contract | SOC 2 Type II, ISO 27001, HIPAA |
 | Redis Labs (Redis Cloud) | Caching, sessions | Redis Ltd. | EU (Frankfurt), US | SCCs + Contract | SOC 2 Type II, ISO 27001 |
 | Contabo | Compute, storage | Contabo GmbH | Germany (DE) | Contract (EU) | ISO 27001, PCI DSS |

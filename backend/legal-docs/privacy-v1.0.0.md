@@ -26,10 +26,9 @@ NairaCloud ("we", "us", "our") respects your privacy. This Policy explains how w
 ### 2.3 Communications
 - Support tickets, emails, chat transcripts
 - Survey responses, feedback
-
 ### 2.4 Automated Data
+
 - Cookies (see Cookie Policy)
-- Analytics via PostHog (opt-in, pseudonymized)
 - Security event logs (failed logins, API anomalies)
 
 ### 2.5 Special Category Data
@@ -55,7 +54,6 @@ We do not sell your personal data. We share with:
 |--------------|---------|----------|-----------|
 | Paystack | Payment processing | Nigeria | Contract + NDPR |
 | SendGrid (Twilio) | Transactional email | US | SCCs + UK Addendum |
-| PostHog | Product analytics | US | SCCs + UK Addendum |
 | MongoDB Atlas | Database hosting | EU/US/NG | SCCs + Contract |
 | Redis Labs | Caching, sessions | EU/US | SCCs + Contract |
 | Cloud Providers (Contabo, InterServer, etc.) | Infrastructure | Various | Contract + SCCs |
@@ -90,7 +88,6 @@ Transfer Impact Assessments conducted for high-risk transfers.
 | Authentication logs (success/failed) | 13 months | Security, legitimate interest |
 | API access logs, audit logs | 13 months | Security, compliance |
 | Support tickets, communications | 3 years after closure | Contract, legal defense |
-| Analytics events (PostHog) | 26 months | Consent, legitimate interest |
 | Security incident records | 7 years | Legal obligation, defense |
 | Deleted instance data | 30 days (recovery) then purge | Contract |
 | Backups | 90 days (rolling) | Availability, integrity |

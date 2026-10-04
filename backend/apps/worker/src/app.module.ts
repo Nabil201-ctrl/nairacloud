@@ -6,7 +6,6 @@ import { ProviderAdapterModule } from '@nairacloud/provider-adapter';
 import {
   MailModule,
   NotificationsModule,
-  PostHogModule,
   ProcessorsModule,
   QueueModule,
   RedisModule,
@@ -29,7 +28,6 @@ import {
     ProviderAdapterModule,
     NotificationsModule,
     ProcessorsModule,
-    PostHogModule,
   ],
   providers: [RepeatableJobsBootstrap],
 })

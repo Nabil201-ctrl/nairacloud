@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import NextError from "next/error";
-import posthog from "posthog-js";
 
 export default function GlobalError({
   error,
@@ -12,14 +11,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-    if (key && !(posthog as { __loaded?: boolean }).__loaded) {
-      posthog.init(key, {
-        api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com",
-        capture_exceptions: true,
-      } as Parameters<typeof posthog.init>[1]);
-    }
-    posthog.captureException(error);
+    console.error(error);
   }, [error]);
 
   return (

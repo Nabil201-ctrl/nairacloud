@@ -4,7 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { LoggerModule } from 'nestjs-pino';
 import { validateEnv } from '@nairacloud/common';
 import { MongooseModule } from '@nairacloud/mongoose';
-import { PostHogModule, RedisModule } from '@nairacloud/domain';
+import { RedisModule } from '@nairacloud/domain';
 import { EventsGateway } from './events.gateway';
 import { ConsoleProxyService } from './console-proxy.service';
 
@@ -26,7 +26,6 @@ import { ConsoleProxyService } from './console-proxy.service';
     }),
     MongooseModule,
     RedisModule,
-    PostHogModule,
     JwtModule.registerAsync({
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow('JWT_ACCESS_SECRET'),

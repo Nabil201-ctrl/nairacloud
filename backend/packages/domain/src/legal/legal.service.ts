@@ -214,10 +214,9 @@ NairaCloud ("we", "us", "our") respects your privacy. This Policy explains how w
 ### 2.3 Communications
 - Support tickets, emails
 - Survey responses
-
 ### 2.4 Automated Data
+
 - Cookies, tracking pixels
-- Analytics (PostHog)
 
 ## 3. How We Use Your Information
 
@@ -295,10 +294,7 @@ Small text files stored on your device when you visit our website.
 - **nc_refresh**: Refresh token (httpOnly, secure, sameSite=lax)
 - **nc_csrf**: CSRF protection (httpOnly, secure, sameSite=lax)
 
-### 2.2 Analytics (Optional)
-- **posthog**: Product analytics (with consent)
-
-### 2.3 Preferences (Optional)
+### 2.2 Preferences (Optional)
 - Theme, language preferences
 
 ## 3. Cookie Details
@@ -308,7 +304,6 @@ Small text files stored on your device when you visit our website.
 | nc_access | Session auth | 15 min | Essential |
 | nc_refresh | Token refresh | 30 days | Essential |
 | nc_csrf | CSRF protection | Session | Essential |
-| posthog | Analytics | 1 year | Analytics |
 
 ## 4. Managing Cookies
 
@@ -485,7 +480,6 @@ dpo@nairacloud.xyz
 |--------------|---------|----------|-----------|
 | Paystack | Payments | Nigeria | Contract |
 | SendGrid | Email | US | SCCs |
-| PostHog | Analytics | US | SCCs |
 | Cloud Providers | Infrastructure | Various | Contract |
 | MongoDB Atlas | Database | Various | Contract |
 | Redis Labs | Caching | Various | Contract |`;

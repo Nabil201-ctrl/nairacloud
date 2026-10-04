@@ -1,5 +1,3 @@
-import { withPostHogConfig } from "@posthog/nextjs-config";
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -16,11 +14,10 @@ const nextConfig = {
     const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'https://api.nairacloud.xyz';
     const wsSecure = wsUrl.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:');
     // Next.js webpack HMR/eval needs unsafe-eval in development only.
-    // PostHog lazy-loads extensions from us-assets.i.posthog.com.
     const scriptSrc =
       process.env.NODE_ENV === "production"
-        ? "script-src 'self' 'unsafe-inline' https://us-assets.i.posthog.com https://us.i.posthog.com"
-        : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://us-assets.i.posthog.com https://us.i.posthog.com";
+        ? "script-src 'self' 'unsafe-inline'"
+        : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
     return [
       {
         source: "/:path*",
@@ -36,7 +33,7 @@ const nextConfig = {
               scriptSrc,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data:",
-              `connect-src 'self' ${apiUrl} ${wsUrl} ${wsSecure} https://us.i.posthog.com https://us-assets.i.posthog.com https: wss:`,
+              `connect-src 'self' ${apiUrl} ${wsUrl} ${wsSecure} https: wss:`,
             ].join("; "),
           },
         ],
@@ -45,17 +42,4 @@ const nextConfig = {
   },
 };
 
-const personalApiKey = process.env.POSTHOG_PERSONAL_API_KEY;
-const projectId = process.env.POSTHOG_PROJECT_ID ?? "636902";
-
-export default personalApiKey
-  ? withPostHogConfig(nextConfig, {
-      personalApiKey,
-      projectId,
-      host: process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com",
-      sourcemaps: {
-        enabled: process.env.NODE_ENV === "production",
-        deleteAfterUpload: true,
-      },
-    })
-  : nextConfig;
+export default nextConfig;

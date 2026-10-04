@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { posthog } from "@nairacloud/ui";
 
 export default function Error({
   error,
@@ -11,14 +10,14 @@ export default function Error({
   reset: () => void;
 }) {
   useEffect(() => {
-    posthog.captureException(error);
+    console.error(error);
   }, [error]);
 
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center p-6 text-center">
       <h1 className="font-mono text-2xl font-bold tracking-tight text-text">Something went wrong</h1>
       <p className="mt-2 max-w-sm text-sm text-text-muted">
-        This error was reported to PostHog. You can retry or return to the command center.
+        This error has been logged. You can retry or return to the command center.
       </p>
       <div className="mt-6 flex items-center gap-3">
         <button
