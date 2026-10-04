@@ -91,6 +91,12 @@ function sshCommand(host: string, port: number): string | null {
   return port && port !== 22 ? `${base} -p ${port}` : base;
 }
 
+function sshCopyIdCommand(host: string, port: number): string | null {
+  if (!host) return null;
+  const base = `ssh-copy-id -i ~/.ssh/id_ed25519.pub root@${host}`;
+  return port && port !== 22 ? `${base} -p ${port}` : base;
+}
+
 export default function InstanceDetailPage() {
   return (
     <Suspense fallback={<div className="pt-8"><p className="text-[13px] text-text-muted">Loading instance…</p></div>}>
@@ -312,6 +318,7 @@ function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null
             <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
+            <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
             {instance.authMethod === "password" && instance.rootPassword ? (
               <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
             ) : null}
@@ -457,6 +464,7 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
 
         <p className="text-[12px] leading-relaxed text-text-muted">
           Use SSH for a full interactive shell: <span className="font-mono text-text-secondary">{ip ? `ssh root@${ip}` : "ssh root@&lt;ip&gt;"}</span>.
+          To install your public key for passwordless access, run <span className="font-mono text-text-secondary">{ip ? `ssh-copy-id -i ~/.ssh/id_ed25519.pub root@${ip}` : "ssh-copy-id -i ~/.ssh/id_ed25519.pub root@&lt;ip&gt;"}</span> from your local machine.
           The browser console attaches via a short-lived token; refresh this tab to renew.
         </p>
       </DashCard>
