@@ -155,6 +155,40 @@ func (d *DockerRuntime) portTakenHost(port int) bool {
 	return false
 }
 
+// platformCapSet is the long-standing baseline of caps granted to every
+// managed instance; it stays in place regardless of the profile.
+var platformCapSet = []string{
+	"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID",
+	"SETPCAP", "SETUID", "NET_BIND_SERVICE", "NET_RAW", "SYS_CHROOT",
+	"AUDIT_WRITE",
+}
+
+// dockerExtraCaps grants exactly what Docker needs to run inside an instance
+// (bridge/iptables + mount/user-namespace + a few helpers).
+var dockerExtraCaps = []string{
+	"NET_ADMIN", "SYS_ADMIN", "SYS_PTRACE", "DAC_READ_SEARCH", "MKNOD",
+}
+
+// containerCapabilities returns the --cap-add list and whether to use
+// --privileged instead. The instance profile is chosen via
+// NAIRACLOUD_INSTANCE_CAP_SET: "minimal" (baseline only), "docker"
+// (baseline + Docker caps, default), or "full" (privileged).
+func (d *DockerRuntime) containerCapabilities(spec Spec) (caps []string, privileged bool) {
+	switch d.cfg.InstanceCapSet {
+	case "full":
+		return nil, true
+	case "minimal":
+		return platformCapSet, false
+	case "docker":
+		fallthrough
+	default:
+		out := make([]string, 0, len(platformCapSet)+len(dockerExtraCaps))
+		out = append(out, platformCapSet...)
+		out = append(out, dockerExtraCaps...)
+		return out, false
+	}
+}
+
 // blockSmtp drops TCP traffic from a managed container to destination port 25,
 // enforcing the platform rule that outbound SMTP is blocked on every instance.
 // The rule lives in the host's FORWARD chain (container bridged traffic) so it
@@ -288,26 +322,24 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--memory", fmt.Sprintf("%dm", spec.RAMMb),
 		"--cpus", fmt.Sprintf("%.2f", spec.CPU),
 		"--pids-limit", "1024",
-		"--security-opt", "no-new-privileges",
-		"--cap-drop", "ALL",
-		"--cap-add", "CHOWN",
-		"--cap-add", "DAC_OVERRIDE",
-		"--cap-add", "FOWNER",
-		"--cap-add", "FSETID",
-		"--cap-add", "KILL",
-		"--cap-add", "SETGID",
-		"--cap-add", "SETPCAP",
-		"--cap-add", "SETUID",
-		"--cap-add", "NET_BIND_SERVICE",
-		"--cap-add", "NET_RAW",
-		"--cap-add", "SYS_CHROOT",
-		"--cap-add", "AUDIT_WRITE",
 		"--mount", "type=tmpfs,destination=/tmp",
 		"-p", fmt.Sprintf("%d:22", port),
 		"-v", creds + ":/run/nairacloud/credentials.conf:ro",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
-		image,
 	}
+
+	caps, privileged := d.containerCapabilities(spec)
+	if privileged {
+		args = append(args, "--privileged")
+	} else {
+		args = append(args, "--security-opt", "no-new-privileges")
+		args = append(args, "--security-opt", "apparmor=unconfined")
+		args = append(args, "--cap-drop", "ALL")
+		for _, c := range caps {
+			args = append(args, "--cap-add", c)
+		}
+	}
+	args = append(args, image)
 	out, err := exec.Command("docker", args...).CombinedOutput()
 	if err != nil {
 		return Ref{}, fmt.Errorf("docker run: %s: %w", strings.TrimSpace(string(out)), err)
@@ -323,6 +355,28 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		IP:         ip,
 		SSHPort:    port,
 	}, nil
+}
+
+// ValidateCapabilities probes the host Docker daemon to confirm it can grant
+// every capability requested by the configured instance profile. It returns a
+// clear error if the node cannot provision instances with the chosen profile.
+func (d *DockerRuntime) ValidateCapabilities() error {
+	_, privileged := d.containerCapabilities(Spec{})
+	if privileged {
+		out, err := exec.Command("docker", "run", "--rm", "--privileged", "alpine:latest", "true").CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("node cannot run --privileged instances: %s: %w", strings.TrimSpace(string(out)), err)
+		}
+		return nil
+	}
+	caps, _ := d.containerCapabilities(Spec{})
+	for _, c := range caps {
+		out, err := exec.Command("docker", "run", "--rm", "--cap-add", c, "alpine:latest", "true").CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("node cannot grant capability %s to instances: %s: %w", c, strings.TrimSpace(string(out)), err)
+		}
+	}
+	return nil
 }
 
 func (d *DockerRuntime) Delete(id string) error {

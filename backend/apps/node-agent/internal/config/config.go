@@ -31,6 +31,11 @@ type Config struct {
 	ImageAlma9        string
 	SSHPortStart      int
 	AgentVersion      string
+	// InstanceCapSet controls how restrictive created instances are.
+	//   "minimal"  = strict baseline caps only (current default before this change).
+	//   "docker"   = baseline + Docker-in-Docker caps (default: docker works inside instances).
+	//   "full"     = --privileged instances (unrestricted, like a normal VPS).
+	InstanceCapSet    string
 }
 
 func Load() Config {
@@ -55,6 +60,7 @@ func Load() Config {
 		ImageAlma9:        env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
 		SSHPortStart:      envInt("SSH_PORT_START", 22000),
 		AgentVersion:      agentVersion(),
+		InstanceCapSet:    env("NAIRACLOUD_INSTANCE_CAP_SET", "docker"),
 	}
 }
 

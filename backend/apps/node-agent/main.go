@@ -24,6 +24,12 @@ func main() {
 
 	if *checkMode {
 		fmt.Println("docker-ok")
+		rt := runtime.New(cfg)
+		if err := rt.ValidateCapabilities(); err != nil {
+			fmt.Printf("capabilities-check-failed: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("capabilities-ok")
 		return
 	}
 
@@ -41,6 +47,12 @@ func main() {
 	}
 
 	rt := runtime.New(cfg)
+	if err := rt.ValidateCapabilities(); err != nil {
+		log.Fatalf(
+			"node cannot provision instances with NAIRACLOUD_INSTANCE_CAP_SET=%s: %v",
+			cfg.InstanceCapSet, err,
+		)
+	}
 	rt.EnforceSmtpPolicy()
 	srv := server.New(cfg, rt)
 
