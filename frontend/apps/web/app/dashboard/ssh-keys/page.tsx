@@ -5,6 +5,7 @@ import { EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
 import { Plus, Trash, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { ApiError } from "@nairacloud/api-client";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
@@ -38,7 +39,7 @@ export default function SshKeysPage() {
       setShowAdd(false);
       toast.success(`Key "${name}" added`);
     } catch (err) {
-      toast.error("Key add failed");
+      toast.error(err instanceof ApiError ? err.message : "Key add failed");
     }
   };
 
@@ -48,7 +49,7 @@ export default function SshKeysPage() {
       setKeys((k) => k.filter((kk) => kk.id !== id));
       toast.success("Key deleted");
     } catch (err) {
-      toast.error("Delete failed");
+      toast.error(err instanceof ApiError ? err.message : "Delete failed");
     }
     setConfirmId(null);
   };

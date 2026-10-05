@@ -10,7 +10,10 @@ export const password = z
   .string()
   .min(8, "Minimum 8 characters")
   .max(128, "Maximum 128 characters")
-  .regex(/^(?=.*[A-Za-z])(?=.*\d).+$/, "Must include a letter and a number");
+  .regex(
+    /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`]).+$/,
+    "Must include a letter, a number and a symbol",
+  );
 
 export const signupSchema = z
   .object({ email, password, confirm: z.string(), name: z.string().max(80).optional() })

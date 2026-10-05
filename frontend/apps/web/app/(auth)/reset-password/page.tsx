@@ -30,7 +30,7 @@ function ResetForm({ token }: { token: string | null }) {
       return;
     }
     if (!passwordSchema.safeParse(password).success) {
-      setError("Password must be 8+ characters with a letter and a number");
+      setError("Password must be 8+ characters with a letter, number and symbol");
       return;
     }
     setPending(true);

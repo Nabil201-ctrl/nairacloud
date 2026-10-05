@@ -51,8 +51,11 @@ export class CreateInstanceDto {
   })
   @IsOptional()
   @IsString()
-  @MinLength(16)
+  @MinLength(8)
   @MaxLength(128)
+  @Matches(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).+$/, {
+    message: 'password must be at least 8 chars with a letter, a number and a symbol',
+  })
   rootPassword?: string;
 
   @ApiPropertyOptional({ description: 'SSH key id (required when authMethod is ssh-key).' })

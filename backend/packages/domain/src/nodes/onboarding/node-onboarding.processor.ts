@@ -359,12 +359,13 @@ export class NodeOnboardingProcessor extends WorkerHost {
       }
 
       await this.startNodeAgent(session, exec, mustExec);
-      await exec('sleep 2', 15_000);
 
-      const health = await mustExec(
-        `curl -fsS http://127.0.0.1:${agentPort}/agent/v1/health`,
-        30_000,
-      );
+      // The agent process is alive but may still be initialising (loading the
+      // docker runtime, binding the port). A single sleep 2 + curl probe is
+      // too tight and flakes on slow hosts — the whole onboard then fails with
+      // "SSH command failed (7): curl ... Couldn't connect to server". Poll
+      // with backoff instead so a slow start succeeds.
+      const health = await this.waitForAgentHealth(exec, agentPort, 30_000);
       // /capacity is HMAC-protected. An unsigned curl returns 401 and used to fail onboard
       // even when the agent was already healthy.
       await mustExec(signedAgentGet(agentHmacSecret, '/agent/v1/capacity', agentPort), 30_000);
@@ -590,16 +591,31 @@ export class NodeOnboardingProcessor extends WorkerHost {
   ): Promise<void> {
     if (await this.systemdBusUp(exec)) {
       const systemd = await exec(
-        'systemctl daemon-reload && systemctl enable --now nairacloud-agent',
+        'systemctl daemon-reload && systemctl enable nairacloud-agent && systemctl restart nairacloud-agent',
         60_000,
       );
+      // `enable --now` is a no-op on an already-active unit: on a retry the
+      // freshly written AGENT_LISTEN=:8444 would never take effect and the
+      // old agent keeps running on its previous port, so the health probe
+      // fails with curl (7). `restart` applies the new config whether the
+      // unit is starting, active or stopped.
       if (systemd.code === 0) {
-        this.logger.log('nairacloud-agent started via systemd');
-        return;
+        const active = await exec(
+          'systemctl is-active nairacloud-agent 2>&1',
+          20_000,
+        );
+        if (active.out.includes('active')) {
+          this.logger.log('nairacloud-agent (re)started via systemd');
+          return;
+        }
+        this.logger.warn(
+          `systemctl restart succeeded but unit is not active:\n${active.out.slice(0, 600)}`,
+        );
+      } else {
+        this.logger.warn(
+          `systemd start failed (${systemd.out.slice(0, 200)}); falling back to nohup`,
+        );
       }
-      this.logger.warn(
-        `systemd start failed (${systemd.out.slice(0, 200)}); falling back to nohup`,
-      );
     } else {
       this.logger.warn('systemd system bus is not available; starting the agent with nohup');
     }
@@ -633,6 +649,19 @@ set -a
 # shellcheck disable=SC1091
 . /opt/nairacloud/agent.env
 set +a
+# Free the target port if a stale agent (from a previous failed onboard) is
+# holding it. AGENT_LISTEN is exported by agent.env above, so read it back out
+# rather than hardcoding the port here.
+listen_port="\${AGENT_LISTEN#:}"
+if [[ -n "\${listen_port}" ]]; then
+  for pid in \$(ss -tlnH 2>/dev/null | grep -E "[:.]\${listen_port}[[:space:]]" | sed -E 's/.*pid=([0-9]+).*/\\1/' | sort -u); do
+    if [[ "\${pid}" != "\$\$" ]]; then
+      kill "\${pid}" 2>/dev/null || true
+      sleep 1
+      kill -9 "\${pid}" 2>/dev/null || true
+    fi
+  done
+fi
 : > /opt/nairacloud/agent.log
 nohup /usr/local/bin/nairacloud-node-agent >>/opt/nairacloud/agent.log 2>&1 &
 echo $! > /opt/nairacloud/agent.pid
@@ -701,6 +730,37 @@ echo "agent running pid=\${pid}"
       15_000,
     );
     return r.out.trim().split('\n').pop() === '0';
+  }
+
+  /**
+   * Wait for the node agent's health endpoint to answer, polling with
+   * backoff. The agent process can come up before the port is actually
+   * bound (docker runtime load, first-time setup), so a single sleep 2 +
+   * curl probe flakes and aborts the whole onboard with a misleading
+   * "curl: (7) Failed to connect" error.
+   */
+  private async waitForAgentHealth(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    port: number,
+    deadlineMs: number,
+  ): Promise<string> {
+    const deadline = Date.now() + deadlineMs;
+    let delay = 500;
+    let lastErr = '';
+    while (Date.now() < deadline) {
+      const r = await exec(
+        `curl -fsS http://127.0.0.1:${port}/agent/v1/health`,
+        5_000,
+      );
+      if (r.code === 0) return r.out.trim();
+      lastErr = (r.out || '').trim().slice(0, 200);
+      this.logger.debug(`agent health not ready yet (${lastErr || 'no output'}); retrying in ${delay}ms`);
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 1.5, 4_000);
+    }
+    throw new Error(
+      `node agent did not become healthy on port ${port} within ${deadlineMs}ms (last: ${lastErr || 'no output'})`,
+    );
   }
 
   private async buildBootstrapImages(

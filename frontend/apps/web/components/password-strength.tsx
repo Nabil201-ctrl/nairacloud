@@ -18,6 +18,7 @@ export function PasswordStrength({ value }: { value: string }) {
   const hasLength = value.length >= 8;
   const hasLetter = /[A-Za-z]/.test(value);
   const hasNumber = /\d/.test(value);
+  const hasSymbol = /[^A-Za-z0-9]/.test(value);
 
   return (
     <div aria-live="polite" className="space-y-2">
@@ -43,6 +44,7 @@ export function PasswordStrength({ value }: { value: string }) {
             { ok: hasLength, label: "8+" },
             { ok: hasLetter, label: "Aa" },
             { ok: hasNumber, label: "123" },
+            { ok: hasSymbol, label: "!@#" },
           ].map((r) => (
             <span
               key={r.label}

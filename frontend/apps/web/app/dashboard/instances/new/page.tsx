@@ -162,13 +162,13 @@ export default function DeployWizard() {
   const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
   const plan = planById(planId ?? "");
 
-  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 16 : keyId !== null) && !hostnameInvalid;
+  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) && !hostnameInvalid;
 
   const missingStep = (): string | null => {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
     if (os === null) return "Choose an operating system to continue.";
     if (authMethod === "ssh-key" && keyId === null) return "Add or select an SSH key to continue.";
-    if (authMethod === "password" && rootPassword.length < 16) return "Generate or enter a root password (min 16 characters) to continue.";
+    if (authMethod === "password" && rootPassword.length < 8) return "Generate or enter a root password (min 8 chars with a letter, number and symbol) to continue.";
     if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
     return null;
   };
@@ -518,12 +518,12 @@ export default function DeployWizard() {
                         setRootPassword(v);
                         setPasswordCopied(false);
                       }}
-                      placeholder="Min 16 characters"
+                      placeholder="Min 8 characters (letter, number + symbol)"
                       spellCheck={false}
                       className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-[13px] text-text focus:border-accent focus:outline-none"
                     />
-                    {customPassword.length > 0 && customPassword.length < 16 && (
-                      <p className="mt-1 text-[11px] text-danger">Password must be at least 16 characters.</p>
+                    {customPassword.length > 0 && customPassword.length < 8 && (
+                      <p className="mt-1 text-[11px] text-danger">Password must be at least 8 characters with a letter, number and symbol.</p>
                     )}
                   </div>
                   <p className="mt-3 text-[12px] leading-relaxed text-text-muted">

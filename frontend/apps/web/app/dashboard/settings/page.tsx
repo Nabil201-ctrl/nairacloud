@@ -211,7 +211,7 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
     <div className="grid max-w-3xl gap-3 md:grid-cols-2">
       <DashCard>
         <h2 className="text-[13px] font-medium text-white">Change password</h2>
-        <p className="mt-1 text-[12px] text-text-muted">At least 8 characters with a letter and a number.</p>
+        <p className="mt-1 text-[12px] text-text-muted">At least 8 characters with a letter, number and symbol.</p>
         <label className="mt-4 block">
           <span className="mb-1 block text-[13px] font-medium text-white">Current password</span>
           <input

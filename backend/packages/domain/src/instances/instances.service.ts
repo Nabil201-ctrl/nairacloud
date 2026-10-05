@@ -124,7 +124,7 @@ export class InstancesService {
     let rootPasswordEnc: string | undefined;
     if (authMethod === 'password') {
       rootPassword =
-        dto.rootPassword && dto.rootPassword.length >= 16 ? dto.rootPassword : randomPassword();
+        dto.rootPassword && dto.rootPassword.length >= 8 ? dto.rootPassword : randomPassword();
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
       if (!encKey) throw new AppError('NOT_CONFIGURED', 'Credential encryption key not set', 500);
       rootPasswordEnc = aes256GcmEncrypt(rootPassword, encKey);
