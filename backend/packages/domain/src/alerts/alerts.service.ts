@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AlertEmailCooldownModel, NotificationModel, UserModel } from '@nairacloud/mongoose';
 import { MailService } from '../mail/mail.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { nodeStatusAdminEmail } from '../mail/templates';
 
 /**
  * Email cadence for a single alert episode: the first mail goes out
@@ -121,6 +122,95 @@ export class AlertsService {
         );
       }
     }
+  }
+
+  /**
+   * Node health alert with a readable, structured email: node details,
+   * who is affected, and next steps. Used for OFFLINE and snapshot uploads.
+   */
+  async nodeStatusAdmin(type: string, title: string, metadata: {
+    nodeId: string;
+    nodeName: string;
+    nodeIp: string | null;
+    nodeStatus: string;
+    lastHeartbeatAt?: string | null;
+    totalCpu: number | null;
+    totalRamMb: number | null;
+    totalStorageGb: number | null;
+    instanceCount: number;
+    userCount: number;
+    nodeBackupUrl: string | null;
+    nodeBackupZip: string | null;
+  }) {
+    // Don't spam the admin: respect the same cooldown as regular admin alerts.
+    if (!(await this.emailDue(type, metadata))) return;
+
+    const admins = await UserModel.find({ role: 'ADMIN', status: 'ACTIVE' });
+    if (!admins.length) return;
+
+    await this.realtime.alert('admin', { type, title, metadata });
+    for (const admin of admins) {
+      await NotificationModel.create({
+        userId: admin.id,
+        type,
+        title,
+        body: title,
+        metadata: metadata as object,
+      });
+    }
+
+    const override = this.config.get<string>('ADMIN_ALERT_EMAIL');
+    const recipients = override ? [override] : admins.map((a) => a.email);
+
+    const {
+      nodeId,
+      nodeName,
+      nodeIp,
+      nodeStatus,
+      lastHeartbeatAt,
+      totalCpu,
+      totalRamMb,
+      totalStorageGb,
+      instanceCount,
+      userCount,
+      nodeBackupUrl,
+      nodeBackupZip,
+    } = metadata;
+
+    for (const email of recipients) {
+      try {
+        const tpl = this.templateForNode({
+          nodeId, nodeName, nodeIp, nodeStatus, lastHeartbeatAt,
+          totalCpu, totalRamMb, totalStorageGb, instanceCount,
+          userCount, nodeBackupUrl, nodeBackupZip,
+        });
+        await this.mail.send({ to: email, ...tpl });
+        this.logger.log(
+          `Node status alert sent to ${email} type=${type} node=${nodeName} instances=${instanceCount}`,
+        );
+      } catch (err) {
+        this.logger.error(`Failed to send node status alert to ${email}: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  private templateForNode(
+    m: {
+      nodeId: string;
+      nodeName: string;
+      nodeIp: string | null;
+      nodeStatus: string;
+      lastHeartbeatAt?: string | null;
+      totalCpu: number | null;
+      totalRamMb: number | null;
+      totalStorageGb: number | null;
+      instanceCount: number;
+      userCount: number;
+      nodeBackupUrl: string | null;
+      nodeBackupZip: string | null;
+    },
+  ) {
+    return nodeStatusAdminEmail({ alertType: m.nodeStatus === 'OFFLINE' ? 'node.offline' : 'node.offline.backup', ...m });
   }
 
   async resolved(type: string, metadata?: object) {

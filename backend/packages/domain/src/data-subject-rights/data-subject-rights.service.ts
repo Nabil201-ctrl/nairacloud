@@ -19,7 +19,7 @@ import {
   DataSubjectRequestType,
   DataSubjectRequestStatus,
 } from '@nairacloud/mongoose';
-import { MailService } from '@nairacloud/domain';
+import { MailService } from '../mail/mail.service';
 import { dsarVerificationEmail } from '../mail/templates';
 import { MongooseService } from '@nairacloud/mongoose';
 

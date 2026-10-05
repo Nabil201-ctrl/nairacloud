@@ -6,8 +6,11 @@ import {
   NodeModel,
   NodeStatus,
 } from '@nairacloud/mongoose';
+import { injectRedis } from '../redis/redis.module';
+import { Redis } from 'ioredis';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { AlertsService } from '../alerts/alerts.service';
+import { NodeExportService, NodeExportResult } from '../node-export.service';
 
 /**
  * Observed resource usage reported by the node agent. The agent measures
@@ -42,6 +45,8 @@ export class NodesService {
     private readonly db: MongooseService,
     private readonly realtime: RealtimePublisher,
     private readonly alerts: AlertsService,
+    private readonly exportService: NodeExportService,
+    @injectRedis() private readonly redis: Redis,
   ) {}
 
   async register(dto: {
@@ -128,9 +133,30 @@ export class NodesService {
       snapshot.ramUsedMb / node.totalRamMb > 0.85
     );
     if (ramOver85) {
+      // Node RAM above 85% is an infrastructure concern; alert the admin
+      // team. Per-user near-limit alerts are handled separately by the
+      // usage-threshold check on each instance's own quota, not by node load.
       await this.alerts.admin('node.ram_high', `Node ${node.name} RAM > 85%`, {
         nodeId: id,
-        snapshot,
+        snapshot: {
+          cpuPct: snapshot.cpuPct,
+          ramUsedMb: snapshot.ramUsedMb,
+          diskUsedGb: snapshot.diskUsedGb,
+          networkMbps: snapshot.networkMbps,
+          instanceCount: snapshot.instanceCount,
+          usedCpu: snapshot.usedCpu,
+          usedRamMb: snapshot.usedRamMb,
+          usedStorageGb: snapshot.usedStorageGb,
+          agentVersion: snapshot.agentVersion,
+        },
+        node: {
+          name: node.name,
+          ip: node.ip,
+          status: node.status,
+          totalCpu: node.totalCpu,
+          totalRamMb: node.totalRamMb,
+          totalStorageGb: node.totalStorageGb,
+        },
       });
     } else {
       await this.alerts.resolved('node.ram_high', { nodeId: id });
@@ -151,8 +177,20 @@ export class NodesService {
       if (age > 5 * 60_000 && node.status !== NodeStatus.OFFLINE) {
         await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.OFFLINE });
         await this.realtime.nodeStatus(node.id, NodeStatus.OFFLINE);
+        // Snapshot the node: export its instances + tied users + node metadata,
+        // zip it, and ship it to S3 so the admin has a triage backup even though
+        // the agent itself is unreachable. Fired async so it cannot block the
+        // watchdog loop.
+        void this.exportNodeOfflineBackup(node);
         await this.alerts.admin('node.offline', `Node ${node.name} is OFFLINE`, {
           nodeId: node.id,
+          ip: node.ip,
+          status: node.status,
+          lastHeartbeatAt: node.lastHeartbeatAt,
+          lastHeartbeatMeta: node.lastHeartbeatMeta,
+          totalCpu: node.totalCpu,
+          totalRamMb: node.totalRamMb,
+          totalStorageGb: node.totalStorageGb,
         });
         offline++;
       } else if (age > 60_000 && node.status === NodeStatus.ONLINE) {
@@ -160,11 +198,42 @@ export class NodesService {
         await this.realtime.nodeStatus(node.id, NodeStatus.DEGRADED);
         await this.alerts.admin('node.degraded', `Node ${node.name} is DEGRADED`, {
           nodeId: node.id,
+          ip: node.ip,
+          status: node.status,
+          lastHeartbeatAt: node.lastHeartbeatAt,
+          lastHeartbeatMeta: node.lastHeartbeatMeta,
+          totalCpu: node.totalCpu,
+          totalRamMb: node.totalRamMb,
+          totalStorageGb: node.totalStorageGb,
         });
         degraded++;
       }
     }
     return { degraded, offline };
+  }
+
+  /** Async non-blocking backup of a node that went offline. */
+  private async exportNodeOfflineBackup(node: any): Promise<void> {
+    try {
+      const result = await this.exportService.exportNodeForSupport(node.id);
+      await this.alerts.nodeStatusAdmin('node.offline.backup', `Node ${node.name} — backup snapshot uploaded`, {
+        nodeId: node.id,
+        nodeName: node.name,
+        nodeIp: node.ip,
+        nodeStatus: node.status,
+        lastHeartbeatAt: node.lastHeartbeatAt,
+        totalCpu: node.totalCpu,
+        totalRamMb: node.totalRamMb,
+        totalStorageGb: node.totalStorageGb,
+        instanceCount: result.instanceCount,
+        userCount: result.userCount,
+        nodeBackupUrl: result.zipUrl,
+        nodeBackupZip: result.zipKey,
+      });
+    } catch (err) {
+      // A failed backup must never stop the watchdog; log and carry on.
+      this.logger.error(`Node export backup failed for ${node.name}: ${(err as Error).message}`);
+    }
   }
 
   private readonly safeSelect = [

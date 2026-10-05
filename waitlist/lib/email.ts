@@ -48,7 +48,7 @@ We'll email you when early access opens. In the meantime, feel free to check out
     <tr>
       <td style="text-align:center;padding-top:24px;font-size:12px;color:#6e747d;">
         <p style="margin:0 0 8px;">© ${new Date().getFullYear()} NairaCloud. All rights reserved.</p>
-        <p style="margin:0;"><a href="https://nairacloud.xyz" style="color:#6e747d;text-decoration:none;">nairacloud.xyz</a> · Your cloud. Built for Nigeria.</p>
+        <p style="margin:0;"><a href="https://nairacloud.xyz" style="color:#6e747d;text-decoration:none;">nairacloud.xyz</a> · Your cloud.</p>
       </td>
     </tr>
   </table>

@@ -235,7 +235,7 @@ export default function FirstVpsPage() {
                 Join waitlist <ArrowRight size={16} weight="bold" />
               </a>
             </div>
-            <p className="mt-8 font-mono text-xs tracking-widest text-text-muted uppercase">Built for builders in Nigeria</p>
+            <p className="mt-8 font-mono text-xs tracking-widest text-text-muted uppercase">Built for builders everywhere</p>
           </Reveal>
         </div>
       </section>

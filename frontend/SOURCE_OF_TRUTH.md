@@ -37,7 +37,7 @@ independent releases, fail-closed RBAC. Never import admin code into web.
    error (toast transient / inline `<Alert>` form / full 404-500 page).
 6. Destructive = `<Dialog>` confirm; Delete Instance = type hostname.
 ## 3. Brand (strongest version, locked)
-- Position: "Your cloud. Built for Nigeria." Naira-first, Paystack-native,
+- Position: "Your cloud." Naira-first, Paystack-native,
   developer-first, transparent billing, real support.
 - Voice: direct, technical, no hype. Ban: unleash, seamless, elevate,
   next-gen, game-changer, delve. Write plain sentences.

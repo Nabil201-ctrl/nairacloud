@@ -8,21 +8,21 @@ const mono = IBM_Plex_Mono({ subsets: ["latin"], variable: "--font-mono", displa
 const sans = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap", preload: false, weight: ["400", "500", "600", "700"] });
 
 export const metadata: Metadata = {
-  title: { default: "NairaCloud — Your cloud. Built for Nigeria.", template: "%s · NairaCloud" },
+  title: { default: "NairaCloud — Your cloud.", template: "%s · NairaCloud" },
   description: "Naira-priced cloud instances with Paystack payments. Deploy and SSH in minutes. No dollar card required.",
   metadataBase: new URL(process.env.NEXT_PUBLIC_WEB_URL ?? "https://www.nairacloud.xyz"),
   icons: { icon: "/icon.svg" },
   openGraph: {
     type: "website",
     siteName: "NairaCloud",
-    title: "NairaCloud — Your cloud. Built for Nigeria.",
+    title: "NairaCloud — Your cloud.",
     description: "Naira pricing, Paystack checkout, servers online in minutes.",
-    images: [{ url: "/og-image", width: 1200, height: 630, alt: "NairaCloud — Your cloud. Built for Nigeria." }],
+    images: [{ url: "/og-image", width: 1200, height: 630, alt: "NairaCloud — Your cloud." }],
   },
   twitter: {
     card: "summary_large_image",
     title: "NairaCloud",
-    description: "Your cloud. Built for Nigeria.",
+    description: "Your cloud.",
     images: ["/twitter-image"],
   },
 };

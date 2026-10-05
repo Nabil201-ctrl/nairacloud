@@ -332,7 +332,7 @@ export default function CustomerDetailPage() {
                   ),
                 },
                 {
-                  v: <span className="font-mono text-xs text-text-muted">{(i.nodeId || "Nigeria").toUpperCase()}</span>,
+                  v: <span className="font-mono text-xs text-text-muted">{(i.nodeId || "—").toUpperCase()}</span>,
                 },
                 {
                   v: (

@@ -18,7 +18,7 @@ export function AuthLayout({
   headline,
   subtext,
   formSide = "left",
-  visualTagline = "Your cloud. Built for Nigeria.",
+  visualTagline = "Your cloud.",
 }: AuthLayoutProps) {
   const isFormLeft = formSide === "left";
 

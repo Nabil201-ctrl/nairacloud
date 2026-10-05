@@ -78,6 +78,41 @@ export const DOCS: DocSection[] = [
     ),
   },
   {
+    slug: "account",
+    title: "Your account",
+    description: "Signing up, logging in, your session, API keys, SSH keys, and connecting to your server.",
+    related: ["getting-started", "ssh-access", "api-reference"],
+    body: (
+      <>
+        <h2>What your account is</h2>
+        <p>Your account is your identity on NairaCloud. One account lets you provision instances on our cluster, manage them, view invoices, and pay in naira. Everything in the dashboard belongs to a single account, and you can invite team members under it later.</p>
+        <h2>Signing up</h2>
+        <p>On the Sign up page, enter your email and a password. A six-digit verification code arrives in your inbox. Enter that code and the account is ready -- email verification protects your account from unauthorized use.</p>
+        <h2>Logging in</h2>
+        <p>On the login page, enter the same email and password. You stay signed in -- the dashboard remembers you with a secure session cookie. If you are ever logged out, just sign in again with the same credentials.</p>
+        <h2>Your session</h2>
+        <ul>
+          <li>The access cookie lasts about 15 minutes and refreshes automatically while you use the dashboard.</li>
+          <li>If a request is denied because the session expired, the app retries with a refresh behind the scenes -- you will usually not notice anything.</li>
+          <li>Sign out to end the session on that device. Your password, API keys, and settings stay safe.</li>
+        </ul>
+        <h2>API keys</h2>
+        <p>Under <strong>API & Keys</strong> you can create a key for scripts and automation. It starts with <span className="font-mono">nc_live_</span> and is shown once at creation -- copy it to a password manager or CI secret, because it is not shown again. Keys currently have the same reach as the dashboard: provision, start, stop, rebuild, and delete instances.</p>
+        <h2>SSH keys</h2>
+        <p>Before you provision, add an SSH key under <strong>SSH Keys</strong>. You can auto-generate a keypair in your browser, or paste in an existing <span className="font-mono">.pub</span> key. We only store the public half; the private half never leaves your machine, so if you lose it there is no recovery -- download the private file once and keep it safe.</p>
+        <h2>Logging in to your instance</h2>
+        <p>After your instance is ready, open its page and copy the connect line -- it includes the exact port, which never changes for that server. Run it from the machine that holds the private key:</p>
+        <TerminalPreview showLineNumbers lines={[
+          "$ ssh root@102.89.13.22 -p 22000",
+          "Welcome to Ubuntu 24.04 LTS (GNU/Linux 5.15.0-91 x86_64)",
+        ]} />
+        <p>That is how you log in to your instance. The browser console is on the way; today the way in is SSH.</p>
+        <h2>Need help?</h2>
+        <p>Open a support ticket from the dashboard. Support can help with billing, access, and anything in between.</p>
+      </>
+    ),
+  },
+  {
     slug: "creating-an-instance",
     title: "Creating an instance",
     description: "Plan, OS, key, name, review -- the deploy flow end to end.",

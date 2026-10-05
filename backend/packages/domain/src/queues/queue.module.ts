@@ -13,6 +13,7 @@ export const ALL_QUEUES = [
   QUEUES.NODE_ONBOARDING,
   QUEUES.ABUSE,
   QUEUES.SUPPORT,
+  QUEUES.BUILDS,
 ];
 
 @Global()

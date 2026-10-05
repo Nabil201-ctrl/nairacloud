@@ -55,6 +55,7 @@ import { StatusPageService } from '../status-page/status-page.service';
 import { AbuseService } from '../abuse/abuse.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { LogsService } from '../logs/logs.service';
 import { SettingsService } from '../settings/settings.service';
 import { AdapterRegistry, AgentClient } from '@nairacloud/provider-adapter';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -159,6 +160,7 @@ export class AdminController {
     private readonly scheduler: SchedulerService,
     private readonly provisioning: ProvisioningService,
     private readonly config: ConfigService,
+    private readonly logs: LogsService,
   ) {}
 
   @Get('overview')
@@ -621,7 +623,7 @@ export class AdminController {
   }
 
   @Get('instances/:id/logs')
-  async logs(@Param('id') id: string) {
+  async instanceLogs(@Param('id') id: string) {
     const rows = (await AuditLogModel.find({ resource: 'Instance' })
       .sort({ timestamp: -1 })
       .limit(500)
@@ -902,6 +904,66 @@ export class AdminController {
   @Audit({ action: 'settings.update', resource: 'SystemSetting' })
   patchSettings(@Body() body: Record<string, unknown>) {
     return this.settings.patch(body);
+  }
+
+  // ---------- Partner program management ----------
+
+  @Get('partners/:id/instances')
+  @ApiOperation({ summary: 'List all instances provisioned by a partner program.' })
+  async partnerInstances(@Param('id') id: string, @Query() q: PaginationQueryDto) {
+    const [total, rows] = await Promise.all([
+      InstanceModel.countDocuments({ partnerId: id, deletedAt: null }),
+      (await InstanceModel.find({ partnerId: id, deletedAt: null })
+        .sort({ createdAt: -1 })
+        .skip((q.page - 1) * q.limit)
+        .limit(q.limit)
+        .lean()) as any[],
+    ]);
+    const items = await Promise.all(
+      rows.map(async (i: any) => {
+        const [plan, user] = await Promise.all([
+          (await PlanModel.findOne({ _id: i.planId }).lean()) as any,
+          (await UserModel.findOne({ _id: i.userId }).select({ email: 1 }).lean()) as any,
+        ]);
+        return {
+          ...i,
+          id: String(i._id),
+          plan: plan ? { ...plan, id: String(plan._id), name: plan.name, priceNgn: plan.priceNgn } : null,
+          user: user ? { id: String(user._id), email: user.email } : null,
+        };
+      }),
+    );
+    return { items, meta: { page: q.page, limit: q.limit, total } };
+  }
+
+  @Get('partners/:id/usage')
+  @ApiOperation({ summary: 'Aggregate usage for all instances in a partner program (avg CPU/RAM/disk/net + billed total).' })
+  async partnerUsage(@Param('id') id: string, @Query('months') months = 1) {
+    const m = Number(months);
+    if (m < 1 || m > 12) {
+      throw new AppError('VALIDATION_ERROR', 'Months must be between 1 and 12', 400);
+    }
+    return this.billing.partnerUsage(id, m);
+  }
+
+  @Get('partners/:id/invoices')
+  @ApiOperation({ summary: 'List invoices billed to a partner program.' })
+  async partnerInvoices(@Param('id') id: string, @Query() q: PaginationQueryDto) {
+    return this.billing.listPartnerInvoices(id, q.page, q.limit);
+  }
+
+  @Post('partners/:id/invoice')
+  @Audit({ action: 'partner.invoice_create', resource: 'Invoice' })
+  @ApiOperation({ summary: 'Create a new invoice for a partner program covering all its instances.' })
+  async partnerCreateInvoice(@Param('id') id: string) {
+    return this.billing.createPartnerInvoice(id);
+  }
+
+  @Get('partners/:id/logs')
+  @ApiOperation({ summary: 'List build/deploy logs for a partner program (admin view).' })
+  async partnerLogs(@Param('id') id: string, @Query() q: PaginationQueryDto) {
+    const items = await this.logs.listLogs(id, Number(q.page), Number(q.limit));
+    return items;
   }
 }
 

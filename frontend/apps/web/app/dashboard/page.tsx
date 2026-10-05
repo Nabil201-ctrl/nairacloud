@@ -270,7 +270,6 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                         <span className="text-text-secondary">{i.ip || "—"}</span>
                       </span>
                       <span aria-hidden>·</span>
-                      <span>{i.region || "Nigeria"}</span>
                     </div>
                     </DashCard>
                   </div>

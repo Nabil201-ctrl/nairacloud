@@ -19,6 +19,7 @@ export const REDIS_KEYS = {
   publicStats: 'cache:public:stats',
   adminOverview: 'cache:admin:overview',
   csrf: (userId: string) => `csrf:${userId}`,
+  instanceUsageAlert: (userId: string) => `usage:alert:${userId}`,
 } as const;
 
 export const QUEUES = {
@@ -31,6 +32,7 @@ export const QUEUES = {
   NODE_ONBOARDING: 'node.onboarding',
   ABUSE: 'abuse',
   SUPPORT: 'support',
+  BUILDS: 'builds',
 } as const;
 
 export const JOBS = {
@@ -51,6 +53,7 @@ export const JOBS = {
   SLA_CHECK: 'sla-check',
   SLA_BREACH_ALERT: 'sla-breach-alert',
   AUTO_ASSIGN_TICKET: 'auto-assign-ticket',
+  BUILD_RUN: 'build-run',
 } as const;
 
 /** Pending wallet funding older than this is marked FAILED (expired). */

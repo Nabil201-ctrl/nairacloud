@@ -1,8 +1,22 @@
-import { Injectable } from '@nestjs/common';
-import { InstanceModel, PlanModel, UsageMetricModel, UsageRollupModel } from '@nairacloud/mongoose';
+import { Injectable, Logger } from '@nestjs/common';
+import { InstanceModel, InstanceStatus, NodeModel, PlanModel, UsageMetricModel, UsageRollupModel } from '@nairacloud/mongoose';
+import { NotificationsService } from '../notifications/notifications.service';
+import { injectRedis } from '../redis/redis.module';
+import { Redis } from 'ioredis';
 
 @Injectable()
 export class UsageService {
+  private readonly logger = new Logger(UsageService.name);
+
+  private static readonly USAGE_THRESHOLD_PCT = 85; // % of plan quota
+  private static readonly METRICS_WINDOW_MS = 5 * 60 * 1000; // rolling window avg of recent samples
+  private static readonly ALERT_COOLDOWN_MS = 60 * 60 * 1000; // one alert per instance per hour
+
+  constructor(
+    private readonly notifications: NotificationsService,
+    @injectRedis() private readonly redis: Redis,
+  ) {}
+
   async summary(userId: string) {
     const instances = await InstanceModel.find({
       userId,
@@ -57,6 +71,112 @@ export class UsageService {
     sample: { cpuPct: number; ramMb: number; diskGb: number; networkMb: number },
   ) {
     await UsageMetricModel.create({ instanceId, ...sample });
+    void this.checkUsageThresholds();
+  }
+
+  /**
+   * Per-instance usage check against the plan quota. Runs after every metric
+   * push (metrics come in every ~15s from the agent) so a user near their own
+   * instance limit is warned promptly. Only concerns the user's own instance —
+   * never node- or cluster-level capacity. One alert per instance per hour.
+   */
+  async checkUsageThresholds(): Promise<void> {
+    const now = Date.now();
+    const since = new Date(now - UsageService.METRICS_WINDOW_MS);
+
+    const instances = await InstanceModel.find({
+      status: { $in: [InstanceStatus.RUNNING, InstanceStatus.BOOTING] },
+      deletedAt: null,
+      planId: { $ne: null, $exists: true },
+    }).select('_id planId hostname userId').lean();
+
+    for (const inst of instances) {
+      try {
+        const plan = (await PlanModel.findById(inst.planId)
+          .select('cpu ramMb storageGb')
+          .lean()) as unknown as { cpu?: number; ramMb?: number; storageGb?: number } | null;
+        if (!plan) continue;
+
+        if (!plan.cpu || !plan.ramMb || !plan.storageGb) continue;
+
+        const m = await UsageMetricModel.aggregate([
+          { $match: { instanceId: inst.id, timestamp: { $gte: since } } },
+          { $sort: { timestamp: 1 } },
+          { $limit: 3 },
+          { $group: {
+            _id: null,
+            cpuPct: { $avg: '$cpuPct' },
+            ramMb: { $avg: '$ramMb' },
+            diskGb: { $avg: '$diskGb' },
+          } },
+        ]).limit(1);
+
+        const agg = m[0];
+        if (!agg) continue;
+
+        // cpuPct is Docker's per-socket average; divide by plan CPU so the
+        // percentage is relative to the instance's allocated vCPUs.
+        const cpuPct = plan.cpu && agg.cpuPct ? Math.min(100, agg.cpuPct / plan.cpu * 100) : 0;
+        const ramPct = plan.ramMb && agg.ramMb ? (agg.ramMb / plan.ramMb) * 100 : 0;
+        const diskPct = plan.storageGb && agg.diskGb ? (agg.diskGb / plan.storageGb) * 100 : 0;
+
+        const hot =
+          cpuPct >= UsageService.USAGE_THRESHOLD_PCT
+            ? { resource: 'cpu' as const, pct: cpuPct, used: agg.cpuPct, quota: plan.cpu }
+            : ramPct >= UsageService.USAGE_THRESHOLD_PCT
+            ? { resource: 'ram' as const, pct: ramPct, used: agg.ramMb, quota: plan.ramMb }
+            : diskPct >= UsageService.USAGE_THRESHOLD_PCT
+            ? { resource: 'disk' as const, pct: diskPct, used: agg.diskGb, quota: plan.storageGb }
+            : null;
+
+        if (!hot) continue;
+
+        // Detect a noisy-neighbor effect: the node sharing this instance is
+        // itself under heavy load, or the agent observes usage on the node that
+        // we did not allocate to our own instances — meaning another workload
+        // may be competing for CPU / disk I/O / network with this one.
+        let noisyNeighbor = false;
+        if (inst.nodeId) {
+          try {
+            const node = (await NodeModel.findById(inst.nodeId)
+              .select('totalRamMb allocatedRamMb')
+              .lean()) as unknown as any;
+            if (node) {
+              const meta: any = node.lastHeartbeatMeta || {};
+              const observed = meta.usedRamMb ?? meta.ramUsedMb ?? 0;
+              const allocated = node.allocatedRamMb ?? 0;
+              const nodeRamPct = node.totalRamMb
+                ? (observed / node.totalRamMb) * 100
+                : 0;
+              const unattributed = observed - allocated;
+              noisyNeighbor =
+                nodeRamPct > 85 || unattributed > 0.15 * node.totalRamMb;
+            }
+          } catch (err) {
+            this.logger.error(
+              `noisy-neighbor check failed for instance ${inst.id}: ${(err as Error).message}`,
+            );
+          }
+        }
+
+        const key = `usage:threshold:alert:${inst.id}`;
+        const cooldown = (await this.redis.get(key)) as string | null;
+        if (cooldown && now - parseInt(cooldown, 10) < UsageService.ALERT_COOLDOWN_MS) continue;
+        await this.redis.set(key, String(now), 'EX', Math.ceil(UsageService.ALERT_COOLDOWN_MS / 1000));
+
+        await this.notifications.usageThresholdExceeded({
+          userId: inst.userId,
+          instanceHostname: inst.hostname ?? '—',
+          resource: hot.resource,
+          usagePct: Math.round(hot.pct),
+          used: hot.used,
+          quota: hot.quota,
+          noisyNeighbor,
+        });
+      } catch (err) {
+        this.logger.error(`usage threshold check failed for instance ${inst.id}: ${(err as Error).message}`);
+      }
+    }
   }
 
   async rollupHourly(): Promise<number> {

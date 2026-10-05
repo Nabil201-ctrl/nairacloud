@@ -9,7 +9,7 @@ import {
   LegalAuditLogDocument,
   LegalAuditEventType,
 } from '@nairacloud/mongoose';
-import { MailService } from '@nairacloud/domain';
+import { MailService } from '../mail/mail.service';
 import {
   subprocessorNotificationEmail,
   subprocessorObjectionReminderEmail,

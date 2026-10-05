@@ -101,7 +101,7 @@ Settings
 ## 2. Public Marketing Site
 
 ### 2.1 Homepage (`/`)
-- Hero: "Your cloud. Built for Nigeria." + subhead + price-from callout + [Deploy your server] [View plans]
+- Hero: "Your cloud." + subhead + price-from callout + [Deploy your server] [View plans]
 - Live-feeling stat strip (real, not fake): "X active instances" (pull from public metrics endpoint, cache 5min)
 - "Why us" section — 6 cards: Naira pricing, Paystack, Fast provisioning, Developer-first, Transparent billing, Real support
 - Pricing teaser — 5 plan cards (FREE→PRO), link to full pricing page

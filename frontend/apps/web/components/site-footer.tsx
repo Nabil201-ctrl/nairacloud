@@ -45,7 +45,7 @@ export function SiteFooter() {
       <div className="border-t border-border/70">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-5 font-mono text-[11px] text-text-muted sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} NairaCloud.</p>
-          <p>Built for builders in Nigeria.</p>
+          <p>Built for builders everywhere.</p>
         </div>
       </div>
     </footer>

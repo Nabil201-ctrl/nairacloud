@@ -188,8 +188,13 @@ const instanceSchema = new Schema(
     _id: stringId,
     userId: { type: String },
     organizationId: { type: String },
+    partnerId: { type: String }, // partner program that this instance was provisioned for
     nodeId: { type: String },
     planId: { type: String },
+    deploymentId: { type: String }, // partner's deployment reference this instance serves
+    partnerBuild: { type: Boolean, default: false }, // provisioned by a partner build (billed later, not at provision time)
+    branch: { type: String }, // git branch being built/hosted
+    ref: { type: String }, // git commit ref being built/hosted
     hostname: { type: String },
     ip: { type: String },
     sshPort: { type: Number },
@@ -208,6 +213,186 @@ const instanceSchema = new Schema(
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
     deletedAt: { type: Date },
+  },
+  baseOpts,
+);
+
+/**
+ * A hosting platform partnership: an external platform company that hosts its
+ * customers' deployments on NairaCloud infrastructure (compute + build logs
+ * + hosting), billed wholesale. Admin-only; a program owns one partner API
+ * token (nc_partner_<token>) used by the platform to provision instances
+ * and upload build logs for its deployments.
+ */
+const partnerProgramSchema = new Schema(
+  {
+    _id: stringId,
+    companyName: { type: String, required: true },
+    contactEmail: { type: String, required: true },
+    website: { type: String },
+    tier: { type: String, enum: ['standard', 'premium', 'enterprise'], default: 'standard' },
+    wholesaleDiscount: { type: Number, min: 0, max: 1, default: 0 }, // 0.0-1.0 applied to plan prices
+    rateCard: { type: Map, of: Number }, // planSlug -> custom price override
+    isActive: { type: Boolean, default: true },
+    apiTokenPrefix: { type: String, required: true }, // nc_partner_ prefix
+    apiToken: { type: String, required: true }, // argon2 hash of the raw secret
+    maxInstances: { type: Number, default: 0 }, // 0 = unlimited
+    createdBy: { type: String }, // admin user id
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+/**
+ * Aggregated usage/metrics for a partner program (per-instance rollups +
+ * totals), used for partner billing and reporting.
+ */
+const partnerUsageSchema = new Schema(
+  {
+    _id: stringId,
+    partnerId: { type: String, required: true, index: true },
+    instanceId: { type: String },
+    period: { type: String }, // daily | monthly
+    periodStart: { type: Date },
+    instanceCount: { type: Number, default: 0 },
+    cpuPct: { type: Number, default: 0 },
+    ramMb: { type: Number, default: 0 },
+    diskGb: { type: Number, default: 0 },
+    networkMb: { type: Number, default: 0 },
+    instancesBilled: { type: Number, default: 0 },
+    totalNgn: { type: Number, default: 0 },
+    samples: { type: Number, default: 0 },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+/**
+ * Build / deployment logs stored for partners (hosts compute + build-logs
+ * for partner platforms, similar to a Vercel-like integration). Partner id
+ * scopes visibility; instance/deployment id link a log to a deployment.
+ */
+const buildLogSchema = new Schema(
+  {
+    _id: stringId,
+    partnerId: { type: String, index: true }, // who owns this log
+    instanceId: { type: String }, // instance the build ran on (optional)
+    deploymentId: { type: String }, // deployment reference (optional)
+    kind: { type: String, enum: ['build', 'deploy', 'runtime'], default: 'build' },
+    title: { type: String },
+    logText: { type: String, maxlength: 2_000_000 }, // up to 2MB inline
+    sizeBytes: { type: Number, default: 0 },
+    metadata: mixed, // git ref / branch / trigger info
+    createdAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+/**
+ * Per-deployment charge for a hosting-platform partner: one record per
+ * deployment (instance) that the platform provisions, auto-charged against the
+ * partner's card on file. Pay-per-deployment for infrastructure usage.
+ */
+const partnerDeploymentBillingSchema = new Schema(
+  {
+    _id: stringId,
+    partnerId: { type: String, index: true }, // hosting-platform program id
+    instanceId: { type: String }, // instance this charge belongs to
+    deploymentId: { type: String }, // deployment ref from the partner (optional)
+    planName: { type: String },
+    cpu: { type: Number },
+    ramMb: { type: Number },
+    storageGb: { type: Number },
+    priceNgn: { type: Number }, // wholesale price charged
+    amountNgn: { type: Number }, // actual amount charged
+    status: {
+      type: String,
+      enum: ['PENDING', 'CHARGED', 'FAILED', 'REFUNDED'],
+      default: 'PENDING',
+    },
+    paystackReference: { type: String },
+    authorizationCode: { type: String },
+    failureReason: { type: String },
+    paidAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+/**
+ * Live build-log streaming sessions for hosting partners. A session streams
+ * log chunks to the partner's customer dashboard in real time via SSE.
+ */
+const buildLogStreamSchema = new Schema(
+  {
+    _id: stringId,
+    streamId: { type: String, unique: true, index: true }, // public session id
+    deploymentId: { type: String }, // deployment the stream belongs to (optional)
+    partnerId: { type: String, index: true }, // partner program id
+    title: { type: String },
+    status: { type: String, enum: ['active', 'closed', 'expired'], default: 'active' },
+    startedAt: { type: Date, default: Date.now },
+    closedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+/**
+ * Individual chunks of a live build-log stream. Stored so reconnections can
+ * replay the beginning; chunks are also served live via SSE.
+ */
+const buildLogStreamChunkSchema = new Schema(
+  {
+    _id: stringId,
+    streamId: { type: String, index: true },
+    chunkNumber: { type: Number, index: true }, // monotonically increasing
+    content: { type: String, maxlength: 65_536 }, // up to 64KB per chunk
+    createdAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+/**
+ * A build triggered by a hosting-platform partner for one of their end-users.
+ * Builds run concurrently on provisioned instances; build output is streamed
+ * live to the partner's customer dashboards via SSE. Pay-per-deployment
+ * billing applies per completed build.
+ */
+const buildJobSchema = new Schema(
+  {
+    _id: stringId,
+    partnerId: { type: String, index: true }, // hosting-platform program id
+    deploymentId: { type: String }, // partner's deployment reference
+    userId: { type: String }, // partner's end-user id (from partner)
+    instanceId: { type: String }, // instance this build runs on
+    branch: { type: String },
+    ref: { type: String },
+    command: { type: String }, // build/deploy command (default: plan build cmd)
+    status: {
+      type: String,
+      enum: [
+        'PENDING',
+        'QUEUED',
+        'RUNNING',
+        'SUCCESS',
+        'FAILED',
+        'CANCELED',
+      ],
+      default: 'PENDING',
+    },
+    logStreamId: { type: String }, // live SSE stream for build output
+    stdout: { type: String, maxlength: 2_000_000 }, // accumulated build output
+    exitCode: { type: Number },
+    error: { type: String },
+    startedAt: { type: Date },
+    completedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
   },
   baseOpts,
 );
@@ -283,6 +468,7 @@ const invoiceSchema = new Schema(
   {
     _id: stringId,
     userId: { type: String },
+    partnerId: { type: String }, // partner program this invoice is billed to
     subscriptionId: { type: String },
     paymentId: { type: String },
     amountNgn: { type: Number },
@@ -292,6 +478,7 @@ const invoiceSchema = new Schema(
     paidAt: { type: Date },
     pdfUrl: { type: String },
     number: { type: String },
+    lineItems: [{ plan: String, count: Number, unitPriceNgn: Number, amountNgn: Number }],
     createdAt: { type: Date, default: Date.now },
   },
   baseOpts,
@@ -798,7 +985,14 @@ const PlanModel = getModel('Plan', planSchema);
 const NodeModel = getModel('Node', nodeSchema);
 const InstanceModel = getModel('Instance', instanceSchema);
 const WaitlistEntryModel = getModel('WaitlistEntry', waitlistEntrySchema);
+const PartnerProgramModel = getModel('PartnerProgram', partnerProgramSchema);
+const PartnerUsageModel = getModel('PartnerUsage', partnerUsageSchema);
 const AgentJobModel = getModel('AgentJob', agentJobSchema);
+const BuildLogModel = getModel('BuildLog', buildLogSchema);
+const PartnerDeploymentBillingModel = getModel('PartnerDeploymentBilling', partnerDeploymentBillingSchema);
+const BuildLogStreamModel = getModel('BuildLogStream', buildLogStreamSchema);
+const BuildLogStreamChunkModel = getModel('BuildLogStreamChunk', buildLogStreamChunkSchema);
+const BuildJobModel = getModel('BuildJob', buildJobSchema);
 const SubscriptionModel = getModel('Subscription', subscriptionSchema);
 const PaymentModel = getModel('Payment', paymentSchema);
 const InvoiceModel = getModel('Invoice', invoiceSchema);
@@ -837,6 +1031,7 @@ export {
   ApiKeyModel,
   AuditLogModel,
   BreachNotificationModel,
+  BuildLogModel,
   CookieConsentModel,
   DataSubjectRequestModel,
   IncidentModel,
@@ -852,8 +1047,14 @@ export {
   OrganizationModel,
   PaymentMethodModel,
   PaymentModel,
-  PlanModel,
-  ReferralHistoryModel,
+   PlanModel,
+   PartnerDeploymentBillingModel,
+   PartnerProgramModel,
+   PartnerUsageModel,
+   BuildLogStreamModel,
+   BuildLogStreamChunkModel,
+   BuildJobModel,
+   ReferralHistoryModel,
   ReferralModel,
   RefreshTokenModel,
   SshKeyModel,
@@ -876,6 +1077,7 @@ export type UserDocument = typeof UserModel extends Model<infer D> ? D : never;
 export type OrganizationDocument = typeof OrganizationModel extends Model<infer D> ? D : never;
 export type InstanceDocument = typeof InstanceModel extends Model<infer D> ? D : never;
 export type AuditLogDocument = typeof AuditLogModel extends Model<infer D> ? D : never;
+export type BuildLogDocument = typeof BuildLogModel extends Model<infer D> ? D : never;
 export type LegalAcceptanceDocument =
   typeof LegalAcceptanceModel extends Model<infer D> ? D : never;
 export type LegalVersionDocument = typeof LegalVersionModel extends Model<infer D> ? D : never;
@@ -888,3 +1090,9 @@ export type SubprocessorDocument = typeof SubprocessorModel extends Model<infer 
 export type SubprocessorObjectionDocument =
   typeof SubprocessorObjectionModel extends Model<infer D> ? D : never;
 export type LegalAuditLogDocument = typeof LegalAuditLogModel extends Model<infer D> ? D : never;
+export type PartnerProgramDocument = typeof PartnerProgramModel extends Model<infer D> ? D : never;
+export type PartnerUsageDocument = typeof PartnerUsageModel extends Model<infer D> ? D : never;
+export type PartnerDeploymentBillingDocument = typeof PartnerDeploymentBillingModel extends Model<infer D> ? D : never;
+export type BuildLogStreamDocument = typeof BuildLogStreamModel extends Model<infer D> ? D : never;
+export type BuildLogStreamChunkDocument = typeof BuildLogStreamChunkModel extends Model<infer D> ? D : never;
+export type BuildJobDocument = typeof BuildJobModel extends Model<infer D> ? D : never;

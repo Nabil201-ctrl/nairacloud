@@ -51,8 +51,8 @@ const PROVISION_STEPS: ProvisionStep[] = [
   {
     id: "server",
     title: "Server assigned",
-    description: "Dedicated host node resources allocated on Nairacloud Lagos cloud network.",
-    detail: "Host Region: Nigeria (lg-01)",
+    description: "Dedicated host node resources allocated for your instance.",
+    detail: "Host Region: —",
   },
   {
     id: "boot",

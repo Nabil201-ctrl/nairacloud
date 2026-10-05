@@ -11,11 +11,15 @@ import {
 import { MailService } from '../mail/mail.service';
 import {
   abuseSuspensionEmail,
+  clusterFullEmail,
   instanceStatusEmail,
   invoiceEmail,
   orderPlacedEmail,
   paymentFailedEmail,
   suspensionEmail,
+  usageMonitoringEmail,
+  usageThresholdExceededEmail,
+  planUpgradeEmail,
 } from '../mail/templates';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 
@@ -110,6 +114,147 @@ export class NotificationsService {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
         this.logger.error(`order email failed for ${input.userId}: ${err}`);
+      }
+    }
+  }
+
+  /** User-facing email sent when the cluster is at capacity and their instance can't be placed. */
+  async clusterFull(input: { userId: string; hostname?: string; planName?: string }) {
+    const user = await UserModel.findOne({ _id: input.userId });
+    if (!user) return;
+    const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const tpl = clusterFullEmail({
+      name: user.name,
+      hostname: input.hostname ?? '—',
+    });
+    await this.deliverInApp(
+      input.userId,
+      'instance.capacity',
+      tpl.subject,
+      `Your cluster is at capacity`,
+      { hostname: input.hostname },
+    );
+    if (settings?.emailInstanceAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`cluster full email failed for ${input.userId}: ${err}`);
+      }
+    }
+  }
+
+  /**
+   * User-facing alert sent when the user's own instance is approaching its
+   * allocated plan quota (CPU / RAM / disk). Only about their own instance,
+   * never node- or cluster-level capacity.
+   */
+  async usageThresholdExceeded(input: {
+    userId: string;
+    instanceHostname: string;
+    resource: 'cpu' | 'ram' | 'disk';
+    usagePct: number;
+    used: number;
+    quota: number;
+    noisyNeighbor?: boolean;
+  }): Promise<void> {
+    const user = await UserModel.findOne({ _id: input.userId });
+    if (!user) return;
+    const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const tpl = usageThresholdExceededEmail({
+      name: user.name,
+      instanceHostname: input.instanceHostname,
+      resource: input.resource,
+      usagePct: input.usagePct,
+      used: input.used,
+      quota: input.quota,
+      noisyNeighbor: input.noisyNeighbor ?? false,
+    });
+    await this.deliverInApp(
+      input.userId,
+      'instance.usage_threshold',
+      tpl.subject,
+      `Almost out of ${input.resource} on ${input.instanceHostname}`,
+      { resource: input.resource, usagePct: input.usagePct },
+    );
+    if (settings?.emailInstanceAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`usage threshold email failed for ${input.userId}: ${err}`);
+      }
+    }
+  }
+
+  /**
+   * User-facing usage-monitoring email. Tells the user we monitored their usage
+   * and added resources so the instance doesn't crash. Two variants:
+   *  - still running: "we monitored and added more resources so it does not crash"
+   *  - not still running: same statement plus that things have likely gone
+   *    out of hand in the cluster and a noisy neighbor is not tolerated.
+   */
+  async usageMonitoring(input: {
+    userId: string;
+    instanceHostname: string;
+    usagePct: number;
+    isServiceRunning: boolean;
+    resourcesAdded: boolean;
+  }): Promise<void> {
+    const user = await UserModel.findOne({ _id: input.userId });
+    if (!user) return;
+    const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const tpl = usageMonitoringEmail({
+      name: user.name,
+      instanceHostname: input.instanceHostname,
+      usagePct: input.usagePct,
+      isServiceRunning: input.isServiceRunning,
+      resourcesAdded: input.resourcesAdded,
+    });
+    await this.deliverInApp(
+      input.userId,
+      'instance.usage',
+      tpl.subject,
+      `Usage spike on ${input.instanceHostname}`,
+      { usagePct: input.usagePct, isServiceRunning: input.isServiceRunning },
+    );
+    if (settings?.emailInstanceAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`usage monitoring email failed for ${input.userId}: ${err}`);
+      }
+    }
+  }
+
+  /** User-facing plan upgrade confirmation. Sent when a user upgrades their instance plan. */
+  async planUpgrade(input: {
+    userId: string;
+    oldPlanName: string;
+    newPlanName: string;
+    oldPriceNgn: number;
+    newPriceNgn: number;
+  }) {
+    const user = await UserModel.findOne({ _id: input.userId });
+    if (!user) return;
+    const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const tpl = planUpgradeEmail({
+      name: user.name,
+      oldPlanName: input.oldPlanName,
+      newPlanName: input.newPlanName,
+      oldPriceNgn: input.oldPriceNgn,
+      newPriceNgn: input.newPriceNgn,
+    });
+    await this.deliverInApp(
+      input.userId,
+      'subscription.plan_upgrade',
+      tpl.subject,
+      `Plan upgraded to ${input.newPlanName}`,
+      { newPlanName: input.newPlanName },
+    );
+    if (settings?.emailInstanceAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`plan upgrade email failed for ${input.userId}: ${err}`);
       }
     }
   }

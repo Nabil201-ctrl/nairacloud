@@ -155,7 +155,7 @@ export default function InstancesPage() {
     <div className="space-y-6">
       <PageHead
         title="Fleet Instances"
-        sub="Every virtual machine provisioned across all customers in Nigeria. Filter by node host, plan size, running status, or customer identity."
+        sub="Every virtual machine provisioned across all customers. Filter by node host, plan size, running status, or customer identity."
         actions={
           <button
             type="button"

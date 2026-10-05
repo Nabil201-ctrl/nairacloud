@@ -99,7 +99,7 @@ export default function UsagePage() {
     <div className="space-y-8">
       <PageHead
         title="Fleet Usage & Saturation"
-        sub="Cluster-wide physical memory allocation and hardware capacity trends across sovereign nodes in Nigeria."
+        sub="Cluster-wide physical memory allocation and hardware capacity trends across all nodes."
         actions={
           <button
             type="button"

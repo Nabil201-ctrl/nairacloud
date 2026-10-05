@@ -10,7 +10,7 @@ import {
   BreachSeverity,
   BreachStatus,
 } from '@nairacloud/mongoose';
-import { MailService } from '@nairacloud/domain';
+import { MailService } from '../mail/mail.service';
 import { breachNotificationDpaEmail, breachNotificationUserEmail } from '../mail/templates';
 
 export interface CreateBreachInput {

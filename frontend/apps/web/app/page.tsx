@@ -12,14 +12,14 @@ import { getPlans, getPublicStats, formatSpecs, type Plan } from "@/lib/public";
 import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "NairaCloud — Your cloud. Built for Nigeria.",
+  title: "NairaCloud — Your cloud.",
   description: "Cloud instances priced in naira and paid with Paystack. Deploy and SSH in minutes.",
   alternates: { canonical: "/" },
 };
 
 const WHY = [
   { icon: CurrencyNgn, title: "Priced in naira", body: "No dollar card, no conversion games. What you see is what you pay." },
-  { icon: CreditCard, title: "Paystack checkout", body: "Cards and bank transfers through the flow Nigerians already trust." },
+  { icon: CreditCard, title: "Paystack checkout", body: "Cards and bank transfers through a familiar, secure flow." },
   { icon: RocketLaunch, title: "Online in minutes", body: "Pick a plan, pay, and get an IP. Provisioning runs itself." },
   { icon: TerminalWindow, title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control." },
   { icon: Receipt, title: "Transparent billing", body: "Every kobo itemized. Grace warnings before anything is suspended." },
@@ -118,7 +118,7 @@ export default async function Home() {
         <Reveal>
           <div className="text-center mb-20">
             <h2 className="text-4xl sm:text-5xl font-bold tracking-tighter text-text">Engineered for experience.</h2>
-            <p className="mt-6 text-xl text-text-muted max-w-2xl mx-auto">Everything you expect from global tier-1 cloud providers, meticulously localized for the Nigerian developer ecosystem.</p>
+            <p className="mt-6 text-xl text-text-muted max-w-2xl mx-auto">Everything you expect from global tier-1 cloud providers, meticulously localized for developers.</p>
           </div>
         </Reveal>
         
@@ -225,7 +225,7 @@ export default async function Home() {
         <div className="relative mx-auto max-w-4xl px-6 py-32 text-center lg:py-48">
           <Reveal>
             <h2 className="text-5xl sm:text-6xl font-bold tracking-tighter text-balance">Build the future. <br/><span className="text-text-muted">Host it locally.</span></h2>
-            <p className="mx-auto mt-8 max-w-2xl text-xl text-text-muted">Join the fastest growing cloud platform designed exclusively for the African builder.</p>
+            <p className="mx-auto mt-8 max-w-2xl text-xl text-text-muted">Join the fastest growing cloud platform, designed for builders everywhere.</p>
             
             <div className="mt-12 flex flex-col sm:flex-row items-center justify-center gap-4">
               <a href={WAITLIST_URL} className="press rounded-lg bg-text px-10 py-4 font-bold text-bg hover:bg-text/90 transition-colors w-full sm:w-auto">
@@ -246,7 +246,7 @@ export default async function Home() {
             </p>
             
             <p className="mt-10 font-mono text-xs text-text-muted uppercase tracking-widest">
-              Nigeria
+              Cloud hosting, simplified.
             </p>
           </Reveal>
         </div>

@@ -31,7 +31,7 @@
 | **Domain Registrar** (Namecheap, Cloudflare, GoDaddy)   | Your domain name                        | ~$10/yr        |
 | **MongoDB Atlas**                                       | Database (managed, free tier available) | ✅ Yes         |
 | **Upstash Redis**                                       | Cache/queue (serverless, free tier)     | ✅ Yes         |
-| **Paystack**                                            | Payments (Nigeria)                      | Account needed |
+| **Paystack**                                            | Payments                          | Account needed |
 | **Resend** (or SendGrid)                                | Transactional emails                    | ✅ Yes         |
 
 ### Local Tools (on YOUR computer)

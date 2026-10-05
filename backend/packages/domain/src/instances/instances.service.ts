@@ -30,6 +30,9 @@ import {
   SshKeyModel,
   SubscriptionModel,
   UsageMetricModel,
+  UserModel,
+  Role,
+  PartnerProgramModel,
 } from '@nairacloud/mongoose';
 import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
@@ -102,6 +105,19 @@ export class InstancesService {
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('PLAN_UNAVAILABLE', 'Plan is not available', 400);
     }
+
+    // Detect partner provisioning: a PARTNER user passes the partner program
+    // id as orgId. Partners get wholesale pricing, skip per-instance payment
+    // gates, and instances are billed to the partner in bulk.
+    const user = (await UserModel.findOne({ _id: userId }).select({ role: 1 }).lean()) as unknown as { role?: string } | null;
+    let partnerProgram = null;
+    if (user?.role === Role.PARTNER && orgId) {
+      partnerProgram = await PartnerProgramModel.findOne({ _id: orgId, isActive: true }).lean();
+      if (!partnerProgram) {
+        throw new AppError('PARTNER_PROGRAM_NOT_FOUND', 'Partner program not found', 404);
+      }
+    }
+
     const authMethod = dto.authMethod ?? 'ssh-key';
     let ssh = null;
     let rootPassword: string | undefined;
@@ -127,6 +143,43 @@ export class InstancesService {
     const hostname = dto.hostname ?? `vm-${randomToken(4)}`;
     const clash = await InstanceModel.findOne({ hostname });
     if (clash) throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
+
+    // Partner provisioning: hosting platforms provision instances on our
+    // infrastructure for their customers. Wholesale pricing applies, there is
+    // no per-instance payment gate — the platform is billed in bulk via
+    // partner invoices. The instance is linked to the partner via partnerId.
+    if (partnerProgram) {
+      const pp = partnerProgram as any;
+      const rateCardPrice = pp.rateCard?.get(plan.slug);
+      const effectivePrice = rateCardPrice ?? plan.priceNgn * (1 - pp.wholesaleDiscount);
+      const instance = await InstanceModel.create({
+        userId,
+        organizationId: orgId,
+        partnerId: orgId,
+        planId: plan.id,
+        hostname,
+        image: dto.image,
+        sshKeyId: ssh?.id ?? null,
+        authMethod,
+        rootPasswordEnc,
+        status: InstanceStatus.CREATING,
+      });
+      await this.provisioning.add(
+        JOBS.PROVISION_INSTANCE,
+        { instanceId: instance.id },
+        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      );
+      return {
+        instance: sanitizeInstance(instance),
+        rootPassword: authMethod === 'password' ? rootPassword : undefined,
+        next: {
+          action: 'provisioning' as const,
+          message: `Partner instance — provisioning started (${Math.round(effectivePrice)} NGN wholesale)`,
+        },
+        partnerId: orgId,
+        effectivePrice: Math.round(effectivePrice),
+      };
+    }
 
     const payWith = dto.payWith ?? 'wallet';
 

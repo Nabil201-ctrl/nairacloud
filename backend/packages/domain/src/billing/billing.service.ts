@@ -17,12 +17,14 @@ import {
   InvoiceStatus,
   InvoiceModel,
   MongooseService,
+  PartnerDeploymentBillingModel,
   PaymentMethodModel,
   PaymentModel,
   PaymentStatus,
   PlanModel,
   SubscriptionModel,
   UserModel,
+  UsageMetricModel,
   WalletTransactionModel,
 } from '@nairacloud/mongoose';
 import { injectRedis } from '../redis/redis.module';
@@ -404,6 +406,272 @@ export class BillingService {
     if (!pm) throw new AppError('NOT_FOUND', 'Payment method not found', 404);
     await PaymentMethodModel.deleteOne({ _id: id });
     return { message: 'Payment method removed' };
+  }
+
+  // ---------- Partner hosting-platform billing ----------
+
+  async partnerUsage(partnerId: string, months: number = 1) {
+    const since = new Date();
+    since.setMonth(since.getMonth() - months);
+    const instances = await InstanceModel.find({ partnerId, deletedAt: null }).select('_id planId hostname status');
+    if (!instances.length) {
+      return { instanceCount: 0, since: since.toISOString(), totals: { cpuPct: 0, ramMb: 0, diskGb: 0, networkMb: 0, totalNgn: 0 }, perInstance: [] };
+    }
+    const instanceIds = instances.map((i) => i.id);
+
+    // Average per-instance metrics over the window
+    const metrics = await UsageMetricModel.aggregate([
+      { $match: { instanceId: { $in: instanceIds }, timestamp: { $gte: since } } },
+      { $group: { _id: '$instanceId', cpuPct: { $avg: '$cpuPct' }, ramMb: { $avg: '$ramMb' }, diskGb: { $avg: '$diskGb' }, networkMb: { $avg: '$networkMb' } } },
+    ]);
+    const mByInstance = new Map(metrics.map((m) => [m._id, m]));
+
+    const planPrices = new Map<string, number>();
+    const planSlugs = new Set<string>();
+    for (const inst of instances) {
+      planSlugs.add(inst.planId);
+    }
+    const plans = await PlanModel.find({ _id: { $in: [...planSlugs] } });
+    const planById = new Map<string, any>();
+    for (const p of plans) planById.set(String(p._id), p);
+
+    const perInstance = instances.map((inst) => {
+      const m = mByInstance.get(inst.id);
+      const plan = planById.get(String(inst.planId));
+      return {
+        id: inst.id,
+        hostname: inst.hostname,
+        status: inst.status,
+        cpuPct: m?.cpuPct ?? 0,
+        ramMb: m?.ramMb ?? 0,
+        diskGb: m?.diskGb ?? 0,
+        networkMb: m?.networkMb ?? 0,
+      };
+    });
+
+    const avg = (sel: (m: any) => number) => {
+      const vals = perInstance.map(sel);
+      return vals.reduce((a, b) => a + b, 0) / perInstance.length;
+    };
+
+    const totalNgn = perInstance.reduce((sum, inst) => {
+      const plan = planById.get(inst.id);
+      return sum + (plan?.priceNgn ?? 0);
+    }, 0);
+
+    return {
+      instanceCount: instances.length,
+      since: since.toISOString(),
+      totals: {
+        cpuPct: avg((m) => m.cpuPct),
+        ramMb: avg((m) => m.ramMb),
+        diskGb: avg((m) => m.diskGb),
+        networkMb: avg((m) => m.networkMb),
+        totalNgn: totalNgn,
+      },
+      perInstance,
+    };
+  }
+
+  // ---------- Per-deployment pay-per-use billing for hosting partners ----------
+
+  async createDeploymentCharge(
+    input: {
+      partnerId: string;
+      instanceId: string;
+      deploymentId?: string;
+      planName: string;
+      cpu: number;
+      ramMb: number;
+      storageGb: number;
+      priceNgn: number;
+      partnerEmail: string;
+      partnerName: string;
+    },
+  ): Promise<{ id: string; status: string; priceNgn: number }> {
+    const charge = await PartnerDeploymentBillingModel.create({
+      partnerId: input.partnerId,
+      instanceId: input.instanceId,
+      deploymentId: input.deploymentId ?? null,
+      planName: input.planName,
+      cpu: input.cpu,
+      ramMb: input.ramMb,
+      storageGb: input.storageGb,
+      priceNgn: input.priceNgn,
+      amountNgn: input.priceNgn,
+      status: 'PENDING',
+    });
+    return { id: String(charge._id), status: 'PENDING', priceNgn: charge.priceNgn };
+  }
+
+  async chargeDeploymentCharge(chargeId: string, email: string): Promise<{ status: string; charge: any }> {
+    const charge = await PartnerDeploymentBillingModel.findOne({ _id: chargeId });
+    if (!charge) {
+      throw new AppError('NOT_FOUND', 'Deployment charge not found', 404);
+    }
+    if (charge.status !== 'PENDING') {
+      throw new AppError('VALIDATION_ERROR', 'Charge is not pending', 400);
+    }
+    if (charge.priceNgn <= 0) {
+      throw new AppError('VALIDATION_ERROR', 'No amount to charge', 400);
+    }
+
+    // Find a card on file for this partner.
+    const pm = await PaymentMethodModel.findOne({
+      userId: charge.partnerId,
+      provider: 'paystack',
+      authorizationCode: { $exists: true, $ne: null },
+    });
+    if (!pm) {
+      charge.status = 'FAILED';
+      charge.failureReason = 'No payment method on file';
+      charge.updatedAt = new Date();
+      await charge.save();
+      throw new AppError(
+        'PAYMENT_REQUIRED',
+        'No payment method on file; add a card before provisioning deployments',
+        402,
+      );
+    }
+
+    const amountKobo = Math.round(charge.priceNgn * 100);
+    const reference = `pd_charge_${charge.id}_${Date.now()}`;
+
+    try {
+      const result = await this.paystack.chargeAuthorization({
+        email,
+        amountKobo,
+        authorizationCode: pm.authorizationCode,
+        reference,
+      });
+      if (!result.status) {
+        charge.status = 'FAILED';
+        charge.failureReason = result.message ?? 'Charge failed';
+        charge.updatedAt = new Date();
+        await charge.save();
+        throw new AppError('PAYMENT_FAILED', result.message ?? 'Charge failed', 402);
+      }
+      charge.status = 'CHARGED';
+      charge.paystackReference = result.data.reference;
+      charge.amountNgn = result.data.amount / 100;
+      charge.paidAt = new Date();
+      charge.updatedAt = new Date();
+      await charge.save();
+      return { status: 'CHARGED', charge };
+    } catch (err) {
+      const msg = (err as Error).message;
+      charge.status = 'FAILED';
+      charge.failureReason = msg;
+      charge.updatedAt = new Date();
+      await charge.save();
+      throw new AppError('PAYMENT_FAILED', msg, 402);
+    }
+  }
+
+  async listDeploymentCharges(partnerId: string, page: number, limit: number) {
+    const [total, rows] = await Promise.all([
+      PartnerDeploymentBillingModel.countDocuments({ partnerId }),
+      PartnerDeploymentBillingModel.find({ partnerId })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+    ]);
+    return {
+      items: rows.map((c: any) => ({
+        id: String(c._id),
+        instanceId: c.instanceId ?? null,
+        deploymentId: c.deploymentId ?? null,
+        planName: c.planName,
+        cpu: c.cpu,
+        ramMb: c.ramMb,
+        storageGb: c.storageGb,
+        amountNgn: c.amountNgn,
+        status: c.status,
+        paystackReference: c.paystackReference,
+        failedAt: c.failedAt?.toISOString?.() ?? null,
+        paidAt: c.paidAt?.toISOString?.() ?? null,
+        createdAt: c.createdAt?.toISOString?.() ?? null,
+      })),
+      meta: paginationMeta(page, limit, total),
+    };
+  }
+
+  async createPartnerInvoice(partnerId: string) {
+    const instances = await InstanceModel.find({ partnerId, deletedAt: null, status: { $ne: InstanceStatus.DELETED } });
+    if (!instances.length) throw new AppError('NOT_FOUND', 'No instances to bill for this partner', 404);
+
+    const plans = await PlanModel.find({ _id: { $in: [...new Set(instances.map((i) => i.planId))] } });
+    const planById = new Map(plans.map((p) => [String(p._id), p]));
+
+    const lineItems: { plan: string; count: number; unitPriceNgn: number; amountNgn: number }[] = [];
+    const planCounts = new Map<string, number>();
+    for (const inst of instances) {
+      planCounts.set(inst.planId, (planCounts.get(inst.planId) ?? 0) + 1);
+    }
+    for (const [planId, count] of planCounts) {
+      const plan = planById.get(planId);
+      if (!plan) continue;
+      lineItems.push({
+        plan: plan.name,
+        count,
+        unitPriceNgn: plan.priceNgn,
+        amountNgn: plan.priceNgn * count,
+      });
+    }
+
+    const amountNgn = lineItems.reduce((sum, item) => sum + item.amountNgn, 0);
+    const now = new Date();
+    const dueDate = addMonth(now);
+
+    const invoice = await InvoiceModel.create({
+      userId: partnerId,
+      amountNgn,
+      currency: 'NGN',
+      status: InvoiceStatus.DUE,
+      dueDate,
+      number: await nextInvoiceNumber(),
+      createdAt: now,
+      partnerId,
+      lineItems,
+    });
+
+    return {
+      id: invoice.id,
+      number: invoice.number,
+      amountNgn,
+      currency: invoice.currency,
+      status: invoice.status,
+      dueDate: invoice.dueDate.toISOString(),
+      lineItems,
+      createdAt: invoice.createdAt.toISOString(),
+    };
+  }
+
+  // List invoices billed to a partner hosting platform.
+  async listPartnerInvoices(partnerId: string, page: number, limit: number) {
+    const [total, rows] = await Promise.all([
+      InvoiceModel.countDocuments({ partnerId }),
+      InvoiceModel.find({ partnerId })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+    ]);
+    return {
+      items: rows.map((inv: any) => ({
+        id: inv.id,
+        number: inv.number,
+        amountNgn: inv.amountNgn,
+        currency: inv.currency,
+        status: inv.status,
+        dueDate: inv.dueDate?.toISOString?.() ?? null,
+        paidAt: inv.paidAt?.toISOString?.() ?? null,
+        lineItems: inv.lineItems,
+        createdAt: inv.createdAt?.toISOString?.() ?? null,
+      })),
+      meta: paginationMeta(page, limit, total),
+    };
   }
 }
 

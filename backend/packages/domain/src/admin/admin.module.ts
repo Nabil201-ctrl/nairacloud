@@ -2,9 +2,11 @@ import { Module } from '@nestjs/common';
 import { AbuseModule } from '../abuse/abuse.module';
 import { BillingModule } from '../billing/billing.module';
 import { InstancesModule } from '../instances/instances.module';
+import { LogsModule } from '../logs/logs.module';
 import { NodesModule } from '../nodes/nodes.module';
 import { NodeOnboardingModule } from '../nodes/onboarding/node-onboarding.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { PartnersModule } from '../partners/partners.module';
 import { PlansModule } from '../plans/plans.module';
 import { ProvisioningModule } from '../provisioning/provisioning.module';
 import { SchedulerModule } from '../scheduler/scheduler.module';
@@ -24,6 +26,8 @@ import { AdminController } from './admin.controller';
     SchedulerModule,
     ProvisioningModule,
     NotificationsModule,
+    PartnersModule,
+    LogsModule,
   ],
   controllers: [AdminController],
   providers: [SettingsService],

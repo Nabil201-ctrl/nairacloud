@@ -64,16 +64,6 @@ export function DocsShell({
               API Reference
             </Link>
           </nav>
-
-          {/* Right side actions matching Resend header */}
-          <div className="flex items-center gap-3">
-            <Link
-              href="/login"
-              className="hidden sm:inline text-[13px] font-medium text-neutral-300 hover:text-white transition-colors"
-            >
-              Sign In
-            </Link>
-          </div>
         </div>
       </header>
 

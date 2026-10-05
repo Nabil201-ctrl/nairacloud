@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { IS_PUBLIC_KEY } from '@nairacloud/common';
 import { ApiKeyService } from '../api-keys/api-keys.service';
+import { PARTNER_TOKEN_PREFIX, PartnerAuthService } from './partner-auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 @Injectable()
@@ -11,6 +12,7 @@ export class CombinedAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwtGuard: JwtAuthGuard,
     private readonly apiKeys: ApiKeyService,
+    private readonly partnerAuth: PartnerAuthService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -30,6 +32,10 @@ export class CombinedAuthGuard implements CanActivate {
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     if (token.startsWith('nc_live_') || token.startsWith('nc_test_')) {
       req.user = await this.apiKeys.authenticate(token);
+      return true;
+    }
+    if (token.startsWith(PARTNER_TOKEN_PREFIX)) {
+      req.user = await this.partnerAuth.authenticate(token);
       return true;
     }
     const result = await this.jwtGuard.canActivate(context);

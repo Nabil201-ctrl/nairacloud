@@ -40,7 +40,7 @@ export class ProvisioningService {
     ]);
     if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
 
-    if (plan.priceNgn > 0) {
+    if (plan.priceNgn > 0 && !instance.partnerBuild) {
       const paid = await PaymentModel.findOne({
         instanceId,
         status: PaymentStatus.SUCCESS,
@@ -81,6 +81,15 @@ export class ProvisioningService {
       // placement, to avoid duplicate mail if the job retries and re-waitlists.
       if (!existing) {
         await this.notifications.orderPlaced({
+          userId: instance.userId,
+          hostname: instance.hostname,
+          planName: plan.name,
+        });
+        // Explain why it's taking time: the cluster is at capacity and will
+        // email the user when an instance slot opens up. This is the only
+        // cluster-status email users receive; nothing about infrastructure
+        // outside their own cluster concerns them.
+        await this.notifications.clusterFull({
           userId: instance.userId,
           hostname: instance.hostname,
           planName: plan.name,

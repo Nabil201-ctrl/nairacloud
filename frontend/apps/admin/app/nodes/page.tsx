@@ -218,7 +218,7 @@ export default function NodesPage() {
     <div className="space-y-6">
       <PageHead
         title="Compute Nodes"
-        sub="Bare-metal and virtualized hosts powering NairaCloud instances in Nigeria. Monitor live hardware, drain capacity, or onboard new machines over SSH."
+        sub="Bare-metal and virtualized hosts powering NairaCloud instances. Monitor live hardware, drain capacity, or onboard new machines over SSH."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-md border border-border/70 bg-surface/40 p-0.5">

@@ -68,6 +68,8 @@ packages/prisma  packages/provider-adapter  packages/common  packages/domain
 | [docs/SECURITY.md](docs/SECURITY.md) | Auth, Paystack, mTLS, backups |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Compose, env, migrations |
 | [docs/AGENT.md](docs/AGENT.md) | Go agent protocol |
+| [docs/LOGIN.md](docs/LOGIN.md) | How to log in (control plane, SSH, console) |
+| [docs/USERS.md](docs/USERS.md) | User profile, password, notifications |
 | [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) | MVP gate |
 
 ## Out of scope (MVP)

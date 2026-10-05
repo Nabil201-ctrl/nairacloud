@@ -138,11 +138,11 @@ export default function OverviewPage() {
       {/* Top Banner / Heading */}
       <PageHead
         title="Command Center"
-        sub="Global control plane for NairaCloud infrastructure. Operating with 100% data sovereignty in Nigeria."
+        sub="Global control plane for NairaCloud infrastructure. 100% data sovereignty."
         badge={
           <div className="hidden sm:flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 font-mono text-[10px] font-bold text-accent">
             <LivePulse status="ONLINE" />
-            <span>ALL SYSTEMS LAGOS</span>
+            <span>ALL SYSTEMS ONLINE</span>
           </div>
         }
         actions={

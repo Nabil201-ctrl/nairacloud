@@ -1,7 +1,7 @@
 export type JwtPayload = {
   sub: string;
   email: string;
-  role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT';
+  role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT' | 'PARTNER';
   orgId: string;
   typ: 'access' | 'refresh';
 };
@@ -9,11 +9,11 @@ export type JwtPayload = {
 export type AuthenticatedUser = {
   id: string;
   email: string;
-  role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT';
+  role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT' | 'PARTNER';
   orgId: string;
   name: string | null;
   status: string;
-  authMethod: 'jwt' | 'api_key';
+  authMethod: 'jwt' | 'api_key' | 'partner_token';
 };
 
 export type ApiErrorBody = {

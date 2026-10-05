@@ -2,6 +2,7 @@ export const Role = {
   CUSTOMER: 'CUSTOMER',
   ADMIN: 'ADMIN',
   SUPPORT: 'SUPPORT',
+  PARTNER: 'PARTNER',
 } as const;
 export type Role = (typeof Role)[keyof typeof Role];
 

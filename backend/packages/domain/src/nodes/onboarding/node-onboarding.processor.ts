@@ -392,6 +392,16 @@ export class NodeOnboardingProcessor extends WorkerHost {
       this.publish(node, host, { step: 'complete' });
       await this.alerts.admin('node.onboarded', `Node ${node.name} (${host}) onboarded`, {
         nodeId: node.id,
+        name: node.name,
+        ip: node.ip,
+        status: keepStatus,
+        onboardedAt: new Date(),
+        totalCpu: node.totalCpu,
+        totalRamMb: node.totalRamMb,
+        totalStorageGb: node.totalStorageGb,
+        agentVersion: AGENT_VERSION,
+        sshPort: node.sshPort,
+        commandLog: pushCommandLog(node.commandLog, ...log).slice(-50),
       });
       this.logger.log(`node ${node.name} online. health=${health.slice(0, 120)}`);
 
@@ -411,7 +421,12 @@ export class NodeOnboardingProcessor extends WorkerHost {
         await this.realtime.nodeStatus(node.id, NodeStatus.FAILED);
         await this.alerts.admin('node.onboard_failed', `Node ${node.name} onboarding failed`, {
           nodeId: node.id,
-          error: summary,
+          name: node.name,
+          ip: node.ip,
+          status: NodeStatus.FAILED,
+          onboardError: summary,
+          commandLog: commandLog.slice(-50),
+          attempt: attempts,
         });
       } else {
         await NodeModel.updateOne(

@@ -75,6 +75,16 @@ export class SubscriptionsService {
     if ((dto.action === 'upgrade' || dto.action === 'downgrade') && dto.planId) {
       const plan = await PlanModel.findOne({ _id: dto.planId });
       if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
+      const oldPlan = await PlanModel.findOne({ _id: sub.planId });
+      if (dto.action === 'upgrade' && oldPlan) {
+        await this.notifications.planUpgrade({
+          userId,
+          oldPlanName: oldPlan.name,
+          newPlanName: plan.name,
+          oldPriceNgn: oldPlan.priceNgn,
+          newPriceNgn: plan.priceNgn,
+        });
+      }
       await SubscriptionModel.updateOne({ _id: id }, { $set: { planId: plan.id } });
       await InstanceModel.updateOne({ _id: sub.instanceId }, { $set: { planId: plan.id } });
       return { message: `Plan changed to ${plan.name}`, plan: plan.toJSON() };

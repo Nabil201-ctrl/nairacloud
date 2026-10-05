@@ -44,6 +44,10 @@ import { BreachNotificationModule } from './breach-notification/breach-notificat
 import { SubprocessorManagementModule } from './subprocessor-management/subprocessor-management.module';
 import { LegalAuditLogModule } from './legal-audit/legal-audit.module';
 
+import { PartnersModule } from './partners/partners.module';
+import { LogsModule } from './logs/logs.module';
+import { BuildsModule } from './builds/builds.module';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -85,7 +89,7 @@ import { LegalAuditLogModule } from './legal-audit/legal-audit.module';
     InternalModule,
     NotificationsModule,
     AbuseModule,
-    
+
     LegalModule,
     LegalAcceptanceModule,
     CookieConsentModule,
@@ -93,6 +97,9 @@ import { LegalAuditLogModule } from './legal-audit/legal-audit.module';
     BreachNotificationModule,
     SubprocessorManagementModule,
     LegalAuditLogModule,
+    PartnersModule,
+    LogsModule,
+    BuildsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },
