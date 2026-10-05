@@ -134,6 +134,11 @@ export class ProvisioningService {
         sshPublicKey: instance.authMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
         rootPassword,
         nodeId: selected.node.id,
+        // Surface the host node's public IPv4 and friendly name in the
+        // instance MOTD so users see their real cluster address instead of
+        // the container's docker0 address (172.17.x.x).
+        nodePublicIp: (selected.node as any).ip ?? undefined,
+        nodeName: (selected.node as any).name ?? undefined,
       });
 
       await InstanceModel.updateOne(

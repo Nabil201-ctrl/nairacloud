@@ -101,15 +101,20 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
   fi
   ipv4='N/A'
   ipv6='N/A'
-  if command -v ip >/dev/null 2>&1; then
-    ipv4=$(ip -o -4 addr show dev eth0 scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}')
-    ipv6=$(ip -o -6 addr show dev eth0 scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}')
+  if [ -n "$NAIRACLOUD_PUBLIC_IP" ]; then
+    ipv4="$NAIRACLOUD_PUBLIC_IP"
+  fi
+  if [ -z "$ipv4" ] || [ "$ipv4" = 'N/A' ]; then
+    if command -v ip >/dev/null 2>&1; then
+      ipv4=$(ip -o -4 addr show dev eth0 scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}')
+    fi
   fi
   if [ -z "$ipv4" ] || [ "$ipv4" = 'N/A' ]; then
     ipv4=$(hostname -I 2>/dev/null | awk '{print $1}')
   fi
   [ -n "$ipv4" ] || ipv4='N/A'
   [ -n "$ipv6" ] || ipv6='N/A'
+  node_label="\${NAIRACLOUD_NODE_NAME:-NairaCloud}"
   printf '\\n  System information as of %s\\n\\n' "$(LC_ALL=C date '+%a %b %-d %H:%M:%S %Z %Y' 2>/dev/null || date)"
   printf '  System load:           %s\\n' "$load"
   printf '  Usage of /:            %s%% of %s\\n' "$disk_pct" "$disk_total_gb"
@@ -118,6 +123,7 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
   printf '  Processes:             %s\\n' "$processes"
   printf '  Users logged in:       %s\\n' "$users"
   printf '  IPv4 address for eth0: %s\\n' "$ipv4"
+  printf '  Host node:             %s\\n' "$node_label"
   printf '  IPv6 address for eth0: %s\\n' "$ipv6"
   if [ "$disk_pct" != 'N/A' ] && awk -v used="$disk_pct" 'BEGIN { exit !(used >= 80) }'; then
     printf '\\n  => / is using %s%% of %s\\n' "$disk_pct" "$disk_total_gb"

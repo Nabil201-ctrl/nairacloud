@@ -124,6 +124,7 @@ export default function DeployWizard() {
   const [os, setOs] = useState<string | null>(null);
   const [authMethod, setAuthMethod] = useState<"ssh-key" | "password">("ssh-key");
   const [rootPassword, setRootPassword] = useState("");
+  const [customPassword, setCustomPassword] = useState("");
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [keyId, setKeyId] = useState<string | null>(null);
   const [hostname, setHostname] = useState("");
@@ -167,7 +168,7 @@ export default function DeployWizard() {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
     if (os === null) return "Choose an operating system to continue.";
     if (authMethod === "ssh-key" && keyId === null) return "Add or select an SSH key to continue.";
-    if (authMethod === "password" && rootPassword.length < 16) return "Generate your root password to continue.";
+    if (authMethod === "password" && rootPassword.length < 16) return "Generate or enter a root password (min 16 characters) to continue.";
     if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
     return null;
   };
@@ -497,11 +498,33 @@ export default function DeployWizard() {
                       className="h-8 text-[12px]"
                       onClick={() => {
                         setRootPassword(generateRootPassword());
+                        setCustomPassword("");
                         setPasswordCopied(false);
                       }}
                     >
                       Regenerate
                     </SecondaryButton>
+                  </div>
+                  <div className="mt-3">
+                    <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                      Or set your own password
+                    </label>
+                    <input
+                      type="password"
+                      value={customPassword}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setCustomPassword(v);
+                        setRootPassword(v);
+                        setPasswordCopied(false);
+                      }}
+                      placeholder="Min 16 characters"
+                      spellCheck={false}
+                      className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-[13px] text-text focus:border-accent focus:outline-none"
+                    />
+                    {customPassword.length > 0 && customPassword.length < 16 && (
+                      <p className="mt-1 text-[11px] text-danger">Password must be at least 16 characters.</p>
+                    )}
                   </div>
                   <p className="mt-3 text-[12px] leading-relaxed text-text-muted">
                     Save this password somewhere safe — it will be shown on the instance page after boot so you can copy it again. You&apos;ll connect with{" "}

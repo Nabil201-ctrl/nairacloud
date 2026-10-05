@@ -24,6 +24,13 @@ type Spec struct {
 	SSHPublicKey string  `json:"sshPublicKey"`
 	RootPassword string  `json:"rootPassword"`
 	NodeID       string  `json:"nodeId"`
+	/** Public IPv4 of the host node. The MOTD shows this instead of the
+	 *  container's docker0 address (172.17.x.x) so users see their real
+	 *  public address in the welcome banner. */
+	NodePublicIp string `json:"nodePublicIp,omitempty"`
+	/** Friendly name of the host node, shown in the MOTD so users know which
+	 *  physical machine their instance lives on. */
+	NodeName string `json:"nodeName,omitempty"`
 }
 
 type Ref struct {
@@ -189,8 +196,9 @@ func (d *DockerRuntime) Name(id string) string { return "nc-" + id }
 // writeCredentials writes SSH_PUBLIC_KEY / ROOT_PASSWORD for an instance into a
 // 0600 file owned by the current user and returns the host path. Setting a root
 // password only makes sense on its own; the entrypoint applies whichever are
-// present.
-func (d *DockerRuntime) writeCredentials(id string, key, password string) (string, error) {
+// present. Node public IP and name are also surfaced so the MOTD banner can
+// show the cluster address instead of the container's docker0 address.
+func (d *DockerRuntime) writeCredentials(id string, key, password, nodePublicIp, nodeName string) (string, error) {
 	dir := filepath.Join(d.secretsBase, id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -204,6 +212,16 @@ func (d *DockerRuntime) writeCredentials(id string, key, password string) (strin
 	if key != "" {
 		sb.WriteString("SSH_PUBLIC_KEY=")
 		sb.WriteString(shellEscape(key))
+		sb.WriteString("\n")
+	}
+	if nodePublicIp != "" {
+		sb.WriteString("NAIRACLOUD_PUBLIC_IP=")
+		sb.WriteString(shellEscape(nodePublicIp))
+		sb.WriteString("\n")
+	}
+	if nodeName != "" {
+		sb.WriteString("NAIRACLOUD_NODE_NAME=")
+		sb.WriteString(shellEscape(nodeName))
 		sb.WriteString("\n")
 	}
 	p := filepath.Join(dir, "credentials.conf")
@@ -222,10 +240,10 @@ func (d *DockerRuntime) removeCredentials(id string) {
 
 // readCredentials parses the on-disk credentials.conf for an existing
 // instance. Rebuild uses it so re-imaging an instance never loses SSH access.
-func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword string) {
+func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword, nodePublicIp, nodeName string) {
 	b, err := os.ReadFile(filepath.Join(d.secretsBase, id, "credentials.conf"))
 	if err != nil {
-		return "", ""
+		return "", "", "", ""
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
@@ -234,9 +252,13 @@ func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword string)
 			sshKey = unquoteShell(line[len("SSH_PUBLIC_KEY="):])
 		case strings.HasPrefix(line, "ROOT_PASSWORD="):
 			rootPassword = unquoteShell(line[len("ROOT_PASSWORD="):])
+		case strings.HasPrefix(line, "NAIRACLOUD_PUBLIC_IP="):
+			nodePublicIp = unquoteShell(line[len("NAIRACLOUD_PUBLIC_IP="):])
+		case strings.HasPrefix(line, "NAIRACLOUD_NODE_NAME="):
+			nodeName = unquoteShell(line[len("NAIRACLOUD_NODE_NAME="):])
 		}
 	}
-	return sshKey, rootPassword
+	return sshKey, rootPassword, nodePublicIp, nodeName
 }
 
 func unquoteShell(s string) string {
@@ -252,7 +274,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	name := d.Name(spec.InstanceID)
 	d.unblockSmtp(inspectIP(name))
 	_ = exec.Command("docker", "rm", "-f", name).Run()
-	creds, err := d.writeCredentials(spec.InstanceID, spec.SSHPublicKey, spec.RootPassword)
+	creds, err := d.writeCredentials(spec.InstanceID, spec.SSHPublicKey, spec.RootPassword, spec.NodePublicIp, spec.NodeName)
 	if err != nil {
 		return Ref{}, fmt.Errorf("write credentials: %w", err)
 	}
@@ -331,12 +353,18 @@ func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 	// Rebuilds must never lose the instance's SSH access: carry forward the
 	// stored credentials when the caller did not supply fresh ones.
 	if spec.SSHPublicKey == "" || spec.RootPassword == "" {
-		oldKey, oldPass := d.readCredentials(id)
+		oldKey, oldPass, oldIp, oldName := d.readCredentials(id)
 		if spec.SSHPublicKey == "" {
 			spec.SSHPublicKey = oldKey
 		}
 		if spec.RootPassword == "" {
 			spec.RootPassword = oldPass
+		}
+		if spec.NodePublicIp == "" {
+			spec.NodePublicIp = oldIp
+		}
+		if spec.NodeName == "" {
+			spec.NodeName = oldName
 		}
 	}
 	// Create re-uses the instance's reserved public port (the map entry is

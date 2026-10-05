@@ -8,6 +8,12 @@ export type InstanceSpec = {
   sshPublicKey: string;
   rootPassword?: string;
   nodeId: string;
+  /** Public IPv4 of the host node, surfaced in the instance MOTD instead of
+   *  the container's docker0 address (172.17.x.x). */
+  nodePublicIp?: string;
+  /** Friendly name of the host node, shown in the MOTD so users know which
+   *  physical machine their instance lives on. */
+  nodeName?: string;
   metadata?: Record<string, string>;
 };
 
