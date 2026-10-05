@@ -320,7 +320,11 @@ export class AdminController {
   @Get('agent-releases')
   @ApiOperation({ summary: 'List stored agent release binaries (metadata only).' })
   async listAgentReleases() {
-    const rows = (await AgentReleaseModel.find({}).sort({ createdAt: -1 }).lean()) as any[];
+    const rows = (await AgentReleaseModel.find({})
+      .sort({ createdAt: -1 })
+      .select('-data')
+      .allowDiskUse(true)
+      .lean()) as any[];
     return rows.map((r) => ({
       id: String(r._id),
       version: r.version,

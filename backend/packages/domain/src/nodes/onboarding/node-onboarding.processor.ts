@@ -150,6 +150,23 @@ else
   printf 'PermitRootLogin prohibit-password\\nPasswordAuthentication no\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 fi
 printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 3\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
+# Start dockerd if the daemon is installed (full-profile instances / DinD).
+# iptables=false prevents the inner daemon from clobbering the host's iptables;
+# bridge=false avoids nested bridge conflicts. Data lives on the instance's
+# /var/lib/docker mount (isolated ext4 image sized to the plan).
+if [ -x /usr/bin/dockerd ] || [ -x /usr/local/bin/dockerd ]; then
+  if [ -x /usr/bin/dockerd ]; then DOCKERD=/usr/bin/dockerd; else DOCKERD=/usr/local/bin/dockerd; fi
+  mkdir -p /var/lib/docker /var/run
+  # Ensure no stale dockerd is running.
+  pkill -9 dockerd 2>/dev/null || true
+  # Start dockerd with DinD-safe flags in the background.
+  if [ -x /bin/nohup ]; then
+    nohup "$DOCKERD" --iptables=false --ip-masq=false --bridge=none >/var/log/dockerd.log 2>&1 &
+  else
+    "$DOCKERD" --iptables=false --ip-masq=false --bridge=none >/var/log/dockerd.log 2>&1 &
+  fi
+  echo "dockerd started (pid $!)"
+fi
 exec /usr/sbin/sshd -D
 `;
 
@@ -158,9 +175,16 @@ function bootstrapDockerfile(img: BootstrapImage): string {
     img.install === 'dnf'
       ? 'RUN dnf -y install openssh-server && dnf clean all'
       : 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd';
+  // Install Docker CE so instances with the "full" capability profile can run
+  // Docker-in-Docker. The entrypoint starts dockerd on boot if present.
+  const dockerInstall =
+    img.install === 'dnf'
+      ? 'RUN dnf -y install dnf-plugins-core && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo && dnf -y install docker-ce docker-ce-cli containerd.io && dnf clean all'
+      : 'RUN install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io && rm -rf /var/lib/apt/lists/*';
   return [
     `FROM ${img.base}`,
     pkg,
+    dockerInstall,
     'COPY entrypoint.sh /entrypoint.sh',
     'RUN chmod +x /entrypoint.sh',
     'EXPOSE 22',

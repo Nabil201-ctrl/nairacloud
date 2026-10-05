@@ -313,6 +313,13 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		return Ref{}, fmt.Errorf("write credentials: %w", err)
 	}
 
+	// Create or reuse a fixed-size ext4 image for this instance's Docker storage.
+	// Users inside the instance see only this slice's GB, not the host's totals.
+	diskMount, diskImage, err := d.prepareDiskImage(spec.InstanceID, spec.StorageGb)
+	if err != nil {
+		return Ref{}, fmt.Errorf("prepare disk image: %w", err)
+	}
+
 	args := []string{
 		"run", "-d",
 		"--name", name,
@@ -325,7 +332,9 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--mount", "type=tmpfs,destination=/tmp",
 		"-p", fmt.Sprintf("%d:22", port),
 		"-v", creds + ":/run/nairacloud/credentials.conf:ro",
+		"-v", diskMount + ":/var/lib/docker",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
+		"--label", "nairacloud.disk-image=" + diskImage,
 	}
 
 	caps, privileged := d.containerCapabilities(spec)
@@ -357,6 +366,64 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	}, nil
 }
 
+// prepareDiskImage creates a fixed-size ext4 image on the host for the instance's
+// Docker storage. The image is bind-mounted at /var/lib/docker inside the container
+// so the instance sees only its allocated GB, not the host's full disk.
+// On privileged instances the host's loopback mount propagates correctly.
+// For non-privileged instances the ext4 file is bind-mounted (read-write) which
+// the granted SYS_ADMIN+NET_ADMIN caps permit.
+func (d *DockerRuntime) prepareDiskImage(instanceID string, storageGb int) (mountSource, imagePath string, err error) {
+	diskDir := filepath.Join(d.secretsBase, "disks")
+	if err := os.MkdirAll(diskDir, 0o755); err != nil {
+		return "", "", fmt.Errorf("mkdir disk dir: %w", err)
+	}
+	imagePath = filepath.Join(diskDir, instanceID+".img")
+
+	// If image already exists (rebuild), reuse it but ensure it's mounted.
+	mountDir := filepath.Join(diskDir, instanceID+".mnt")
+	if _, stat := os.Stat(imagePath); stat == nil {
+		os.MkdirAll(mountDir, 0o755)
+		if !isMounted(mountDir) {
+			if out, e := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); e != nil {
+				return "", "", fmt.Errorf("remount loopback: %s: %w", strings.TrimSpace(string(out)), e)
+			}
+		}
+		return mountDir, imagePath, nil
+	}
+
+	// Enforce minimum 1GB; default to 10GB if storageGb is unset/zero.
+	sizeGb := storageGb
+	if sizeGb < 1 {
+		sizeGb = 10
+	}
+	sizeBytes := int64(sizeGb) * 1024 * 1024 * 1024
+
+	// Create sparse ext4 image.
+	cmd := exec.Command("truncate", "-s", fmt.Sprintf("%d", sizeBytes), imagePath)
+	if out, e := cmd.CombinedOutput(); e != nil {
+		return "", "", fmt.Errorf("create disk image: %s: %w", strings.TrimSpace(string(out)), e)
+	}
+	// Format as ext4 (quiet, force, no reservation for superuser).
+	cmd = exec.Command("mkfs.ext4", "-q", "-F", "-m", "0", imagePath)
+	if out, e := cmd.CombinedOutput(); e != nil {
+		return "", "", fmt.Errorf("mkfs.ext4: %s: %w", strings.TrimSpace(string(out)), e)
+	}
+
+	// Loopback-mount the image on the host so Docker can bind-mount a directory.
+	os.MkdirAll(mountDir, 0o755)
+	if out, e := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); e != nil {
+		return "", "", fmt.Errorf("mount loopback: %s: %w", strings.TrimSpace(string(out)), e)
+	}
+	return mountDir, imagePath, nil
+}
+
+// isMounted checks if the given path is already a mount point.
+func isMounted(path string) bool {
+	out, err := exec.Command("mountpoint", "-q", path).CombinedOutput()
+	_ = out
+	return err == nil
+}
+
 // ValidateCapabilities probes the host Docker daemon to confirm it can grant
 // every capability requested by the configured instance profile. It returns a
 // clear error if the node cannot provision instances with the chosen profile.
@@ -383,11 +450,23 @@ func (d *DockerRuntime) Delete(id string) error {
 	d.unblockSmtp(inspectIP(d.Name(id)))
 	err := run("docker", "rm", "-f", d.Name(id))
 	d.removeCredentials(id)
+	d.removeDiskImage(id)
 	d.mu.Lock()
 	delete(d.ports, id)
 	_ = d.savePorts()
 	d.mu.Unlock()
 	return err
+}
+
+// removeDiskImage unmounts the loopback mount and deletes the ext4 image file
+// for an instance after the container has been removed.
+func (d *DockerRuntime) removeDiskImage(id string) {
+	mountDir := filepath.Join(d.secretsBase, "disks", id+".mnt")
+	if isMounted(mountDir) {
+		_ = exec.Command("umount", mountDir).Run()
+	}
+	_ = os.RemoveAll(mountDir)
+	_ = os.Remove(filepath.Join(d.secretsBase, "disks", id+".img"))
 }
 func (d *DockerRuntime) Start(id string) error {
 	if err := run("docker", "start", d.Name(id)); err != nil {
