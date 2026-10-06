@@ -10,6 +10,7 @@ Runtime guide for the ScoutBee NestJS API and IPA FastAPI stack hosted on shared
 | `https://api.metysai.xyz/health` | ScoutBee health JSON |
 | `http://api.metysai.xyz:3000/health` | Direct DNAT to ScoutBee (no TLS) |
 | `https://www.metysai.xyz/api` | Customer API docs + key dashboard (Vercel `scout-bee`) |
+| `https://admin.metysai.xyz` | Admin Next.js portal (`metis-admin:3001`) via Caddy |
 
 IPA is **not** published on a public hostname. ScoutBee calls it privately:
 
@@ -75,6 +76,17 @@ Missing fields may be `null`. Usage is billed against the Metys account balance.
 Common errors: `400` invalid request, `401` invalid/missing key, `402` insufficient balance, `429` too many requests, `500` server error.
 
 Quick start: Create account → Generate API key → Fund account → `POST /api/v1/discover` → Read results.
+
+
+
+## Admin portal (`admin.metysai.xyz`)
+
+- Container: `metis-admin` on `metis_net` port **3001** (compose service `admin`).
+- Caddy block in `/root/caddy/Caddyfile` (bind-mounted into `devlaws-caddy`). **Do not** run `caddy fmt` without writing the file back — it previously dropped the admin site block.
+- TLS: Let's Encrypt issued for `admin.metysai.xyz` (auto HTTPS).
+- Nest `CORS_ORIGINS` must include `https://admin.metysai.xyz` (Backend `.env`) or browser login from the admin origin gets `403 Cross-origin request rejected`.
+- Admin login: `abubakar.nabil.210@gmail.com` (isAdmin). Password is in operator memory (`/root/.kilo/memory.md`), not this doc.
+- Both `backend` and `admin` compose services must declare `networks: [metis]` so recreate stays on `metis_net` with Caddy.
 
 ## Topology
 
