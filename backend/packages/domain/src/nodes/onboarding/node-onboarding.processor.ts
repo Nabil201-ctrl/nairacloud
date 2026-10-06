@@ -330,6 +330,16 @@ export class NodeOnboardingProcessor extends WorkerHost {
       });
       this.publish(node, host, { step: 'connected' });
 
+      // Ensure internet connectivity before attempting downloads.
+      // Newly provisioned VPS sometimes have no DNS or stale routes.
+      await this.configureNetwork(exec);
+      const online = await this.ensureInternet(exec, 5);
+      if (!online) {
+        this.logger.warn(
+          `node ${node.name} (${host}) has no internet — skipping Docker install and bootstrap image build. Agent will still be installed.`,
+        );
+      }
+
       await this.installPrereqs(exec, mustExec);
       const binary = this.resolveAgentBinary();
       await mustExec('mkdir -p /opt/nairacloud');
@@ -559,9 +569,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
   ): Promise<void> {
     // Check internet connectivity before attempting downloads.
-    const hasInternet = await this.hasInternet(exec);
-    if (!hasInternet) {
-      this.logger.warn('node has no internet — skipping Docker install and bootstrap image build');
+    if (!(await this.hasInternet(exec))) {
+      this.logger.warn('node has no internet — skipping Docker install');
       return;
     }
 
@@ -623,6 +632,62 @@ export class NodeOnboardingProcessor extends WorkerHost {
       15_000,
     );
     return r.out.trim().split('\n').pop() === '0';
+  }
+
+  /**
+   * Ensure the node has internet connectivity, retrying with backoff.
+   * Returns true if internet is available, false if it never becomes available.
+   */
+  private async ensureInternet(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    maxRetries = 5,
+  ): Promise<boolean> {
+    for (let i = 0; i < maxRetries; i++) {
+      if (await this.hasInternet(exec)) {
+        this.logger.log(`internet available (attempt ${i + 1}/${maxRetries})`);
+        return true;
+      }
+      if (i < maxRetries - 1) {
+        const delay = Math.min(2000 * Math.pow(2, i), 30_000);
+        this.logger.warn(`no internet (attempt ${i + 1}/${maxRetries}), retrying in ${delay}ms`);
+        await new Promise((r) => setTimeout(r, delay));
+      }
+    }
+    this.logger.error('internet not available after all retries');
+    return false;
+  }
+
+  /**
+   * Configure networking on the node: ensure DNS works, flush stale routes,
+   * and restart networking if needed. This handles cases where a freshly
+   * provisioned VPS has no internet due to network config issues.
+   */
+private async configureNetwork(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+  ): Promise<void> {
+    // Ensure resolv.conf has valid DNS
+    const dnsCheck = await exec('cat /etc/resolv.conf 2>/dev/null | head -5', 5_000);
+    if (dnsCheck.code === 0) {
+      const hasDns = /nameserver\s+\d+\.\d+\.\d+\.\d+/.test(dnsCheck.out);
+      if (!hasDns) {
+        this.logger.warn('no DNS configured, adding Google DNS');
+        await exec(
+          'echo "nameserver 8.8.8.8" > /etc/resolv.conf && echo "nameserver 8.8.4.4" >> /etc/resolv.conf',
+          5_000,
+        );
+      }
+    }
+
+    // Try to bring up networking if down
+    const pingCheck = await exec(
+      'ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; echo $?',
+      5_000,
+    );
+    if (pingCheck.out.trim().split('\n').pop() !== '0') {
+      this.logger.warn('ping failed, attempting network restart');
+      await exec('systemctl restart NetworkManager 2>/dev/null || systemctl restart networking 2>/dev/null || ifdown eth0 && ifup eth0 2>/dev/null || true', 15_000);
+      await new Promise((r) => setTimeout(r, 3_000));
+    }
   }
 
   /**
