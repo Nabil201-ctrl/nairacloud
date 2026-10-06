@@ -141,7 +141,7 @@ export class InstancesService {
     }
 
     const hostname = dto.hostname ?? `vm-${randomToken(4)}`;
-    const clash = await InstanceModel.findOne({ hostname });
+    const clash = await InstanceModel.findOne({ hostname, deletedAt: null });
     if (clash) throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
 
     // Partner provisioning: hosting platforms provision instances on our
@@ -505,7 +505,7 @@ export class InstancesService {
           400,
         );
       }
-      const clash = await InstanceModel.findOne({ hostname: patch.hostname });
+      const clash = await InstanceModel.findOne({ hostname: patch.hostname, deletedAt: null });
       if (clash && clash.id !== id) {
         throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
       }
