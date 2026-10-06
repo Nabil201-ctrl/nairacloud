@@ -148,6 +148,9 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		m.Timestamp = time.Now().UnixMilli()
 		writeJSON(w, 200, m)
 		return
+	case action == "health" && r.Method == http.MethodGet:
+		writeJSON(w, 200, s.rt.Health(id))
+		return
 	case action == "console" && r.Method == http.MethodPost:
 		writeJSON(w, 200, map[string]string{"url": "ws://127.0.0.1/agent/v1/console/" + id, "token": "local"})
 		return

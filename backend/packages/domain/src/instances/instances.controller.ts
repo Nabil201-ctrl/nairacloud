@@ -58,9 +58,21 @@ export class InstancesController {
     return this.instances.list(user.id, q.page, q.limit);
   }
 
+  @Get('health')
+  @ApiOperation({ summary: 'Fleet health: instance + nested service status for the account' })
+  fleetHealth(@CurrentUser() user: AuthenticatedUser) {
+    return this.instances.fleetHealth(user.id);
+  }
+
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.get(user.id, id, user.role);
+  }
+
+  @Get(':id/health')
+  @ApiOperation({ summary: 'Live health of one instance and its nested Docker services' })
+  health(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.instances.health(user.id, id, user.role);
   }
 
   @Post(':id/action')

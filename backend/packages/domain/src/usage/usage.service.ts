@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { InstanceModel, InstanceStatus, NodeModel, PlanModel, UsageMetricModel, UsageRollupModel } from '@nairacloud/mongoose';
 import { NotificationsService } from '../notifications/notifications.service';
+import { InstancesService } from '../instances/instances.service';
 import { injectRedis } from '../redis/redis.module';
 import { Redis } from 'ioredis';
 
@@ -15,7 +16,14 @@ export class UsageService {
   constructor(
     private readonly notifications: NotificationsService,
     @injectRedis() private readonly redis: Redis,
+    @Inject(forwardRef(() => InstancesService))
+    private readonly instances: InstancesService,
   ) {}
+
+  /** Fleet + nested service health for the usage dashboard panel. */
+  health(userId: string) {
+    return this.instances.fleetHealth(userId);
+  }
 
   async summary(userId: string) {
     const instances = await InstanceModel.find({

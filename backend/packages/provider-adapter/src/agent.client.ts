@@ -5,6 +5,7 @@ import type { Agent } from 'https';
 import type {
   ConsoleStream,
   ContainerInfo,
+  InstanceHealth,
   InstanceMetrics,
   InstanceSpec,
   NodeCapacity,
@@ -83,6 +84,11 @@ export class AgentClient {
       ...data,
       timestamp: new Date(data.timestamp ?? Date.now()),
     };
+  }
+
+  async getInstanceHealth(ref: ProviderInstanceRef): Promise<InstanceHealth> {
+    const { data } = await this.request('GET', `/agent/v1/instances/${ref.instanceId}/health`);
+    return data as InstanceHealth;
   }
 
   async getNodeCapacity(nodeId: string): Promise<NodeCapacity> {

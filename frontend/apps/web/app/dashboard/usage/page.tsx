@@ -15,13 +15,14 @@ import { api } from "@/lib/api";
 import {
   ChartCard,
   DashCard,
-  LiveAudience,
   PageHeader,
   SegmentedControl,
   SegmentedRing,
+  ServiceHealthPanel,
   SmoothBarChart,
   TimeRangePicker,
   type ChartPoint,
+  type FleetHealth,
 } from "@/components/dashboard";
 
 type Plan = {
@@ -103,6 +104,8 @@ export default function UsagePage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [history, setHistory] = useState<UsageRollup[]>([]);
+  const [fleetHealth, setFleetHealth] = useState<FleetHealth | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<Range>("24h");
   const [chartTab, setChartTab] = useState<ChartTab>("network");
@@ -110,22 +113,40 @@ export default function UsagePage() {
   useEffect(() => {
     const load = async () => {
       setLoading(true);
+      setHealthLoading(true);
       try {
-        const [pl, sum, hist] = await Promise.all([
+        const [pl, sum, hist, health] = await Promise.all([
           api().get("/v1/plans") as Promise<Plan[]>,
           api().get("/v1/usage/summary") as Promise<UsageSummary>,
           api().get("/v1/usage/history?months=2") as Promise<UsageRollup[]>,
+          api().get("/v1/usage/health") as Promise<FleetHealth>,
         ]);
         setPlans(pl ?? []);
         setSummary(sum ?? null);
         setHistory(Array.isArray(hist) ? hist : []);
+        setFleetHealth(health ?? null);
       } catch (err) {
         console.error("Failed to load usage", err);
       } finally {
         setLoading(false);
+        setHealthLoading(false);
       }
     };
     void load();
+  }, []);
+
+  // Refresh service health every 30s so exited containers show up quickly.
+  useEffect(() => {
+    const tick = async () => {
+      try {
+        const health = (await api().get("/v1/usage/health")) as FleetHealth;
+        setFleetHealth(health ?? null);
+      } catch {
+        /* keep last good sample */
+      }
+    };
+    const id = window.setInterval(() => void tick(), 30_000);
+    return () => window.clearInterval(id);
   }, []);
 
   const matchPlan = (name: string) =>
@@ -390,8 +411,15 @@ export default function UsagePage() {
           />
         </ChartCard>
 
-        <ChartCard title="Live instances" metric={liveCount}>
-          <LiveAudience liveCount={liveCount} />
+        <ChartCard
+          title="Cluster health"
+          metric={
+            fleetHealth
+              ? `${fleetHealth.summary.runningServices}/${fleetHealth.summary.totalServices}`
+              : liveCount
+          }
+        >
+          <ServiceHealthPanel health={fleetHealth} loading={healthLoading} />
         </ChartCard>
       </div>
 

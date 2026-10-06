@@ -29,4 +29,9 @@ export class UsageController {
   history(@CurrentUser() user: AuthenticatedUser, @Query() q: HistoryQuery) {
     return this.usage.history(user.id, q.months);
   }
+
+  @Get('health')
+  health(@CurrentUser() user: AuthenticatedUser) {
+    return this.usage.health(user.id);
+  }
 }

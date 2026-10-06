@@ -7,3 +7,5 @@ export { SegmentedRing } from "./segmented-ring";
 export { SmoothLineChart, SmoothAreaChart, SmoothBarChart } from "./smooth-line-chart";
 export type { ChartPoint } from "./smooth-line-chart";
 export { LiveAudience } from "./live-audience";
+export { ServiceHealthPanel } from "./service-health";
+export type { FleetHealth, HealthInstance, HealthService } from "./service-health";

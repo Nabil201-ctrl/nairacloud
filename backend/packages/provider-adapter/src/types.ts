@@ -43,6 +43,26 @@ export type InstanceMetrics = {
   timestamp: Date;
 };
 
+export type InstanceServiceInfo = {
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  healthy: boolean;
+};
+
+export type InstanceHealth = {
+  instanceId: string;
+  status: 'healthy' | 'degraded' | 'down' | string;
+  running: boolean;
+  dockerAvailable: boolean;
+  services: InstanceServiceInfo[];
+  runningServices: number;
+  totalServices: number;
+  checkedAt: number;
+  message?: string;
+};
+
 export type NodeCapacity = {
   nodeId: string;
   totalCpu: number;

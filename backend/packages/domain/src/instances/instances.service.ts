@@ -578,6 +578,143 @@ export class InstancesService {
     return { range, points };
   }
 
+  /**
+   * Live health of one instance: container running + nested Docker services
+   * (compose apps inside shared DinD). Used by the usage health panel.
+   */
+  async health(userId: string, id: string, role?: string) {
+    const instance = await this.get(userId, id, role);
+    return this.probeInstanceHealth(instance as any);
+  }
+
+  /**
+   * Fleet health for every non-deleted instance owned by the user.
+   */
+  async fleetHealth(userId: string) {
+    const instances = await InstanceModel.find({
+      userId,
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    }).lean();
+
+    const nodeIds = [
+      ...new Set(instances.map((i) => String(i.nodeId ?? '')).filter(Boolean)),
+    ];
+    const nodes = nodeIds.length
+      ? await NodeModel.find({ _id: { $in: nodeIds } }).lean()
+      : [];
+    const nodeById = new Map(nodes.map((n) => [String((n as any).id ?? (n as any)._id), n]));
+
+    const results = await Promise.all(
+      instances.map(async (inst) => {
+        const node = nodeById.get(String(inst.nodeId ?? ''));
+        try {
+          const probe = await this.probeInstanceHealth({ ...(inst as any), node });
+          return {
+            ...probe,
+            instanceId: String((inst as any).id ?? (inst as any)._id),
+            hostname: inst.hostname,
+            instanceStatus: inst.status,
+          };
+        } catch (err) {
+          return {
+            instanceId: String((inst as any).id ?? (inst as any)._id),
+            hostname: inst.hostname,
+            instanceStatus: inst.status,
+            status: 'down' as const,
+            running: false,
+            dockerAvailable: false,
+            services: [],
+            runningServices: 0,
+            totalServices: 0,
+            checkedAt: Date.now(),
+            message: (err as Error).message || 'health probe failed',
+          };
+        }
+      }),
+    );
+
+    const healthy = results.filter((r) => r.status === 'healthy').length;
+    const degraded = results.filter((r) => r.status === 'degraded').length;
+    const down = results.filter((r) => r.status === 'down').length;
+    const runningServices = results.reduce((a, r) => a + (r.runningServices ?? 0), 0);
+    const totalServices = results.reduce((a, r) => a + (r.totalServices ?? 0), 0);
+
+    return {
+      summary: {
+        instances: results.length,
+        healthy,
+        degraded,
+        down,
+        runningServices,
+        totalServices,
+      },
+      instances: results,
+    };
+  }
+
+  private async probeInstanceHealth(instance: {
+    id?: string;
+    _id?: string;
+    status: string;
+    nodeId: string | { id?: string; _id?: string; provider?: string; agentUrl?: string; agentHmacSecret?: string } | null;
+    providerRef?: string | null;
+    node?: { id?: string; provider?: string; agentUrl?: string; agentHmacSecret?: string } | null;
+  }) {
+    const instanceId = String(instance.id ?? instance._id ?? '');
+    if (
+      instance.status !== InstanceStatus.RUNNING &&
+      instance.status !== InstanceStatus.BOOTING
+    ) {
+      return {
+        instanceId,
+        status: 'down' as const,
+        running: false,
+        dockerAvailable: false,
+        services: [],
+        runningServices: 0,
+        totalServices: 0,
+        checkedAt: Date.now(),
+        message: `instance ${String(instance.status).toLowerCase()}`,
+      };
+    }
+
+    const nodeIdRaw = instance.nodeId;
+    const nodeId =
+      typeof nodeIdRaw === 'string'
+        ? nodeIdRaw
+        : String((nodeIdRaw as any)?.id ?? (nodeIdRaw as any)?._id ?? '');
+    const nodeDoc =
+      (instance.node as any) ??
+      (typeof nodeIdRaw === 'object' && nodeIdRaw && 'provider' in (nodeIdRaw as object)
+        ? nodeIdRaw
+        : await NodeModel.findById(nodeId).lean());
+    if (!nodeDoc) {
+      throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    }
+
+    let hmacSecret: string | undefined;
+    if ((nodeDoc as any).agentHmacSecret) {
+      hmacSecret = aes256GcmDecrypt(
+        (nodeDoc as any).agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
+    }
+    const adapter = this.adapters.forNode({
+      id: String((nodeDoc as any).id ?? (nodeDoc as any)._id ?? nodeId),
+      provider: (nodeDoc as any).provider,
+      agentUrl: (nodeDoc as any).agentUrl ?? undefined,
+      hmacSecret,
+    });
+    const ref = {
+      instanceId,
+      nodeId: String((nodeDoc as any).id ?? (nodeDoc as any)._id ?? nodeId),
+      provider: (nodeDoc as any).provider,
+      externalId: instance.providerRef ?? instanceId,
+    };
+    return adapter.getInstanceHealth(ref);
+  }
+
   async consoleToken(userId: string, id: string, role?: string) {
     const instance = await this.get(userId, id, role);
     if (instance.status !== InstanceStatus.RUNNING) {

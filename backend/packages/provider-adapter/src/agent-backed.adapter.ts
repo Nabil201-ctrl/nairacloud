@@ -3,6 +3,7 @@ import { AgentClient } from './agent.client';
 import type {
   ConsoleStream,
   ContainerInfo,
+  InstanceHealth,
   InstanceMetrics,
   InstanceSpec,
   NodeCapacity,
@@ -41,6 +42,9 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   }
   getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics> {
     return this.agent.getMetrics(ref);
+  }
+  getInstanceHealth(ref: ProviderInstanceRef): Promise<InstanceHealth> {
+    return this.agent.getInstanceHealth(ref);
   }
   getNodeCapacity(nodeId: string): Promise<NodeCapacity> {
     return this.agent.getNodeCapacity(nodeId);

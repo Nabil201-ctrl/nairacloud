@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/nairacloud/node-agent/internal/config"
 )
@@ -61,6 +62,28 @@ type Metrics struct {
 	DiskGb    float64 `json:"diskGb"`
 	NetworkMb float64 `json:"networkMb"`
 	Timestamp int64   `json:"timestamp"`
+}
+
+// ServiceInfo is one container running inside an instance (nested DinD).
+type ServiceInfo struct {
+	Name   string `json:"name"`
+	Image  string `json:"image"`
+	State  string `json:"state"`  // running | exited | created | …
+	Status string `json:"status"` // human "Up 2 hours" / "Exited (1) …"
+	Healthy bool  `json:"healthy"`
+}
+
+// InstanceHealth is the agent probe for a managed instance and its services.
+type InstanceHealth struct {
+	InstanceID      string        `json:"instanceId"`
+	Status          string        `json:"status"` // healthy | degraded | down
+	Running         bool          `json:"running"`
+	DockerAvailable bool          `json:"dockerAvailable"`
+	Services        []ServiceInfo `json:"services"`
+	RunningServices int           `json:"runningServices"`
+	TotalServices   int           `json:"totalServices"`
+	CheckedAt       int64         `json:"checkedAt"`
+	Message         string        `json:"message,omitempty"`
 }
 
 type DockerRuntime struct {
@@ -726,6 +749,112 @@ func (d *DockerRuntime) InstanceIDs() []string {
 		return nil
 	}
 	return strings.Fields(string(out))
+}
+
+// Health probes the managed instance container and, when nested Docker is
+// available, lists services (containers) inside it so the dashboard can show
+// cluster service health instead of a bare live-count.
+func (d *DockerRuntime) Health(id string) InstanceHealth {
+	name := d.Name(id)
+	now := time.Now().UnixMilli()
+	h := InstanceHealth{
+		InstanceID: id,
+		Services:   []ServiceInfo{},
+		CheckedAt:  now,
+	}
+
+	out, err := exec.Command("docker", "inspect", "-f",
+		"{{.State.Running}} {{.State.Status}}", name).Output()
+	if err != nil {
+		h.Status = "down"
+		h.Message = "instance container not found"
+		return h
+	}
+	fields := strings.Fields(string(out))
+	running := len(fields) > 0 && fields[0] == "true"
+	h.Running = running
+	if !running {
+		h.Status = "down"
+		if len(fields) > 1 {
+			h.Message = "instance " + fields[1]
+		} else {
+			h.Message = "instance not running"
+		}
+		return h
+	}
+
+	// Nested DinD: list customer services. Timeout so a stuck dockerd cannot
+	// block the agent heartbeat path forever.
+	cmd := exec.Command("docker", "exec", name, "docker", "ps", "-a",
+		"--format", "{{.Names}}|{{.State}}|{{.Status}}|{{.Image}}")
+	cmd.Stdout = nil
+	done := make(chan struct{})
+	var svcOut []byte
+	var svcErr error
+	go func() {
+		svcOut, svcErr = cmd.Output()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		_ = cmd.Process.Kill()
+		h.DockerAvailable = false
+		h.Status = "healthy"
+		h.Message = "instance running; docker probe timed out"
+		return h
+	}
+
+	if svcErr != nil {
+		// No docker CLI / dockerd not ready — bare instance is still up.
+		h.DockerAvailable = false
+		h.Status = "healthy"
+		h.Message = "instance running"
+		return h
+	}
+
+	h.DockerAvailable = true
+	for _, line := range strings.Split(strings.TrimSpace(string(svcOut)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "|", 4)
+		if len(parts) < 3 {
+			continue
+		}
+		state := strings.ToLower(strings.TrimSpace(parts[1]))
+		svc := ServiceInfo{
+			Name:    strings.TrimSpace(parts[0]),
+			State:   state,
+			Status:  strings.TrimSpace(parts[2]),
+			Healthy: state == "running",
+		}
+		if len(parts) >= 4 {
+			svc.Image = strings.TrimSpace(parts[3])
+		}
+		h.Services = append(h.Services, svc)
+		h.TotalServices++
+		if svc.Healthy {
+			h.RunningServices++
+		}
+	}
+
+	switch {
+	case h.TotalServices == 0:
+		h.Status = "healthy"
+		h.Message = "instance running; no services deployed"
+	case h.RunningServices == h.TotalServices:
+		h.Status = "healthy"
+		h.Message = fmt.Sprintf("%d/%d services running", h.RunningServices, h.TotalServices)
+	case h.RunningServices == 0:
+		h.Status = "degraded"
+		h.Message = fmt.Sprintf("0/%d services running", h.TotalServices)
+	default:
+		h.Status = "degraded"
+		h.Message = fmt.Sprintf("%d/%d services running", h.RunningServices, h.TotalServices)
+	}
+	return h
 }
 
 func parseMemMiB(s string) (int, bool) {
