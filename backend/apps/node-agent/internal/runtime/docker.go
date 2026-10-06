@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -13,6 +14,12 @@ import (
 
 	"github.com/nairacloud/node-agent/internal/config"
 )
+
+// dockerCapSetSeccomp is the default Docker seccomp profile plus the syscalls
+// nested runc needs on shared hosts (session keyring + pivot_root).
+//
+//go:embed seccomp/docker-capset.json
+var dockerCapSetSeccomp []byte
 
 type Spec struct {
 	InstanceID   string  `json:"instanceId"`
@@ -169,16 +176,17 @@ var platformCapSet = []string{
 	"AUDIT_WRITE",
 }
 
-// dockerExtraCaps grants exactly what Docker needs to run inside an instance
-// (bridge/iptables + mount/user-namespace + a few helpers).
+// dockerExtraCaps grants what inner dockerd/runc need on shared hosts without
+// --privileged: bridge/iptables helpers, mounts, and SETFCAP so nested
+// containers can apply Docker's default capability set (CapBnd must include it).
 var dockerExtraCaps = []string{
-	"NET_ADMIN", "SYS_ADMIN", "SYS_PTRACE", "DAC_READ_SEARCH", "MKNOD",
+	"NET_ADMIN", "SYS_ADMIN", "DAC_READ_SEARCH", "MKNOD", "SETFCAP",
 }
 
 // containerCapabilities returns the --cap-add list and whether to use
 // --privileged instead. The instance profile is chosen via
 // NAIRACLOUD_INSTANCE_CAP_SET: "minimal" (baseline only), "docker"
-// (baseline + Docker caps, default), or "full" (privileged).
+// (baseline + Docker caps, dedicated nodes only), or "full" (privileged).
 func (d *DockerRuntime) containerCapabilities(spec Spec) (caps []string, privileged bool) {
 	// Determine the effective cap set: per-instance override (from the plan)
 	// takes priority over the node-level default.
@@ -201,12 +209,31 @@ func (d *DockerRuntime) containerCapabilities(spec Spec) (caps []string, privile
 	}
 }
 
-// effectiveCapSet returns the resolved capability profile string for labeling.
-func effectiveCapSet(spec Spec) string {
+// effectiveCapSet returns the resolved capability profile string for labeling
+// and security-opt selection. Per-instance CapSet wins; otherwise the node
+// default; empty node default means "docker".
+func (d *DockerRuntime) effectiveCapSet(spec Spec) string {
 	if spec.CapSet != "" {
 		return spec.CapSet
 	}
+	if d.cfg.InstanceCapSet != "" {
+		return d.cfg.InstanceCapSet
+	}
 	return "docker"
+}
+
+// ensureDockerSeccomp writes the embedded shared-DinD seccomp profile to disk
+// (idempotent) and returns its absolute path for --security-opt seccomp=.
+func ensureDockerSeccomp() (string, error) {
+	dir := envDefault("NAIRACLOUD_SECRETS_DIR", "/var/lib/nairacloud")
+	path := filepath.Join(dir, "seccomp-docker.json")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, dockerCapSetSeccomp, 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // blockSmtp drops TCP traffic from a managed container to destination port 25,
@@ -250,34 +277,61 @@ func (d *DockerRuntime) Name(id string) string { return "nc-" + id }
 // writeCredentials writes SSH_PUBLIC_KEY / ROOT_PASSWORD for an instance into a
 // 0600 file owned by the current user and returns the host path. Setting a root
 // password only makes sense on its own; the entrypoint applies whichever are
-// present. Node public IP and name are also surfaced so the MOTD banner can
-// show the cluster address instead of the container's docker0 address.
-func (d *DockerRuntime) writeCredentials(id string, key, password, nodePublicIp, nodeName string) (string, error) {
-	dir := filepath.Join(d.secretsBase, id)
+// present. Plan resources and node identity are also written so the MOTD can
+// show this instance's limits (not the host node's totals).
+func (d *DockerRuntime) writeCredentials(spec Spec) (string, error) {
+	dir := filepath.Join(d.secretsBase, spec.InstanceID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	var sb strings.Builder
-	if password != "" {
+	if spec.RootPassword != "" {
 		sb.WriteString("ROOT_PASSWORD=")
-		sb.WriteString(shellEscape(password))
+		sb.WriteString(shellEscape(spec.RootPassword))
 		sb.WriteString("\n")
 	}
-	if key != "" {
+	if spec.SSHPublicKey != "" {
 		sb.WriteString("SSH_PUBLIC_KEY=")
-		sb.WriteString(shellEscape(key))
+		sb.WriteString(shellEscape(spec.SSHPublicKey))
 		sb.WriteString("\n")
 	}
-	if nodePublicIp != "" {
+	if spec.NodePublicIp != "" {
 		sb.WriteString("NAIRACLOUD_PUBLIC_IP=")
-		sb.WriteString(shellEscape(nodePublicIp))
+		sb.WriteString(shellEscape(spec.NodePublicIp))
 		sb.WriteString("\n")
 	}
-	if nodeName != "" {
+	if spec.NodeName != "" {
 		sb.WriteString("NAIRACLOUD_NODE_NAME=")
-		sb.WriteString(shellEscape(nodeName))
+		sb.WriteString(shellEscape(spec.NodeName))
 		sb.WriteString("\n")
 	}
+	if spec.InstanceID != "" {
+		sb.WriteString("NAIRACLOUD_INSTANCE_ID=")
+		sb.WriteString(shellEscape(spec.InstanceID))
+		sb.WriteString("\n")
+	}
+	if spec.Hostname != "" {
+		sb.WriteString("NAIRACLOUD_HOSTNAME=")
+		sb.WriteString(shellEscape(spec.Hostname))
+		sb.WriteString("\n")
+	}
+	if spec.CPU > 0 {
+		sb.WriteString("NAIRACLOUD_CPU=")
+		sb.WriteString(strconv.FormatFloat(spec.CPU, 'f', -1, 64))
+		sb.WriteString("\n")
+	}
+	if spec.RAMMb > 0 {
+		sb.WriteString("NAIRACLOUD_RAM_MB=")
+		sb.WriteString(strconv.Itoa(spec.RAMMb))
+		sb.WriteString("\n")
+	}
+	storageGb := spec.StorageGb
+	if storageGb <= 0 {
+		storageGb = 10
+	}
+	sb.WriteString("NAIRACLOUD_STORAGE_GB=")
+	sb.WriteString(strconv.Itoa(storageGb))
+	sb.WriteString("\n")
 	p := filepath.Join(dir, "credentials.conf")
 	if err := os.WriteFile(p, []byte(sb.String()), 0o600); err != nil {
 		return "", err
@@ -328,7 +382,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	name := d.Name(spec.InstanceID)
 	d.unblockSmtp(inspectIP(name))
 	_ = exec.Command("docker", "rm", "-f", name).Run()
-	creds, err := d.writeCredentials(spec.InstanceID, spec.SSHPublicKey, spec.RootPassword, spec.NodePublicIp, spec.NodeName)
+	creds, err := d.writeCredentials(spec)
 	if err != nil {
 		return Ref{}, fmt.Errorf("write credentials: %w", err)
 	}
@@ -355,18 +409,34 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"-v", diskMount + ":/var/lib/docker",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
 		"--label", "nairacloud.disk-image=" + diskImage,
-		"--label", "nairacloud.cap-set=" + effectiveCapSet(spec),
+		"--label", "nairacloud.cap-set=" + d.effectiveCapSet(spec),
 	}
 
 	caps, privileged := d.containerCapabilities(spec)
 	if privileged {
 		args = append(args, "--privileged")
 	} else {
-		args = append(args, "--security-opt", "no-new-privileges")
 		args = append(args, "--security-opt", "apparmor=unconfined")
 		args = append(args, "--cap-drop", "ALL")
 		for _, c := range caps {
 			args = append(args, "--cap-add", c)
+		}
+		// Shared docker profile: nested containers need keyctl + pivot_root
+		// (custom seccomp), unmasked /proc/keys (systempaths=unconfined), and
+		// must NOT set no-new-privileges (nested runc cannot apply caps).
+		// minimal profile keeps no-new-privileges and the daemon default seccomp.
+		if d.effectiveCapSet(spec) == "docker" {
+			seccompPath, err := ensureDockerSeccomp()
+			if err != nil {
+				return Ref{}, fmt.Errorf("seccomp profile: %w", err)
+			}
+			args = append(args, "--security-opt", "seccomp="+seccompPath)
+			args = append(args, "--security-opt", "systempaths=unconfined")
+			// Host cgroup namespace so nested dockerd can enable cgroup v2
+			// controllers (memory/io). Private cgroupns leaves them undelegated.
+			args = append(args, "--cgroupns", "host")
+		} else {
+			args = append(args, "--security-opt", "no-new-privileges")
 		}
 	}
 	args = append(args, image)
@@ -464,6 +534,13 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 			return fmt.Errorf("node cannot grant capability %s to instances: %s: %w", c, strings.TrimSpace(string(out)), err)
 		}
 	}
+	// Shared docker profile also needs the custom seccomp file writable and
+	// systempaths=unconfined accepted by the host engine.
+	if d.effectiveCapSet(Spec{}) == "docker" {
+		if _, err := ensureDockerSeccomp(); err != nil {
+			return fmt.Errorf("cannot materialize shared DinD seccomp profile: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -534,14 +611,24 @@ func (d *DockerRuntime) Metrics(id string) (Metrics, error) {
 		return Metrics{}, err
 	}
 	fields := strings.Split(strings.TrimSpace(string(out)), "|")
-	cpu := 0.0
+	cpuRaw := 0.0
 	if len(fields) > 0 {
-		cpu, _ = strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(fields[0]), "%"), 64)
+		cpuRaw, _ = strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(fields[0]), "%"), 64)
+	}
+	// docker stats reports % where ~100 = one host core. Normalize to this
+	// instance's allocated vCPUs so dashboards show 0–100% of the plan.
+	allocated := d.instanceCPU(name)
+	cpuPct := cpuRaw
+	if allocated > 0 {
+		cpuPct = cpuRaw / allocated
+		if cpuPct > 100 {
+			cpuPct = 100
+		}
 	}
 	ramMb := 0
 	if len(fields) > 1 {
 		// MemUsage looks like "512MiB / 1GiB" (or "1.2GiB / 2GiB"). Take the
-		// used figure and normalise to MB.
+		// used figure and normalise to MB (already capped by --memory).
 		used := strings.TrimSpace(strings.Split(fields[1], "/")[0])
 		if v, ok := parseMemMiB(used); ok {
 			ramMb = v
@@ -555,14 +642,86 @@ func (d *DockerRuntime) Metrics(id string) (Metrics, error) {
 			networkMb = f
 		}
 	}
-	return Metrics{CPUPct: cpu, RAMMb: ramMb, DiskGb: 0, NetworkMb: networkMb}, nil
+	diskGb := d.instanceDiskUsedGb(id)
+	return Metrics{CPUPct: cpuPct, RAMMb: ramMb, DiskGb: diskGb, NetworkMb: networkMb}, nil
+}
+
+// instanceCPU returns the container's allocated vCPU count from NanoCpus
+// (or CpuQuota/CpuPeriod). Falls back to 1 when unlimited/unknown.
+func (d *DockerRuntime) instanceCPU(name string) float64 {
+	out, err := exec.Command("docker", "inspect", "-f",
+		"{{.HostConfig.NanoCpus}} {{.HostConfig.CPUQuota}} {{.HostConfig.CPUPeriod}}",
+		name).Output()
+	if err != nil {
+		return 1
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) >= 1 {
+		if nano, err := strconv.ParseFloat(fields[0], 64); err == nil && nano > 0 {
+			return nano / 1e9
+		}
+	}
+	if len(fields) >= 3 {
+		quota, _ := strconv.ParseFloat(fields[1], 64)
+		period, _ := strconv.ParseFloat(fields[2], 64)
+		if quota > 0 && period > 0 {
+			return quota / period
+		}
+	}
+	return 1
+}
+
+// instanceDiskUsedGb returns used space on the instance's isolated disk image
+// (bind-mounted at /var/lib/docker inside the container). Returns 0 if missing.
+func (d *DockerRuntime) instanceDiskUsedGb(id string) float64 {
+	mount := filepath.Join(d.secretsBase, "disks", id+".mnt")
+	if _, err := os.Stat(mount); err != nil {
+		return 0
+	}
+	out, err := exec.Command("df", "-B1", "--output=used", mount).Output()
+	if err != nil {
+		// BusyBox/older df without --output
+		out, err = exec.Command("df", "-B1", mount).Output()
+		if err != nil {
+			return 0
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) < 2 {
+			return 0
+		}
+		fields := strings.Fields(lines[1])
+		if len(fields) < 3 {
+			return 0
+		}
+		used, err := strconv.ParseFloat(fields[2], 64)
+		if err != nil {
+			return 0
+		}
+		return used / (1024 * 1024 * 1024)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	// Header + value
+	val := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		if s := strings.TrimSpace(lines[i]); s != "" && !strings.EqualFold(s, "Used") {
+			val = s
+			break
+		}
+	}
+	used, err := strconv.ParseFloat(val, 64)
+	if err != nil || used <= 0 {
+		return 0
+	}
+	return used / (1024 * 1024 * 1024)
 }
 
 // InstanceIDs returns the instance ids of all running managed containers
 // (labelled nairacloud.instance), used by the heartbeat loop to push per-
 // instance usage samples for capacity and abuse monitoring.
 func (d *DockerRuntime) InstanceIDs() []string {
-	out, err := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance", "--format", `{{.Label "nairacloud.instance"}}`).Output()
+	// Do not pass -q together with --format: Docker ignores --format when
+	// --quiet is set and returns container IDs, which breaks Metrics().
+	out, err := exec.Command("docker", "ps", "--filter", "label=nairacloud.instance", "--format", `{{.Label "nairacloud.instance"}}`).Output()
 	if err != nil {
 		return nil
 	}

@@ -59,11 +59,144 @@ export class UsageService {
     const since = new Date();
     since.setMonth(since.getMonth() - months);
     const instances = await InstanceModel.find({ userId }).select({ id: 1 });
-    return UsageRollupModel.find({
-      instanceId: { $in: instances.map((i) => i.id) },
+    const ids = instances.map((i) => i.id);
+
+    const daily = await UsageRollupModel.find({
+      instanceId: { $in: ids },
       period: 'daily',
       periodStart: { $gte: since },
     }).sort({ periodStart: 1 });
+    if (daily.length > 0) return daily;
+
+    // Rollup job currently writes hourly buckets. Aggregate those into daily
+    // rows so /dashboard/usage charts have data without waiting for a separate
+    // daily job. Same shape as UsageRollup daily documents.
+    const hourly = await UsageRollupModel.find({
+      instanceId: { $in: ids },
+      period: 'hourly',
+      periodStart: { $gte: since },
+    }).sort({ periodStart: 1 });
+    if (hourly.length > 0) {
+      return this.aggregateHourlyToDaily(hourly);
+    }
+
+    // Cold start: derive daily points straight from raw samples so a freshly
+    // instrumented account still sees charts before the first hourly rollup.
+    const raw = await UsageMetricModel.find({
+      instanceId: { $in: ids },
+      timestamp: { $gte: since },
+    }).sort({ timestamp: 1 });
+    return this.aggregateMetricsToDaily(raw);
+  }
+
+  private aggregateHourlyToDaily(
+    rows: Array<{
+      instanceId: string;
+      periodStart: Date;
+      avgCpuPct: number;
+      avgRamMb: number;
+      avgDiskGb: number;
+      avgNetworkMb: number;
+      samples: number;
+    }>,
+  ) {
+    type Acc = {
+      instanceId: string;
+      periodStart: Date;
+      cpu: number[];
+      ram: number[];
+      disk: number[];
+      network: number[];
+      samples: number;
+    };
+    const buckets = new Map<string, Acc>();
+    for (const r of rows) {
+      const day = new Date(r.periodStart);
+      day.setUTCHours(0, 0, 0, 0);
+      const key = `${r.instanceId}|${day.toISOString()}`;
+      const acc = buckets.get(key) ?? {
+        instanceId: r.instanceId,
+        periodStart: day,
+        cpu: [],
+        ram: [],
+        disk: [],
+        network: [],
+        samples: 0,
+      };
+      acc.cpu.push(r.avgCpuPct ?? 0);
+      acc.ram.push(r.avgRamMb ?? 0);
+      acc.disk.push(r.avgDiskGb ?? 0);
+      acc.network.push(r.avgNetworkMb ?? 0);
+      acc.samples += r.samples ?? 0;
+      buckets.set(key, acc);
+    }
+    const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+    return [...buckets.values()]
+      .map((b) => ({
+        id: `${b.instanceId}-${b.periodStart.toISOString()}`,
+        instanceId: b.instanceId,
+        period: 'daily',
+        periodStart: b.periodStart,
+        avgCpuPct: mean(b.cpu),
+        avgRamMb: mean(b.ram),
+        avgDiskGb: mean(b.disk),
+        avgNetworkMb: mean(b.network),
+        samples: b.samples,
+      }))
+      .sort((a, b) => a.periodStart.getTime() - b.periodStart.getTime());
+  }
+
+  private aggregateMetricsToDaily(
+    rows: Array<{
+      instanceId: string;
+      timestamp: Date;
+      cpuPct: number;
+      ramMb: number;
+      diskGb: number;
+      networkMb: number;
+    }>,
+  ) {
+    type Acc = {
+      instanceId: string;
+      periodStart: Date;
+      cpu: number[];
+      ram: number[];
+      disk: number[];
+      network: number[];
+    };
+    const buckets = new Map<string, Acc>();
+    for (const r of rows) {
+      const day = new Date(r.timestamp);
+      day.setUTCHours(0, 0, 0, 0);
+      const key = `${r.instanceId}|${day.toISOString()}`;
+      const acc = buckets.get(key) ?? {
+        instanceId: r.instanceId,
+        periodStart: day,
+        cpu: [],
+        ram: [],
+        disk: [],
+        network: [],
+      };
+      acc.cpu.push(r.cpuPct ?? 0);
+      acc.ram.push(r.ramMb ?? 0);
+      acc.disk.push(r.diskGb ?? 0);
+      acc.network.push(r.networkMb ?? 0);
+      buckets.set(key, acc);
+    }
+    const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+    return [...buckets.values()]
+      .map((b) => ({
+        id: `${b.instanceId}-${b.periodStart.toISOString()}`,
+        instanceId: b.instanceId,
+        period: 'daily',
+        periodStart: b.periodStart,
+        avgCpuPct: mean(b.cpu),
+        avgRamMb: mean(b.ram),
+        avgDiskGb: mean(b.disk),
+        avgNetworkMb: mean(b.network),
+        samples: b.cpu.length,
+      }))
+      .sort((a, b) => a.periodStart.getTime() - b.periodStart.getTime());
   }
 
   async ingest(
@@ -114,9 +247,9 @@ export class UsageService {
         const agg = m[0];
         if (!agg) continue;
 
-        // cpuPct is Docker's per-socket average; divide by plan CPU so the
-        // percentage is relative to the instance's allocated vCPUs.
-        const cpuPct = plan.cpu && agg.cpuPct ? Math.min(100, agg.cpuPct / plan.cpu * 100) : 0;
+        // Agent already normalizes cpuPct to 0–100% of the instance's allocated
+        // vCPUs. RAM/disk are absolute used units against the plan quota.
+        const cpuPct = agg.cpuPct ? Math.min(100, agg.cpuPct) : 0;
         const ramPct = plan.ramMb && agg.ramMb ? (agg.ramMb / plan.ramMb) * 100 : 0;
         const diskPct = plan.storageGb && agg.diskGb ? (agg.diskGb / plan.storageGb) * 100 : 0;
 
@@ -209,6 +342,37 @@ export class UsageService {
         { $set: update, $setOnInsert: { instanceId, period: 'hourly', periodStart } },
         { upsert: true },
       );
+
+      // Keep a daily rollup in sync so history charts prefer persisted daily rows.
+      const dayStart = new Date(periodStart);
+      dayStart.setUTCHours(0, 0, 0, 0);
+      const dayRows = await UsageRollupModel.find({
+        instanceId,
+        period: 'hourly',
+        periodStart: {
+          $gte: dayStart,
+          $lt: new Date(dayStart.getTime() + 24 * 3600 * 1000),
+        },
+      });
+      if (dayRows.length > 0) {
+        const dayAvg = (sel: (s: (typeof dayRows)[0]) => number) =>
+          dayRows.reduce((a, s) => a + sel(s), 0) / dayRows.length;
+        await UsageRollupModel.findOneAndUpdate(
+          { instanceId, period: 'daily', periodStart: dayStart },
+          {
+            $set: {
+              avgCpuPct: dayAvg((s) => s.avgCpuPct),
+              avgRamMb: dayAvg((s) => s.avgRamMb),
+              avgDiskGb: dayAvg((s) => s.avgDiskGb),
+              avgNetworkMb: dayAvg((s) => s.avgNetworkMb),
+              samples: dayRows.reduce((a, s) => a + (s.samples ?? 0), 0),
+            },
+            $setOnInsert: { instanceId, period: 'daily', periodStart: dayStart },
+          },
+          { upsert: true },
+        );
+      }
+
       written++;
     }
     return written;

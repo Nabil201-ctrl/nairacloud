@@ -66,79 +66,116 @@ if [ -n "$SSH_PUBLIC_KEY" ]; then
 fi
 cat > /etc/profile.d/nairacloud-motd.sh <<'NAIRACLOUD_MOTD'
 #!/bin/sh
+# Instance welcome banner. Stats come from this instance's cgroup limits and
+# plan credentials — never from the host node's /proc MemTotal or root df.
 if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD_SHOWN-}" != "1" ]; then
   export NAIRACLOUD_MOTD_SHOWN=1
+  if [ -f /run/nairacloud/credentials.conf ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . /run/nairacloud/credentials.conf
+    set +a
+  fi
+
+  hostname_label="\${NAIRACLOUD_HOSTNAME:-$(hostname 2>/dev/null || printf instance)}"
+  instance_id="\${NAIRACLOUD_INSTANCE_ID:-unknown}"
+  node_label="\${NAIRACLOUD_NODE_NAME:-NairaCloud}"
+  public_ip="\${NAIRACLOUD_PUBLIC_IP:-N/A}"
+  plan_cpu="\${NAIRACLOUD_CPU:-}"
+  plan_ram_mb="\${NAIRACLOUD_RAM_MB:-}"
+  plan_disk_gb="\${NAIRACLOUD_STORAGE_GB:-}"
+
+  # This instance's cgroup (works with cgroupns=host and private).
+  cg=$(awk -F: 'NR==1 { print $3; exit }' /proc/self/cgroup 2>/dev/null)
+  mem_max=""
+  mem_cur=""
+  cpu_quota=""
+  cpu_period=""
+  if [ -n "$cg" ]; then
+    mem_max=$(cat "/sys/fs/cgroup$cg/memory.max" 2>/dev/null || true)
+    mem_cur=$(cat "/sys/fs/cgroup$cg/memory.current" 2>/dev/null || true)
+    cpu_line=$(cat "/sys/fs/cgroup$cg/cpu.max" 2>/dev/null || true)
+    cpu_quota=$(printf '%s' "$cpu_line" | awk '{print $1}')
+    cpu_period=$(printf '%s' "$cpu_line" | awk '{print $2}')
+  fi
+
+  # Memory: prefer cgroup max (instance limit); fall back to plan RAM.
+  if [ -n "$mem_max" ] && [ "$mem_max" != "max" ]; then
+    mem_total_mb=$(awk -v b="$mem_max" 'BEGIN { printf "%.0f", b / 1024 / 1024 }')
+  elif [ -n "$plan_ram_mb" ]; then
+    mem_total_mb=$plan_ram_mb
+  else
+    mem_total_mb='N/A'
+  fi
+  if [ -n "$mem_cur" ] && [ "$mem_total_mb" != "N/A" ]; then
+    mem_used_mb=$(awk -v b="$mem_cur" 'BEGIN { printf "%.0f", b / 1024 / 1024 }')
+    mem_pct=$(awk -v u="$mem_cur" -v t="$mem_max" 'BEGIN { if (t+0 > 0) printf "%.0f", u * 100 / t; else print "N/A" }')
+    mem_line=$(printf '%s%% (%s / %s MB)' "$mem_pct" "$mem_used_mb" "$mem_total_mb")
+  elif [ "$mem_total_mb" != "N/A" ]; then
+    mem_line=$(printf 'limit %s MB' "$mem_total_mb")
+  else
+    mem_line='N/A'
+  fi
+
+  # CPU: prefer plan / cgroup quota over host nproc.
+  if [ -n "$plan_cpu" ]; then
+    cpu_cores=$plan_cpu
+  elif [ -n "$cpu_quota" ] && [ "$cpu_quota" != "max" ] && [ -n "$cpu_period" ] && [ "$cpu_period" -gt 0 ] 2>/dev/null; then
+    cpu_cores=$(awk -v q="$cpu_quota" -v p="$cpu_period" 'BEGIN { printf "%.2g", q / p }')
+  else
+    cpu_cores='N/A'
+  fi
   load=$(awk '{print $1}' /proc/loadavg 2>/dev/null || printf 'N/A')
-  mem_total_kb=$(awk '$1 == "MemTotal:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
-  mem_available_kb=$(awk '$1 == "MemAvailable:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
-  if [ -n "$mem_total_kb" ] && [ -n "$mem_available_kb" ]; then
-    mem_pct=$(awk -v total="$mem_total_kb" -v available="$mem_available_kb" 'BEGIN { if (total > 0) printf "%.0f", (total - available) * 100 / total; else print "N/A" }')
+
+  # Disk: plan storage is the /var/lib/docker volume (isolated ext4 image).
+  if [ -d /var/lib/docker ] && df -Pk /var/lib/docker >/dev/null 2>&1; then
+    disk_pct=$(df -Pk /var/lib/docker 2>/dev/null | awk 'NR==2 { gsub(/%/,"",$5); print $5; exit }')
+    disk_used=$(df -h /var/lib/docker 2>/dev/null | awk 'NR==2 { print $3; exit }')
+    disk_size=$(df -h /var/lib/docker 2>/dev/null | awk 'NR==2 { print $2; exit }')
+    if [ -n "$plan_disk_gb" ]; then
+      disk_line=$(printf '%s%% (%s / %s · plan %sGB)' "$disk_pct" "$disk_used" "$disk_size" "$plan_disk_gb")
+    else
+      disk_line=$(printf '%s%% (%s / %s)' "$disk_pct" "$disk_used" "$disk_size")
+    fi
+  elif [ -n "$plan_disk_gb" ]; then
+    disk_line=$(printf 'plan %sGB' "$plan_disk_gb")
   else
-    mem_pct='N/A'
+    disk_line='N/A'
   fi
-  swap_total_kb=$(awk '$1 == "SwapTotal:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
-  swap_free_kb=$(awk '$1 == "SwapFree:" {print $2; exit}' /proc/meminfo 2>/dev/null || true)
-  if [ -n "$swap_total_kb" ] && [ -n "$swap_free_kb" ] && [ "$swap_total_kb" -gt 0 ] 2>/dev/null; then
-    swap_pct=$(awk -v total="$swap_total_kb" -v free="$swap_free_kb" 'BEGIN { if (total > 0) printf "%.0f", (total - free) * 100 / total; else print "0" }')
-  else
-    swap_pct='0'
-  fi
-  disk_total_kb=$(df -Pk / 2>/dev/null | awk 'NR == 2 {print $2; exit}')
-  disk_pct=$(df -Pk / 2>/dev/null | awk 'NR == 2 {gsub(/%/, "", $5); print $5; exit}')
-  [ -n "$disk_pct" ] || disk_pct='N/A'
-  if [ -n "$disk_total_kb" ]; then
-    disk_total_gb=$(awk -v kb="$disk_total_kb" 'BEGIN { if (kb > 0) printf "%.2fGB", kb * 1024 / 1000000000; else print "N/A" }')
-  else
-    disk_total_gb='N/A'
-  fi
+
   processes='N/A'
   if command -v ps >/dev/null 2>&1; then
-    processes=$(ps -e 2>/dev/null | awk 'NR > 1 && NF {n++} END {print n + 0}')
+    processes=$(ps -e 2>/dev/null | awk 'NR > 1 && NF { n++ } END { print n + 0 }')
   fi
-  users='N/A'
-  if command -v who >/dev/null 2>&1; then
-    users=$(who 2>/dev/null | awk 'NF {n++} END {print n + 0}')
+
+  printf '\\n'
+  printf '  ========================================================\\n'
+  printf '                                                           \\n'
+  printf '      _   _       _            ____ _                 _    \\n'
+  printf '     | \\\\ | | __ _(_)_ __ __ _ / ___| | ___  _   _  __| |   \\n'
+  printf '     |  \\\\| |/ _  | | __/ _  | |   | |/ _ \\\\| | | |/ _  |   \\n'
+  printf '     | |\\\\  | (_| | | | | (_| | |___| | (_) | |_| | (_| |   \\n'
+  printf '     |_| \\\\_|\\\\__,_|_|_|  \\\\__,_|\\\\____|_|\\\\___/ \\\\__,_|\\\\__,_|   \\n'
+  printf '                                                           \\n'
+  printf '              C L U S T E R   I N S T A N C E              \\n'
+  printf '  ========================================================\\n'
+  printf '\\n'
+  printf '  Host:            %s\\n' "$hostname_label"
+  printf '  Time:            %s\\n' "$(LC_ALL=C date '+%a %b %-d %H:%M:%S %Z %Y' 2>/dev/null || date)"
+  printf '  Instance ID:     %s\\n' "$instance_id"
+  printf '  Cluster node:    %s\\n' "$node_label"
+  printf '  Public IPv4:     %s\\n' "$public_ip"
+  printf '  --------------------------------------------------------\\n'
+  printf '  vCPU (this VM):  %s\\n' "$cpu_cores"
+  printf '  Load average:    %s\\n' "$load"
+  printf '  Memory:          %s\\n' "$mem_line"
+  printf '  Disk (this VM):  %s\\n' "$disk_line"
+  printf '  Processes:       %s\\n' "$processes"
+  printf '  --------------------------------------------------------\\n'
+  if [ -n "$disk_pct" ] && awk -v used="$disk_pct" 'BEGIN { exit !(used+0 >= 80) }'; then
+    printf '  WARNING: instance disk is %s%% full — free space or upgrade.\\n' "$disk_pct"
   fi
-  ipv4='N/A'
-  ipv6='N/A'
-  if [ -n "$NAIRACLOUD_PUBLIC_IP" ]; then
-    ipv4="$NAIRACLOUD_PUBLIC_IP"
-  fi
-  if [ -z "$ipv4" ] || [ "$ipv4" = 'N/A' ]; then
-    if command -v ip >/dev/null 2>&1; then
-      ipv4=$(ip -o -4 addr show dev eth0 scope global 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}')
-    fi
-  fi
-  if [ -z "$ipv4" ] || [ "$ipv4" = 'N/A' ]; then
-    ipv4=$(hostname -I 2>/dev/null | awk '{print $1}')
-  fi
-  [ -n "$ipv4" ] || ipv4='N/A'
-  [ -n "$ipv6" ] || ipv6='N/A'
-  node_label="\${NAIRACLOUD_NODE_NAME:-NairaCloud}"
-  printf '\\n  System information as of %s\\n\\n' "$(LC_ALL=C date '+%a %b %-d %H:%M:%S %Z %Y' 2>/dev/null || date)"
-  printf '  System load:           %s\\n' "$load"
-  printf '  Usage of /:            %s%% of %s\\n' "$disk_pct" "$disk_total_gb"
-  printf '  Memory usage:          %s%%\\n' "$mem_pct"
-  printf '  Swap usage:            %s%%\\n' "$swap_pct"
-  printf '  Processes:             %s\\n' "$processes"
-  printf '  Users logged in:       %s\\n' "$users"
-  printf '  IPv4 address for eth0: %s\\n' "$ipv4"
-  printf '  Host node:             %s\\n' "$node_label"
-  printf '  IPv6 address for eth0: %s\\n' "$ipv6"
-  if [ "$disk_pct" != 'N/A' ] && awk -v used="$disk_pct" 'BEGIN { exit !(used >= 80) }'; then
-    printf '\\n  => / is using %s%% of %s\\n' "$disk_pct" "$disk_total_gb"
-  fi
-  if command -v apt >/dev/null 2>&1; then
-    updates=$(apt list --upgradable 2>/dev/null | awk 'NR > 1 && $1 !~ /^Listing/ && NF {n++} END {print n + 0}')
-    if [ "$updates" -gt 0 ] 2>/dev/null; then
-      printf '\\n  %s updates can be applied immediately.\\n' "$updates"
-      printf '  To see the additional updates run: apt list --upgradable\\n'
-    fi
-  fi
-  if [ -f /var/run/reboot-required ]; then
-    printf '\\n  *** System restart required ***\\n'
-  fi
-  printf '\\n  Welcome to NairaCloud!\\n\\n'
+  printf '  Welcome to the NairaCloud cluster.\\n\\n'
 fi
 NAIRACLOUD_MOTD
 chmod 644 /etc/profile.d/nairacloud-motd.sh
@@ -150,20 +187,40 @@ else
   printf 'PermitRootLogin prohibit-password\\nPasswordAuthentication no\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 fi
 printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 3\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
-# Start dockerd if the daemon is installed (full-profile instances / DinD).
+# Start dockerd if the daemon is installed (shared docker / full DinD profiles).
 # iptables=false prevents the inner daemon from clobbering the host's iptables;
-# bridge=false avoids nested bridge conflicts. Data lives on the instance's
+# bridge=none avoids nested bridge conflicts. Data lives on the instance's
 # /var/lib/docker mount (isolated ext4 image sized to the plan).
 if [ -x /usr/bin/dockerd ] || [ -x /usr/local/bin/dockerd ]; then
   if [ -x /usr/bin/dockerd ]; then DOCKERD=/usr/bin/dockerd; else DOCKERD=/usr/local/bin/dockerd; fi
-  mkdir -p /var/lib/docker /var/run
+  mkdir -p /var/lib/docker /var/run /etc/docker
+  # Nested runc needs a writable cgroup2 mount; some hosts bind it read-only.
+  if mountpoint -q /sys/fs/cgroup 2>/dev/null; then
+    mount -o remount,rw /sys/fs/cgroup 2>/dev/null || true
+  fi
+  # Official DinD cgroup v2 prep: move procs out of the root cgroup, then
+  # enable controllers so nested containers are not stuck in threaded mode.
+  if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
+    mkdir -p /sys/fs/cgroup/init
+    while read -r p; do
+      echo "$p" > /sys/fs/cgroup/init/cgroup.procs 2>/dev/null || true
+    done < /sys/fs/cgroup/cgroup.procs
+    for c in $(cat /sys/fs/cgroup/cgroup.controllers); do
+      echo "+$c" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null || true
+    done
+  fi
+  # Prefer cgroupfs inside the instance (systemd is not PID 1 here).
+  if [ ! -f /etc/docker/daemon.json ]; then
+    printf '%s\n' '{"exec-opts":["native.cgroupdriver=cgroupfs"],"log-driver":"json-file","storage-driver":"overlay2","default-cgroupns-mode":"host"}' > /etc/docker/daemon.json
+  fi
   # Ensure no stale dockerd is running.
   pkill -9 dockerd 2>/dev/null || true
-  # Start dockerd with DinD-safe flags in the background.
+  # Start dockerd. Allow bridge/iptables inside the instance so compose -p works;
+  # host FORWARD/SMTP policy still applies at the node edge.
   if [ -x /bin/nohup ]; then
-    nohup "$DOCKERD" --iptables=false --ip-masq=false --bridge=none >/var/log/dockerd.log 2>&1 &
+    nohup "$DOCKERD" >/var/log/dockerd.log 2>&1 &
   else
-    "$DOCKERD" --iptables=false --ip-masq=false --bridge=none >/var/log/dockerd.log 2>&1 &
+    "$DOCKERD" >/var/log/dockerd.log 2>&1 &
   fi
   echo "dockerd started (pid $!)"
 fi

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -112,12 +113,30 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 				capSet = strings.TrimSpace(string(out))
 			}
 		}
+		// Prefer live container limits so rebuild keeps the same plan shape.
+		cpu := 1.0
+		ramMb := 512
+		storageGb := 10
+		if out, e := exec.Command("docker", "inspect", "-f",
+			`{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{index .Config.Labels "nairacloud.disk-image"}}`,
+			s.rt.Name(id)).Output(); e == nil {
+			fields := strings.Fields(string(out))
+			if len(fields) >= 2 {
+				if nano, err := strconv.ParseFloat(fields[0], 64); err == nil && nano > 0 {
+					cpu = nano / 1e9
+				}
+				if mem, err := strconv.ParseInt(fields[1], 10, 64); err == nil && mem > 0 {
+					ramMb = int(mem / 1024 / 1024)
+				}
+			}
+		}
 		rebuildRef, err = s.rt.Rebuild(id, body.Image, runtime.Spec{
 			InstanceID: id,
 			Image:      body.Image,
 			Hostname:   id,
-			CPU:        1,
-			RAMMb:      512,
+			CPU:        cpu,
+			RAMMb:      ramMb,
+			StorageGb:  storageGb,
 			CapSet:     capSet,
 		})
 	case action == "metrics" && r.Method == http.MethodGet:

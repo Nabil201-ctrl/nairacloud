@@ -78,6 +78,29 @@ if pgrep -x dockerd >/dev/null 2>&1; then check "Docker daemon running"; fi
 ip link show docker0 >/dev/null 2>&1 && check "docker0 bridge present" || warn "docker0 bridge missing"
 echo
 
+echo "--- Nested container (shared DinD) ---"
+# Writable cgroup2 is required for nested runc.
+if mountpoint -q /sys/fs/cgroup 2>/dev/null; then
+    if touch /sys/fs/cgroup/.nairacloud-write-test 2>/dev/null; then
+        rm -f /sys/fs/cgroup/.nairacloud-write-test
+        check "cgroup2 writable"
+    else
+        warn "cgroup2 read-only (entrypoint should remount rw)"
+        mount -o remount,rw /sys/fs/cgroup 2>/dev/null && check "cgroup2 remounted rw" || FAILED=1
+    fi
+fi
+# /proc/keys must be visible (systempaths=unconfined on the outer instance).
+if [ -r /proc/keys ]; then check "/proc/keys readable"; else FAILED=1; printf "%-48s %sFAIL%s\n" "/proc/keys readable" "$RED" "$NC"; fi
+if pgrep -x dockerd >/dev/null 2>&1; then
+    if docker run --rm alpine true >/dev/null 2>&1; then
+        check "nested docker run (alpine)"
+    else
+        printf "%-48s %sFAIL%s\n" "nested docker run (alpine)" "$RED" "$NC"
+        FAILED=1
+    fi
+fi
+echo
+
 echo "=============================================================="
 if [ $FAILED -eq 0 ] && [ $WARN -eq 0 ]; then
     printf "%sRESULT: VPS IS DOCKER-READY (runs like a normal VPS)%s\n\n" "$GREEN" "$NC"
@@ -88,10 +111,12 @@ elif [ $FAILED -eq 0 ]; then
     exit 0
 else
     printf "%sRESULT: NOT DOCKER-READY (see FAIL above)%s\n\n" "$RED" "$NC"
-    echo "Fixes required (at cluster level, when provisioning the instance):"
-    echo "  1. Run the VPS instance with --privileged, OR"
-    echo "  2. Grant these capabilities: CAP_NET_ADMIN + CAP_SYS_ADMIN"
-    echo "     (needed for: iptables/nftables, bridge creation, port mapping)"
-    echo "  3. Enable user namespaces: unprivileged_userns_clone=1, newuidmap/newgidmap"
+    echo "Fixes required (at cluster / node-agent level for shared capSet=docker):"
+    echo "  1. Grant CAP_NET_ADMIN + CAP_SYS_ADMIN + SETFCAP (dockerExtraCaps)"
+    echo "  2. Custom seccomp allowing keyctl + pivot_root (not default Docker seccomp)"
+    echo "  3. --security-opt systempaths=unconfined (unmask /proc/keys)"
+    echo "  4. Do NOT set no-new-privileges on shared docker instances"
+    echo "  5. Remount /sys/fs/cgroup rw before starting dockerd"
+    echo "  Dedicated plans may use --privileged (capSet=full) instead."
     exit 1
 fi

@@ -65,9 +65,11 @@ func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string
 	if rt == nil {
 		return
 	}
-	for _, instanceID := range rt.InstanceIDs() {
+	ids := rt.InstanceIDs()
+	for _, instanceID := range ids {
 		m, err := rt.Metrics(instanceID)
 		if err != nil {
+			log.Printf("metrics %s: %v", instanceID, err)
 			continue
 		}
 		body, _ := json.Marshal(map[string]any{
@@ -79,7 +81,11 @@ func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string
 		})
 		resp, err := signedWithRetry(client, cfg, http.MethodPost, "/internal/nodes/"+nodeID+"/metrics", body, 3)
 		if err != nil {
+			log.Printf("metrics push %s: %v", instanceID, err)
 			continue
+		}
+		if resp.StatusCode >= 300 {
+			log.Printf("metrics push %s: status %s", instanceID, resp.Status)
 		}
 		resp.Body.Close()
 	}

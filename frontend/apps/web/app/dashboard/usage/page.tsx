@@ -54,7 +54,7 @@ type UsageSummary = {
 };
 
 type Range = "24h" | "7d" | "30d";
-type ChartTab = "cpu" | "ram" | "network";
+type ChartTab = "cpu" | "ram" | "disk" | "network";
 
 function planNameOf(plan: unknown): string {
   if (typeof plan === "string") return plan;
@@ -180,17 +180,30 @@ export default function UsagePage() {
     };
   }, [filteredHistory]);
 
-  const chartSeries = chartTab === "cpu" ? seriesByDay.cpu : chartTab === "ram" ? seriesByDay.ram : seriesByDay.network;
+  const chartSeries =
+    chartTab === "cpu"
+      ? seriesByDay.cpu
+      : chartTab === "ram"
+        ? seriesByDay.ram
+        : chartTab === "disk"
+          ? seriesByDay.disk
+          : seriesByDay.network;
+  const last24hForTab =
+    chartTab === "cpu"
+      ? last24hAvgs.cpu
+      : chartTab === "ram"
+        ? last24hAvgs.ram
+        : chartTab === "disk"
+          ? last24hAvgs.disk
+          : last24hAvgs.network;
   const chartMetric =
     chartSeries.length > 0
       ? Math.round(avg(chartSeries.map((p) => p.value)) * 10) / 10
       : range === "24h"
-        ? Math.round(
-            (chartTab === "cpu" ? last24hAvgs.cpu : chartTab === "ram" ? last24hAvgs.ram : last24hAvgs.network) * 10,
-          ) / 10
+        ? Math.round(last24hForTab * 10) / 10
         : 0;
 
-  const chartUnit = chartTab === "cpu" ? "%" : chartTab === "ram" ? " MB" : " MB";
+  const chartUnit = chartTab === "cpu" ? "%" : chartTab === "ram" ? " MB" : chartTab === "disk" ? " GB" : " MB";
 
   const instancePlanPrice = useMemo(() => {
     const map = new Map<string, number>();
@@ -232,10 +245,14 @@ export default function UsagePage() {
 
   const maxSpend = Math.max(...monthBars.map((b) => b.spend), 1);
 
-  const avgCpuById = useMemo(() => {
-    const map = new Map<string, number>();
+  const avgById = useMemo(() => {
+    const map = new Map<string, { cpu: number; ram: number; disk: number }>();
     for (const row of summary?.last24h ?? []) {
-      map.set(row.instanceId, row._avg?.cpuPct ?? 0);
+      map.set(row.instanceId, {
+        cpu: row._avg?.cpuPct ?? 0,
+        ram: row._avg?.ramMb ?? 0,
+        disk: row._avg?.diskGb ?? 0,
+      });
     }
     return map;
   }, [summary]);
@@ -243,15 +260,19 @@ export default function UsagePage() {
   const rows = instances.map((i) => {
     const planLabel = planNameOf(i.plan) || i.plan;
     const p = matchPlan(planLabel);
+    const u = avgById.get(i.id) ?? { cpu: 0, ram: 0, disk: 0 };
     return {
       id: i.id,
       hostname: i.hostname,
       plan: planLabel,
       cpu: p?.cpu ?? 0,
       ramMb: p?.ramMb ?? 0,
+      storageGb: p?.storageGb ?? 0,
       cost: p?.priceNgn ?? 0,
       status: i.status,
-      cpuNow: Math.round(avgCpuById.get(i.id) ?? 0),
+      cpuNow: Math.round(u.cpu),
+      ramNow: Math.round(u.ram),
+      diskNow: Math.round(u.disk * 100) / 100,
     };
   });
 
@@ -292,12 +313,16 @@ export default function UsagePage() {
           <SegmentedRing
             value={storagePct}
             max={100}
-            label={totalStorageGb > 0 ? `${Math.round(last24hAvgs.disk)}` : `${Math.round(storagePct)}%`}
+            label={
+              totalStorageGb > 0
+                ? `${last24hAvgs.disk < 10 ? last24hAvgs.disk.toFixed(1) : Math.round(last24hAvgs.disk)}`
+                : `${Math.round(storagePct)}%`
+            }
             sublabel="Storage"
           />
           <p className="mt-1 text-[12px] text-text-muted">
             {totalStorageGb > 0
-              ? `${Math.round(last24hAvgs.disk)} of ${totalStorageGb} GB`
+              ? `${last24hAvgs.disk < 10 ? last24hAvgs.disk.toFixed(1) : Math.round(last24hAvgs.disk)} of ${totalStorageGb} GB used`
               : loading
                 ? "Loading…"
                 : "No capacity data"}
@@ -318,7 +343,15 @@ export default function UsagePage() {
       {/* Charts + live */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ChartCard
-          title={chartTab === "cpu" ? "CPU" : chartTab === "ram" ? "Memory" : "Network traffic"}
+          title={
+            chartTab === "cpu"
+              ? "CPU"
+              : chartTab === "ram"
+                ? "Memory"
+                : chartTab === "disk"
+                  ? "Storage"
+                  : "Network traffic"
+          }
           metric={
             <>
               {chartMetric}
@@ -332,9 +365,10 @@ export default function UsagePage() {
               value={chartTab}
               onChange={setChartTab}
               options={[
-                { value: "network", label: "Network" },
                 { value: "cpu", label: "CPU" },
                 { value: "ram", label: "RAM" },
+                { value: "disk", label: "Disk" },
+                { value: "network", label: "Network" },
               ]}
             />
           }
@@ -342,17 +376,7 @@ export default function UsagePage() {
           <SmoothLineChart
             data={
               range === "24h" && chartSeries.length === 0
-                ? [
-                    {
-                      label: "24h",
-                      value:
-                        chartTab === "cpu"
-                          ? last24hAvgs.cpu
-                          : chartTab === "ram"
-                            ? last24hAvgs.ram
-                            : last24hAvgs.network,
-                    },
-                  ].filter((p) => p.value > 0)
+                ? [{ label: "24h", value: last24hForTab }].filter((p) => p.value > 0)
                 : chartSeries
             }
             valueFormatter={(v) => `${v}${chartUnit}`}
@@ -409,11 +433,12 @@ export default function UsagePage() {
                       <p className="font-mono text-[13px] text-white">{r.hostname}</p>
                       <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-text-muted">
                         <StatusDot status={r.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
-                        {r.cpuNow}% CPU
+                        {r.cpuNow}% CPU · {r.ramNow} / {r.ramMb} MB RAM
                       </p>
                       <p className="mt-1 font-mono text-[12px] text-text-secondary">{r.plan}</p>
                       <p className="mt-1 font-mono text-[12px] text-text-muted">
-                        {r.cpu} vCore · {r.ramMb / 1024}GB
+                        {r.cpu} vCore · disk {r.diskNow < 10 ? r.diskNow.toFixed(1) : Math.round(r.diskNow)}
+                        {r.storageGb > 0 ? ` / ${r.storageGb}` : ""} GB
                       </p>
                     </div>
                     <div className="text-left sm:text-right">

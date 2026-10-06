@@ -49,6 +49,18 @@ function sanitizeInstance(doc: unknown): unknown {
   return out;
 }
 
+/** Latest agent sample for dashboards: cpu % of plan, ram MB used, disk GB used. */
+async function latestUsage(instanceId: string): Promise<{ cpu: number; ram: number; disk: number }> {
+  const row = await UsageMetricModel.findOne({ instanceId }).sort({ timestamp: -1 }).lean();
+  if (!row) return { cpu: 0, ram: 0, disk: 0 };
+  const m = row as { cpuPct?: number; ramMb?: number; diskGb?: number };
+  return {
+    cpu: Math.round((m.cpuPct ?? 0) * 10) / 10,
+    ram: Math.round(m.ramMb ?? 0),
+    disk: Math.round((m.diskGb ?? 0) * 100) / 100,
+  };
+}
+
 @Injectable()
 export class InstancesService {
   private readonly logger = new Logger(InstancesService.name);
@@ -373,7 +385,7 @@ export class InstancesService {
     ]);
     const items = await Promise.all(
       rows.map(async (i) => {
-        const [plan, node] = await Promise.all([
+        const [plan, node, usage] = await Promise.all([
           PlanModel.findOne({ _id: i.planId }),
           i.nodeId
             ? NodeModel.findOne({ _id: i.nodeId }).select({
@@ -383,6 +395,7 @@ export class InstancesService {
                 ip: 1,
               })
             : null,
+          latestUsage(i.id),
         ]);
         const row = i.toJSON() as any;
         delete row.rootPasswordEnc;
@@ -392,6 +405,7 @@ export class InstancesService {
           node: node
             ? { name: node.name, region: node.region, provider: node.provider, ip: node.ip }
             : null,
+          usage,
         };
       }),
     );
@@ -404,10 +418,11 @@ export class InstancesService {
     if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
       throw new AppError('NOT_FOUND', 'Instance not found', 404);
     }
-    const [plan, node, subscription] = await Promise.all([
+    const [plan, node, subscription, usage] = await Promise.all([
       PlanModel.findOne({ _id: instance.planId }),
       instance.nodeId ? NodeModel.findOne({ _id: instance.nodeId }) : null,
       SubscriptionModel.findOne({ instanceId: instance.id, status: { $ne: 'CANCELLED' } }),
+      latestUsage(instance.id),
     ]);
     const json = instance.toJSON() as any;
     const isOwner = instance.userId === userId;
@@ -429,6 +444,7 @@ export class InstancesService {
       plan: plan?.toJSON() ?? null,
       node: node?.toJSON() ?? null,
       subscription: subscription?.toJSON() ?? null,
+      usage,
     };
   }
 
