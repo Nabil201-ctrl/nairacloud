@@ -489,10 +489,15 @@ function downsamplePoints(points: MetricPoint[], max = 80): MetricPoint[] {
 
 function formatMetricTick(iso: string, range: Range): string {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
   if (range === "7d") {
-    return d.toLocaleDateString("en-NG", { month: "short", day: "numeric" });
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
-  return d.toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan: Plan | null }) {
@@ -527,6 +532,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
       sampled.map((p) => ({
         label: formatMetricTick(p.timestamp, range),
         value: Math.round(sel(p) * 1000) / 1000,
+        periodStart: p.timestamp,
       }));
     return {
       cpu: toChart((p) => p.cpuPct),

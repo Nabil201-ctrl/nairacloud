@@ -115,6 +115,23 @@ function isRunning(status: string): boolean {
   return s === "RUNNING" || s === "ACTIVE";
 }
 
+/** Format series timestamps in the viewer's local timezone. */
+function formatSeriesLabel(iso: string, granularity: "hour" | "day"): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  if (granularity === "hour") {
+    return d.toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  }
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export default function UsagePage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [summary, setSummary] = useState<UsageSummary | null>(null);
@@ -223,6 +240,7 @@ export default function UsagePage() {
 
   const chartSeries: ChartPoint[] = useMemo(() => {
     const pts = series?.points ?? [];
+    const granularity = series?.granularity ?? (range === "24h" ? "hour" : "day");
     const sel =
       chartTab === "cpu"
         ? (p: (typeof pts)[0]) => p.cpuPct
@@ -233,11 +251,13 @@ export default function UsagePage() {
             : (p: (typeof pts)[0]) => p.networkMb;
     // Keep the full padded timeline from the API so 24h (~24 hourly bars),
     // 7d (~7 daily bars), and 30d (~30 daily bars) are visually distinct.
+    // Axis labels come from periodStart in the browser's local timezone.
     return pts.map((p) => ({
-      label: p.label,
+      label: formatSeriesLabel(p.periodStart, granularity),
       value: Math.round(sel(p) * 10) / 10,
+      periodStart: p.periodStart,
     }));
-  }, [series, chartTab]);
+  }, [series, chartTab, range]);
 
   const chartMetric =
     chartSeries.length > 0

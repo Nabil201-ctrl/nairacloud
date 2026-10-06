@@ -116,10 +116,13 @@ export class UsageService {
     while (cursor.getTime() <= end) {
       const iso = cursor.toISOString();
       const b = byKey.get(iso);
-      const label =
-        granularity === 'hour'
-          ? cursor.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })
-          : cursor.toLocaleDateString('en-NG', { month: 'short', day: 'numeric' });
+      // Neutral UTC labels only — the web UI reformats periodStart in the
+      // viewer's local timezone so charts do not inherit the API host TZ.
+      const hh = String(cursor.getUTCHours()).padStart(2, '0');
+      const mm = String(cursor.getUTCMinutes()).padStart(2, '0');
+      const mon = cursor.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+      const day = cursor.getUTCDate();
+      const label = granularity === 'hour' ? `${hh}:${mm} UTC` : `${mon} ${day}`;
       points.push({
         label,
         periodStart: iso,

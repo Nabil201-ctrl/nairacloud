@@ -16,7 +16,7 @@ import {
 } from "recharts";
 import { cn } from "@nairacloud/ui";
 
-export type ChartPoint = { label: string; value: number };
+export type ChartPoint = { label: string; value: number; periodStart?: string };
 
 const tooltipStyle = {
   background: "var(--card)",
@@ -87,7 +87,23 @@ export function SmoothBarChart({
           <Tooltip
             cursor={{ fill: "rgba(255,255,255,0.04)" }}
             contentStyle={tooltipStyle}
-            labelFormatter={(label) => String(label ?? "")}
+            labelFormatter={(label, payload) => {
+              const start = (payload?.[0]?.payload as ChartPoint | undefined)?.periodStart;
+              if (start) {
+                const d = new Date(start);
+                if (!Number.isNaN(d.getTime())) {
+                  return d.toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: false,
+                  });
+                }
+              }
+              return String(label ?? "");
+            }}
             formatter={(value) => {
               const n = typeof value === "number" ? value : Number(value ?? 0);
               return [valueFormatter ? valueFormatter(n) : String(n), ""];
