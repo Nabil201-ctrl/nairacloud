@@ -60,6 +60,7 @@ import { SettingsService } from '../settings/settings.service';
 import { AdapterRegistry, AgentClient } from '@nairacloud/provider-adapter';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { ProvisioningService } from '../provisioning/provisioning.service';
+import { AgentAuthService } from '../cs-agent/agent-auth.service';
 import { injectRedis } from '../redis/redis.module';
 import type Redis from 'ioredis';
 
@@ -138,6 +139,12 @@ class PlanCreateDto {
   @IsOptional() status?: PlanStatus;
 }
 
+class CreateCsAgentKeyDto {
+  @IsString()
+  @MinLength(1)
+  name!: string;
+}
+
 @ApiTags('Admin')
 @ApiCookieAuth('access-cookie')
 @Roles('ADMIN')
@@ -161,6 +168,7 @@ export class AdminController {
     private readonly provisioning: ProvisioningService,
     private readonly config: ConfigService,
     private readonly logs: LogsService,
+    private readonly csAgentKeys: AgentAuthService,
   ) {}
 
   @Get('overview')
@@ -968,6 +976,28 @@ export class AdminController {
   async partnerLogs(@Param('id') id: string, @Query() q: PaginationQueryDto) {
     const items = await this.logs.listLogs(id, Number(q.page), Number(q.limit));
     return items;
+  }
+
+  @Post('cs-agent-keys')
+  @Audit({ action: 'cs_agent_key.create', resource: 'ServiceAgentKey' })
+  @ApiOperation({
+    summary: 'Create a CS-agent (n8n) service key. Raw nc_agent_ secret is returned once.',
+  })
+  createCsAgentKey(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateCsAgentKeyDto) {
+    return this.csAgentKeys.create(dto.name, user.id);
+  }
+
+  @Get('cs-agent-keys')
+  @ApiOperation({ summary: 'List active CS-agent service keys' })
+  listCsAgentKeys() {
+    return this.csAgentKeys.list();
+  }
+
+  @Delete('cs-agent-keys/:id')
+  @Audit({ action: 'cs_agent_key.revoke', resource: 'ServiceAgentKey' })
+  @ApiOperation({ summary: 'Revoke a CS-agent service key' })
+  revokeCsAgentKey(@Param('id') id: string) {
+    return this.csAgentKeys.revoke(id);
   }
 }
 

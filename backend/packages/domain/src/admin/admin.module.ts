@@ -11,6 +11,7 @@ import { PlansModule } from '../plans/plans.module';
 import { ProvisioningModule } from '../provisioning/provisioning.module';
 import { SchedulerModule } from '../scheduler/scheduler.module';
 import { StatusPageModule } from '../status-page/status-page.module';
+import { CsAgentModule } from '../cs-agent/cs-agent.module';
 import { SettingsService } from '../settings/settings.service';
 import { AdminController } from './admin.controller';
 
@@ -28,6 +29,7 @@ import { AdminController } from './admin.controller';
     NotificationsModule,
     PartnersModule,
     LogsModule,
+    CsAgentModule,
   ],
   controllers: [AdminController],
   providers: [SettingsService],

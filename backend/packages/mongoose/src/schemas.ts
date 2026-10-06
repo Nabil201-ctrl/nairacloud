@@ -125,6 +125,25 @@ const apiKeySchema = new Schema(
   baseOpts,
 );
 
+/**
+ * Support / CS-AI service credentials (`nc_agent_…`).
+ * Used by n8n (and similar) to look up a customer then call existing /v1 routes
+ * scoped to that customer via X-NairaCloud-Customer-Id|Email.
+ */
+const serviceAgentKeySchema = new Schema(
+  {
+    _id: stringId,
+    name: { type: String, required: true },
+    prefix: { type: String, required: true, index: true },
+    hashedKey: { type: String, required: true },
+    createdBy: { type: String },
+    lastUsedAt: { type: Date },
+    revokedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 // ── Catalog / inventory ──────────────────────────────────────────────────────
 
 const planSchema = new Schema(
@@ -990,6 +1009,7 @@ const OrganizationModel = getModel('Organization', organizationSchema);
 const OrganizationMemberModel = getModel('OrganizationMember', organizationMemberSchema);
 const SshKeyModel = getModel('SshKey', sshKeySchema);
 const ApiKeyModel = getModel('ApiKey', apiKeySchema);
+const ServiceAgentKeyModel = getModel('ServiceAgentKey', serviceAgentKeySchema);
 const PlanModel = getModel('Plan', planSchema);
 const NodeModel = getModel('Node', nodeSchema);
 const InstanceModel = getModel('Instance', instanceSchema);
@@ -1038,6 +1058,7 @@ export {
   AgentReleaseModel,
   AlertEmailCooldownModel,
   ApiKeyModel,
+  ServiceAgentKeyModel,
   AuditLogModel,
   BreachNotificationModel,
   BuildLogModel,

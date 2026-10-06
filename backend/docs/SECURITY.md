@@ -8,6 +8,7 @@
 - **Paystack:** `x-paystack-signature` HMAC SHA512. Idempotent `reference`. Frontend success is ignored.
 - **RBAC:** `CUSTOMER | SUPPORT | ADMIN` on every controller. Admin mutations write `AuditLog`.
 - **API keys:** `nc_live_` prefix, argon2 hash at rest, raw shown once.
+- **CS agent keys:** `nc_agent_` prefix for n8n / Customer Service AI. Calls require `X-NairaCloud-Customer-Id` or `X-NairaCloud-Customer-Email` (except `/v1/cs-agent/customers*`). Ownership is enforced as that customer; audit logs record the agent key. See `docs/CS_AGENT.md`.
 - **Validation:** `class-validator` whitelist + forbid non-whitelisted.
 - **Secrets:** env only. Never ship Paystack secret, JWT secrets, or agent HMAC to the SPA (`PAYSTACK_PUBLIC_KEY` is the only publishable billing key).
 - **Agent:** HMAC-SHA256 (`X-Timestamp`, `X-Signature`) over `timestamp+METHOD+path+body`. Optional mTLS (`AGENT_TLS_CERT/KEY`, `AGENT_MTLS_ENABLED`).

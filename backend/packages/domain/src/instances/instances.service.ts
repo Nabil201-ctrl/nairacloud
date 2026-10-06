@@ -50,14 +50,17 @@ function sanitizeInstance(doc: unknown): unknown {
 }
 
 /** Latest agent sample for dashboards: cpu % of plan, ram MB used, disk GB used. */
-async function latestUsage(instanceId: string): Promise<{ cpu: number; ram: number; disk: number }> {
+async function latestUsage(
+  instanceId: string,
+): Promise<{ cpu: number; ram: number; disk: number; bandwidth: number }> {
   const row = await UsageMetricModel.findOne({ instanceId }).sort({ timestamp: -1 }).lean();
-  if (!row) return { cpu: 0, ram: 0, disk: 0 };
-  const m = row as { cpuPct?: number; ramMb?: number; diskGb?: number };
+  if (!row) return { cpu: 0, ram: 0, disk: 0, bandwidth: 0 };
+  const m = row as { cpuPct?: number; ramMb?: number; diskGb?: number; networkMb?: number };
   return {
     cpu: Math.round((m.cpuPct ?? 0) * 10) / 10,
     ram: Math.round(m.ramMb ?? 0),
     disk: Math.round((m.diskGb ?? 0) * 100) / 100,
+    bandwidth: Math.round((m.networkMb ?? 0) * 100) / 100,
   };
 }
 
@@ -412,7 +415,12 @@ export class InstancesService {
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
-  async get(userId: string, id: string, role?: string) {
+  async get(
+    userId: string,
+    id: string,
+    role?: string,
+    opts?: { revealSecrets?: boolean },
+  ) {
     const instance = await InstanceModel.findOne({ _id: id });
     if (!instance || instance.deletedAt) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
@@ -426,8 +434,14 @@ export class InstancesService {
     ]);
     const json = instance.toJSON() as any;
     const isOwner = instance.userId === userId;
+    const revealSecrets = opts?.revealSecrets !== false;
     let rootPassword: string | undefined;
-    if (isOwner && json.authMethod === 'password' && json.rootPasswordEnc) {
+    if (
+      revealSecrets &&
+      isOwner &&
+      json.authMethod === 'password' &&
+      json.rootPasswordEnc
+    ) {
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
       if (encKey) {
         try {
@@ -438,9 +452,14 @@ export class InstancesService {
       }
     }
     delete json.rootPasswordEnc;
+    const uptimeSeconds =
+      instance.status === InstanceStatus.RUNNING && instance.updatedAt
+        ? Math.max(0, Math.floor((Date.now() - new Date(instance.updatedAt).getTime()) / 1000))
+        : null;
     return {
       ...json,
       rootPassword,
+      uptimeSeconds,
       plan: plan?.toJSON() ?? null,
       node: node?.toJSON() ?? null,
       subscription: subscription?.toJSON() ?? null,

@@ -66,7 +66,9 @@ export class InstancesController {
 
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.instances.get(user.id, id, user.role);
+    return this.instances.get(user.id, id, user.role, {
+      revealSecrets: user.authMethod !== 'agent_key',
+    });
   }
 
   @Get(':id/health')

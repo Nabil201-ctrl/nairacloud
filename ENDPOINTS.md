@@ -116,6 +116,7 @@
 | `GET` | `/v1/billing/subscriptions` | List subscriptions |
 | `PATCH` | `/v1/billing/subscriptions/:id` | Update subscription |
 | `GET` | `/v1/billing/invoices` | List invoices |
+| `GET` | `/v1/billing/invoices/:id` | Invoice details |
 | `GET` | `/v1/billing/invoices/:id/pdf` | Download invoice PDF |
 | `GET` | `/v1/billing/payment-methods` | List payment methods |
 | `POST` | `/v1/billing/payment-methods` | Add payment method |
@@ -133,6 +134,17 @@
 | `POST` | `/v1/support/:id/reply` | Reply to ticket |
 | `POST` | `/v1/support/:id/messages` | Add message to ticket |
 | `PATCH` | `/v1/support/:id` | Update ticket |
+
+---
+
+## CS Agent (`/v1/cs-agent`) — *nc_agent_ key*
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/cs-agent/customers` | Lookup customer by `?email=` or `?id=` |
+| `GET` | `/v1/cs-agent/customers/:id` | Customer account summary |
+
+Admin key management: `POST|GET /v1/admin/cs-agent-keys`, `DELETE /v1/admin/cs-agent-keys/:id`.
 
 ---
 
@@ -303,7 +315,7 @@ The probe endpoint (`POST /v1/admin/nodes/probe`) emits real-time events via Web
 
 ## Global Authentication
 
-All endpoints (except `/v1/health/*` and `/v1/auth/*`) require the `nc_access` cookie (JWT) for authentication. The cookie is set on the `.nairacloud.xyz` domain and shared across subdomains.
+All endpoints (except `/v1/health/*`, `/v1/auth/*`, and public routes) require authentication via the `nc_access` cookie (JWT), `Authorization: Bearer nc_live_…`, partner `nc_partner_…`, or CS-agent `nc_agent_…` (with customer context headers — see `backend/docs/CS_AGENT.md`). The cookie is set on the `.nairacloud.xyz` domain and shared across subdomains.
 
 **Cookie attributes:**
 - `HttpOnly: true`

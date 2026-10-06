@@ -103,6 +103,12 @@ export const envSchema = z.object({
 
   GROQ_API_KEY: z.string().optional().default(''),
   GROQ_MODEL: z.string().optional().default('llama-3.3-70b-versatile'),
+
+  /**
+   * Optional bootstrap CS-agent API key (raw `nc_agent_…` secret).
+   * Prefer creating keys via Admin → cs-agent-keys; this env var is for initial n8n wiring.
+   */
+  CS_AGENT_API_KEY: z.string().optional().default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;

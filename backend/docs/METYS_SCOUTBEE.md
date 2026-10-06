@@ -10,7 +10,7 @@ Runtime guide for the ScoutBee NestJS API and IPA FastAPI stack hosted on shared
 | `https://api.metysai.xyz/health` | ScoutBee health JSON |
 | `http://api.metysai.xyz:3000/health` | Direct DNAT to ScoutBee (no TLS) |
 | `https://www.metysai.xyz/api` | Customer API docs + key dashboard (Vercel `scout-bee`) |
-| `https://admin.metysai.xyz` | Admin Next.js portal (`metis-admin:3001`) via Caddy |
+| `https://admin.metysai.xyz` | Admin Next.js portal on Vercel project `metys-admin` |
 
 IPA is **not** published on a public hostname. ScoutBee calls it privately:
 
@@ -81,12 +81,14 @@ Quick start: Create account → Generate API key → Fund account → `POST /api
 
 ## Admin portal (`admin.metysai.xyz`)
 
-- Container: `metis-admin` on `metis_net` port **3001** (compose service `admin`).
-- Caddy block in `/root/caddy/Caddyfile` (bind-mounted into `devlaws-caddy`). **Do not** run `caddy fmt` without writing the file back — it previously dropped the admin site block.
-- TLS: Let's Encrypt issued for `admin.metysai.xyz` (auto HTTPS).
-- Nest `CORS_ORIGINS` must include `https://admin.metysai.xyz` (Backend `.env`) or browser login from the admin origin gets `403 Cross-origin request rejected`.
+- **Hosted on Vercel** project `metys-admin` (`prj_MWIN1Xq1F820EB6ZLJgAVG1k9oE0`), Root Directory `Frontend/scoutbee`, aliases `https://admin.metysai.xyz` and `https://metys-admin.vercel.app`.
+- Source: `Frontend/scoutbee/app/admin/page.tsx` in GitHub `Nabil201-ctrl/ScoutBee` (calls `GET ${NEXT_PUBLIC_API_URL}/admin/stats` with `credentials: "include"`).
+- Nest `GET /admin/stats` is real Mongo aggregates via `AdminService` (users, leads, saved_leads, search_jobs, exports, token_purchases, api_keys, recent searches). `AdminGuard` requires `user.isAdmin`.
+- Nest `CORS_ORIGINS` must include `https://admin.metysai.xyz` and `https://metys-admin.vercel.app` (Backend `.env`) or browser login from the admin origin gets `403 Cross-origin request rejected`.
+- Session cookie `metis_session` is `httpOnly` + `secure` + `sameSite=none` in production so the Vercel admin origin can call `api.metysai.xyz`.
 - Admin login: `abubakar.nabil.210@gmail.com` (isAdmin). Password is in operator memory (`/root/.kilo/memory.md`), not this doc.
-- Both `backend` and `admin` compose services must declare `networks: [metis]` so recreate stays on `metis_net` with Caddy.
+- Cluster compose still has an optional `admin` service (`metis-admin:3001`) for local/fallback builds; production DNS for `admin.metysai.xyz` points at Vercel (remove any host A record to `62.171.155.107`). Caddy may still have an `admin.metysai.xyz` block — unused while DNS is on Vercel.
+- Disable Vercel Deployment Protection / SSO on `metys-admin` so the public login page is reachable.
 
 ## Topology
 

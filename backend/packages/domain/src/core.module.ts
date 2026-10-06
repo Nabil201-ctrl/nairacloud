@@ -47,6 +47,8 @@ import { LegalAuditLogModule } from './legal-audit/legal-audit.module';
 import { PartnersModule } from './partners/partners.module';
 import { LogsModule } from './logs/logs.module';
 import { BuildsModule } from './builds/builds.module';
+import { CsAgentModule } from './cs-agent/cs-agent.module';
+import { AgentMutationGuard } from './cs-agent/agent-mutation.guard';
 
 @Module({
   imports: [
@@ -100,11 +102,13 @@ import { BuildsModule } from './builds/builds.module';
     PartnersModule,
     LogsModule,
     BuildsModule,
+    CsAgentModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
+    { provide: APP_GUARD, useClass: AgentMutationGuard },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })

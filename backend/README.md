@@ -71,6 +71,8 @@ packages/prisma  packages/provider-adapter  packages/common  packages/domain
 | [docs/LOGIN.md](docs/LOGIN.md) | How to log in (control plane, SSH, console) |
 | [docs/USERS.md](docs/USERS.md) | User profile, password, notifications |
 | [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) | MVP gate |
+| [docs/CS_AGENT.md](docs/CS_AGENT.md) | n8n Customer Service AI — reuse `/v1` + `nc_agent_` keys |
+| [docs/METYS_SCOUTBEE.md](docs/METYS_SCOUTBEE.md) | ScoutBee + IPA on metys-ai (DNS, DNAT, compose) |
 
 ## Out of scope (MVP)
 

@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ApiKeysModule } from '../api-keys/api-keys.module';
 import { CookieConsentModule } from '../cookie-consent/cookie-consent.module';
+import { CsAgentModule } from '../cs-agent/cs-agent.module';
 import { LegalAcceptanceModule } from '../legal-acceptance/legal-acceptance.module';
 import { ReferralsModule } from '../referrals/referrals.module';
 import { AuthController } from './auth.controller';
@@ -25,6 +26,7 @@ import { PartnerAuthService } from './partner-auth.service';
       inject: [ConfigService],
     }),
     forwardRef(() => ApiKeysModule),
+    forwardRef(() => CsAgentModule),
     CookieConsentModule,
     LegalAcceptanceModule,
     ReferralsModule,

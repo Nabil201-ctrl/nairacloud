@@ -16,4 +16,4 @@ npx openapi-typescript http://localhost:3000/openapi.json -o src/api/schema.d.ts
 Auth schemes in the spec:
 
 - `access-cookie` — `nc_access` cookie (browser)
-- `bearer` — JWT or `nc_live_` API key
+- `bearer` — JWT, `nc_live_` API key, or `nc_agent_` CS-agent key (see `docs/CS_AGENT.md`)

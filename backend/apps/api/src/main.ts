@@ -34,7 +34,14 @@ async function bootstrap() {
   app.enableCors({
     origin: origins.length ? origins : true,
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Request-Id'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-CSRF-Token',
+      'X-Request-Id',
+      'X-NairaCloud-Customer-Id',
+      'X-NairaCloud-Customer-Email',
+    ],
     exposedHeaders: ['X-Request-Id', 'X-CSRF-Token'],
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
   });
@@ -73,6 +80,8 @@ async function bootstrap() {
         '',
         '**Programmatic auth:** `Authorization: Bearer nc_live_...` (no CSRF).',
         '',
+        '**CS agent (n8n):** `Authorization: Bearer nc_agent_...` plus `X-NairaCloud-Customer-Id` or `X-NairaCloud-Customer-Email` to scope ownership. See docs/CS_AGENT.md.',
+        '',
         '**Payments:** never treat the Paystack redirect as success — only `charge.success` after signature verification flips state.',
         '',
         'Envelope: `{ success, data, meta?, error?, requestId }`.',
@@ -85,7 +94,10 @@ async function bootstrap() {
       { type: 'apiKey', in: 'cookie', name: 'nc_access' },
       'access-cookie',
     )
-    .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT or nc_live_' }, 'bearer')
+    .addBearerAuth(
+      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT | nc_live_ | nc_agent_' },
+      'bearer',
+    )
     .addTag('Auth')
     .addTag('Users')
     .addTag('SSH Keys')
@@ -95,6 +107,7 @@ async function bootstrap() {
     .addTag('Usage')
     .addTag('API Keys')
     .addTag('Support')
+    .addTag('CS Agent')
     .addTag('Referrals')
     .addTag('Public')
     .addTag('Admin')

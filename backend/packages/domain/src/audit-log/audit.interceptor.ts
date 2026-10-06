@@ -30,6 +30,15 @@ export class AuditInterceptor implements NestInterceptor {
             method: req.method,
             path: req.originalUrl,
             params: req.params,
+            authMethod: user?.authMethod,
+            ...(user?.authMethod === 'agent_key'
+              ? {
+                  agentKeyId: user.agentKeyId,
+                  agentKeyName: user.agentKeyName,
+                  customerId: user.id,
+                  customerEmail: user.email,
+                }
+              : {}),
           },
           ip: (req.headers['x-forwarded-for'] as string)?.split(',')[0] ?? req.ip,
           userAgent: req.headers['user-agent'],

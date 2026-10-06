@@ -32,7 +32,7 @@ export class CsrfGuard implements CanActivate {
     if (path.startsWith('/internal') || path.includes('/webhooks/')) return true;
 
     const user = req.user as AuthenticatedUser | undefined;
-    if (user?.authMethod === 'api_key') return true;
+    if (user?.authMethod === 'api_key' || user?.authMethod === 'agent_key') return true;
 
     const cookieName = this.config.get<string>('COOKIE_CSRF', 'nc_csrf');
     const cookie = req.cookies?.[cookieName];

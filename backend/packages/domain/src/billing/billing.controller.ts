@@ -148,6 +148,13 @@ export class BillingController {
     return this.invoices.listForUser(user.id, q.page, q.limit);
   }
 
+  @Get('invoices/:id')
+  @ApiCookieAuth('access-cookie')
+  @ApiOperation({ summary: 'Invoice details (ownership-scoped)' })
+  getInvoice(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.invoices.getForUser(user.id, id);
+  }
+
   @Get('invoices/:id/pdf')
   @ApiCookieAuth('access-cookie')
   invoicePdf(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {

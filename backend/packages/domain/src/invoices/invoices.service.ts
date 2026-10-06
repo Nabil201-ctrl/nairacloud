@@ -16,6 +16,12 @@ export class InvoicesService {
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
+  async getForUser(userId: string, id: string) {
+    const invoice = await InvoiceModel.findOne({ _id: id, userId });
+    if (!invoice) throw new AppError('NOT_FOUND', 'Invoice not found', 404);
+    return invoice;
+  }
+
   async pdf(userId: string, id: string) {
     const invoice = await InvoiceModel.findOne({ _id: id, userId });
     if (!invoice) throw new AppError('NOT_FOUND', 'Invoice not found', 404);

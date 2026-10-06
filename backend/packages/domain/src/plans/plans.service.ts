@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { AppError } from '@nairacloud/common';
-import { PlanModel, PlanStatus } from '@nairacloud/mongoose';
+import { ALLOWED_IMAGES, AppError } from '@nairacloud/common';
+import { NodeModel, NodeStatus, PlanModel, PlanStatus } from '@nairacloud/mongoose';
 
 function slugify(name: string): string {
   return name
@@ -12,8 +12,34 @@ function slugify(name: string): string {
 
 @Injectable()
 export class PlansService {
-  listPublic() {
-    return PlanModel.find({ status: { $ne: PlanStatus.DISABLED } }).sort({ sortOrder: 1 });
+  private async catalogExtras() {
+    const regions = await NodeModel.distinct('region', {
+      status: { $in: [NodeStatus.ONLINE, NodeStatus.DEGRADED, NodeStatus.DRAINING] },
+      region: { $nin: [null, ''] },
+    });
+    const locations = (regions as string[]).filter(Boolean).sort();
+    return {
+      billingCycle: 'monthly' as const,
+      currency: 'NGN' as const,
+      bandwidth: 'unmetered' as const,
+      osOptions: [...ALLOWED_IMAGES],
+      locations: locations.length ? locations : ['eu-central'],
+    };
+  }
+
+  private enrichPlan(plan: Record<string, unknown>, extras: Awaited<ReturnType<PlansService['catalogExtras']>>) {
+    return {
+      ...plan,
+      ...extras,
+    };
+  }
+
+  async listPublic() {
+    const [plans, extras] = await Promise.all([
+      PlanModel.find({ status: { $ne: PlanStatus.DISABLED } }).sort({ sortOrder: 1 }),
+      this.catalogExtras(),
+    ]);
+    return plans.map((p) => this.enrichPlan(p.toJSON() as Record<string, unknown>, extras));
   }
 
   adminList() {
@@ -25,7 +51,8 @@ export class PlansService {
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('NOT_FOUND', 'Plan not found', 404);
     }
-    return plan;
+    const extras = await this.catalogExtras();
+    return this.enrichPlan(plan.toJSON() as Record<string, unknown>, extras);
   }
 
   async adminCreate(input: {

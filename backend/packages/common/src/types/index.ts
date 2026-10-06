@@ -13,7 +13,10 @@ export type AuthenticatedUser = {
   orgId: string;
   name: string | null;
   status: string;
-  authMethod: 'jwt' | 'api_key' | 'partner_token';
+  authMethod: 'jwt' | 'api_key' | 'partner_token' | 'agent_key';
+  /** Present when authMethod is agent_key (n8n / CS AI service credential). */
+  agentKeyId?: string;
+  agentKeyName?: string;
 };
 
 export type ApiErrorBody = {

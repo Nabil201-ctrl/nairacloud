@@ -5,3 +5,8 @@ node_modules
 *.log
 .DS_Store
 
+
+# Local ops scratch (may contain credentials — never commit)
+backend/create-admin.js
+backend/fix-password.js
+AGENTS.md
