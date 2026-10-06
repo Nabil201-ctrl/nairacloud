@@ -120,6 +120,33 @@ export class InstancesController {
     return this.instances.rebuild(user.id, id, dto.image, user.role);
   }
 
+  /**
+   * Manual payment verification. When Paystack webhook is delayed/lost, the user
+   * can click "Payment verified" on the dashboard to trigger re-verification.
+   * If the payment is confirmed, provisioning starts immediately.
+   */
+  @Post(':id/verify-payment')
+  @Audit({ action: 'instance.verify_payment', resource: 'Instance' })
+  async verifyPayment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.instances.verifyPayment(user.id, id, user.role);
+  }
+
+  /**
+   * Poll payment status while instance is CREATING. Frontend calls this
+   * every 5s until the instance is provisioned or payment fails.
+   */
+  @Get(':id/payment-status')
+  @Audit({ action: 'instance.payment_status', resource: 'Instance' })
+  async paymentStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.instances.paymentStatus(user.id, id, user.role);
+  }
+
   @Delete(':id')
   @Audit({ action: 'instance.delete', resource: 'Instance' })
   remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {

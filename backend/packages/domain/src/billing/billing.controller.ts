@@ -14,6 +14,7 @@ import { ApiCookieAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestj
 import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { Request } from 'express';
 import {
+  AppError,
   CurrentUser,
   MIN_WALLET_FUND_NGN,
   PaginationQueryDto,
@@ -104,6 +105,25 @@ export class BillingController {
   ) {
     const raw = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
     return this.billing.enqueueWebhook(raw, signature);
+  }
+
+  /**
+   * Manual retry: user clicks "Payment verified" on the dashboard and we
+   * re-verify the Paystack reference. This is a safety net for the case where
+   * the Paystack webhook was delayed/lost and the instance is stuck in CREATING.
+   */
+  @Public()
+  @SkipCsrf()
+  @Post('paystack/retry')
+  @ApiOperation({
+    summary:
+      'Re-verify a Paystack payment reference. Triggers provisioning if the payment is confirmed.',
+  })
+  async retryPayment(@Body('reference') reference: string) {
+    if (!reference) {
+      throw new AppError('VALIDATION', 'reference is required', 400);
+    }
+    return this.billing.retryVerification(reference);
   }
 
   @Get('subscriptions')

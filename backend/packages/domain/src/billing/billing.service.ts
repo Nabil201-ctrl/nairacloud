@@ -343,6 +343,29 @@ export class BillingService {
     return { status: verified.status };
   }
 
+  /**
+   * Check if a payment reference has been verified and provisioned.
+   * Used by the frontend polling loop while instance is CREATING.
+   */
+  async checkPaymentStatus(reference: string): Promise<{
+    verified: boolean;
+    status: string;
+    provisioned: boolean;
+  }> {
+    const payment = await PaymentModel.findOne({ reference });
+    if (!payment) return { verified: false, status: 'NOT_FOUND', provisioned: false };
+
+    const instance = payment.instanceId
+      ? await InstanceModel.findOne({ _id: payment.instanceId })
+      : null;
+
+    return {
+      verified: payment.status === 'SUCCESS',
+      status: payment.status,
+      provisioned: !!instance && instance.status !== InstanceStatus.CREATING,
+    };
+  }
+
   async listPayments(page: number, limit: number, userId?: string) {
     const where = userId ? { userId } : {};
     const [total, rows] = await Promise.all([

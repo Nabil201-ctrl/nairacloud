@@ -39,6 +39,7 @@ import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { WalletService } from '../billing/wallet.service';
+import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
 
 function sanitizeInstance(doc: unknown): unknown {
@@ -57,6 +58,7 @@ export class InstancesService {
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
     private readonly wallet: WalletService,
+    private readonly paystack: PaystackClient,
     private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
@@ -642,5 +644,69 @@ export class InstancesService {
     if (op === 'restart') await adapter.restartInstance(ref);
     await InstanceModel.updateOne({ _id: instance.id }, { $set: { status: next } });
     await this.notifications.instanceStatus(instance.id);
+  }
+
+  /**
+   * Manual payment verification. When the Paystack webhook is delayed or lost,
+   * the user can click "Payment verified" on the dashboard to trigger
+   * re-verification. If the payment is confirmed, provisioning starts.
+   */
+  async verifyPayment(userId: string, id: string, role?: string) {
+    const instance = await this.get(userId, id, role);
+    const payment = await PaymentModel.findOne({ instanceId: id });
+    if (!payment) {
+      throw new AppError('NOT_FOUND', 'No payment found for this instance', 404);
+    }
+    if (payment.status === 'SUCCESS') {
+      // Payment already verified — trigger provisioning if still CREATING
+      if (instance.status === InstanceStatus.CREATING) {
+        await this.provisioning.add(
+          JOBS.PROVISION_INSTANCE,
+          { instanceId: instance.id },
+          { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        );
+      }
+      return { status: 'SUCCESS', message: 'Payment verified — provisioning started' };
+    }
+    // Re-verify with Paystack
+    const verified = await this.paystack.verify(payment.reference);
+    if (verified.status === 'success') {
+      // Mark payment as SUCCESS
+      await PaymentModel.updateOne(
+        { _id: payment.id },
+        { $set: { status: 'SUCCESS', rawPayload: verified as any } },
+      );
+      // Create subscription
+      await SubscriptionModel.create({
+        userId: instance.userId,
+        instanceId: instance.id,
+        planId: instance.planId,
+        status: 'ACTIVE',
+        nextBillingDate: addMonth(new Date()),
+      });
+      // Trigger provisioning
+      await this.provisioning.add(
+        JOBS.PROVISION_INSTANCE,
+        { instanceId: instance.id },
+        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      );
+      return { status: 'SUCCESS', message: 'Payment verified — provisioning started' };
+    }
+    return { status: verified.status, message: 'Payment not yet confirmed' };
+  }
+
+  /**
+   * Poll payment status while instance is CREATING. Frontend calls this
+   * every 5s until the instance is provisioned or payment fails.
+   */
+  async paymentStatus(userId: string, id: string, role?: string) {
+    const instance = await this.get(userId, id, role);
+    const payment = await PaymentModel.findOne({ instanceId: id });
+    return {
+      instanceStatus: instance.status,
+      paymentStatus: payment?.status ?? 'NOT_FOUND',
+      verified: payment?.status === 'SUCCESS',
+      provisioned: instance.status !== InstanceStatus.CREATING,
+    };
   }
 }
