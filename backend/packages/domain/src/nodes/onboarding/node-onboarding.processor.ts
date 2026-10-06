@@ -558,6 +558,13 @@ export class NodeOnboardingProcessor extends WorkerHost {
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
   ): Promise<void> {
+    // Check internet connectivity before attempting downloads.
+    const hasInternet = await this.hasInternet(exec);
+    if (!hasInternet) {
+      this.logger.warn('node has no internet — skipping Docker install and bootstrap image build');
+      return;
+    }
+
     const curlCheck = await exec('curl --version');
     if (curlCheck.code !== 0) {
       await mustExec('apt-get update && apt-get install -y curl', 300_000);
@@ -602,6 +609,20 @@ export class NodeOnboardingProcessor extends WorkerHost {
         'Docker is installed but the daemon is not reachable, and systemctl/service could not start it (system bus refused). Start docker on the host, then retry onboard.',
       );
     }
+  }
+
+  /**
+   * Check if the node has internet connectivity. Used to skip downloads
+   * (Docker install, bootstrap image builds) on offline nodes.
+   */
+  private async hasInternet(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+  ): Promise<boolean> {
+    const r = await exec(
+      'curl -fsS --max-time 10 https://download.docker.com >/dev/null 2>&1; echo $?',
+      15_000,
+    );
+    return r.out.trim().split('\n').pop() === '0';
   }
 
   /**
@@ -792,6 +813,11 @@ echo "agent running pid=\${pid}"
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
   ): Promise<void> {
+    // Skip bootstrap image build on offline nodes (no internet to pull base images).
+    if (!(await this.hasInternet(exec))) {
+      this.logger.log('node offline — skipping bootstrap image build');
+      return;
+    }
     for (const img of BOOTSTRAP_IMAGES) {
       const dir = `/opt/nairacloud/bootstrap/${img.logical}`;
       this.logger.log(`node: building ${img.tag}`);
