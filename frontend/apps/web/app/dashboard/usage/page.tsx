@@ -19,7 +19,7 @@ import {
   PageHeader,
   SegmentedControl,
   SegmentedRing,
-  SmoothAreaChart,
+  SmoothBarChart,
   TimeRangePicker,
   type ChartPoint,
 } from "@/components/dashboard";
@@ -380,7 +380,7 @@ export default function UsagePage() {
             />
           }
         >
-          <SmoothAreaChart
+          <SmoothBarChart
             data={
               range === "24h" && chartSeries.length === 0
                 ? [{ label: "24h", value: last24hForTab }].filter((p) => p.value > 0)

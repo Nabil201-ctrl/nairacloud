@@ -4,6 +4,8 @@ import { useMemo } from "react";
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Line,
   LineChart,
@@ -15,6 +17,94 @@ import {
 import { cn } from "@nairacloud/ui";
 
 export type ChartPoint = { label: string; value: number };
+
+const tooltipStyle = {
+  background: "var(--card)",
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  color: "var(--text)",
+  fontSize: 12,
+  boxShadow: "none",
+} as const;
+
+/** Primary resource chart — CPU / RAM / disk / network use Recharts bars. */
+export function SmoothBarChart({
+  data,
+  height = 180,
+  color = "var(--accent)",
+  className,
+  valueFormatter,
+  showAxes = true,
+}: {
+  data: ChartPoint[];
+  height?: number;
+  color?: string;
+  className?: string;
+  valueFormatter?: (v: number) => string;
+  showAxes?: boolean;
+}) {
+  const empty = data.length === 0 || data.every((d) => d.value === 0);
+  const chartData = useMemo(() => data.map((d) => ({ ...d })), [data]);
+  // Keep bars readable when many samples are present (instance Metrics).
+  const maxBarSize = chartData.length > 40 ? 10 : chartData.length > 20 ? 16 : 36;
+
+  if (empty) {
+    return (
+      <div
+        className={cn("flex items-center justify-center text-[12px] text-text-muted", className)}
+        style={{ height }}
+      >
+        No samples in this range yet.
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("w-full", className)} style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart
+          data={chartData}
+          margin={showAxes ? { top: 8, right: 4, left: -18, bottom: 0 } : { top: 4, right: 0, left: 0, bottom: 0 }}
+        >
+          {showAxes ? <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} /> : null}
+          {showAxes ? (
+            <XAxis
+              dataKey="label"
+              tick={{ fill: "var(--text-axis)", fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              interval="preserveStartEnd"
+              minTickGap={28}
+            />
+          ) : (
+            <XAxis dataKey="label" hide />
+          )}
+          {showAxes ? (
+            <YAxis tick={{ fill: "var(--text-axis)", fontSize: 11 }} axisLine={false} tickLine={false} width={40} />
+          ) : (
+            <YAxis hide domain={[0, "auto"]} />
+          )}
+          <Tooltip
+            cursor={{ fill: "rgba(255,255,255,0.04)" }}
+            contentStyle={tooltipStyle}
+            labelFormatter={(label) => String(label ?? "")}
+            formatter={(value) => {
+              const n = typeof value === "number" ? value : Number(value ?? 0);
+              return [valueFormatter ? valueFormatter(n) : String(n), ""];
+            }}
+          />
+          <Bar
+            dataKey="value"
+            fill={color}
+            radius={[3, 3, 0, 0]}
+            maxBarSize={maxBarSize}
+            isAnimationActive={false}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
 
 export function SmoothLineChart({
   data,

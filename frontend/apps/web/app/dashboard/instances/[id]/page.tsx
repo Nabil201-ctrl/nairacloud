@@ -13,7 +13,7 @@ import {
   SecondaryButton,
   DashCard,
   SegmentedControl,
-  SmoothAreaChart,
+  SmoothBarChart,
   type ChartPoint,
 } from "@/components/dashboard";
 
@@ -636,7 +636,7 @@ function MetricChartCard({
         <span className="font-mono text-[11px] text-text-muted">Peak: {peakLabel}</span>
       </div>
       <div className="bg-bg/40 px-2 pb-2 pt-3">
-        <SmoothAreaChart data={data} height={120} color={color} valueFormatter={valueFormatter} showAxes />
+        <SmoothBarChart data={data} height={120} color={color} valueFormatter={valueFormatter} showAxes />
       </div>
     </DashCard>
   );
