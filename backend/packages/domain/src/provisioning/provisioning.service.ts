@@ -139,6 +139,9 @@ export class ProvisioningService {
         // the container's docker0 address (172.17.x.x).
         nodePublicIp: (selected.node as any).ip ?? undefined,
         nodeName: (selected.node as any).name ?? undefined,
+        // Pass the plan's capability profile (minimal/docker/full) so the
+        // node agent grants --privileged only for dedicated plans.
+        capSet: (plan as any).capSet ?? undefined,
       });
 
       await InstanceModel.updateOne(

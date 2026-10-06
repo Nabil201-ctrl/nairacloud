@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -103,7 +104,22 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 			Image string `json:"image"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		rebuildRef, err = s.rt.Rebuild(id, body.Image, runtime.Spec{InstanceID: id, Image: body.Image, Hostname: id, CPU: 1, RAMMb: 512})
+		// Preserve the existing instance's cap set from its container label
+		// so a rebuild keeps the same privilege level (full/minimal/docker).
+		capSet := ""
+		if cmd := exec.Command("docker", "inspect", "-f", `{{index .Config.Labels "nairacloud.cap-set"}}`, s.rt.Name(id)); cmd != nil {
+			if out, e := cmd.Output(); e == nil {
+				capSet = strings.TrimSpace(string(out))
+			}
+		}
+		rebuildRef, err = s.rt.Rebuild(id, body.Image, runtime.Spec{
+			InstanceID: id,
+			Image:      body.Image,
+			Hostname:   id,
+			CPU:        1,
+			RAMMb:      512,
+			CapSet:     capSet,
+		})
 	case action == "metrics" && r.Method == http.MethodGet:
 		m, e := s.rt.Metrics(id)
 		if e != nil {

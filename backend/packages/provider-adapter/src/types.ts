@@ -8,6 +8,14 @@ export type InstanceSpec = {
   sshPublicKey: string;
   rootPassword?: string;
   nodeId: string;
+  /**
+   * Capability profile for this instance. Passed through from the plan:
+   * "minimal" — strict baseline caps only.
+   * "docker"   — baseline + Docker-in-Docker caps (default).
+   * "full"     — --privileged (dedicated/single-tenant plans only).
+   * Overrides the node's default NAIRACLOUD_INSTANCE_CAP_SET when set.
+   */
+  capSet?: 'minimal' | 'docker' | 'full';
   /** Public IPv4 of the host node, surfaced in the instance MOTD instead of
    *  the container's docker0 address (172.17.x.x). */
   nodePublicIp?: string;

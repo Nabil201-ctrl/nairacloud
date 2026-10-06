@@ -24,6 +24,12 @@ type Spec struct {
 	SSHPublicKey string  `json:"sshPublicKey"`
 	RootPassword string  `json:"rootPassword"`
 	NodeID       string  `json:"nodeId"`
+	/**
+	 * CapSet overrides the node-level NAIRACLOUD_INSTANCE_CAP_SET for this
+	 * instance. "minimal", "docker", or "full" — only "full" (privileged)
+	 * is allowed for dedicated/single-tenant plans.
+	 */
+	CapSet string `json:"capSet,omitempty"`
 	/** Public IPv4 of the host node. The MOTD shows this instead of the
 	 *  container's docker0 address (172.17.x.x) so users see their real
 	 *  public address in the welcome banner. */
@@ -174,7 +180,13 @@ var dockerExtraCaps = []string{
 // NAIRACLOUD_INSTANCE_CAP_SET: "minimal" (baseline only), "docker"
 // (baseline + Docker caps, default), or "full" (privileged).
 func (d *DockerRuntime) containerCapabilities(spec Spec) (caps []string, privileged bool) {
-	switch d.cfg.InstanceCapSet {
+	// Determine the effective cap set: per-instance override (from the plan)
+	// takes priority over the node-level default.
+	effective := spec.CapSet
+	if effective == "" {
+		effective = d.cfg.InstanceCapSet
+	}
+	switch effective {
 	case "full":
 		return nil, true
 	case "minimal":
@@ -187,6 +199,14 @@ func (d *DockerRuntime) containerCapabilities(spec Spec) (caps []string, privile
 		out = append(out, dockerExtraCaps...)
 		return out, false
 	}
+}
+
+// effectiveCapSet returns the resolved capability profile string for labeling.
+func effectiveCapSet(spec Spec) string {
+	if spec.CapSet != "" {
+		return spec.CapSet
+	}
+	return "docker"
 }
 
 // blockSmtp drops TCP traffic from a managed container to destination port 25,
@@ -335,6 +355,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"-v", diskMount + ":/var/lib/docker",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
 		"--label", "nairacloud.disk-image=" + diskImage,
+		"--label", "nairacloud.cap-set=" + effectiveCapSet(spec),
 	}
 
 	caps, privileged := d.containerCapabilities(spec)

@@ -139,6 +139,15 @@ const planSchema = new Schema(
     priceNgn: { type: Number },
     status: { type: String, enum: Object.values(PlanStatus), default: PlanStatus.ACTIVE },
     sortOrder: { type: Number, default: 0 },
+    /**
+     * Capability profile granted to instances on this plan.
+     * "minimal" — strict baseline caps only.
+     * "docker"   — baseline + Docker-in-Docker caps (default for most plans).
+     * "full"     — --privileged (dedicated/single-tenant plans only).
+     */
+    capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'docker' },
+    // Whether instances on this plan are dedicated (single-tenant, --privileged allowed).
+    dedicated: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
