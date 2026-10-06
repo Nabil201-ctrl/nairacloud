@@ -27,19 +27,28 @@ export class UsageService {
 
   /**
    * Time-bucketed usage series for the dashboard charts.
-   * 24h → hourly points, 7d/30d → daily points, from raw UsageMetric samples
-   * so the 24h / 7d / 30d picker actually changes the chart.
+   * realtime → 1-minute points over last 2m (agent samples ~15s),
+   * 24h → hourly, 7d/30d → daily, from raw UsageMetric samples.
    */
-  async series(userId: string, range: '24h' | '7d' | '30d') {
+  async series(userId: string, range: 'realtime' | '24h' | '7d' | '30d') {
     const instances = await InstanceModel.find({
       userId,
       deletedAt: null,
       status: { $ne: 'DELETED' },
     }).select({ id: 1 });
     const ids = instances.map((i) => i.id);
-    const hours = range === '24h' ? 24 : range === '7d' ? 24 * 7 : 24 * 30;
-    const since = new Date(Date.now() - hours * 3600 * 1000);
-    const granularity = range === '24h' ? 'hour' : 'day';
+
+    const windowMs =
+      range === 'realtime'
+        ? 2 * 60 * 1000
+        : range === '24h'
+          ? 24 * 3600 * 1000
+          : range === '7d'
+            ? 7 * 24 * 3600 * 1000
+            : 30 * 24 * 3600 * 1000;
+    const since = new Date(Date.now() - windowMs);
+    const granularity: 'minute' | 'hour' | 'day' =
+      range === 'realtime' ? 'minute' : range === '24h' ? 'hour' : 'day';
 
     if (ids.length === 0) {
       return {
@@ -58,14 +67,9 @@ export class UsageService {
       };
     }
 
-    const dateTrunc =
-      granularity === 'hour'
-        ? {
-            $dateTrunc: { date: '$timestamp', unit: 'hour' as const },
-          }
-        : {
-            $dateTrunc: { date: '$timestamp', unit: 'day' as const },
-          };
+    const dateTrunc = {
+      $dateTrunc: { date: '$timestamp', unit: granularity },
+    };
 
     const buckets = await UsageMetricModel.aggregate<{
       _id: Date;
@@ -94,8 +98,8 @@ export class UsageService {
       byKey.set(new Date(b._id).toISOString(), b);
     }
 
-    // Emit a full timeline so switching 24h / 7d / 30d always changes the
-    // number of bars even when samples only cover part of the window.
+    // Emit a full timeline so switching ranges always changes the number of
+    // bars even when samples only cover part of the window.
     const points: Array<{
       label: string;
       periodStart: string;
@@ -105,9 +109,16 @@ export class UsageService {
       networkMb: number;
       samples: number;
     }> = [];
-    const stepMs = granularity === 'hour' ? 3600 * 1000 : 24 * 3600 * 1000;
+    const stepMs =
+      granularity === 'minute'
+        ? 60 * 1000
+        : granularity === 'hour'
+          ? 3600 * 1000
+          : 24 * 3600 * 1000;
     const cursor = new Date(since);
-    if (granularity === 'hour') {
+    if (granularity === 'minute') {
+      cursor.setUTCSeconds(0, 0);
+    } else if (granularity === 'hour') {
       cursor.setUTCMinutes(0, 0, 0);
     } else {
       cursor.setUTCHours(0, 0, 0, 0);
@@ -122,7 +133,10 @@ export class UsageService {
       const mm = String(cursor.getUTCMinutes()).padStart(2, '0');
       const mon = cursor.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
       const day = cursor.getUTCDate();
-      const label = granularity === 'hour' ? `${hh}:${mm} UTC` : `${mon} ${day}`;
+      const label =
+        granularity === 'minute' || granularity === 'hour'
+          ? `${hh}:${mm} UTC`
+          : `${mon} ${day}`;
       points.push({
         label,
         periodStart: iso,

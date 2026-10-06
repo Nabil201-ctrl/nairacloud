@@ -62,13 +62,15 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+export type TimeRange = "realtime" | "24h" | "7d" | "30d";
+
 export function TimeRangePicker({
   value,
   onChange,
   className,
 }: {
-  value: "24h" | "7d" | "30d";
-  onChange: (value: "24h" | "7d" | "30d") => void;
+  value: TimeRange;
+  onChange: (value: TimeRange) => void;
   className?: string;
 }) {
   return (
@@ -82,6 +84,7 @@ export function TimeRangePicker({
     >
       {(
         [
+          { value: "realtime", label: "LIVE" },
           { value: "24h", label: "24H" },
           { value: "7d", label: "7D" },
           { value: "30d", label: "30D" },

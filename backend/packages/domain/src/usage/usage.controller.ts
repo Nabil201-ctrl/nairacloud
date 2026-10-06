@@ -16,8 +16,8 @@ class HistoryQuery {
 
 class SeriesQuery {
   @IsOptional()
-  @IsIn(['24h', '7d', '30d'])
-  range: '24h' | '7d' | '30d' = '24h';
+  @IsIn(['realtime', '24h', '7d', '30d'])
+  range: 'realtime' | '24h' | '7d' | '30d' = '24h';
 }
 
 @ApiTags('Usage')

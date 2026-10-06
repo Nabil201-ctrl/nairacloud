@@ -23,6 +23,7 @@ import {
   TimeRangePicker,
   type ChartPoint,
   type FleetHealth,
+  type TimeRange,
 } from "@/components/dashboard";
 
 type Plan = {
@@ -63,12 +64,11 @@ type UsageSummary = {
   instances: { id: string; hostname: string; plan: string; status: string }[];
 };
 
-type Range = "24h" | "7d" | "30d";
 type ChartTab = "cpu" | "ram" | "disk" | "network";
 
 type UsageSeries = {
-  range: Range;
-  granularity: "hour" | "day";
+  range: TimeRange;
+  granularity: "minute" | "hour" | "day";
   averages: {
     cpuPct: number;
     ramMb: number;
@@ -85,6 +85,10 @@ type UsageSeries = {
     samples: number;
   }[];
 };
+
+function rangeLabel(range: TimeRange): string {
+  return range === "realtime" ? "LIVE" : range.toUpperCase();
+}
 
 function planNameOf(plan: unknown): string {
   if (typeof plan === "string") return plan;
@@ -116,10 +120,10 @@ function isRunning(status: string): boolean {
 }
 
 /** Format series timestamps in the viewer's local timezone. */
-function formatSeriesLabel(iso: string, granularity: "hour" | "day"): string {
+function formatSeriesLabel(iso: string, granularity: "minute" | "hour" | "day"): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  if (granularity === "hour") {
+  if (granularity === "minute" || granularity === "hour") {
     return d.toLocaleTimeString(undefined, {
       hour: "2-digit",
       minute: "2-digit",
@@ -141,7 +145,7 @@ export default function UsagePage() {
   const [fleetHealth, setFleetHealth] = useState<FleetHealth | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [range, setRange] = useState<Range>("24h");
+  const [range, setRange] = useState<TimeRange>("24h");
   const [chartTab, setChartTab] = useState<ChartTab>("network");
 
   useEffect(() => {
@@ -169,24 +173,28 @@ export default function UsagePage() {
     void load();
   }, []);
 
-  // Reload chart + ring averages whenever the 24h / 7d / 30d picker changes.
+  // Reload chart + ring averages when the range picker changes.
+  // LIVE (realtime) also polls every 15s to match agent sample cadence.
   useEffect(() => {
     let cancelled = false;
-    const loadSeries = async () => {
-      setSeriesLoading(true);
+    const loadSeries = async (quiet = false) => {
+      if (!quiet) setSeriesLoading(true);
       try {
         const data = (await api().get(`/v1/usage/series?range=${range}`)) as UsageSeries;
         if (!cancelled) setSeries(data ?? null);
       } catch (err) {
         console.error("Failed to load usage series", err);
-        if (!cancelled) setSeries(null);
+        if (!cancelled && !quiet) setSeries(null);
       } finally {
-        if (!cancelled) setSeriesLoading(false);
+        if (!cancelled && !quiet) setSeriesLoading(false);
       }
     };
-    void loadSeries();
+    void loadSeries(false);
+    const pollMs = range === "realtime" ? 15_000 : 0;
+    const id = pollMs > 0 ? window.setInterval(() => void loadSeries(true), pollMs) : 0;
     return () => {
       cancelled = true;
+      if (id) window.clearInterval(id);
     };
   }, [range]);
 
@@ -240,7 +248,9 @@ export default function UsagePage() {
 
   const chartSeries: ChartPoint[] = useMemo(() => {
     const pts = series?.points ?? [];
-    const granularity = series?.granularity ?? (range === "24h" ? "hour" : "day");
+    const granularity =
+      series?.granularity ??
+      (range === "realtime" ? "minute" : range === "24h" ? "hour" : "day");
     const sel =
       chartTab === "cpu"
         ? (p: (typeof pts)[0]) => p.cpuPct
@@ -249,8 +259,8 @@ export default function UsagePage() {
           : chartTab === "disk"
             ? (p: (typeof pts)[0]) => p.diskGb
             : (p: (typeof pts)[0]) => p.networkMb;
-    // Keep the full padded timeline from the API so 24h (~24 hourly bars),
-    // 7d (~7 daily bars), and 30d (~30 daily bars) are visually distinct.
+    // Keep the full padded timeline from the API so LIVE (~2 minute bars),
+    // 24h (~24 hourly), 7d (~7 daily), and 30d (~30 daily) stay distinct.
     // Axis labels come from periodStart in the browser's local timezone.
     return pts.map((p) => ({
       label: formatSeriesLabel(p.periodStart, granularity),
@@ -373,7 +383,7 @@ export default function UsagePage() {
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
           <SegmentedRing value={rangeAvgs.cpu} max={100} label={`${Math.round(rangeAvgs.cpu)}%`} sublabel="CPU" />
-          <p className="mt-1 text-[12px] text-text-muted">{range.toUpperCase()} average</p>
+          <p className="mt-1 text-[12px] text-text-muted">{rangeLabel(range)} average</p>
         </DashCard>
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
@@ -389,7 +399,7 @@ export default function UsagePage() {
           />
           <p className="mt-1 text-[12px] text-text-muted">
             {totalStorageGb > 0
-              ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} of ${totalStorageGb} GB used · ${range.toUpperCase()}`
+              ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} of ${totalStorageGb} GB used · ${rangeLabel(range)}`
               : loading || seriesLoading
                 ? "Loading…"
                 : "No capacity data"}
@@ -403,7 +413,7 @@ export default function UsagePage() {
             label={`${Math.round(rangeAvgs.network)}`}
             sublabel="Network"
           />
-          <p className="mt-1 text-[12px] text-text-muted">MB · {range.toUpperCase()} average</p>
+          <p className="mt-1 text-[12px] text-text-muted">MB · {rangeLabel(range)} average</p>
         </DashCard>
       </div>
 

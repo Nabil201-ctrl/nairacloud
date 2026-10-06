@@ -1,7 +1,7 @@
 export { PrimaryButton, SecondaryButton, LinkButton } from "./buttons";
 export { PageHeader } from "./page-header";
 export { DashCard, ChartCard } from "./dash-card";
-export { SegmentedControl, TimeRangePicker } from "./segmented-control";
+export { SegmentedControl, TimeRangePicker, type TimeRange } from "./segmented-control";
 export type { SegmentOption } from "./segmented-control";
 export { SegmentedRing } from "./segmented-ring";
 export { SmoothLineChart, SmoothAreaChart, SmoothBarChart } from "./smooth-line-chart";
