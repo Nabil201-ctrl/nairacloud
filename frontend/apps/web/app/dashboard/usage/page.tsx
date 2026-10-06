@@ -66,6 +66,26 @@ type UsageSummary = {
 type Range = "24h" | "7d" | "30d";
 type ChartTab = "cpu" | "ram" | "disk" | "network";
 
+type UsageSeries = {
+  range: Range;
+  granularity: "hour" | "day";
+  averages: {
+    cpuPct: number;
+    ramMb: number;
+    diskGb: number;
+    networkMb: number;
+  };
+  points: {
+    label: string;
+    periodStart: string;
+    cpuPct: number;
+    ramMb: number;
+    diskGb: number;
+    networkMb: number;
+    samples: number;
+  }[];
+};
+
 function planNameOf(plan: unknown): string {
   if (typeof plan === "string") return plan;
   if (plan && typeof plan === "object" && "name" in plan && typeof (plan as { name: unknown }).name === "string") {
@@ -90,11 +110,6 @@ function avg(nums: number[]): number {
   return nums.reduce((a, b) => a + b, 0) / nums.length;
 }
 
-function formatDay(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString("en-NG", { month: "short", day: "numeric" });
-}
-
 function isRunning(status: string): boolean {
   const s = status.toUpperCase();
   return s === "RUNNING" || s === "ACTIVE";
@@ -104,6 +119,8 @@ export default function UsagePage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [history, setHistory] = useState<UsageRollup[]>([]);
+  const [series, setSeries] = useState<UsageSeries | null>(null);
+  const [seriesLoading, setSeriesLoading] = useState(true);
   const [fleetHealth, setFleetHealth] = useState<FleetHealth | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -135,6 +152,27 @@ export default function UsagePage() {
     void load();
   }, []);
 
+  // Reload chart + ring averages whenever the 24h / 7d / 30d picker changes.
+  useEffect(() => {
+    let cancelled = false;
+    const loadSeries = async () => {
+      setSeriesLoading(true);
+      try {
+        const data = (await api().get(`/v1/usage/series?range=${range}`)) as UsageSeries;
+        if (!cancelled) setSeries(data ?? null);
+      } catch (err) {
+        console.error("Failed to load usage series", err);
+        if (!cancelled) setSeries(null);
+      } finally {
+        if (!cancelled) setSeriesLoading(false);
+      }
+    };
+    void loadSeries();
+    return () => {
+      cancelled = true;
+    };
+  }, [range]);
+
   // Refresh service health every 30s so exited containers show up quickly.
   useEffect(() => {
     const tick = async () => {
@@ -155,7 +193,15 @@ export default function UsagePage() {
   const instances = summary?.instances ?? [];
   const liveCount = instances.filter((i) => isRunning(i.status)).length;
 
-  const last24hAvgs = useMemo(() => {
+  const rangeAvgs = useMemo(() => {
+    if (series?.averages) {
+      return {
+        cpu: series.averages.cpuPct,
+        ram: series.averages.ramMb,
+        disk: series.averages.diskGb,
+        network: series.averages.networkMb,
+      };
+    }
     const rows = summary?.last24h ?? [];
     return {
       cpu: avg(rows.map((r) => r._avg?.cpuPct ?? 0)),
@@ -163,7 +209,7 @@ export default function UsagePage() {
       disk: avg(rows.map((r) => r._avg?.diskGb ?? 0)),
       network: avg(rows.map((r) => r._avg?.networkMb ?? 0)),
     };
-  }, [summary]);
+  }, [series, summary]);
 
   const totalStorageGb = useMemo(() => {
     return instances.reduce((sum, i) => {
@@ -173,65 +219,38 @@ export default function UsagePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instances, plans]);
 
-  const storagePct = totalStorageGb > 0 ? Math.min(100, (last24hAvgs.disk / totalStorageGb) * 100) : 0;
+  const storagePct = totalStorageGb > 0 ? Math.min(100, (rangeAvgs.disk / totalStorageGb) * 100) : 0;
 
-  const rangeStart = useMemo(() => {
-    const now = Date.now();
-    if (range === "24h") return now - 24 * 3600 * 1000;
-    if (range === "7d") return now - 7 * 24 * 3600 * 1000;
-    return now - 30 * 24 * 3600 * 1000;
-  }, [range]);
+  const chartSeries: ChartPoint[] = useMemo(() => {
+    const pts = series?.points ?? [];
+    const sel =
+      chartTab === "cpu"
+        ? (p: (typeof pts)[0]) => p.cpuPct
+        : chartTab === "ram"
+          ? (p: (typeof pts)[0]) => p.ramMb
+          : chartTab === "disk"
+            ? (p: (typeof pts)[0]) => p.diskGb
+            : (p: (typeof pts)[0]) => p.networkMb;
+    // Keep the full padded timeline from the API so 24h (~24 hourly bars),
+    // 7d (~7 daily bars), and 30d (~30 daily bars) are visually distinct.
+    return pts.map((p) => ({
+      label: p.label,
+      value: Math.round(sel(p) * 10) / 10,
+    }));
+  }, [series, chartTab]);
 
-  const filteredHistory = useMemo(
-    () => history.filter((r) => new Date(r.periodStart).getTime() >= rangeStart),
-    [history, rangeStart],
-  );
-
-  const seriesByDay = useMemo(() => {
-    const buckets = new Map<string, { cpu: number[]; ram: number[]; disk: number[]; network: number[] }>();
-    for (const row of filteredHistory) {
-      const key = row.periodStart.slice(0, 10);
-      const b = buckets.get(key) ?? { cpu: [], ram: [], disk: [], network: [] };
-      b.cpu.push(row.avgCpuPct);
-      b.ram.push(row.avgRamMb);
-      b.disk.push(row.avgDiskGb);
-      b.network.push(row.avgNetworkMb);
-      buckets.set(key, b);
-    }
-    const keys = [...buckets.keys()].sort();
-    const toPoints = (sel: (b: { cpu: number[]; ram: number[]; disk: number[]; network: number[] }) => number[]): ChartPoint[] =>
-      keys.map((k) => ({ label: formatDay(k), value: Math.round(avg(sel(buckets.get(k)!)) * 10) / 10 }));
-
-    return {
-      cpu: toPoints((b) => b.cpu),
-      ram: toPoints((b) => b.ram),
-      disk: toPoints((b) => b.disk),
-      network: toPoints((b) => b.network),
-    };
-  }, [filteredHistory]);
-
-  const chartSeries =
-    chartTab === "cpu"
-      ? seriesByDay.cpu
-      : chartTab === "ram"
-        ? seriesByDay.ram
-        : chartTab === "disk"
-          ? seriesByDay.disk
-          : seriesByDay.network;
-  const last24hForTab =
-    chartTab === "cpu"
-      ? last24hAvgs.cpu
-      : chartTab === "ram"
-        ? last24hAvgs.ram
-        : chartTab === "disk"
-          ? last24hAvgs.disk
-          : last24hAvgs.network;
   const chartMetric =
     chartSeries.length > 0
       ? Math.round(avg(chartSeries.map((p) => p.value)) * 10) / 10
-      : range === "24h"
-        ? Math.round(last24hForTab * 10) / 10
-        : 0;
+      : Math.round(
+          (chartTab === "cpu"
+            ? rangeAvgs.cpu
+            : chartTab === "ram"
+              ? rangeAvgs.ram
+              : chartTab === "disk"
+                ? rangeAvgs.disk
+                : rangeAvgs.network) * 10,
+        ) / 10;
 
   const chartUnit = chartTab === "cpu" ? "%" : chartTab === "ram" ? " MB" : chartTab === "disk" ? " GB" : " MB";
 
@@ -333,7 +352,7 @@ export default function UsagePage() {
         </DashCard>
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
-          <SegmentedRing value={last24hAvgs.cpu} max={100} label={`${Math.round(last24hAvgs.cpu)}%`} sublabel="CPU" />
+          <SegmentedRing value={rangeAvgs.cpu} max={100} label={`${Math.round(rangeAvgs.cpu)}%`} sublabel="CPU" />
           <p className="mt-1 text-[12px] text-text-muted">{range.toUpperCase()} average</p>
         </DashCard>
 
@@ -343,15 +362,15 @@ export default function UsagePage() {
             max={100}
             label={
               totalStorageGb > 0
-                ? `${last24hAvgs.disk < 10 ? last24hAvgs.disk.toFixed(1) : Math.round(last24hAvgs.disk)}`
+                ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)}`
                 : `${Math.round(storagePct)}%`
             }
             sublabel="Storage"
           />
           <p className="mt-1 text-[12px] text-text-muted">
             {totalStorageGb > 0
-              ? `${last24hAvgs.disk < 10 ? last24hAvgs.disk.toFixed(1) : Math.round(last24hAvgs.disk)} of ${totalStorageGb} GB used`
-              : loading
+              ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} of ${totalStorageGb} GB used · ${range.toUpperCase()}`
+              : loading || seriesLoading
                 ? "Loading…"
                 : "No capacity data"}
           </p>
@@ -359,12 +378,12 @@ export default function UsagePage() {
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
           <SegmentedRing
-            value={Math.min(100, last24hAvgs.network)}
+            value={Math.min(100, rangeAvgs.network)}
             max={100}
-            label={`${Math.round(last24hAvgs.network)}`}
+            label={`${Math.round(rangeAvgs.network)}`}
             sublabel="Network"
           />
-          <p className="mt-1 text-[12px] text-text-muted">MB · 24h average</p>
+          <p className="mt-1 text-[12px] text-text-muted">MB · {range.toUpperCase()} average</p>
         </DashCard>
       </div>
 
@@ -401,14 +420,15 @@ export default function UsagePage() {
             />
           }
         >
-          <SmoothBarChart
-            data={
-              range === "24h" && chartSeries.length === 0
-                ? [{ label: "24h", value: last24hForTab }].filter((p) => p.value > 0)
-                : chartSeries
-            }
-            valueFormatter={(v) => `${v}${chartUnit}`}
-          />
+          {seriesLoading ? (
+            <p className="py-10 text-center text-[12px] text-text-muted">Loading {range} series…</p>
+          ) : (
+            <SmoothBarChart
+              key={`${range}-${chartTab}`}
+              data={chartSeries}
+              valueFormatter={(v) => `${v}${chartUnit}`}
+            />
+          )}
         </ChartCard>
 
         <ChartCard

@@ -25,6 +25,130 @@ export class UsageService {
     return this.instances.fleetHealth(userId);
   }
 
+  /**
+   * Time-bucketed usage series for the dashboard charts.
+   * 24h → hourly points, 7d/30d → daily points, from raw UsageMetric samples
+   * so the 24h / 7d / 30d picker actually changes the chart.
+   */
+  async series(userId: string, range: '24h' | '7d' | '30d') {
+    const instances = await InstanceModel.find({
+      userId,
+      deletedAt: null,
+      status: { $ne: 'DELETED' },
+    }).select({ id: 1 });
+    const ids = instances.map((i) => i.id);
+    const hours = range === '24h' ? 24 : range === '7d' ? 24 * 7 : 24 * 30;
+    const since = new Date(Date.now() - hours * 3600 * 1000);
+    const granularity = range === '24h' ? 'hour' : 'day';
+
+    if (ids.length === 0) {
+      return {
+        range,
+        granularity,
+        averages: { cpuPct: 0, ramMb: 0, diskGb: 0, networkMb: 0 },
+        points: [] as Array<{
+          label: string;
+          periodStart: string;
+          cpuPct: number;
+          ramMb: number;
+          diskGb: number;
+          networkMb: number;
+          samples: number;
+        }>,
+      };
+    }
+
+    const dateTrunc =
+      granularity === 'hour'
+        ? {
+            $dateTrunc: { date: '$timestamp', unit: 'hour' as const },
+          }
+        : {
+            $dateTrunc: { date: '$timestamp', unit: 'day' as const },
+          };
+
+    const buckets = await UsageMetricModel.aggregate<{
+      _id: Date;
+      cpuPct: number;
+      ramMb: number;
+      diskGb: number;
+      networkMb: number;
+      samples: number;
+    }>([
+      { $match: { instanceId: { $in: ids }, timestamp: { $gte: since } } },
+      {
+        $group: {
+          _id: dateTrunc,
+          cpuPct: { $avg: '$cpuPct' },
+          ramMb: { $avg: '$ramMb' },
+          diskGb: { $avg: '$diskGb' },
+          networkMb: { $avg: '$networkMb' },
+          samples: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]);
+
+    const byKey = new Map<string, (typeof buckets)[0]>();
+    for (const b of buckets) {
+      byKey.set(new Date(b._id).toISOString(), b);
+    }
+
+    // Emit a full timeline so switching 24h / 7d / 30d always changes the
+    // number of bars even when samples only cover part of the window.
+    const points: Array<{
+      label: string;
+      periodStart: string;
+      cpuPct: number;
+      ramMb: number;
+      diskGb: number;
+      networkMb: number;
+      samples: number;
+    }> = [];
+    const stepMs = granularity === 'hour' ? 3600 * 1000 : 24 * 3600 * 1000;
+    const cursor = new Date(since);
+    if (granularity === 'hour') {
+      cursor.setUTCMinutes(0, 0, 0);
+    } else {
+      cursor.setUTCHours(0, 0, 0, 0);
+    }
+    const end = Date.now();
+    while (cursor.getTime() <= end) {
+      const iso = cursor.toISOString();
+      const b = byKey.get(iso);
+      const label =
+        granularity === 'hour'
+          ? cursor.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })
+          : cursor.toLocaleDateString('en-NG', { month: 'short', day: 'numeric' });
+      points.push({
+        label,
+        periodStart: iso,
+        cpuPct: Math.round((b?.cpuPct ?? 0) * 100) / 100,
+        ramMb: Math.round(b?.ramMb ?? 0),
+        diskGb: Math.round((b?.diskGb ?? 0) * 1000) / 1000,
+        networkMb: Math.round((b?.networkMb ?? 0) * 100) / 100,
+        samples: b?.samples ?? 0,
+      });
+      cursor.setTime(cursor.getTime() + stepMs);
+    }
+
+    const sampled = points.filter((p) => p.samples > 0);
+    const avgOf = (sel: (p: (typeof points)[0]) => number) =>
+      sampled.length === 0 ? 0 : sampled.reduce((a, p) => a + sel(p), 0) / sampled.length;
+
+    return {
+      range,
+      granularity,
+      averages: {
+        cpuPct: Math.round(avgOf((p) => p.cpuPct) * 100) / 100,
+        ramMb: Math.round(avgOf((p) => p.ramMb)),
+        diskGb: Math.round(avgOf((p) => p.diskGb) * 1000) / 1000,
+        networkMb: Math.round(avgOf((p) => p.networkMb) * 100) / 100,
+      },
+      points,
+    };
+  }
+
   async summary(userId: string) {
     const instances = await InstanceModel.find({
       userId,

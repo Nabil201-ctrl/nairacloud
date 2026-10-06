@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
 import { UsageService } from './usage.service';
 
@@ -12,6 +12,12 @@ class HistoryQuery {
   @Min(1)
   @Max(24)
   months = 6;
+}
+
+class SeriesQuery {
+  @IsOptional()
+  @IsIn(['24h', '7d', '30d'])
+  range: '24h' | '7d' | '30d' = '24h';
 }
 
 @ApiTags('Usage')
@@ -28,6 +34,11 @@ export class UsageController {
   @Get('history')
   history(@CurrentUser() user: AuthenticatedUser, @Query() q: HistoryQuery) {
     return this.usage.history(user.id, q.months);
+  }
+
+  @Get('series')
+  series(@CurrentUser() user: AuthenticatedUser, @Query() q: SeriesQuery) {
+    return this.usage.series(user.id, q.range ?? '24h');
   }
 
   @Get('health')
