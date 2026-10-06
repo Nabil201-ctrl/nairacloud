@@ -1,6 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { PriceTag, StatusDot, GridSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import {
@@ -10,7 +19,7 @@ import {
   PageHeader,
   SegmentedControl,
   SegmentedRing,
-  SmoothLineChart,
+  SmoothAreaChart,
   TimeRangePicker,
   type ChartPoint,
 } from "@/components/dashboard";
@@ -243,8 +252,6 @@ export default function UsagePage() {
     });
   }, [history, instancePlanPrice, instances]);
 
-  const maxSpend = Math.max(...monthBars.map((b) => b.spend), 1);
-
   const avgById = useMemo(() => {
     const map = new Map<string, { cpu: number; ram: number; disk: number }>();
     for (const row of summary?.last24h ?? []) {
@@ -373,7 +380,7 @@ export default function UsagePage() {
             />
           }
         >
-          <SmoothLineChart
+          <SmoothAreaChart
             data={
               range === "24h" && chartSeries.length === 0
                 ? [{ label: "24h", value: last24hForTab }].filter((p) => p.value > 0)
@@ -392,27 +399,46 @@ export default function UsagePage() {
       <div className="grid gap-4 lg:grid-cols-5">
         <DashCard className="lg:col-span-2">
           <h2 className="text-[14px] font-medium text-text-secondary">Spend · last 6 months</h2>
-          <div className="mt-5 flex h-40 items-end gap-2">
+          <div className="mt-5 h-40">
             {loading ? (
               <p className="text-[12px] text-text-muted">Loading spend history…</p>
             ) : !hasHistorySpend ? (
               <p className="text-[12px] text-text-muted">No spend data yet.</p>
             ) : (
-              monthBars.map((m) => (
-                <div key={m.key} className="flex flex-1 flex-col items-center gap-2">
-                  <div className="flex h-32 w-full items-end">
-                    <div
-                      className="w-full rounded-t-sm bg-accent/80"
-                      style={{
-                        height: `${Math.max(m.spend > 0 ? 8 : 0, (m.spend / maxSpend) * 100)}%`,
-                        opacity: 0.55 + (m.spend / maxSpend) * 0.45,
-                      }}
-                      title={`₦${m.spend.toLocaleString("en-NG")} — ${m.label}`}
-                    />
-                  </div>
-                  <span className="font-mono text-[11px] text-text-muted">{m.label}</span>
-                </div>
-              ))
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={monthBars} margin={{ top: 8, right: 4, left: -18, bottom: 0 }}>
+                  <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: "var(--text-axis)", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tick={{ fill: "var(--text-axis)", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={40}
+                    tickFormatter={(v) => (Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : String(v))}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                    contentStyle={{
+                      background: "var(--card)",
+                      border: "1px solid var(--border)",
+                      borderRadius: 6,
+                      color: "var(--text)",
+                      fontSize: 12,
+                      boxShadow: "none",
+                    }}
+                    formatter={(value) => [
+                      `₦${Number(value ?? 0).toLocaleString("en-NG")}`,
+                      "Spend",
+                    ]}
+                  />
+                  <Bar dataKey="spend" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+                </BarChart>
+              </ResponsiveContainer>
             )}
           </div>
           <p className="mt-4 text-[12px] text-text-muted">

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
 import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
@@ -13,6 +13,8 @@ import {
   SecondaryButton,
   DashCard,
   SegmentedControl,
+  SmoothAreaChart,
+  type ChartPoint,
 } from "@/components/dashboard";
 
 type Instance = {
@@ -474,21 +476,23 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
 
 type Range = "1h" | "24h" | "7d";
 
-function MiniChart({ points, color }: { points: number[]; color: string }) {
-  const w = 260;
-  const h = 56;
-  if (points.length === 0) {
-    return <div className="flex h-14 items-center justify-center text-[12px] text-text-muted">No data</div>;
+/** Keep Recharts snappy when the agent has pushed hundreds of 15s samples. */
+function downsamplePoints(points: MetricPoint[], max = 80): MetricPoint[] {
+  if (points.length <= max) return points;
+  const out: MetricPoint[] = [];
+  const step = (points.length - 1) / (max - 1);
+  for (let i = 0; i < max; i++) {
+    out.push(points[Math.round(i * step)]!);
   }
-  const max = Math.max(...points, 1);
-  const step = points.length > 1 ? w / (points.length - 1) : w;
-  const line = points.map((v, i) => `${(i * step).toFixed(1)},${(h - (v / max) * h).toFixed(1)}`).join(" ");
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-14 w-full" preserveAspectRatio="none" role="img" aria-label="Resource trend chart">
-      <polygon points={`0,${h} ${line} ${w},${h}`} fill={color} opacity="0.12" />
-      <polyline points={line} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
+  return out;
+}
+
+function formatMetricTick(iso: string, range: Range): string {
+  const d = new Date(iso);
+  if (range === "7d") {
+    return d.toLocaleDateString("en-NG", { month: "short", day: "numeric" });
+  }
+  return d.toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
 }
 
 function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan: Plan | null }) {
@@ -516,10 +520,26 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
     return () => { cancelled = true; };
   }, [id, range]);
 
-  const cpu = points.map((p) => p.cpuPct);
-  const ram = points.map((p) => p.ramMb);
-  const disk = points.map((p) => p.diskGb);
-  const net = points.map((p) => p.networkMb);
+  const sampled = useMemo(() => downsamplePoints(points), [points]);
+
+  const series = useMemo(() => {
+    const toChart = (sel: (p: MetricPoint) => number): ChartPoint[] =>
+      sampled.map((p) => ({
+        label: formatMetricTick(p.timestamp, range),
+        value: Math.round(sel(p) * 1000) / 1000,
+      }));
+    return {
+      cpu: toChart((p) => p.cpuPct),
+      ram: toChart((p) => p.ramMb),
+      disk: toChart((p) => p.diskGb),
+      net: toChart((p) => p.networkMb),
+    };
+  }, [sampled, range]);
+
+  const cpuVals = series.cpu.map((p) => p.value);
+  const ramVals = series.ram.map((p) => p.value);
+  const diskVals = series.disk.map((p) => p.value);
+  const netVals = series.net.map((p) => p.value);
 
   return (
     <div className="max-w-4xl space-y-4">
@@ -552,10 +572,34 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
         </DashCard>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MetricChartCard label="CPU Utilization" peakLabel={`${Math.round(peak(cpu))}%`} color="var(--accent)" points={cpu} />
-          <MetricChartCard label="Memory Usage" peakLabel={`${formatPeak(peak(ram), "MB")}`} color="var(--info)" points={ram} />
-          <MetricChartCard label="Disk Usage" peakLabel={`${formatPeak(peak(disk), "GB")}`} color="var(--warning)" points={disk} />
-          <MetricChartCard label="Network Traffic" peakLabel={`${formatPeak(peak(net), "MB")}`} color="var(--text)" points={net} />
+          <MetricChartCard
+            label="CPU Utilization"
+            peakLabel={`${Math.round(peak(cpuVals))}%`}
+            color="var(--accent)"
+            data={series.cpu}
+            valueFormatter={(v) => `${v}%`}
+          />
+          <MetricChartCard
+            label="Memory Usage"
+            peakLabel={`${formatPeak(peak(ramVals), "MB")}`}
+            color="var(--info)"
+            data={series.ram}
+            valueFormatter={(v) => formatPeak(v, "MB")}
+          />
+          <MetricChartCard
+            label="Disk Usage"
+            peakLabel={`${formatPeak(peak(diskVals), "GB")}`}
+            color="var(--warning)"
+            data={series.disk}
+            valueFormatter={(v) => formatPeak(v, "GB")}
+          />
+          <MetricChartCard
+            label="Network Traffic"
+            peakLabel={`${formatPeak(peak(netVals), "MB")}`}
+            color="var(--text)"
+            data={series.net}
+            valueFormatter={(v) => formatPeak(v, "MB")}
+          />
         </div>
       )}
       <p className="font-mono text-[10px] uppercase tracking-wider text-text-muted">Resource usage · range {range}</p>
@@ -572,14 +616,28 @@ function formatPeak(value: number, unit: "MB" | "GB"): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
 }
 
-function MetricChartCard({ label, peakLabel, color, points }: { label: string; peakLabel: string; color: string; points: number[] }) {
+function MetricChartCard({
+  label,
+  peakLabel,
+  color,
+  data,
+  valueFormatter,
+}: {
+  label: string;
+  peakLabel: string;
+  color: string;
+  data: ChartPoint[];
+  valueFormatter: (v: number) => string;
+}) {
   return (
     <DashCard padding={false} className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
         <span className="text-[13px] font-medium text-white">{label}</span>
         <span className="font-mono text-[11px] text-text-muted">Peak: {peakLabel}</span>
       </div>
-      <div className="bg-bg/40 p-4"><MiniChart points={points} color={color} /></div>
+      <div className="bg-bg/40 px-2 pb-2 pt-3">
+        <SmoothAreaChart data={data} height={120} color={color} valueFormatter={valueFormatter} showAxes />
+      </div>
     </DashCard>
   );
 }

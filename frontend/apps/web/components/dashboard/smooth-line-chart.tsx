@@ -93,19 +93,28 @@ export function SmoothLineChart({
   );
 }
 
-/** Optional filled variant kept available but Usage uses stroke-only. */
+/** Filled area chart — used by instance Metrics and denser usage views. */
 export function SmoothAreaChart({
   data,
   height = 180,
   color = "var(--accent)",
   className,
+  valueFormatter,
+  showAxes = true,
 }: {
   data: ChartPoint[];
   height?: number;
   color?: string;
   className?: string;
+  valueFormatter?: (v: number) => string;
+  showAxes?: boolean;
 }) {
-  const empty = data.length === 0;
+  const empty = data.length === 0 || data.every((d) => d.value === 0);
+  const gradId = useMemo(
+    () => `area-${color.replace(/[^a-zA-Z0-9]/g, "")}-${Math.round(height)}`,
+    [color, height],
+  );
+
   if (empty) {
     return (
       <div className={cn("flex items-center justify-center text-[12px] text-text-muted", className)} style={{ height }}>
@@ -116,10 +125,34 @@ export function SmoothAreaChart({
   return (
     <div className={cn("w-full", className)} style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 4, left: -18, bottom: 0 }}>
-          <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-          <XAxis dataKey="label" tick={{ fill: "var(--text-axis)", fontSize: 11 }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fill: "var(--text-axis)", fontSize: 11 }} axisLine={false} tickLine={false} width={40} />
+        <AreaChart
+          data={data}
+          margin={showAxes ? { top: 8, right: 4, left: -18, bottom: 0 } : { top: 4, right: 0, left: 0, bottom: 0 }}
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.35} />
+              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          {showAxes ? <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} /> : null}
+          {showAxes ? (
+            <XAxis
+              dataKey="label"
+              tick={{ fill: "var(--text-axis)", fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              interval="preserveStartEnd"
+              minTickGap={28}
+            />
+          ) : (
+            <XAxis dataKey="label" hide />
+          )}
+          {showAxes ? (
+            <YAxis tick={{ fill: "var(--text-axis)", fontSize: 11 }} axisLine={false} tickLine={false} width={40} />
+          ) : (
+            <YAxis hide domain={["dataMin", "auto"]} />
+          )}
           <Tooltip
             contentStyle={{
               background: "var(--card)",
@@ -129,10 +162,22 @@ export function SmoothAreaChart({
               fontSize: 12,
               boxShadow: "none",
             }}
-            labelFormatter={() => ""}
-            formatter={(value) => [String(value ?? 0), ""]}
+            labelFormatter={(label) => String(label ?? "")}
+            formatter={(value) => {
+              const n = typeof value === "number" ? value : Number(value ?? 0);
+              return [valueFormatter ? valueFormatter(n) : String(n), ""];
+            }}
           />
-          <Area type="monotone" dataKey="value" stroke={color} fill="transparent" strokeWidth={2} isAnimationActive={false} />
+          <Area
+            type="monotone"
+            dataKey="value"
+            stroke={color}
+            fill={`url(#${gradId})`}
+            strokeWidth={2}
+            isAnimationActive={false}
+            dot={false}
+            activeDot={{ r: 3, fill: color, strokeWidth: 0 }}
+          />
         </AreaChart>
       </ResponsiveContainer>
     </div>
