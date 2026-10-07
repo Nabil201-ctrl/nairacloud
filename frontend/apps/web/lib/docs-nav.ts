@@ -18,6 +18,10 @@ export const DOC_NAV_SECTIONS: DocNavSection[] = [
     slugs: ["getting-started", "account", "creating-an-instance", "ssh-access"],
   },
   {
+    label: "Deploying services",
+    slugs: ["deploy-web-app", "deploy-api", "deploy-backend"],
+  },
+  {
     label: "Networking & ops",
     slugs: ["networking-firewall", "docker-caddy", "vps-monitoring"],
   },

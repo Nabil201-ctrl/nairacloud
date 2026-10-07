@@ -321,6 +321,187 @@ export const DOCS: DocSection[] = [
     ),
   },
   {
+    slug: "deploy-web-app",
+    title: "Deploy a web app (frontend + backend)",
+    description: "Run a full web app with Docker Compose, Caddy auto-HTTPS, and a domain in ~35 minutes.",
+    related: ["docker-caddy", "creating-an-instance", "networking-firewall"],
+    illustration: "/illustrations/docker-caddy.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/docker-caddy.webp" alt="Web app deployment - frontend, backend, Caddy reverse proxy" />
+        <h2>What you'll run</h2>
+        <p>A Caddy reverse proxy (auto-TLS via Let's Encrypt) in front of your frontend and backend containers, plus a database -- all on one instance.</p>
+        <h2>Before you start</h2>
+        <ul>
+          <li>An instance with ports 80 and 443 published (check your plan's service ports).</li>
+          <li>A domain name pointed at your server's public IP via an A record.</li>
+          <li>Your app and frontend images pushed to a registry.</li>
+        </ul>
+        <h2>Project structure</h2>
+        <TerminalPreview showLineNumbers language="text" title="paths" lines={[
+          "mkdir -p ~/apps/myapp",
+          "~/apps/myapp/docker-compose.yml",
+          "~/apps/myapp/Caddyfile",
+        ]} />
+        <h2>docker-compose.yml</h2>
+        <TerminalPreview showLineNumbers language="yaml" lines={[
+          'services:',
+          '  caddy:',
+          '    image: caddy:2',
+          '    restart: unless-stopped',
+          '    ports: ["80:80", "443:443"]',
+          '    volumes: ["./Caddyfile:/etc/caddy/Caddyfile", "caddy_data:/data"]',
+          '    depends_on: [frontend, backend]',
+          '  frontend:',
+          '    image: ghcr.io/yourorg/frontend:latest',
+          '    restart: unless-stopped',
+          '  backend:',
+          '    image: ghcr.io/yourorg/backend:latest',
+          '    environment: { DATABASE_URL: "postgresql://user:pass@db:5432/app" }',
+          '  db:',
+          '    image: postgres:16-alpine',
+          '    volumes: ["pg_data:/var/lib/postgresql/data"]',
+          '    environment: { POSTGRES_DB: app, POSTGRES_USER: user, POSTGRES_PASSWORD: pass }',
+          'volumes: { caddy_data: {}, pg_data: {} }',
+        ]} />
+        <h2>Caddyfile</h2>
+        <TerminalPreview showLineNumbers language="text" lines={[
+          'your-domain.com {',
+          '    encode gzip',
+          '    reverse_proxy frontend:3000',
+          '    @api { reverse_proxy backend:3000 }',
+          '}',
+        ]} />
+        <h2>Launch</h2>
+        <TerminalPreview showLineNumbers lines={["$ cd ~/apps/myapp", "$ docker compose up -d --build"]} />
+        <h2>Verify</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ curl -s http://127.0.0.1:3000/health",
+          "$ curl -s https://your-domain.com/health",
+        ]} />
+        <TryIt title="Your web app in 5 minutes">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Provision an instance, SSH in, and run the commands above.</li>
+            <li className="pl-2">Add an A record for <span className="font-mono">your-domain.com</span> pointing at your server IP.</li>
+            <li className="pl-2">Open <span className="font-mono">https://your-domain.com</span> in your browser -- Caddy provisions TLS automatically.</li>
+          </ol>
+        </TryIt>
+      </>
+    ),
+  },
+  {
+    slug: "deploy-api",
+    title: "Deploy an API service",
+    description: "Run a single API container on a published port, with optional Caddy for custom domains.",
+    related: ["deploy-web-app", "docker-caddy", "creating-an-instance"],
+    illustration: "/illustrations/api-reference.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/api-reference.webp" alt="API deployment - single container on a published port" />
+        <h2>What you'll run</h2>
+        <p>A single container exposing your API on a published port. Caddy is optional -- add it for a clean domain and TLS.</p>
+        <h2>Plan requirements</h2>
+        <p>Your plan needs a <code className="font-mono">portMapping</code> for your API port (e.g. <code className="font-mono">8080</code>, <code className="font-mono">3000</code>, or <code className="font-mono">80</code>). The dashboard shows your allocated host port in the instance details.</p>
+        <h2>Option A -- single container</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ docker run -d \\",
+          "    --name my-api \\",
+          "    --restart unless-stopped \\",
+          "    -p 8080:8080 \\",
+          "    -e DATABASE_URL=postgresql://user:pass@db:5432/app \\",
+          "    -e NODE_ENV=production \\",
+          "    ghcr.io/yourorg/your-api:latest",
+        ]} />
+        <h2>Option B -- compose with database</h2>
+        <TerminalPreview showLineNumbers language="yaml" lines={[
+          'services:',
+          '  api:',
+          '    image: ghcr.io/yourorg/your-api:latest',
+          '    restart: unless-stopped',
+          '    ports: ["8080:8080"]',
+          '    environment: { DATABASE_URL: "postgresql://user:pass@db:5432/app" }',
+          '  db:',
+          '    image: postgres:16-alpine',
+          '    volumes: ["pg_data:/var/lib/postgresql/data"]',
+          '    environment: { POSTGRES_DB: app, POSTGRES_USER: user, POSTGRES_PASSWORD: pass }',
+          'volumes: { pg_data: {} }',
+        ]} />
+        <TerminalPreview showLineNumbers lines={["$ docker compose up -d"]} />
+        <h2>Verify</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ # Inside the instance:",
+          "$ curl -s http://127.0.0.1:8080/health",
+          "$ # From your laptop (using the host port from the dashboard):",
+          "$ curl -s http://<your-server-ip>:<host-port>/health",
+        ]} />
+        <TryIt title="Deploy your API in 5 minutes">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Provision an instance, SSH in, and deploy your container on the published port.</li>
+            <li className="pl-2">Curl the API from your laptop using the host IP and host port shown in the dashboard.</li>
+            <li className="pl-2">Add a Caddy reverse proxy on port 80/443 and point your domain at the server for a clean URL.</li>
+          </ol>
+        </TryIt>
+      </>
+    ),
+  },
+  {
+    slug: "deploy-backend",
+    title: "Deploy a backend worker service",
+    description: "Run a non-HTTP background service (worker, queue consumer, cron) with Docker and cron.",
+    related: ["deploy-api", "deploy-web-app", "vps-monitoring"],
+    illustration: "/illustrations/instant-boot.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/instant-boot.webp" alt="Backend worker deployment - background service with cron and Redis" />
+        <h2>What you'll run</h2>
+        <p>A long-running background service (worker, queue consumer, or scheduled job) that does not need a public port. Docker-in-Docker is available on the instance for isolation.</p>
+        <h2>Option A -- background worker</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ docker run -d \\",
+          "    --name worker \\",
+          "    --restart unless-stopped \\",
+          "    -e REDIS_URL=redis://redis:6379 \\",
+          "    -e DATABASE_URL=postgresql://user:pass@db:5432/app \\",
+          "    ghcr.io/yourorg/your-worker:latest",
+        ]} />
+        <h2>Option B -- compose with dependencies</h2>
+        <TerminalPreview showLineNumbers language="yaml" lines={[
+          'services:',
+          '  worker:',
+          '    image: ghcr.io/yourorg/your-worker:latest',
+          '    restart: unless-stopped',
+          '    depends_on: [redis, db]',
+          '    environment: { REDIS_URL: "redis://redis:6379", DATABASE_URL: "postgresql://user:pass@db:5432/app" }',
+          '  redis:',
+          '    image: redis:7-alpine',
+          '  db:',
+          '    image: postgres:16-alpine',
+          '    volumes: ["pg_data:/var/lib/postgresql/data"]',
+          '    environment: { POSTGRES_DB: app, POSTGRES_USER: user, POSTGRES_PASSWORD: pass }',
+          'volumes: { pg_data: {} }',
+        ]} />
+        <TerminalPreview showLineNumbers lines={["$ docker compose up -d"]} />
+        <h2>Scheduled tasks (cron)</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ # Run a one-off migration",
+          "$ docker exec worker python manage.py migrate",
+          "$ # Add a cron job",
+          "$ crontab -e",
+          "0 * * * * docker exec worker python manage.py cleanup",
+        ]} />
+        <h2>Verify</h2>
+        <TerminalPreview showLineNumbers lines={["$ docker ps", "$ docker logs -f worker"]} />
+        <TryIt title="Your worker in 5 minutes">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Provision an instance and SSH in.</li>
+            <li className="pl-2">Deploy your worker with <span className="font-mono">docker compose up -d</span>.</li>
+            <li className="pl-2">Check logs with <span className="font-mono">docker logs -f worker</span>.</li>
+          </ol>
+        </TryIt>
+      </>
+    ),
+  },
+  {
     slug: "vps-monitoring",
     title: "VPS monitoring - htop, logs, and staying ahead of trouble",
     description: "Keep your server healthy with htop, journalctl, Docker stats, and simple alerting.",
