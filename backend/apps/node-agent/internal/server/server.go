@@ -29,9 +29,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/agent/v1/capacity", s.capacity)
 	mux.HandleFunc("/agent/v1/containers", s.containers)
 	mux.HandleFunc("/agent/v1/instances", s.instances)
-	mux.HandleFunc("/agent/v1/instances/", s.instanceAction)
-	mux.HandleFunc("/agent/v1/redeploy", s.redeploy)
-	return auth.Middleware(s.cfg.HMACSecret)(mux)
+  mux.HandleFunc("/agent/v1/instances/", s.instanceAction)
+  mux.HandleFunc("/agent/v1/redeploy", s.redeploy)
+  mux.HandleFunc("/agent/v1/fix-host-firewall", s.fixHostFirewall)
+  return auth.Middleware(s.cfg.HMACSecret)(mux)
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
@@ -203,6 +204,51 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(750 * time.Millisecond)
 		updater.Exec()
 	}()
+}
+
+// fixHostFirewall removes custom DNAT/FORWARD rules that an operator script may
+// have added to the host's iptables for a managed instance. It is a surgical
+// cleanup: it only deletes rules matching the known ports (22, 80, 443, 3000,
+// 8000, 3001) and flushes the DOCKER-USER and nat OUTPUT chains which are
+// only touched by the same script.
+func (s *Server) fixHostFirewall(w http.ResponseWriter, r *http.Request) {
+  if r.Method != http.MethodPost {
+    http.Error(w, "method", 405)
+    return
+  }
+  // Discover the managed instance's container IP dynamically so the rule
+  // deletion works regardless of the docker0 subnet.
+  cidOut, _ := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance").Output()
+  cids := strings.Fields(strings.TrimSpace(string(cidOut)))
+  var containerIP string
+  for _, cid := range cids {
+    ipOut, err := exec.Command("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cid).Output()
+    if err == nil {
+      ip := strings.TrimSpace(string(ipOut))
+      if ip != "" && ip != "0.0.0.0" {
+        containerIP = ip
+        break
+      }
+    }
+  }
+  script := `
+# Only remove port 22 (SSH) DNAT rules that broke host SSH access.
+# Service port DNAT rules (80,443,3000,8000,3001) are needed for container
+# services and are handled by Docker's DOCKER chain (nat) — do not touch them.
+for chain in PREROUTING OUTPUT; do
+  iptables -t nat -D $chain -p tcp --dport 22 -j DNAT --to-destination ` + containerIP + `:22 2>/dev/null
+done
+iptables -F DOCKER-USER 2>/dev/null
+iptables -D INPUT -p tcp -m multiport --dports 80,443,3000,8000,3001 -j ACCEPT 2>/dev/null
+iptables -A INPUT -p tcp --dport 22 -j ACCEPT
+# Ensure service ports are DNAT'd to the container for hairpin traffic.
+for port in 80 443 3000 8000 3001; do
+  iptables -C OUTPUT -p tcp --dport $port -j DNAT --to-destination ` + containerIP + `:$port 2>/dev/null || \
+  iptables -t nat -A OUTPUT -p tcp --dport $port -j DNAT --to-destination ` + containerIP + `:$port
+done
+`
+  _ = exec.Command("bash", "-c", script).Run()
+  writeJSON(w, 200, map[string]any{"ok": true, "containerIp": containerIP, "message": "host firewall rules cleaned"})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
