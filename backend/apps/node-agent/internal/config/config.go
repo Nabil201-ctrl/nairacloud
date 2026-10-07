@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -32,18 +33,29 @@ type Config struct {
 	SSHPortStart      int
 	AgentVersion      string
 	// InstanceCapSet controls how restrictive created instances are.
-	//   "minimal"  = strict baseline caps only (current default before this change).
-	//   "docker"   = baseline + Docker-in-Docker caps (default: docker works inside instances).
+	//   "minimal"  = strict baseline caps only.
+	//   "docker"   = baseline + Docker-in-Docker caps (DinD nodes only).
 	//   "full"     = --privileged instances (unrestricted, like a normal VPS).
-	InstanceCapSet    string
+	InstanceCapSet string
+	// EgressDeny is a list of destination IPs/CIDRs that managed instances
+	// must not reach (in addition to SMTP/25 and link-local metadata).
+	// Populated from NAIRACLOUD_EGRESS_DENY and the CONTROL_PLANE_URL host.
+	EgressDeny []string
+	// AlertWebhookURL, when set, receives a signed breakout/egress attempt
+	// notification so the control plane can page the on-call admin.
+	AlertWebhookURL string
+	// AlertWebhookSecret signs breakout notifications (HMAC-SHA256).
+	AlertWebhookSecret string
 }
 
 func Load() Config {
-	return Config{
+	cpURL := env("CONTROL_PLANE_URL", "http://localhost:3000")
+	nodeID := env("NODE_ID", "")
+	cfg := Config{
 		ListenAddr:        env("AGENT_LISTEN", ":8443"),
-		ControlPlaneURL:   env("CONTROL_PLANE_URL", "http://localhost:3000"),
+		ControlPlaneURL:   cpURL,
 		NodeName:          env("NODE_NAME", "NODE-01"),
-		NodeID:            env("NODE_ID", ""),
+		NodeID:            nodeID,
 		Provider:          env("NODE_PROVIDER", "interserver"),
 		Region:            env("NODE_REGION", "us-east"),
 		HMACSecret:        env("AGENT_HMAC_SECRET", "change-me-agent-hmac-secret-min-32"),
@@ -60,8 +72,56 @@ func Load() Config {
 		ImageAlma9:        env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
 		SSHPortStart:      envInt("SSH_PORT_START", 22000),
 		AgentVersion:      agentVersion(),
-		InstanceCapSet:    env("NAIRACLOUD_INSTANCE_CAP_SET", "docker"),
+		// Shared clusters default to minimal; DinD nodes set NAIRACLOUD_INSTANCE_CAP_SET=docker.
+		InstanceCapSet: env("NAIRACLOUD_INSTANCE_CAP_SET", "minimal"),
+		// The breakout webhook defaults to the control plane's own
+		// HMAC-gated /internal endpoint, signed with the same secret the
+		// control plane already trusts — no separate webhook infrastructure.
+		AlertWebhookURL: env("NAIRACLOUD_ALERT_WEBHOOK_URL", cpURL+"/internal/nodes/"+nodeID+"/breakouts"),
 	}
+	cfg.EgressDeny = egressDenyList(cfg.ControlPlaneURL)
+	return cfg
+}
+
+// egressDenyList merges NAIRACLOUD_EGRESS_DENY with the control-plane host so a
+// compromised instance cannot reach the API or other operator-listed targets.
+func egressDenyList(controlPlaneURL string) []string {
+	seen := map[string]struct{}{}
+	var out []string
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		if _, ok := seen[s]; ok {
+			return
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	for _, p := range strings.Split(os.Getenv("NAIRACLOUD_EGRESS_DENY"), ",") {
+		add(p)
+	}
+	if controlPlaneURL != "" {
+		if host, err := parseHost(controlPlaneURL); err == nil {
+			add(host)
+		}
+	}
+	return out
+}
+
+func parseHost(raw string) (string, error) {
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if u.Hostname() == "" {
+		return "", strconv.ErrSyntax
+	}
+	return u.Hostname(), nil
 }
 
 // agentVersion prefers the explicit AGENT_VERSION env, then the version stamp

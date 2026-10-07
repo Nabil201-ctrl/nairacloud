@@ -127,4 +127,24 @@ export class InternalController {
     );
     return { ok: true };
   }
+
+  @Post('nodes/:id/breakouts')
+  async breakouts(
+    @Param('id') id: string,
+    @Body() body: { breakouts?: Array<Record<string, unknown>>; [key: string]: unknown },
+  ) {
+    // Accept both the batched shape the agent polls with
+    // ({ breakouts: [...] }) and the single-event shape a webhook POSTs
+    // (a bare BreakoutAttempt object).
+    let items: Array<Record<string, unknown>>;
+    if (Array.isArray(body?.breakouts)) {
+      items = body.breakouts;
+    } else if (body && (body.instanceId || body.dstIp || body.dstIP)) {
+      items = [body];
+    } else {
+      items = [];
+    }
+    await this.nodes.ingestBreakouts(id, items);
+    return { ok: true };
+  }
 }

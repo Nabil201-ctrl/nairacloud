@@ -164,6 +164,42 @@ export class NodesService {
     return updated;
   }
 
+  /**
+   * Ingest egress-breakout attempts reported by the node agent. Each attempt
+   * is recorded as an admin alert so the on-call team is paged when a managed
+   * instance tries to reach a denied destination (SMTP/25, cloud metadata,
+   * control plane, or another tenant on the same bridge).
+   *
+   * Alerts are deduped by AlertsService (one email per episode per instance),
+   * so a single misbehaving service does not page the team 200 times a minute.
+   */
+  async ingestBreakouts(
+    nodeId: string,
+    breakouts: Array<Record<string, unknown>>,
+  ): Promise<void> {
+    const node = await NodeModel.findOne({ _id: nodeId });
+    if (!node) return;
+    for (const b of breakouts) {
+      const instanceId = String(b.instanceId ?? b.instanceID ?? '');
+      const dstIp = String(b.dstIp ?? b.dstIP ?? '');
+      const dstPort = b.dstPort ?? '';
+      const reason = String(b.denyReason ?? b.reason ?? 'egress');
+      const title = `Instance ${instanceId} egress breakout: ${reason} -> ${dstIp}:${dstPort}`;
+      // eslint-disable-next-line no-console
+      this.logger.warn(`egress breakout on node ${node.name}: ${title}`);
+      await this.alerts.admin('instance.egress_breach', title, {
+        nodeId,
+        instanceId,
+        dstIp,
+        dstPort,
+        denyReason: reason,
+        containerIp: String(b.containerIp ?? b.containerIP ?? ''),
+        timestamp: b.timestamp,
+        node: { name: node.name, ip: node.ip, status: node.status },
+      });
+    }
+  }
+
   async watchdog(): Promise<{ degraded: number; offline: number }> {
     const now = Date.now();
     const nodes = await NodeModel.find({

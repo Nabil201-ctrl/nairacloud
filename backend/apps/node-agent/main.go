@@ -54,9 +54,16 @@ func main() {
 		)
 	}
 	rt.EnforceSmtpPolicy()
+
+	// Live breakout detection: watch FORWARD DROP-rule counters for
+	// managed-instance egress to denied destinations and page the on-call
+	// admin via the control plane's HMAC-gated /internal endpoint.
+	breakoutStop := make(chan struct{})
+	go rt.ScanBreakouts(breakoutStop)
+
 	srv := server.New(cfg, rt)
 
-	go heartbeat.Loop(cfg, cfg.NodeID, rt)
+	go heartbeat.Loop(cfg, cfg.NodeID, rt, breakoutStop)
 
 	// A freshly-swapped agent that never confirms readiness (crashed, wedged,
 	// or unreachable) is rolled back to the previous binary automatically.

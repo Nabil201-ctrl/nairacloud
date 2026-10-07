@@ -220,7 +220,15 @@ export class AlertsService {
   }
 
   private cooldownKey(type: string, metadata?: object): string {
-    const nodeId = (metadata as { nodeId?: string } | undefined)?.nodeId;
+    const m = metadata as { nodeId?: string; instanceId?: string } | undefined;
+    const nodeId = m?.nodeId;
+    const instanceId = m?.instanceId;
+    // Egress-breakout alerts are scoped per instance so one compromised
+    // container does not collapse every alert on its node into a single
+    // cooldown bucket (and vice versa).
+    if (type === 'instance.egress_breach' && instanceId) {
+      return `${type}:${nodeId}:${instanceId}`;
+    }
     return nodeId ? `${type}:${nodeId}` : type;
   }
 

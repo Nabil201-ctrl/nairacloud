@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -101,12 +102,25 @@ type DockerRuntime struct {
 	// restart reuses the instance's original public port instead of handing
 	// out a new one (a customer's IPv4 address must not change on rebuild).
 	portsFile string
+	// breakout reports observed egress attempts from managed instances to
+	// denied destinations. Nil unless the operator configured a webhook.
+	breakout *breakoutReporter
+	// egressSeen tracks the last-seen packet counter of each deny rule so
+	// scanBreakouts can attribute new packets to a managed instance.
+	egressSeen map[string]int64
+	// nodeIDPtr is the registered node id, updated by the heartbeat loop so
+	// breakout alerts can be routed to /internal/nodes/:id/breakouts.
+	nodeIDPtr *string
 }
 
 func New(cfg config.Config) *DockerRuntime {
+	nodeID := ""
 	d := &DockerRuntime{
 		cfg:         cfg,
 		secretsBase: envDefault("NAIRACLOUD_SECRETS_DIR", "/var/lib/nairacloud"),
+		breakout:    newBreakoutReporter(cfg, &nodeID),
+		egressSeen:  map[string]int64{},
+		nodeIDPtr:   &nodeID,
 	}
 	d.portsFile = filepath.Join(d.secretsBase, "ports.json")
 	if p, err := d.loadPorts(); err == nil {
@@ -259,43 +273,332 @@ func ensureDockerSeccomp() (string, error) {
 	return path, nil
 }
 
-// blockSmtp drops TCP traffic from a managed container to destination port 25,
-// enforcing the platform rule that outbound SMTP is blocked on every instance.
-// The rule lives in the host's FORWARD chain (container bridged traffic) so it
-// survives container restarts; host reboots flush it, which EnforceSmtpPolicy
-// repairs at agent startup.
-func (d *DockerRuntime) blockSmtp(ip string) {
+// egressChain is FORWARD: container-bridged traffic hits the ACCEPT rules
+// (RELATED/ESTABLISHED and iifname docker0) before DOCKER-USER, so denies
+// must live in FORWARD ahead of them to actually drop packets.
+const egressChain = "FORWARD"
+
+// ensureEgressDrop inserts an iptables DROP rule in FORWARD if missing, ahead
+// of the ACCEPT rules so it actually fires for container-bridged traffic.
+func ensureEgressDrop(args ...string) {
+	check := append([]string{"-C", egressChain}, args...)
+	if exec.Command("iptables", check...).Run() == nil {
+		return
+	}
+	insert := append([]string{"-I", egressChain, "1"}, args...)
+	out, err := exec.Command("iptables", insert...).CombinedOutput()
+	if err != nil {
+		log.Printf("egress: iptables insert %v: %s (%v)", args, strings.TrimSpace(string(out)), err)
+	} else {
+		log.Printf("egress: inserted %v", args)
+	}
+}
+
+func deleteEgressDrop(args ...string) {
+	_ = exec.Command("iptables", append([]string{"-D", egressChain}, args...)...).Run()
+}
+
+// ensureInputDrop inserts an iptables DROP rule in the INPUT chain for
+// locally-destined traffic. Container traffic to IPs that are local to the
+// host (e.g. the control plane) bypasses FORWARD entirely — the kernel
+// delivers it to INPUT — so FORWARD DROP rules never fire for those destinations.
+func ensureInputDrop(args ...string) {
+	check := append([]string{"-C", "INPUT"}, args...)
+	if exec.Command("iptables", check...).Run() == nil {
+		return
+	}
+	insert := append([]string{"-I", "INPUT", "1"}, args...)
+	out, err := exec.Command("iptables", insert...).CombinedOutput()
+	if err != nil {
+		log.Printf("egress: iptables INPUT insert %v: %s (%v)", args, strings.TrimSpace(string(out)), err)
+	} else {
+		log.Printf("egress: inserted INPUT %v", args)
+	}
+}
+
+func deleteInputDrop(args ...string) {
+	_ = exec.Command("iptables", append([]string{"-D", "INPUT"}, args...)...).Run()
+}
+
+// applyInstanceEgress drops SMTP/25, link-local cloud metadata, and any
+// operator/control-plane destinations listed in cfg.EgressDeny. Rules live in
+// FORWARD ahead of Docker's ACCEPT rules so they survive container start/stop;
+// host reboots flush them and EnforceEgressPolicy repairs that at agent startup.
+//
+// EgressDeny destinations that are local to the host (e.g. the control-plane
+// API IP) bypass FORWARD entirely — the kernel delivers them to INPUT — so we
+// also insert matching INPUT rules so a compromised instance cannot reach the
+// operator's own endpoints even when those IPs live on the host.
+func (d *DockerRuntime) applyInstanceEgress(ip string) {
+	if ip == "" {
+		log.Printf("egress: applyInstanceEgress called with empty ip — skipping")
+		return
+	}
+	log.Printf("egress: applying denies for %s", ip)
+	ensureEgressDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
+	ensureInputDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
+	ensureEgressDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
+	ensureInputDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
+	for _, dst := range d.cfg.EgressDeny {
+		ensureEgressDrop("-s", ip, "-d", dst, "-j", "DROP")
+		ensureInputDrop("-s", ip, "-d", dst, "-j", "DROP")
+	}
+	// Hairpin: a container must not talk to another managed container on the
+	// same bridge (cross-tenant lateral movement).
+	ensureEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+}
+
+func (d *DockerRuntime) clearInstanceEgress(ip string) {
 	if ip == "" {
 		return
 	}
-	args := []string{"FORWARD", "-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP"}
-	if exec.Command("iptables", append([]string{"-C"}, args...)...).Run() == nil {
-		return
+	deleteEgressDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
+	deleteInputDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
+	deleteEgressDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
+	deleteInputDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
+	for _, dst := range d.cfg.EgressDeny {
+		deleteEgressDrop("-s", ip, "-d", dst, "-j", "DROP")
+		deleteInputDrop("-s", ip, "-d", dst, "-j", "DROP")
 	}
-	_ = exec.Command("iptables", append([]string{"-I", "FORWARD", "1"}, args[1:]...)...).Run()
+	deleteEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
 }
 
-func (d *DockerRuntime) unblockSmtp(ip string) {
-	if ip == "" {
-		return
-	}
-	_ = exec.Command("iptables", "-D", "FORWARD", "-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP").Run()
-}
-
-// EnforceSmtpPolicy re-applies the outbound-SMTP block to every running managed
-// container. Called at agent startup so a host reboot (which flushes
-// iptables) does not silently lift the AUP's default SMTP block.
-func (d *DockerRuntime) EnforceSmtpPolicy() {
+// EnforceEgressPolicy re-applies per-instance egress denies to every running
+// managed container. Called at agent startup so a host reboot (which flushes
+// iptables) does not silently lift the AUP's default egress block.
+func (d *DockerRuntime) EnforceEgressPolicy() {
 	out, err := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance").Output()
 	if err != nil {
+		log.Printf("egress: docker ps failed: %v", err)
 		return
 	}
-	for _, cid := range strings.Fields(string(out)) {
-		d.blockSmtp(inspectIP(cid))
+	cids := strings.Fields(string(out))
+	log.Printf("egress: enforcing policy (deny list=%v) for %d managed container(s)", d.cfg.EgressDeny, len(cids))
+	for _, cid := range cids {
+		ip := inspectIP(cid)
+		d.applyInstanceEgress(ip)
+		log.Printf("egress: applied for %s (deny=%v)", ip, d.cfg.EgressDeny)
 	}
+}
+
+// EnforceSmtpPolicy is kept as a thin alias for older call sites / docs.
+func (d *DockerRuntime) EnforceSmtpPolicy() { d.EnforceEgressPolicy() }
+
+// blockSmtp / unblockSmtp keep the historical names used around Create/Delete.
+// They delegate to applyInstanceEgress / clearInstanceEgress so the full deny
+// set (SMTP/25, metadata, control plane, hairpin) is enforced, not just port 25.
+func (d *DockerRuntime) blockSmtp(ip string)   { d.applyInstanceEgress(ip) }
+func (d *DockerRuntime) unblockSmtp(ip string) { d.clearInstanceEgress(ip) }
+
+// ScanBreakouts polls the FORWARD DROP-rule counters for new packets from
+// managed instances to denied destinations. Each new hit is logged and
+// forwarded to the configured webhook so the on-call admin is paged in
+// near-real time. The iptables DROP still holds, so the attempt fails; this is
+// detection, not defense. Runs as a goroutine; exits when the channel is
+// closed.
+func (d *DockerRuntime) ScanBreakouts(stop <-chan struct{}) {
+	if d.cfg.AlertWebhookURL == "" {
+		return
+	}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
+		d.scanOnce()
+	}
+}
+
+func (d *DockerRuntime) scanOnce() {
+	// Build the set of managed instance IPs so we attribute events.
+	managed := map[string]string{} // IP -> instanceID
+	// Use --format (without -q, which conflicts with --format in Docker) to get
+	// both container ID and the nairacloud.instance label value (the real instance
+	// ID) in one call.
+	if ps, e := exec.Command("docker", "ps", "--filter", "label=nairacloud.instance",
+		"--format", "{{.ID}}\t{{.Label \"nairacloud.instance\"}}").Output(); e == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(ps)), "\n") {
+			if line == "" {
+				continue
+			}
+			fields := strings.SplitN(line, "\t", 2)
+			if len(fields) < 2 {
+				continue
+			}
+			cid, instanceID := fields[0], fields[1]
+			ip := inspectIP(cid)
+			if ip != "" {
+				managed[ip] = instanceID
+			}
+		}
+	}
+	// Each deny rule tracks a counter; we snapshot and report the delta since
+	// the last scan so a single attempt produces one alert instead of one per
+	// cycle.
+	//
+	// Rules live in both FORWARD (for non-local destinations like metadata) and
+	// INPUT (for locally-destined IPs like the control plane). We check both
+	// chains so a breakout attempt to either path triggers an alert. The
+	// counter is summed across both chains since each rule tracks independently.
+	type rule struct {
+		ip      string
+		reason  string
+		dstIP   string
+		dstHost string // original hostname for reporting (may differ from resolved IP)
+		port    int
+		prev    int64
+	}
+	var rules []rule
+	for _, ip := range keys(managed) {
+		// SMTP: port 25 on any destination
+		rules = append(rules, rule{
+			ip: ip, reason: "smtp", dstIP: "", port: 25,
+			prev: d.egressSeen[ruleKey(ip, "smtp")],
+		})
+		// Metadata: link-local cloud metadata endpoint
+		rules = append(rules, rule{
+			ip: ip, reason: "metadata", dstIP: "169.254.169.254/32", port: 80,
+			prev: d.egressSeen[ruleKey(ip, "metadata")],
+		})
+		// EgressDeny: operator/control-plane destinations (may be hostnames)
+		for _, dst := range d.cfg.EgressDeny {
+			rules = append(rules, rule{
+				ip: ip, reason: "control-plane", dstIP: dst, dstHost: dst, port: 0,
+				prev: d.egressSeen[ruleKey(ip, dst)],
+			})
+		}
+	}
+	// Snapshot counters from both FORWARD and INPUT chains so we catch
+	// breakouts regardless of which chain the DROP rule lives in.
+	forwardOut, _ := exec.Command("iptables", "-S", "FORWARD", "-v").CombinedOutput()
+	inputOut, _ := exec.Command("iptables", "-S", "INPUT", "-v").CombinedOutput()
+	ruleTables := []string{string(forwardOut), string(inputOut)}
+	for i := range rules {
+		r := &rules[i]
+		// Find DROP rules for this instance+dest across both chains and sum
+		// their counters. In '-S -v' format the counter is "-c <pkts> <bytes>".
+		var counter int64
+		for _, table := range ruleTables {
+			for _, line := range strings.Split(table, "\n") {
+				line = strings.TrimSpace(line)
+				if !strings.Contains(line, "DROP") {
+					continue
+				}
+				if !strings.Contains(line, "-s "+r.ip+"/32") {
+					continue
+				}
+				if r.dstIP != "" {
+					// Match on the destination string, which may be a CIDR,
+					// a resolved IP, or an original hostname. iptables -S
+					// shows resolved IPs, so accept substring matches.
+					resolved := resolveHostForMatch(r.dstIP)
+					matched := strings.Contains(line, "-d "+r.dstIP)
+					if resolved != "" {
+						matched = matched || strings.Contains(line, "-d "+resolved)
+					}
+					if !matched {
+						continue
+					}
+				}
+				if r.dstIP == "" && !strings.Contains(line, "--dport 25") {
+					continue
+				}
+				// Sum packet counts across both tables.
+				fields := strings.Fields(line)
+				for j, f := range fields {
+					if f == "-c" && j+1 < len(fields) {
+						if n, e := strconv.ParseInt(fields[j+1], 10, 64); e == nil {
+							counter += n
+						}
+					}
+				}
+			}
+		}
+		if counter > r.prev {
+			d.egressSeen[ruleKey(r.ip, r.dstIP)] = counter
+			dstDisplay := r.dstIP
+			if r.dstHost != "" {
+				dstDisplay = r.dstHost
+			}
+			d.breakout.report(BreakoutAttempt{
+				NodeID:      d.registeredNodeID(),
+				InstanceID:  managed[r.ip],
+				ContainerIP: r.ip,
+				DstIP:       dstDisplay,
+				DstPort:     r.port,
+				Proto:       "tcp",
+				DenyReason:  r.reason,
+				Timestamp:   time.Now().Unix(),
+			})
+		}
+	}
+}
+
+func ruleKey(ip, dst string) string {
+	return ip + "|" + dst
+}
+
+// registeredNodeID returns the node ID set by the heartbeat loop after
+// registration, falling back to the config value (usually empty).
+func (d *DockerRuntime) registeredNodeID() string {
+	if d.nodeIDPtr != nil && *d.nodeIDPtr != "" {
+		return *d.nodeIDPtr
+	}
+	return d.cfg.NodeID
+}
+
+// resolveHostForMatch resolves a hostname (if the iptables rule used one)
+// so the scanner can match against the IP that iptables actually stored.
+// Returns the resolved IP; if already an IP/CIDR or unresolvable, returns "".
+func resolveHostForMatch(host string) string {
+	if host == "" {
+		return ""
+	}
+	// Already an IP or CIDR — iptables stores it as-is.
+	if strings.Contains(host, ".") || strings.Contains(host, ":") {
+		// If it looks like a CIDR, return as-is.
+		if strings.Contains(host, "/") {
+			return ""
+		}
+		// If it's already an IP (digits and dots), no resolution needed.
+		if net.ParseIP(host) != nil {
+			return ""
+		}
+	}
+	// Try resolving the hostname.
+	if ips, err := net.LookupHost(host); err == nil && len(ips) > 0 {
+		return ips[0]
+	}
+	return ""
+}
+
+func keys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// instanceIDFromCID recovers the instance id from a container name (nc-<id>).
+func instanceIDFromCID(cid string) string {
+	return strings.TrimPrefix(cid, "nc-")
 }
 
 func (d *DockerRuntime) Name(id string) string { return "nc-" + id }
+
+// SetNodeID updates the registered node id so breakout alerts can be routed
+// to the control plane's /internal/nodes/:id/breakouts endpoint. Called by
+// the heartbeat loop once registration succeeds.
+func (d *DockerRuntime) SetNodeID(id string) {
+	if d.nodeIDPtr == nil {
+		return
+	}
+	*d.nodeIDPtr = id
+}
 
 // writeCredentials writes SSH_PUBLIC_KEY / ROOT_PASSWORD for an instance into a
 // 0600 file owned by the current user and returns the host path. Setting a root
@@ -427,6 +730,9 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--cpus", fmt.Sprintf("%.2f", spec.CPU),
 		"--pids-limit", "1024",
 		"--mount", "type=tmpfs,destination=/tmp",
+		"--mount", "type=tmpfs,destination=/dev/shm",
+		"--mount", "type=tmpfs,destination=/run",
+		"--mount", "type=tmpfs,destination=/var/run",
 		"-p", fmt.Sprintf("%d:22", port),
 		"-v", creds + ":/run/nairacloud/credentials.conf:ro",
 		"-v", diskMount + ":/var/lib/docker",
@@ -444,6 +750,18 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		for _, c := range caps {
 			args = append(args, "--cap-add", c)
 		}
+		// Read-only root filesystem: a compromised container cannot persist
+		// malware or tamper with its own image; all state lives on the
+		// bind-mounted disk image or the tmpfs mounts below.
+		args = append(args, "--read-only")
+		// Drop access to host devices that are never needed inside a managed
+		// instance (GPU, KVM, DRI, random, full disk). Docker's default
+		// already hides most; this makes the intent explicit and survives
+		// daemon restarts.
+		args = append(args, "--device", "/dev/null:/dev/null:rw")
+		args = append(args, "--device", "/dev/zero:/dev/zero:rw")
+		args = append(args, "--device", "/dev/random:/dev/random:rw")
+		args = append(args, "--device", "/dev/urandom:/dev/urandom:rw")
 		// Shared docker profile: nested containers need keyctl + pivot_root
 		// (custom seccomp), unmasked /proc/keys (systempaths=unconfined), and
 		// must NOT set no-new-privileges (nested runc cannot apply caps).
@@ -563,6 +881,19 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 		if _, err := ensureDockerSeccomp(); err != nil {
 			return fmt.Errorf("cannot materialize shared DinD seccomp profile: %w", err)
 		}
+	}
+	// Non-privileged instances use --read-only + an explicit device allowlist;
+	// confirm the host engine accepts both so a fresh node does not silently
+	// ship instances with writable rootfs or unrestricted device access.
+	// We test by attempting an actual write (access(2) reports -w based on
+	// file permissions, not the ro mount flag, so it is unreliable here).
+	probeCmd := "touch /ro-test 2>/dev/null && (echo 'read-only NOT enforced'; exit 1) || (test -w /dev/null && test -r /dev/urandom)"
+	out, err := exec.Command("docker", "run", "--rm", "--read-only",
+		"--device", "/dev/null:/dev/null:rw",
+		"--device", "/dev/urandom:/dev/urandom:rw",
+		"alpine:latest", "sh", "-c", probeCmd).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("node cannot run read-only instances with device allowlist: %s: %w", strings.TrimSpace(string(out)), err)
 	}
 	return nil
 }

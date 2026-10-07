@@ -16,7 +16,7 @@ import (
 	"github.com/nairacloud/node-agent/internal/updater"
 )
 
-func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
+func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime, breakoutStop chan struct{}) {
 	client := newClient()
 	for {
 		if nodeID == "" {
@@ -27,6 +27,12 @@ func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
 				continue
 			}
 			nodeID = id
+			// Tell the breakout reporter where to POST alerts now that we
+			// have a registered node id (it signs with the same HMAC secret
+			// the control plane already trusts).
+			if rt != nil {
+				rt.SetNodeID(nodeID)
+			}
 			log.Printf("registered as %s", nodeID)
 		}
 		if err := beat(client, cfg, nodeID, rt); err != nil {
