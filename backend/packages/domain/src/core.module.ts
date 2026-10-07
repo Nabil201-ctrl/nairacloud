@@ -49,6 +49,7 @@ import { LogsModule } from './logs/logs.module';
 import { BuildsModule } from './builds/builds.module';
 import { CsAgentModule } from './cs-agent/cs-agent.module';
 import { AgentMutationGuard } from './cs-agent/agent-mutation.guard';
+import { IdentityVerificationModule } from './identity/identity.module';
 
 @Module({
   imports: [
@@ -103,6 +104,7 @@ import { AgentMutationGuard } from './cs-agent/agent-mutation.guard';
     LogsModule,
     BuildsModule,
     CsAgentModule,
+    IdentityVerificationModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },

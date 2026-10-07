@@ -376,3 +376,15 @@ export interface SystemSetting {
   value: any;
   updatedAt: Date;
 }
+
+export interface IdentityVerificationSession {
+  id: string;
+  email: string;
+  sessionId: string;
+  status: 'pending' | 'verified' | 'expired' | 'failed';
+  userId?: string | null;
+  verifiedAt?: Date | null;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}

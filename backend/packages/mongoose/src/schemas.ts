@@ -1009,6 +1009,27 @@ const agentReleaseSchema = new Schema(
   baseOpts,
 );
 
+const identityVerificationSessionSchema = new Schema(
+  {
+    _id: stringId,
+    email: { type: String, required: true, lowercase: true, trim: true },
+    sessionId: { type: String, required: true, unique: true, index: true },
+    codeHash: { type: String, required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'verified', 'expired', 'failed'],
+      default: 'pending',
+    },
+    attempts: { type: Number, default: 0 },
+    userId: { type: String },
+    expiresAt: { type: Date, required: true },
+    verifiedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 export function getModel(name: string, schema: Schema): Model<any> {
   // Collection names in the live DB match Prisma model names exactly
   // (e.g. `Node`, `Instance`) — Mongoose pluralizes by default, so pin it.
@@ -1065,6 +1086,7 @@ const SubprocessorObjectionModel = getModel('SubprocessorObjection', subprocesso
 const LegalAuditLogModel = getModel('LegalAuditLog', legalAuditLogSchema);
 const LegalVersionModel = getModel('LegalVersion', legalVersionSchema);
 const AgentReleaseModel = getModel('AgentRelease', agentReleaseSchema);
+const IdentityVerificationSessionModel = getModel('IdentityVerificationSession', identityVerificationSessionSchema);
 
 export {
   AbuseCaseModel,
@@ -1078,6 +1100,7 @@ export {
   BuildLogModel,
   CookieConsentModel,
   DataSubjectRequestModel,
+  IdentityVerificationSessionModel,
   IncidentModel,
   InstanceModel,
   InvoiceModel,
@@ -1140,3 +1163,5 @@ export type PartnerDeploymentBillingDocument = typeof PartnerDeploymentBillingMo
 export type BuildLogStreamDocument = typeof BuildLogStreamModel extends Model<infer D> ? D : never;
 export type BuildLogStreamChunkDocument = typeof BuildLogStreamChunkModel extends Model<infer D> ? D : never;
 export type BuildJobDocument = typeof BuildJobModel extends Model<infer D> ? D : never;
+export type IdentityVerificationSessionDocument =
+  typeof IdentityVerificationSessionModel extends Model<infer D> ? D : never;

@@ -25,7 +25,8 @@ Use a **CS agent service key** (`nc_agent_…`), not a customer `nc_live_` key a
 
 - `GET /v1/cs-agent/customers` (lookup)
 - `GET /v1/cs-agent/customers/:id` (summary)
-- Public routes (`/v1/plans`, `/v1/public/*`)
+- `GET /v1/cs-agent/identity` (verification check)
+- Public routes (`/v1/plans`, `/v1/public/*`, `/v1/identity/*`)
 
 When customer context is present, the API acts as that customer for ownership checks (`userId` matches). Audit logs record `authMethod=agent_key`, `agentKeyId`, and the customer id/email.
 
@@ -47,12 +48,73 @@ List / revoke: `GET|DELETE /v1/admin/cs-agent-keys`, `DELETE /v1/admin/cs-agent-
 
 ---
 
+## Identity verification (support bot)
+
+Before acting on behalf of a customer (or for any anonymous support request), the bot
+can prove the user owns the email/NairaCloud account they claim. The flow uses
+email-delivered 6-digit OTPs stored in Redis (10-minute TTL, 5 max attempts).
+
+### Public endpoints (no API key required)
+
+| Endpoint | Method | Body | Notes |
+|---|---|---|---|
+| `/v1/identity/initiate` | POST | `{ "email": "user@example.com" }` | Generates OTP, sends email, rate-limited 10/min |
+| `/v1/identity/verify` | POST | `{ "email": "user@example.com", "otp": "123456" }` | Validates OTP, returns `{ sessionId, verified }` |
+| `/v1/identity/check` | GET | `?sessionId=xxx` | Public session check |
+
+### Agent endpoint
+
+| Endpoint | Method | Query | Notes |
+|---|---|---|---|
+| `/v1/cs-agent/identity` | GET | `?sessionId=xxx` or `?email=user@example.com` | Requires `Authorization: Bearer nc_agent_…` |
+
+### n8n flow
+
+1. **Bot** asks the user for their email address.
+2. **n8n** calls `POST /v1/identity/initiate` with the email.
+3. **User** receives the 6-digit code in their email.
+4. **Bot** asks the user for the code.
+5. **n8n** calls `POST /v1/identity/verify` with email + OTP → receives `sessionId`.
+6. **n8n** calls `GET /v1/cs-agent/identity?sessionId=xxx` (with agent key) to confirm
+   verification before proceeding with customer-scoped lookups or actions.
+7. Use the returned `email`/`userId` for the `X-NairaCloud-Customer-Id` header on
+   subsequent calls.
+
+#### Example
+
+```bash
+# 1. Initiate
+curl -sS -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"email":"customer@example.com"}' \
+  "https://api.nairacloud.xyz/v1/identity/initiate"
+
+# 2. Verify (after user provides the OTP they received)
+curl -sS -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"email":"customer@example.com","otp":"123456"}' \
+  "https://api.nairacloud.xyz/v1/identity/verify"
+# → { "success":true, "data":{ "sessionId":"abc123", "verified":true } }
+
+# 3. Confirm as agent
+curl -sS \
+  -H "Authorization: Bearer $CS_AGENT_KEY" \
+  "https://api.nairacloud.xyz/v1/cs-agent/identity?sessionId=abc123"
+# → { "success":true, "data":{ "verified":true, "email":"customer@example.com", "userId":"usr_…" } }
+```
+
+**Rate limits:** 10 initiate requests/min per email. After 5 failed attempts the
+OTP is locked for the remainder of the 10-minute window.
+
+---
+
 ## Suggested request flow
 
 1. Customer messages support → extract email (or known customer id).
-2. `GET /v1/cs-agent/customers?email=user@example.com` → get `id`, `status`, `activeServices`.
-3. Subsequent tools send `X-NairaCloud-Customer-Id: <id>` with the agent key.
-4. Call the mapped `/v1` endpoints below.
+2. **Run identity verification** (see above): initiate → user provides OTP → verify → confirm via `/cs-agent/identity`.
+3. `GET /v1/cs-agent/customers?email=user@example.com` → get `id`, `status`, `activeServices`.
+4. Subsequent tools send `X-NairaCloud-Customer-Id: <id>` with the agent key.
+5. Call the mapped `/v1` endpoints below.
 
 ---
 
@@ -63,6 +125,7 @@ External bot / n8n teams often ask for a dedicated `/api/v1/customers|vps|…` s
 | Requested capability | Existing endpoint |
 |----------------------|-------------------|
 | Customer details / account status / active services | `GET /v1/cs-agent/customers?email=` or `?id=` · `GET /v1/cs-agent/customers/:id` · then `GET /v1/users/me` with customer header |
+| Prove ownership of an email (OTP) | `POST /v1/identity/initiate` → `POST /v1/identity/verify` → `GET /v1/cs-agent/identity?sessionId=` |
 | List VPS | `GET /v1/instances` |
 | VPS details (id, hostname, IP, plan, CPU/RAM/storage, OS, location) | `GET /v1/instances/:id` — includes `plan`, `node.region`, `image`, `usage` |
 | VPS status (running/stopped/error) | `GET /v1/instances/:id` → `status` · live: `GET /v1/instances/:id/health` |

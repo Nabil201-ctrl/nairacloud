@@ -19,3 +19,5 @@ export { MailService } from './mail/mail.service';
 export { MailModule } from './mail/mail.module';
 export { MongooseModule } from '@nairacloud/mongoose';
 export { ProviderAdapterModule } from '@nairacloud/provider-adapter';
+export { IdentityVerificationService } from './identity/identity.service';
+export { IdentityVerificationModule } from './identity/identity.module';

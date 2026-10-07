@@ -87,6 +87,28 @@ export function otpEmail(
   };
 }
 
+export function identityVerificationEmail(
+  name: string | null,
+  otp: string,
+): { subject: string; html: string; text: string } {
+  const greeting = name ?? 'there';
+  const safeOtp = otp.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return {
+    subject: 'NairaCloud identity verification',
+    text: `Hi ${greeting},\n\nYour NairaCloud identity verification code is: ${otp}\n\nThis code expires in 10 minutes.\n\nNairaCloud — https://${domain}`,
+    html: wrap(
+      'Verify your identity',
+      `<p>Hi ${greeting},</p>
+       <p>To verify your identity for support, use the code below.</p>
+       <p style="padding:16px 0;text-align:center;">
+         <span style="font-size:26px;font-weight:700;color:#F4F4F6;letter-spacing:0.25em;background:#1A1A1E;padding:14px 24px;border-radius:10px;">${safeOtp}</span>
+       </p>
+       <p>This code expires in 10 minutes. If you did not request this code, you can safely ignore this email.</p>`,
+      `Hi ${greeting}, your NairaCloud identity verification code is: ${otp}. This code expires in 10 minutes.`,
+    ),
+  };
+}
+
 export function passwordResetEmail(url: string): { subject: string; html: string; text: string } {
   const safeUrl = url.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return {
