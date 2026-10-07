@@ -39,6 +39,40 @@ Same HMAC.
 
 Heartbeat every 10–30s. Missing >60s → DEGRADED; >5min → OFFLINE.
 
+## Agent → control plane: Breakout webhooks
+
+POST `/internal/nodes/:id/breakouts` — HMAC-signed breakout/egress attempt alert. The agent polls iptables FORWARD + INPUT DROP-rule counters every 5s; when a managed instance's counter increments (denied egress attempt detected), it POSTs a single event:
+
+```json
+{
+  "nodeId": "cmusfjl91rmfd6158l5ju0",
+  "instanceId": "test-egress",
+  "containerIp": "172.17.0.3",
+  "dstIp": "169.58.248.177",
+  "dstPort": 0,
+  "proto": "tcp",
+  "denyReason": "control-plane",
+  "timestamp": 1728284930
+}
+```
+
+`denyReason` is one of: `smtp` (port 25), `metadata` (169.254.169.254), `control-plane` (EgressDeny list). The control plane creates an `egress_breach` alert with a 60-second per-instance cooldown.
+
 ## mTLS
 
 Set `AGENT_TLS_CERT` + `AGENT_TLS_KEY` on the agent and `AGENT_MTLS_ENABLED=true` plus CA paths on the API. HMAC remains as defense in depth.
+
+## Egress enforcement
+
+Per-instance iptables DROP rules enforce the Acceptable Use Policy at the network layer:
+
+- **SMTP/25**: FORWARD and INPUT DROP for `--dport 25` from the container IP.
+- **Cloud metadata**: FORWARD and INPUT DROP for `169.254.169.254/32` (AWS/GCP/Cloud metadata endpoint).
+- **Control plane / denylist**: FORWARD and INPUT DROP for each entry in `NAIRACLOUD_EGRESS_DENY` (defaults to the control-plane API host). Locally-destined IPs (on the host's own interface) bypass FORWARD via the kernel local routing table, so INPUT rules are required.
+- **Hairpin block**: FORWARD DROP for `docker0 → docker0` to prevent cross-tenant lateral movement on the same bridge.
+
+Rules are applied in `Create()` / `Start()` via `applyInstanceEgress()` and removed in `Delete()` via `clearInstanceEgress()`. `EnforceEgressPolicy()` re-applies all rules at agent startup for running containers (host reboots flush iptables).
+
+### Breakout detection
+
+`ScanBreakouts()` runs as a goroutine polling every 5s. It reads counters from `iptables -S FORWARD -v` and `iptables -S INPUT -v`, finds DROP rules matching managed instance IPs + deny destinations, and reports counter deltas to the control plane webhook. The iptables DROP holds (defense); the webhook is detection/alerting only.
