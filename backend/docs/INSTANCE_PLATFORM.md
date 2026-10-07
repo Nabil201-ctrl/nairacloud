@@ -22,7 +22,7 @@ Instance → Resources → Runtime → Storage → Network → Deployment
 - **Runtime** — the execution environment (container or VM), behind an
   adapter. The control plane never imports a concrete runtime.
 - **Storage** — durable data owned by the instance.
-- **Network** — identity + port graph + domain bindings.
+ - **Network** — identity + routed public IPv4 (IPAM) + private IP + per-instance firewall + domain bindings.
 - **Deployment** — code delivery scoped to the instance.
 
 ## How it maps to this codebase
@@ -35,6 +35,22 @@ Instance → Resources → Runtime → Storage → Network → Deployment
 | Provisioning | `backend/packages/domain/src/provisioning/provisioning.service.ts` |
 | Instance state | `backend/packages/mongoose/src/schemas.ts` (`instanceSchema`, `InstanceStatus`) |
 | Compute nodes | `backend/apps/node-agent` (Go) |
+
+## How it maps to this codebase vs. the engine repo
+
+The control plane implements the architecture; `nairacloud-engine` is the
+canonical spec + runtime-agnostic reference implementation.
+
+| Concept | Backend location | Engine repo |
+| --- | --- | --- |
+| Control plane | `backend/apps/api`, `backend/apps/worker`, `backend/apps/ws-gateway` | — |
+| ProviderAdapter abstraction | `backend/packages/provider-adapter/src/adapter.interface.ts` | `src/adapter.ts` |
+| Scheduler | `backend/packages/domain/src/scheduler/scheduler.service.ts` | `src/engine/scheduler.ts` |
+| Provisioning (now with IPAM + routing) | `backend/packages/domain/src/provisioning/provisioning.service.ts` | `src/engine/provisioning.ts` |
+| IPAM | (routed networking being adopted) | `src/ipam.ts`, `docs/IPAM.md` |
+| Instance state | `backend/packages/mongoose/src/schemas.ts` (`instanceSchema`) | `src/instance.ts` |
+| Compute nodes | `backend/apps/node-agent` (Go) | (runtime behind `ProviderAdapter`) |
+| Identity / IDOR / audit / limits | `instances.service.ts` (ownership→404), `audit.interceptor.ts`, `@Audit` | `src/security.ts`; new `ResourceGovernorService` |
 
 ## Key rules to preserve the boundary
 
