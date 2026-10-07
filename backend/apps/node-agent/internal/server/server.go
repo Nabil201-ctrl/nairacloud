@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"os/exec"
 	"strconv"
@@ -216,8 +217,10 @@ func (s *Server) fixHostFirewall(w http.ResponseWriter, r *http.Request) {
     http.Error(w, "method", 405)
     return
   }
-  // Discover the managed instance's container IP dynamically so the rule
-  // deletion works regardless of the docker0 subnet.
+  // Discover the managed instance's container IP, but only trust addresses
+  // that parse as valid IPs — never interpolate raw docker-inspect output
+  // into a shell invocation (defense against shell/iptables injection if a
+  // container name or inspect result were ever poisoned).
   cidOut, _ := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance").Output()
   cids := strings.Fields(strings.TrimSpace(string(cidOut)))
   var containerIP string
@@ -225,30 +228,46 @@ func (s *Server) fixHostFirewall(w http.ResponseWriter, r *http.Request) {
     ipOut, err := exec.Command("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cid).Output()
     if err == nil {
       ip := strings.TrimSpace(string(ipOut))
-      if ip != "" && ip != "0.0.0.0" {
+      if ip != "" && ip != "0.0.0.0" && net.ParseIP(ip) != nil {
         containerIP = ip
         break
       }
     }
   }
+  if containerIP == "" {
+    writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+      "ok":      false,
+      "message": "no reachable managed instance to derive a container IP for",
+    })
+    return
+  }
   script := `
-# Only remove port 22 (SSH) DNAT rules that broke host SSH access.
-# Service port DNAT rules (80,443,3000,8000,3001) are needed for container
-# services and are handled by Docker's DOCKER chain (nat) — do not touch them.
+# containerIP is passed via env (CONTAINER_IP) to avoid string interpolation
+# into the shell. Only removes the SSH DNAT that broke host access.
 for chain in PREROUTING OUTPUT; do
-  iptables -t nat -D $chain -p tcp --dport 22 -j DNAT --to-destination ` + containerIP + `:22 2>/dev/null
+  iptables -t nat -D $chain -p tcp --dport 22 -j DNAT --to-destination "$CONTAINER_IP:22" 2>/dev/null
 done
 iptables -F DOCKER-USER 2>/dev/null
 iptables -D INPUT -p tcp -m multiport --dports 80,443,3000,8000,3001 -j ACCEPT 2>/dev/null
 iptables -A INPUT -p tcp --dport 22 -j ACCEPT
-# Ensure service ports are DNAT'd to the container for hairpin traffic.
 for port in 80 443 3000 8000 3001; do
-  iptables -C OUTPUT -p tcp --dport $port -j DNAT --to-destination ` + containerIP + `:$port 2>/dev/null || \
-  iptables -t nat -A OUTPUT -p tcp --dport $port -j DNAT --to-destination ` + containerIP + `:$port
+  iptables -C OUTPUT -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port" 2>/dev/null || \
+  iptables -t nat -A OUTPUT -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port"
 done
 `
-  _ = exec.Command("bash", "-c", script).Run()
-  writeJSON(w, 200, map[string]any{"ok": true, "containerIp": containerIP, "message": "host firewall rules cleaned"})
+  cmd := exec.Command("bash", "-c", script)
+  // Inject the validated IP through the environment, never the script body.
+  cmd.Env = append(cmd.Environ(), "CONTAINER_IP="+containerIP)
+  if out, err := cmd.CombinedOutput(); err != nil {
+    writeJSON(w, http.StatusInternalServerError, map[string]any{
+      "ok":        false,
+      "containerIp": containerIP,
+      "error":     err.Error(),
+      "output":    strings.TrimSpace(string(out)),
+    })
+    return
+  }
+  writeJSON(w, http.StatusOK, map[string]any{"ok": true, "containerIp": containerIP, "message": "host firewall rules cleaned"})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

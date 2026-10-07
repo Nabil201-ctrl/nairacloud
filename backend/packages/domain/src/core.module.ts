@@ -50,6 +50,7 @@ import { BuildsModule } from './builds/builds.module';
 import { CsAgentModule } from './cs-agent/cs-agent.module';
 import { AgentMutationGuard } from './cs-agent/agent-mutation.guard';
 import { IdentityVerificationModule } from './identity/identity.module';
+import { SecurityModule } from './security/security.module';
 
 @Module({
   imports: [
@@ -91,7 +92,9 @@ import { IdentityVerificationModule } from './identity/identity.module';
     HealthModule,
     InternalModule,
     NotificationsModule,
-    AbuseModule,
+     AbuseModule,
+    SecurityModule,
+
 
     LegalModule,
     LegalAcceptanceModule,

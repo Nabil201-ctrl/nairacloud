@@ -38,6 +38,8 @@ import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ResourceGovernorService } from '../security/resource-governor.service';
+
 import { WalletService } from '../billing/wallet.service';
 import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
@@ -77,6 +79,7 @@ export class InstancesService {
     private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
+    private readonly governor: ResourceGovernorService,
   ) {}
 
   async create(
@@ -122,6 +125,15 @@ export class InstancesService {
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('PLAN_UNAVAILABLE', 'Plan is not available', 400);
     }
+
+    // Layer 11 — resource abuse protection: per-org quota + plan cap/ceilings.
+    await this.governor.validateProvision(userId, orgId, {
+      cpu: plan.cpu,
+      ramMb: plan.ramMb,
+      storageGb: plan.storageGb,
+      capSet: (plan as any).capSet ?? 'docker',
+      portMappings: (plan as any).portMappings,
+    });
 
     // Detect partner provisioning: a PARTNER user passes the partner program
     // id as orgId. Partners get wholesale pricing, skip per-instance payment
