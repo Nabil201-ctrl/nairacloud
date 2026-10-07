@@ -1,0 +1,278 @@
+# Caddy Reverse Proxy Guide
+
+> **TL;DR** — Caddy is a production-grade reverse proxy with automatic HTTPS (Let's Encrypt). On NairaCloud, it handles TLS termination for your services so you never manage certificates manually.
+
+---
+
+## Why Caddy
+
+| Feature          | Caddy                          | Nginx                          |
+| ---------------- | ------------------------------ | ------------------------------ |
+| HTTPS            | Automatic (Let's Encrypt)      | Manual certbot setup           |
+| Config           | Simple Caddyfile               | Complex nginx.conf             |
+| HTTP/2 & HTTP/3  | Enabled by default             | Requires manual config          |
+| Compression       | Automatic (gzip)               | Manual config                   |
+| WebSockets        | Native support                 | Requires manual config           |
+| Maintenance       | Auto-renew TLS                 | Manual renewal                 |
+
+---
+
+## Installation
+
+### From Docker (recommended)
+
+```bash
+ssh -p <port> root@<ip>
+
+docker run -d \
+  --name caddy \
+  --restart unless-stopped \
+  -p 80:80 -p 443:443 \
+  -v /root/Caddyfile:/etc/caddy/Caddyfile \
+  -v caddy_data:/data \
+  -v caddy_config:/config \
+  caddy:2
+```
+
+### From native package
+
+```bash
+apt install -y debian-keyring debian-archive-keyring apt-transport-https
+curl -1sLO https://dl.cloudsmith.io/n/caddy/stable/gpg.key
+curl -1sLO https://dl.cloudsmith.io/n/caddy/stable/debian.deb.txt
+apt install -y caddy
+systemctl enable --now caddy
+```
+
+---
+
+## Caddyfile Basics
+
+The Caddyfile is Caddy's configuration format — a simple, human-readable syntax.
+
+### Basic site
+
+```
+your-domain.com {
+    file_server
+    encode gzip
+}
+```
+
+This serves static files from `/usr/share/caddy` (Docker) or `/var/www` (native) over HTTPS with automatic TLS.
+
+### Reverse proxy to a backend
+
+```
+api.your-domain.com {
+    reverse_proxy backend:3000
+}
+```
+
+### Multiple services on one host
+
+```
+your-domain.com {
+    reverse_proxy frontend:3000
+    @api {
+        reverse_proxy backend:3000
+    }
+}
+```
+
+---
+
+## Common Patterns
+
+### 1. Static site + SPA fallback
+
+```
+your-domain.com {
+    file_server
+    try_files {path} /index.html
+}
+```
+
+### 2. API gateway
+
+```
+api.your-domain.com {
+    header {
+        Access-Control-Allow-Origin *
+        Access-Control-Allow-Methods GET, POST, PUT, DELETE
+    }
+    reverse_proxy backend:8080
+}
+```
+
+### 3. WebSocket proxy
+
+```
+ws.your-domain.com {
+    reverse_proxy ws-server:8080 {
+        transport http {
+            response_header Connection ""
+        }
+    }
+}
+```
+
+### 4. Load-balanced backends
+
+```
+your-domain.com {
+    reverse_proxy {
+        to backend1:3000 backend2:3000
+        health_path /health
+        health_interval 5s
+    }
+}
+```
+
+### 5. Path-based routing
+
+```
+your-domain.com {
+    @app {
+        uri /api/*
+    }
+    reverse_proxy @app backend:3000
+    file_server
+}
+```
+
+### 6. TLS-ALPN challenge (if port 80 is unavailable)
+
+```
+your-domain.com {
+    reverse_proxy backend:3000
+    tls you@example.com  # Uses TLS-ALPN on port 443 instead of HTTP-01 on port 80
+}
+```
+
+### 7. Custom TLS (manual cert)
+
+```
+your-domain.com {
+    tls /path/to/cert.pem /path/to/key.pem
+    reverse_proxy backend:3000
+}
+```
+
+---
+
+## Docker Compose Example
+
+```yaml
+version: "3.9"
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - backend
+
+  frontend:
+    image: ghcr.io/yourorg/frontend:latest
+    restart: unless-stopped
+
+  backend:
+    image: ghcr.io/yourorg/backend:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "postgresql://user:pass@db:5432/app"
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pg_data:
+```
+
+**Caddyfile:**
+
+```
+your-domain.com {
+    encode gzip
+    reverse_proxy frontend:3000
+    @api { reverse_proxy backend:3000 }
+}
+```
+
+Launch:
+
+```bash
+docker compose up -d
+```
+
+---
+
+## Inspecting TLS / Certificates
+
+```bash
+# Inside the instance:
+docker exec caddy caddy fmt --overwrite /etc/caddy/Caddyfile
+docker exec caddy caddy reload
+
+# Check certificate info:
+curl -sI https://your-domain.com | grep -i "server\|strict-transport"
+
+# View Caddy logs:
+docker logs caddy
+```
+
+---
+
+## Troubleshooting
+
+| Problem                | Solution                                                       |
+| ---------------------- | ------------------------------------------------------------- |
+| "tls: unknown certificate" | DNS not propagated or A record wrong. Verify with `dig +short your-domain.com`. |
+| ACME rate limit (50/wk)  | Let's Encrypt limit: 5 duplicate certs per week. Use staging (`@staging` label) during testing. |
+| Port 80 conflict         | Another service uses port 80. Use `tls you@example.com` for TLS-ALPN on 443. |
+| Caddy not starting       | `docker logs caddy` — check volume mounts for Caddyfile.      |
+| HTTP→HTTPS redirect loop | Ensure only one proxy terminates TLS; don't double-HTTPS.     |
+| WebSocket disconnects    | Add `transport http { response_header Connection "" }` to reverse_proxy. |
+
+---
+
+## Caddy vs. The NairaCloud Host DNAT Workaround
+
+On shared host nodes, NairaCloud uses an **iptables DNAT rule** to forward host ports 80/443 to your instance's container IP. Caddy runs **inside** your instance and binds to the container's ports 80/443. The flow:
+
+```
+Internet → Host DNAT (80/443) → Instance container IP:80/443 → Caddy → Backend
+```
+
+This means:
+- You need port 80 published on your instance (or at least 443 for TLS-ALPN).
+- The host DNAT must be configured by the control plane. Contact support if 80/443 is not forwarded to your instance.
+- See also: `backend/docs/METYS_SCOUTBEE.md` for the host-level DNAT workaround used for `api.metysai.xyz`.
+
+---
+
+## Security Notes
+
+- Caddy auto-renews TLS certificates (every 60 days).
+- Use `encode gzip` to compress responses.
+- Set appropriate CORS headers for API endpoints.
+- Never expose databases or internal services directly — proxy through Caddy with auth or IP allowlisting.
+- The `caddy_data` volume must persist across container restarts for TLS session resumption.

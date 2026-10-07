@@ -19,7 +19,14 @@ export const DOC_NAV_SECTIONS: DocNavSection[] = [
   },
   {
     label: "Deploying services",
-    slugs: ["deploy-web-app", "deploy-api", "deploy-backend"],
+    slugs: [
+      "deploy-web-app",
+      "deploy-api",
+      "deploy-backend",
+      "deploy-websocket",
+      "deploy-website",
+      "caddy",
+    ],
   },
   {
     label: "Networking & ops",

@@ -297,7 +297,7 @@ export const DOCS: DocSection[] = [
     slug: "docker-caddy",
     title: "Docker & Caddy - reverse proxy superpowers",
     description: "Run multiple apps on one server with Docker Compose, Caddy auto-HTTPS, and structured error handling.",
-    related: ["creating-an-instance", "networking-firewall", "ssh-access"],
+    related: ["deploy-web-app", "deploy-api", "deploy-website", "caddy"],
     illustration: "/illustrations/docker-caddy.webp",
     body: (
       <>
@@ -491,11 +491,151 @@ export const DOCS: DocSection[] = [
         ]} />
         <h2>Verify</h2>
         <TerminalPreview showLineNumbers lines={["$ docker ps", "$ docker logs -f worker"]} />
-        <TryIt title="Your worker in 5 minutes">
+         <TryIt title="Your worker in 5 minutes">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Provision an instance and SSH in.</li>
             <li className="pl-2">Deploy your worker with <span className="font-mono">docker compose up -d</span>.</li>
             <li className="pl-2">Check logs with <span className="font-mono">docker logs -f worker</span>.</li>
+          </ol>
+        </TryIt>
+      </>
+    ),
+  },
+  {
+    slug: "deploy-websocket",
+    title: "Deploy a WebSocket service",
+    description: "Run a real-time WebSocket server behind Caddy with auto-TLS and WSS.",
+    related: ["deploy-api", "deploy-web-app", "caddy"],
+    illustration: "/illustrations/instant-boot.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/instant-boot.webp" alt="WebSocket deployment - real-time WebSocket server with Caddy" />
+        <h2>What you'll run</h2>
+        <p>A WebSocket server container behind Caddy for WSS (WebSocket Secure) TLS termination. You need ports 80 and 443 published.</p>
+        <h2>docker-compose.yml</h2>
+        <TerminalPreview showLineNumbers language="yaml" lines={[
+          'services:',
+          '  caddy:',
+          '    image: caddy:2',
+          '    ports: ["80:80", "443:443"]',
+          '    volumes: ["./Caddyfile:/etc/caddy/Caddyfile", "caddy_data:/data"]',
+          '    depends_on: [ws]',
+          '  ws:',
+          '    image: ghcr.io/yourorg/ws-server:latest',
+          '    restart: unless-stopped',
+          '    ports: ["8080:8080"]',
+          '    environment: { REDIS_URL: "redis://redis:6379" }',
+          '  redis:',
+          '    image: redis:7-alpine',
+          '    volumes: ["redis_data:/data"]',
+          'volumes: { caddy_data: {}, redis_data: {} }',
+        ]} />
+        <h2>Caddyfile (WSS)</h2>
+        <TerminalPreview showLineNumbers language="text" lines={[
+          'ws.your-domain.com {',
+          '    reverse_proxy ws:8080 {',
+          '        transport http {',
+          '            response_header Connection ""',
+          '        }',
+          '    },',
+          '}',
+        ]} />
+        <h2>Launch & verify</h2>
+        <TerminalPreview showLineNumbers lines={["$ docker compose up -d", "$ curl -sI https://ws.your-domain.com"]} />
+        <TryIt title="WebSocket server in 5 minutes">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Provision an instance with ports 80/443, SSH in.</li>
+            <li className="pl-2">Create the compose file and Caddyfile above.</li>
+            <li className="pl-2">Run <span className="font-mono">docker compose up -d</span> and point your domain at the server IP.</li>
+          </ol>
+        </TryIt>
+      </>
+    ),
+  },
+  {
+    slug: "deploy-website",
+    title: "Deploy a static website",
+    description: "Serve HTML/CSS/JS files with Caddy auto-HTTPS -- the fastest deploy on NairaCloud.",
+    related: ["deploy-web-app", "caddy", "creating-an-instance"],
+    illustration: "/illustrations/docker-caddy.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/docker-caddy.webp" alt="Website deployment - static files served by Caddy" />
+        <h2>What you'll run</h2>
+        <p>Your built site files (from Next.js, Vite, Hugo, etc.) served by Caddy with automatic HTTPS. No backend, no database -- just files.</p>
+        <h2>Upload your files</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ # From your local machine:",
+          "$ scp -P <sshPort> -r ./dist/* root@<ip>:/root/site/",
+        ]} />
+        <h2>Run Caddy (Docker)</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ docker run -d \\",
+          "    --name caddy \\",
+          "    --restart unless-stopped \\",
+          "    -p 80:80 -p 443:443 \\",
+          "    -v /root/site:/usr/share/caddy \\",
+          "    -v /root/Caddyfile:/etc/caddy/Caddyfile \\",
+          "    -v caddy_data:/data \\",
+          "    caddy:2",
+        ]} />
+        <h2>Caddyfile</h2>
+        <TerminalPreview showLineNumbers language="text" lines={[
+          'your-domain.com {',
+          '    file_server',
+          '    encode gzip',
+          '}',
+        ]} />
+        <h2>SPA fallback (for React/Vue/Svelte)</h2>
+        <TerminalPreview showLineNumbers language="text" lines={["your-domain.com {", "    file_server", "    try_files {path} /index.html", "}"]} />
+        <h2>Verify</h2>
+        <TerminalPreview showLineNumbers lines={["$ curl -sI https://your-domain.com", "$ curl -s https://your-domain.com | head -1"]} />
+        <TryIt title="Live website in under 10 minutes">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Provision an instance, SSH in, upload your built files.</li>
+            <li className="pl-2">Start Caddy with the commands above.</li>
+            <li className="pl-2">Add an A record for your domain and wait for TLS.</li>
+          </ol>
+        </TryIt>
+      </>
+    ),
+  },
+  {
+    slug: "caddy",
+    title: "Caddy reverse proxy guide",
+    description: "Full reference for Caddyfiles, TLS, load balancing, WebSocket, and troubleshooting.",
+    related: ["deploy-web-app", "deploy-api", "deploy-websocket", "deploy-website"],
+    illustration: "/illustrations/docker-caddy.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/docker-caddy.webp" alt="Caddy reverse proxy - automatic TLS and load balancing" />
+        <h2>Why Caddy</h2>
+        <p>Caddy provides automatic HTTPS (Let's Encrypt), HTTP/2, gzip compression, WebSocket support, and load balancing -- all with a simple config file. No more struggling with nginx.conf syntax.</p>
+        <h2>Quick start</h2>
+        <TerminalPreview showLineNumbers lines={["$ docker run -d \\", "    --name caddy \\", "    --restart unless-stopped \\", "    -p 80:80 -p 443:443 \\", "    -v /root/Caddyfile:/etc/caddy/Caddyfile \\", "    -v caddy_data:/data \\", "    caddy:2"]} />
+        <TerminalPreview showLineNumbers language="text" title="Caddyfile" lines={["your-domain.com {", "    file_server", "    encode gzip", "}"]} />
+        <h2>Common patterns</h2>
+        <h3>Reverse proxy</h3>
+        <TerminalPreview showLineNumbers language="text" lines={["api.your-domain.com {", "    reverse_proxy backend:3000", "}"]} />
+        <h3>Static site with SPA fallback</h3>
+        <TerminalPreview showLineNumbers language="text" lines={["your-domain.com {", "    file_server", "    try_files {path} /index.html", "}"]} />
+        <h3>WebSocket (WSS)</h3>
+        <TerminalPreview showLineNumbers language="text" lines={["ws.your-domain.com {", "    reverse_proxy ws:8080 {", "        transport http {", "            response_header Connection \"\"", "        }", "    }", "}"]} />
+        <h3>Load balancing</h3>
+        <TerminalPreview showLineNumbers language="text" lines={["your-domain.com {", "    reverse_proxy {", "        to backend1:3000 backend2:3000", "        health_path /health", "        health_interval 5s", "    }", "}"]} />
+        <h2>TLS-ALPN (when port 80 is unavailable)</h2>
+        <TerminalPreview showLineNumbers language="text" lines={["your-domain.com {", "    reverse_proxy backend:3000", "    tls you@example.com  # TLS-ALPN challenge on 443", "}"]} />
+        <h2>Troubleshooting</h2>
+        <TerminalPreview showLineNumbers lines={[
+          "$ docker logs caddy                     # check for TLS/ACME errors",
+          "$ caddy fmt --overwrite Caddyfile      # validate syntax",
+          "$ curl -sI https://your-domain.com     # verify HTTPS works",
+        ]} />
+        <TryIt title="Caddy is serving your site">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Start Caddy with the quick-start Caddyfile.</li>
+            <li className="pl-2">Add an A record for your domain.</li>
+            <li className="pl-2">Run <span className="font-mono">curl -sI https://your-domain.com</span> -- you should see HTTP/2 200 with a valid cert.</li>
           </ol>
         </TryIt>
       </>
