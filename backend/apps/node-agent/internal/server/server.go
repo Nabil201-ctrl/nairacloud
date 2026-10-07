@@ -102,7 +102,8 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		err = s.rt.Restart(id)
 	case action == "rebuild" && r.Method == http.MethodPost:
 		var body struct {
-			Image string `json:"image"`
+			Image        string                `json:"image"`
+			PortMappings []runtime.PortMapping `json:"portMappings"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		// Preserve the existing instance's cap set from its container label
@@ -130,14 +131,20 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		// Preserve existing port mappings if the caller doesn't supply new ones.
+		portMappings := body.PortMappings
+		if len(portMappings) == 0 {
+			portMappings = s.rt.GetPortMappings(id)
+		}
 		rebuildRef, err = s.rt.Rebuild(id, body.Image, runtime.Spec{
-			InstanceID: id,
-			Image:      body.Image,
-			Hostname:   id,
-			CPU:        cpu,
-			RAMMb:      ramMb,
-			StorageGb:  storageGb,
-			CapSet:     capSet,
+			InstanceID:    id,
+			Image:         body.Image,
+			Hostname:      id,
+			CPU:           cpu,
+			RAMMb:         ramMb,
+			StorageGb:     storageGb,
+			CapSet:        capSet,
+			PortMappings:  portMappings,
 		})
 	case action == "metrics" && r.Method == http.MethodGet:
 		m, e := s.rt.Metrics(id)

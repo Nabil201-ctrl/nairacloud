@@ -142,6 +142,9 @@ export class ProvisioningService {
         // Pass the plan's capability profile (minimal/docker/full) so the
         // node agent grants --privileged only for dedicated plans.
         capSet: (plan as any).capSet ?? undefined,
+        // Pass explicit port mappings from the plan for services-only
+        // deployments (e.g. hosting API backends on ports 80, 443, 3000).
+        portMappings: (plan as any).portMappings ?? undefined,
       });
 
       await InstanceModel.updateOne(
@@ -152,6 +155,7 @@ export class ProvisioningService {
             ip: ref.ip ?? undefined,
             sshPort: ref.sshPort ?? undefined,
             providerRef: ref.externalId,
+            portMappings: ref.portMappings ?? [],
           },
         },
       );

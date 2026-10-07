@@ -22,6 +22,13 @@ export type InstanceSpec = {
   /** Friendly name of the host node, shown in the MOTD so users know which
    *  physical machine their instance lives on. */
   nodeName?: string;
+  /**
+   * Port mappings for publishing container ports to the host. The first entry
+   * is always the SSH port (containerPort=22). Additional entries enable
+   * services-only deployments (e.g. HTTP 80/443, app ports).
+   * If omitted, the agent allocates a single SSH port.
+   */
+  portMappings?: Array<{ hostPort: number; containerPort: number }>;
   metadata?: Record<string, string>;
 };
 
@@ -33,6 +40,8 @@ export type ProviderInstanceRef = {
   externalId: string;
   ip?: string | null;
   sshPort?: number | null;
+  /** All published port mappings (SSH + any service ports). */
+  portMappings?: Array<{ hostPort: number; containerPort: number }>;
 };
 
 export type InstanceMetrics = {

@@ -46,15 +46,29 @@ type Spec struct {
 	/** Friendly name of the host node, shown in the MOTD so users know which
 	 *  physical machine their instance lives on. */
 	NodeName string `json:"nodeName,omitempty"`
+	/**
+	 * PortMappings allows publishing multiple container ports to the host.
+	 * The first entry is the SSH port (always published). Additional entries
+	 * enable services-only deployments (e.g. HTTP/443, app ports).
+	 * If empty, defaults to [{HostPort: <reserved>, ContainerPort: 22}].
+	 */
+	PortMappings []PortMapping `json:"portMappings,omitempty"`
+}
+
+// PortMapping maps a host port to a container port.
+type PortMapping struct {
+	HostPort     int `json:"hostPort"`
+	ContainerPort int `json:"containerPort"`
 }
 
 type Ref struct {
-	InstanceID string `json:"instanceId"`
-	NodeID     string `json:"nodeId"`
-	Provider   string `json:"provider"`
-	ExternalID string `json:"externalId"`
-	IP         string `json:"ip,omitempty"`
-	SSHPort    int    `json:"sshPort,omitempty"`
+	InstanceID    string        `json:"instanceId"`
+	NodeID        string        `json:"nodeId"`
+	Provider      string        `json:"provider"`
+	ExternalID    string        `json:"externalId"`
+	IP            string        `json:"ip,omitempty"`
+	SSHPort       int           `json:"sshPort,omitempty"`
+	PortMappings  []PortMapping `json:"portMappings,omitempty"`
 }
 
 type Metrics struct {
@@ -172,8 +186,8 @@ func (d *DockerRuntime) savePorts() error {
 	return os.Rename(tmp, d.portsFile)
 }
 
-// reservePort returns the stable public port for an instance, allocating a new
-// one on first use and persisting the mapping. Subsequent calls (including
+// reservePort returns the stable SSH public port for an instance, allocating a
+// new one on first use and persisting the mapping. Subsequent calls (including
 // rebuilds) return the same port so the customer's IPv4 never changes.
 func (d *DockerRuntime) reservePort(instanceID string) int {
 	d.mu.Lock()
@@ -188,6 +202,47 @@ func (d *DockerRuntime) reservePort(instanceID string) int {
 	d.next++
 	d.ports[instanceID] = p
 	_ = d.savePorts()
+	return p
+}
+
+// reserveExtraPorts allocates and returns persistent host ports for each
+// additional PortMapping (non-SSH). Like reservePort, the mapping is persisted
+// so rebuilds reuse the same host port. The caller must supply the full
+// PortMappings slice (including the SSH port at index 0) or [] if only SSH.
+func (d *DockerRuntime) reserveExtraPorts(instanceID string, mappings []PortMapping) []PortMapping {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var result []PortMapping
+	for _, m := range mappings {
+		if m.ContainerPort == 22 {
+			// SSH port — use the existing reservation mechanism.
+			sshPort := d.reservePortLocked(instanceID)
+			result = append(result, PortMapping{HostPort: sshPort, ContainerPort: 22})
+			continue
+		}
+		port := d.next
+		for d.portTakenHost(port) {
+			port++
+		}
+		d.next = port + 1
+		result = append(result, PortMapping{HostPort: port, ContainerPort: m.ContainerPort})
+	}
+	_ = d.savePorts()
+	return result
+}
+
+// reservePortLocked is the inner allocation logic called by reservePort without
+// re-acquiring the mutex (caller holds d.mu).
+func (d *DockerRuntime) reservePortLocked(instanceID string) int {
+	if p, ok := d.ports[instanceID]; ok {
+		return p
+	}
+	for d.portTakenHost(d.next) {
+		d.next++
+	}
+	p := d.next
+	d.next++
+	d.ports[instanceID] = p
 	return p
 }
 
@@ -366,6 +421,8 @@ func (d *DockerRuntime) clearInstanceEgress(ip string) {
 // EnforceEgressPolicy re-applies per-instance egress denies to every running
 // managed container. Called at agent startup so a host reboot (which flushes
 // iptables) does not silently lift the AUP's default egress block.
+// Also discovers inner DinD containers (nested Docker) and applies the same
+// deny rules so services running inside an instance's Docker are protected.
 func (d *DockerRuntime) EnforceEgressPolicy() {
 	out, err := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance").Output()
 	if err != nil {
@@ -378,7 +435,40 @@ func (d *DockerRuntime) EnforceEgressPolicy() {
 		ip := inspectIP(cid)
 		d.applyInstanceEgress(ip)
 		log.Printf("egress: applied for %s (deny=%v)", ip, d.cfg.EgressDeny)
+		// Apply egress to inner DinD containers too. The host Docker network
+		// sees inner containers on docker0 (or bridge) IPs, so the same FORWARD
+		// rules cover them — but we must insert their source IPs as well.
+		d.enforceInnerEgress(cid)
 	}
+}
+
+// enforceInnerEgress discovers containers running inside a managed instance's
+// nested Docker environment and applies the egress deny rules to their IPs.
+func (d *DockerRuntime) enforceInnerEgress(outerCid string) {
+	innerIPs := d.innerContainerIPs(outerCid)
+	for _, ip := range innerIPs {
+		d.applyInstanceEgress(ip)
+		log.Printf("egress: applied inner egress for %s (container=%s)", ip, outerCid)
+	}
+}
+
+// innerContainerIPs returns the IP addresses of all containers running inside
+// a managed instance's nested Docker. Uses docker exec to query the inner
+// Docker daemon so we can enforce egress on the inner container network.
+func (d *DockerRuntime) innerContainerIPs(outerCid string) []string {
+	out, err := exec.Command("docker", "exec", outerCid,
+		"docker", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+		"$(docker ps -q 2>/dev/null)").Output()
+	if err != nil {
+		return nil
+	}
+	var ips []string
+	for _, ip := range strings.Fields(strings.TrimSpace(string(out))) {
+		if ip != "" && ip != "0.0.0.0" {
+			ips = append(ips, ip)
+		}
+	}
+	return ips
 }
 
 // EnforceSmtpPolicy is kept as a thin alias for older call sites / docs.
@@ -432,6 +522,11 @@ func (d *DockerRuntime) scanOnce() {
 			ip := inspectIP(cid)
 			if ip != "" {
 				managed[ip] = instanceID
+			}
+			// Also discover inner DinD containers: their IPs are reachable from
+			// the host's FORWARD chain and need egress rules + counter monitoring.
+			for _, innerIP := range d.innerContainerIPs(cid) {
+				managed[innerIP] = instanceID
 			}
 		}
 	}
@@ -702,7 +797,16 @@ func unquoteShell(s string) string {
 }
 
 func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
-	port := d.reservePort(spec.InstanceID)
+	// Resolve port mappings: if the caller provides none, default to SSH-only.
+	mappings := spec.PortMappings
+	if len(mappings) == 0 {
+		sshPort := d.reservePort(spec.InstanceID)
+		mappings = []PortMapping{{HostPort: sshPort, ContainerPort: 22}}
+	} else {
+		// For rebuilds with existing mappings, reuse the persisted SSH port
+		// and any previously allocated extra ports.
+		mappings = d.reserveExtraPorts(spec.InstanceID, mappings)
+	}
 
 	image := d.mapImage(spec.Image)
 	name := d.Name(spec.InstanceID)
@@ -720,7 +824,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		return Ref{}, fmt.Errorf("prepare disk image: %w", err)
 	}
 
-	args := []string{
+		args := []string{
 		"run", "-d",
 		"--name", name,
 		"--hostname", spec.Hostname,
@@ -733,12 +837,16 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--mount", "type=tmpfs,destination=/dev/shm",
 		"--mount", "type=tmpfs,destination=/run",
 		"--mount", "type=tmpfs,destination=/var/run",
-		"-p", fmt.Sprintf("%d:22", port),
 		"-v", creds + ":/run/nairacloud/credentials.conf:ro",
 		"-v", diskMount + ":/var/lib/docker",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
 		"--label", "nairacloud.disk-image=" + diskImage,
 		"--label", "nairacloud.cap-set=" + d.effectiveCapSet(spec),
+	}
+
+	// Publish each port mapping: -p host:container for every entry (SSH + extras).
+	for _, pm := range mappings {
+		args = append(args, "-p", fmt.Sprintf("%d:%d", pm.HostPort, pm.ContainerPort))
 	}
 
 	caps, privileged := d.containerCapabilities(spec)
@@ -788,13 +896,21 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	cid := strings.TrimSpace(string(out))
 	ip := inspectIP(name)
 	d.blockSmtp(ip)
+	sshPort := 0
+	for _, pm := range mappings {
+		if pm.ContainerPort == 22 {
+			sshPort = pm.HostPort
+			break
+		}
+	}
 	return Ref{
-		InstanceID: spec.InstanceID,
-		NodeID:     spec.NodeID,
-		Provider:   d.cfg.Provider,
-		ExternalID: cid,
-		IP:         ip,
-		SSHPort:    port,
+		InstanceID:   spec.InstanceID,
+		NodeID:       spec.NodeID,
+		Provider:     d.cfg.Provider,
+		ExternalID:   cid,
+		IP:           ip,
+		SSHPort:      sshPort,
+		PortMappings: mappings,
 	}, nil
 }
 
@@ -1327,6 +1443,45 @@ func inspectIP(name string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// GetPortMappings introspects a running container's port bindings and returns
+// the host→container port pairs so Rebuild can preserve them across re-images.
+func (d *DockerRuntime) GetPortMappings(instanceID string) []PortMapping {
+	name := d.Name(instanceID)
+	out, err := exec.Command("docker", "inspect", "-f",
+		`{{range $hp, $bps := .NetworkSettings.Ports}}{{range $bp := $bps}}{{$hp}}|{{$bp.HostPort}}{{"\n"}}{{end}}{{end}}`,
+		name).Output()
+	if err != nil {
+		return nil
+	}
+	var mappings []PortMapping
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "|", 2)
+		if len(parts) < 2 {
+			continue
+		}
+		// parts[0] is like "0.0.0.0:22098/tcp" or ":::22098/tcp"
+		// parts[1] is the HostPort
+		hostPort, _ := strconv.Atoi(parts[1])
+		// Parse container port from the binding key
+		binding := parts[0]
+		// Strip protocol suffix
+		binding = strings.TrimSuffix(binding, "/tcp")
+		binding = strings.TrimSuffix(binding, "/udp")
+		// Strip IP prefix (e.g., 0.0.0.0: or :::)
+		if idx := strings.LastIndex(binding, ":"); idx >= 0 {
+			binding = binding[idx+1:]
+		}
+		containerPort, _ := strconv.Atoi(binding)
+		if hostPort > 0 && containerPort > 0 {
+			mappings = append(mappings, PortMapping{HostPort: hostPort, ContainerPort: containerPort})
+		}
+	}
+	return mappings
 }
 
 func run(name string, args ...string) error {

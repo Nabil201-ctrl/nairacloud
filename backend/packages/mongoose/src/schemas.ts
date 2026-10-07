@@ -164,9 +164,18 @@ const planSchema = new Schema(
      * "docker"   — baseline + Docker-in-Docker caps (default for most plans).
      * "full"     — --privileged (dedicated/single-tenant plans only).
      */
-    capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'docker' },
+     capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'docker' },
     // Whether instances on this plan are dedicated (single-tenant, --privileged allowed).
     dedicated: { type: Boolean, default: false },
+    /**
+     * Additional port mappings for services-only plans (beyond SSH).
+     * e.g. [{hostPort: 80, containerPort: 80}, {hostPort: 443, containerPort: 443}]
+     * The agent auto-allocates host ports when hostPort is 0.
+     */
+    portMappings: [{
+      hostPort: { type: Number },
+      containerPort: { type: Number },
+    }],
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
@@ -226,6 +235,11 @@ const instanceSchema = new Schema(
     hostname: { type: String },
     ip: { type: String },
     sshPort: { type: Number },
+    /** Published port mappings for services-only instances (SSH + extras). */
+    portMappings: [{
+      hostPort: { type: Number },
+      containerPort: { type: Number },
+    }],
     image: { type: String },
     sshKeyId: { type: String },
     authMethod: {
