@@ -72,7 +72,7 @@ export class UsageService {
     };
 
     const buckets = await UsageMetricModel.aggregate<{
-      _id: Date;
+      _id: { periodStart: Date; instanceId: string };
       cpuPct: number;
       ramMb: number;
       diskGb: number;
@@ -82,7 +82,7 @@ export class UsageService {
       { $match: { instanceId: { $in: ids }, timestamp: { $gte: since } } },
       {
         $group: {
-          _id: dateTrunc,
+          _id: { periodStart: dateTrunc, instanceId: '$instanceId' },
           cpuPct: { $avg: '$cpuPct' },
           ramMb: { $avg: '$ramMb' },
           diskGb: { $avg: '$diskGb' },
@@ -90,12 +90,17 @@ export class UsageService {
           samples: { $sum: 1 },
         },
       },
-      { $sort: { _id: 1 } },
+      { $sort: { '_id.periodStart': 1 } },
     ]);
 
-    const byKey = new Map<string, (typeof buckets)[0]>();
+    // Build a flat timeline with per-instance buckets so the UI can switch
+    // between "all instances" and per-instance breakdown without a second call.
+    const byInstance = new Map<string, Map<string, (typeof buckets)[0]>>();
     for (const b of buckets) {
-      byKey.set(new Date(b._id).toISOString(), b);
+      const iid = b._id.instanceId;
+      const iso = new Date(b._id.periodStart).toISOString();
+      if (!byInstance.has(iid)) byInstance.set(iid, new Map());
+      byInstance.get(iid)!.set(iso, b);
     }
 
     // Emit a full timeline so switching ranges always changes the number of
@@ -103,6 +108,7 @@ export class UsageService {
     const points: Array<{
       label: string;
       periodStart: string;
+      instanceId: string;
       cpuPct: number;
       ramMb: number;
       diskGb: number;
@@ -126,9 +132,6 @@ export class UsageService {
     const end = Date.now();
     while (cursor.getTime() <= end) {
       const iso = cursor.toISOString();
-      const b = byKey.get(iso);
-      // Neutral UTC labels only — the web UI reformats periodStart in the
-      // viewer's local timezone so charts do not inherit the API host TZ.
       const hh = String(cursor.getUTCHours()).padStart(2, '0');
       const mm = String(cursor.getUTCMinutes()).padStart(2, '0');
       const mon = cursor.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
@@ -137,21 +140,27 @@ export class UsageService {
         granularity === 'minute' || granularity === 'hour'
           ? `${hh}:${mm} UTC`
           : `${mon} ${day}`;
-      points.push({
-        label,
-        periodStart: iso,
-        cpuPct: Math.round((b?.cpuPct ?? 0) * 100) / 100,
-        ramMb: Math.round(b?.ramMb ?? 0),
-        diskGb: Math.round((b?.diskGb ?? 0) * 1000) / 1000,
-        networkMb: Math.round((b?.networkMb ?? 0) * 100) / 100,
-        samples: b?.samples ?? 0,
-      });
+      for (const iid of ids) {
+        const b = byInstance.get(iid)?.get(iso);
+        points.push({
+          label,
+          periodStart: iso,
+          instanceId: iid,
+          cpuPct: Math.round((b?.cpuPct ?? 0) * 100) / 100,
+          ramMb: Math.round(b?.ramMb ?? 0),
+          diskGb: Math.round((b?.diskGb ?? 1000) / 1000),
+          networkMb: Math.round((b?.networkMb ?? 0) * 100) / 100,
+          samples: b?.samples ?? 0,
+        });
+      }
       cursor.setTime(cursor.getTime() + stepMs);
     }
 
     const sampled = points.filter((p) => p.samples > 0);
+    const uniqSampled = new Set(sampled.map((p) => `${p.instanceId}|${p.periodStart}`));
+    const uniqSampleCount = uniqSampled.size;
     const avgOf = (sel: (p: (typeof points)[0]) => number) =>
-      sampled.length === 0 ? 0 : sampled.reduce((a, p) => a + sel(p), 0) / sampled.length;
+      uniqSampleCount === 0 ? 0 : sampled.reduce((a, p) => a + sel(p), 0) / uniqSampleCount;
 
     return {
       range,

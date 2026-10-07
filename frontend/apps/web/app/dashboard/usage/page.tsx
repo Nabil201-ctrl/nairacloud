@@ -78,6 +78,7 @@ type UsageSeries = {
   points: {
     label: string;
     periodStart: string;
+    instanceId: string;
     cpuPct: number;
     ramMb: number;
     diskGb: number;
@@ -147,6 +148,7 @@ export default function UsagePage() {
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState<TimeRange>("24h");
   const [chartTab, setChartTab] = useState<ChartTab>("network");
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -181,7 +183,10 @@ export default function UsagePage() {
       if (!quiet) setSeriesLoading(true);
       try {
         const data = (await api().get(`/v1/usage/series?range=${range}`)) as UsageSeries;
-        if (!cancelled) setSeries(data ?? null);
+        if (!cancelled) {
+          setSeries(data ?? null);
+          setLastUpdated(new Date().toLocaleTimeString());
+        }
       } catch (err) {
         console.error("Failed to load usage series", err);
         if (!cancelled && !quiet) setSeries(null);
@@ -236,6 +241,32 @@ export default function UsagePage() {
     };
   }, [series, summary]);
 
+  // Per-instance averages for the SELECTED range — derived from the same
+  // series so switching 24h/7d/30d updates every ring, chart and row at once.
+  const perInstanceRange = useMemo(() => {
+    const map = new Map<string, { cpu: number; ram: number; disk: number; network: number }>();
+    if (!series?.points?.length) return map;
+    for (const p of series.points) {
+      const prev = map.get(p.instanceId) ?? { cpu: 0, ram: 0, disk: 0, network: 0 };
+      map.set(p.instanceId, {
+        cpu: prev.cpu + p.cpuPct,
+        ram: prev.ram + p.ramMb,
+        disk: prev.disk + p.diskGb,
+        network: prev.network + p.networkMb,
+      });
+    }
+    for (const [id, acc] of map) {
+      const n = series.points.filter((p) => p.instanceId === id).length || 1;
+      map.set(id, {
+        cpu: acc.cpu / n,
+        ram: acc.ram / n,
+        disk: acc.disk / n,
+        network: acc.network / n,
+      });
+    }
+    return map;
+  }, [series]);
+
   const totalStorageGb = useMemo(() => {
     return instances.reduce((sum, i) => {
       const planLabel = planNameOf(i.plan) || i.plan;
@@ -259,14 +290,22 @@ export default function UsagePage() {
           : chartTab === "disk"
             ? (p: (typeof pts)[0]) => p.diskGb
             : (p: (typeof pts)[0]) => p.networkMb;
-    // Keep the full padded timeline from the API so LIVE (~2 minute bars),
-    // 24h (~24 hourly), 7d (~7 daily), and 30d (~30 daily) stay distinct.
-    // Axis labels come from periodStart in the browser's local timezone.
-    return pts.map((p) => ({
-      label: formatSeriesLabel(p.periodStart, granularity),
-      value: Math.round(sel(p) * 10) / 10,
-      periodStart: p.periodStart,
-    }));
+    // Aggregate per-instance series into a single timeline so the chart shows
+    // the fleet average for the selected range (24h / 7d / 30d / LIVE).
+    const byTime = new Map<string, { sum: number; n: number; periodStart: string }>();
+    for (const p of pts) {
+      const cur = byTime.get(p.periodStart) ?? { sum: 0, n: 0, periodStart: p.periodStart };
+      cur.sum += sel(p);
+      cur.n += 1;
+      byTime.set(p.periodStart, cur);
+    }
+    return [...byTime.values()]
+      .sort((a, b) => a.periodStart.localeCompare(b.periodStart))
+      .map((b) => ({
+        label: formatSeriesLabel(b.periodStart, granularity),
+        value: Math.round((b.sum / Math.max(b.n, 1)) * 10) / 10,
+        periodStart: b.periodStart,
+      }));
   }, [series, chartTab, range]);
 
   const chartMetric =
@@ -295,6 +334,8 @@ export default function UsagePage() {
   }, [summary, plans]);
 
   const monthBars = useMemo(() => {
+    // Spend chart is always last-6-months (billing cadence) — independent of
+    // the usage range picker so the two panels stay distinct.
     const now = new Date();
     const keys: string[] = [];
     for (let i = 5; i >= 0; i--) {
@@ -322,6 +363,8 @@ export default function UsagePage() {
     });
   }, [history, instancePlanPrice, instances]);
 
+  const rangeLabelShort = rangeLabel(range);
+
   const avgById = useMemo(() => {
     const map = new Map<string, { cpu: number; ram: number; disk: number }>();
     for (const row of summary?.last24h ?? []) {
@@ -337,7 +380,7 @@ export default function UsagePage() {
   const rows = instances.map((i) => {
     const planLabel = planNameOf(i.plan) || i.plan;
     const p = matchPlan(planLabel);
-    const u = avgById.get(i.id) ?? { cpu: 0, ram: 0, disk: 0 };
+    const u = perInstanceRange.get(i.id) ?? avgById.get(i.id) ?? { cpu: 0, ram: 0, disk: 0, network: 0 };
     return {
       id: i.id,
       hostname: i.hostname,
@@ -350,6 +393,7 @@ export default function UsagePage() {
       cpuNow: Math.round(u.cpu),
       ramNow: Math.round(u.ram),
       diskNow: Math.round(u.disk * 100) / 100,
+      networkNow: Math.round(u.network * 100) / 100,
     };
   });
 
@@ -365,6 +409,11 @@ export default function UsagePage() {
         title="Usage"
         description="Instances, CPU, storage, and network usage across your account."
         actions={<TimeRangePicker value={range} onChange={setRange} />}
+        meta={
+          lastUpdated ? (
+            <span className="text-[11px] text-text-muted">Updated {lastUpdated}</span>
+          ) : undefined
+        }
       />
 
       {/* Metric rings */}
@@ -374,7 +423,7 @@ export default function UsagePage() {
             value={instanceRingValue}
             max={instanceRingMax}
             label={`${liveCount}`}
-            sublabel="Instances"
+            sublabel={`Instances · ${rangeLabelShort}`}
           />
           <p className="mt-1 text-[12px] text-text-muted">
             {liveCount} of {instances.length || 0} running
@@ -382,8 +431,8 @@ export default function UsagePage() {
         </DashCard>
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
-          <SegmentedRing value={rangeAvgs.cpu} max={100} label={`${Math.round(rangeAvgs.cpu)}%`} sublabel="CPU" />
-          <p className="mt-1 text-[12px] text-text-muted">{rangeLabel(range)} average</p>
+          <SegmentedRing value={rangeAvgs.cpu} max={100} label={`${Math.round(rangeAvgs.cpu)}%`} sublabel={`CPU · ${rangeLabelShort} avg`} />
+          <p className="mt-1 text-[12px] text-text-muted">{rangeLabelShort} average</p>
         </DashCard>
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
@@ -399,7 +448,7 @@ export default function UsagePage() {
           />
           <p className="mt-1 text-[12px] text-text-muted">
             {totalStorageGb > 0
-              ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} of ${totalStorageGb} GB used · ${rangeLabel(range)}`
+              ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} of ${totalStorageGb} GB used · ${rangeLabelShort}`
               : loading || seriesLoading
                 ? "Loading…"
                 : "No capacity data"}
@@ -413,7 +462,7 @@ export default function UsagePage() {
             label={`${Math.round(rangeAvgs.network)}`}
             sublabel="Network"
           />
-          <p className="mt-1 text-[12px] text-text-muted">MB · {rangeLabel(range)} average</p>
+          <p className="mt-1 text-[12px] text-text-muted">MB · {rangeLabelShort} average</p>
         </DashCard>
       </div>
 
@@ -433,6 +482,7 @@ export default function UsagePage() {
             <>
               {chartMetric}
               <span className="ml-1 text-[13px] font-normal text-text-muted">{chartUnit.trim()}</span>
+              <span className="ml-2 text-[12px] text-text-muted">· {rangeLabelShort}</span>
             </>
           }
           controls={
@@ -476,7 +526,10 @@ export default function UsagePage() {
       {/* Spend + per-instance */}
       <div className="grid gap-4 lg:grid-cols-5">
         <DashCard className="lg:col-span-2">
-          <h2 className="text-[14px] font-medium text-text-secondary">Spend · last 6 months</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-[14px] font-medium text-text-secondary">Spend · last 6 months</h2>
+            <span className="text-[11px] text-text-muted">billing cadence</span>
+          </div>
           <div className="mt-5 h-40">
             {loading ? (
               <p className="text-[12px] text-text-muted">Loading spend history…</p>
@@ -525,8 +578,20 @@ export default function UsagePage() {
         </DashCard>
 
         <DashCard padding={false} className="overflow-hidden lg:col-span-3">
-          <div className="border-b border-border-subtle px-4 py-3">
+          <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
             <h2 className="text-[14px] font-medium text-white">Per instance</h2>
+            <div className="flex items-center gap-2">
+              {range === "realtime" && (
+                <span className="flex items-center gap-1.5 text-[11px] text-accent">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
+                  </span>
+                  LIVE
+                </span>
+              )}
+              <span className="text-[11px] text-text-muted">{rangeLabelShort} averages</span>
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 p-3">
             {rows.map((r) => (
@@ -543,6 +608,7 @@ export default function UsagePage() {
                       <p className="mt-1 font-mono text-[12px] text-text-muted">
                         {r.cpu} vCore · disk {r.diskNow < 10 ? r.diskNow.toFixed(1) : Math.round(r.diskNow)}
                         {r.storageGb > 0 ? ` / ${r.storageGb}` : ""} GB
+                        {r.networkNow > 0 ? ` · net ${r.networkNow} MB` : ""}
                       </p>
                     </div>
                     <div className="text-left sm:text-right">
