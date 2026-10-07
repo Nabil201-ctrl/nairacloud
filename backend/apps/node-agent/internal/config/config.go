@@ -44,8 +44,6 @@ type Config struct {
 	// AlertWebhookURL, when set, receives a signed breakout/egress attempt
 	// notification so the control plane can page the on-call admin.
 	AlertWebhookURL string
-	// AlertWebhookSecret signs breakout notifications (HMAC-SHA256).
-	AlertWebhookSecret string
 }
 
 func Load() Config {
