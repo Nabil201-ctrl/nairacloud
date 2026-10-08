@@ -1,0 +1,73 @@
+# NairaCloud managed instance AppArmor profile
+# This profile restricts filesystem access, capabilities, and network
+# beyond Docker's default profile to harden multi-tenant instances.
+
+#include <tunables/global>
+
+profile nairacloud-instance flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  # Filesystem: allow read on system, write on designated paths
+  / r,
+  /usr/** r,
+  /lib/** r,
+  /lib64/** r,
+  /bin/** r,
+  /sbin/** r,
+  /etc/** r,
+  /opt/** r,
+  /var/** r,
+  /run/** rw,
+  /tmp/** rw,
+  /dev/shm/** rw,
+  /var/lib/docker/** rw,
+  /run/nairacloud/** r,
+
+  # Deny dangerous paths
+  deny /sys/** w,
+  deny /proc/sys/** w,
+  deny /proc/** w,
+  deny /boot/** w,
+  deny /root/** w,
+
+  # Capabilities: restrict to what's needed
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  capability setpcap,
+  capability net_bind_service,
+  capability net_raw,
+  capability sys_chroot,
+  capability mknod,
+  capability audit_write,
+  capability dac_read_search,
+  capability sys_admin,
+  capability sys_ptrace,
+  capability sys_resource,
+  capability net_admin,
+
+  # Network: allow standard socket operations
+  network inet stream,
+  network inet dgram,
+  network inet6 stream,
+  network inet6 dgram,
+  network netlink raw,
+
+  # Deny dangerous operations
+  deny mount,
+  deny umount,
+  deny ptrace,
+  deny syslog,
+
+  # File rules for container runtime
+  /etc/hostname rw,
+  /etc/hosts rw,
+  /etc/resolv.conf rw,
+  /run/nairacloud/credentials.conf r,
+  /var/log/** w,
+}

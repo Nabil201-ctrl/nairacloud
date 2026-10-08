@@ -20,6 +20,7 @@ import {
   AppError,
   Audit,
   CurrentUser,
+  MfaRequired,
   PaginationQueryDto,
   Roles,
   aes256GcmDecrypt,
@@ -148,6 +149,7 @@ class CreateCsAgentKeyDto {
 @ApiTags('Admin')
 @ApiCookieAuth('access-cookie')
 @Roles('ADMIN')
+@MfaRequired()
 @Controller('admin')
 export class AdminController {
   constructor(

@@ -1,4 +1,5 @@
 import type {
+  ApplyFirewallArgs,
   ConsoleStream,
   ContainerInfo,
   InstanceHealth,
@@ -6,6 +7,8 @@ import type {
   InstanceSpec,
   NodeCapacity,
   ProviderInstanceRef,
+  RouteIpArgs,
+  UnrouteIpArgs,
 } from './types';
 
 /**
@@ -40,6 +43,11 @@ export interface ProviderAdapter {
     sha256: string;
     url?: string;
   }): Promise<{ ok: boolean; action?: string; version?: string }>;
+
+  /** Routed-networking ops, only meaningful for `routed` plans. */
+  routeIp(args: RouteIpArgs): Promise<void>;
+  unrouteIp(args: UnrouteIpArgs): Promise<void>;
+  applyFirewall(args: ApplyFirewallArgs): Promise<void>;
 }
 
 export const PROVIDER_ADAPTER_FACTORY = Symbol('PROVIDER_ADAPTER_FACTORY');

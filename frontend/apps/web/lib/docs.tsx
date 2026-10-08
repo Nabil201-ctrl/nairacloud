@@ -49,7 +49,9 @@ export const DOCS: DocSection[] = [
         <p>NairaCloud rents you a little server in the cloud, priced in naira and paid through Paystack. No dollar card, no forex math, no surprise bank conversions -- what the pricing page says is what your card pays.</p>
         <ul>
           <li>Your server (we call it an <em>instance</em>) runs Ubuntu 22.04, Ubuntu 24.04, or Debian 12.</li>
-          <li>Every instance is reachable on a public IP with root access over SSH. Instances share the node's public address, and each one gets its own SSH port, which never changes.</li>
+          <li>Every instance is reachable on a public IP with root access over SSH.</li>
+          <li><strong>Network modes:</strong> <code className="font-mono">routed</code> (dedicated public IPv4, SSH on port 22) or <code className="font-mono">shared</code> (host IP + unique SSH port).</li>
+          <li><strong>Capability profiles:</strong> <code className="font-mono">minimal</code> (max isolation, read-only rootfs), <code className="font-mono">docker</code> (Docker-in-Docker, default for apps), <code className="font-mono">full</code> (privileged, dedicated plans only).</li>
           <li>You pay per server, per month, in naira. A plan change takes effect immediately; your next invoice uses the new price.</li>
         </ul>
         <h2>Join the waitlist</h2>
@@ -59,7 +61,7 @@ export const DOCS: DocSection[] = [
         <ul>
           <li>Add your SSH key before you deploy -- the wizard can make one for you, or you can paste in your own.</li>
           <li>The FREE plan is for trying things out. Production work belongs on STARTER and up.</li>
-          <li>You are charged the moment provisioning begins.</li>
+          <li>You are charged the moment provisioning begins. Track status with the <code className="font-mono">/payment-status</code> endpoint.</li>
         </ul>
         <TryIt title="Get a real website running in 5 minutes">
           <ol className="list-decimal space-y-1 pl-1">
@@ -116,25 +118,47 @@ export const DOCS: DocSection[] = [
     slug: "creating-an-instance",
     title: "Creating an instance",
     description: "Plan, OS, key, name, review -- the deploy flow end to end.",
-    related: ["getting-started", "ssh-access", "networking-firewall"],
+    related: ["getting-started", "ssh-access", "networking-firewall", "capability-profiles"],
     illustration: "/illustrations/creating-an-instance.webp",
     body: (
       <>
         <Illustration src="/illustrations/creating-an-instance.webp" alt="Creating an instance - 5 step deployment flow" />
         <h2>The five steps</h2>
         <ol>
-          <li><strong>Plan</strong> -- STARTER for websites, BASIC for bots and backends, STANDARD for production, PRO for heavy loads.</li>
+          <li><strong>Plan</strong> -- STARTER for websites, BASIC for bots and backends, STANDARD for production, PRO for heavy loads. Each plan has a <strong>capability profile</strong> (<code className="font-mono">minimal</code>, <code className="font-mono">docker</code>, or <code className="font-mono">full</code>) and a <strong>network mode</strong> (<code className="font-mono">shared</code> or <code className="font-mono">routed</code>).</li>
           <li><strong>Operating system</strong> -- Ubuntu 24.04, Ubuntu 22.04, or Debian 12.</li>
           <li><strong>SSH key</strong> -- pick an existing key, let us generate one, or paste your own. Keep the private half safe; we never store it.</li>
           <li><strong>Name</strong> -- lowercase letters, digits, and hyphens only, starting with a letter, 3-24 characters. This is how you'll spot it in the dashboard.</li>
           <li><strong>Review</strong> -- spec, price, and total due, shown one last time. Confirm and provisioning begins.</li>
         </ol>
+        <h2>Capability profiles (<code className="font-mono">capSet</code>)</h2>
+        <table>
+          <thead>
+            <tr><th>Profile</th><th>Rootfs</th><th>Docker-in-Docker</th><th>Best for</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code className="font-mono">minimal</code></td><td>Read-only</td><td>No</td><td>Untrusted workloads, CI, shared hosting</td></tr>
+            <tr><td><code className="font-mono">docker</code></td><td>Writable</td><td><strong>Yes</strong></td><td>Apps, Docker Compose, DinD (default)</td></tr>
+            <tr><td><code className="font-mono">full</code></td><td>Writable</td><td>Yes</td><td>KVM, GPU, dedicated plans only</td></tr>
+          </tbody>
+        </table>
+        <h2>Network modes</h2>
+        <table>
+          <thead>
+            <tr><th>Mode</th><th>Public IP</th><th>SSH</th><th>Use case</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code className="font-mono">routed</code></td><td>Dedicated IPv4</td><td>Port 22 directly</td><td>Production apps, dedicated IP</td></tr>
+            <tr><td><code className="font-mono">shared</code></td><td>Host node IP</td><td>Host port (e.g., 22003)</td><td>Cost-optimized, IPv4 conservation</td></tr>
+          </tbody>
+        </table>
         <h2>What provisioning means</h2>
         <p>We grab hardware, write the disk, boot the system, and open the network. The wizard plays a live checklist; most servers are reachable within a couple of minutes. You get:</p>
         <ul>
-          <li>A public IP -- <span className="font-mono">102.89.x.x</span> -- reachable over SSH on the port shown in the dashboard.</li>
+          <li>A public IP -- <span className="font-mono">102.89.x.x</span> (routed) or host IP (shared) -- reachable over SSH on the port shown in the dashboard.</li>
           <li>Root access with your key.</li>
           <li>SSD storage from 10GB on FREE up to 160GB on PRO, depending on plan.</li>
+          <li>Per-instance ext4 disk image (isolated, sized to plan).</li>
         </ul>
         <h2>Start, stop, rebuild, delete</h2>
         <ul>
@@ -143,6 +167,8 @@ export const DOCS: DocSection[] = [
           <li><strong>Rebuild</strong> -- wipes the disk and installs the system again. Your <strong>connection stays the same</strong> -- same public address, same SSH port, same key.</li>
           <li><strong>Delete</strong> -- removes the server for good. You must type its name to confirm. A new server later gets a fresh disk and a new SSH port.</li>
         </ul>
+        <h2>Track provisioning status</h2>
+        <p>Use the new <code className="font-mono">/v1/instances/:id/payment-status</code> endpoint to poll for <code className="font-mono">instanceStatus</code> (<code className="font-mono">RUNNING</code>, <code className="font-mono">PROVISIONING</code>, <code className="font-mono">WAITLISTED</code>) and <code className="font-mono">verified</code>/<code className="font-mono">provisioned</code> flags.</p>
         <TryIt title="Deploy a server you can actually use">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Choose Ubuntu 24.04 and let the wizard generate an SSH key for you.</li>
@@ -195,30 +221,52 @@ export const DOCS: DocSection[] = [
   {
     slug: "networking-firewall",
     title: "Networking & firewall",
-    description: "Your public IP, the ports we open, and pointing a domain at your server.",
-    related: ["creating-an-instance", "ssh-access", "api-reference"],
+    description: "Your public IP, the ports we open, per-instance firewall, and pointing a domain at your server.",
+    related: ["creating-an-instance", "ssh-access", "api-reference", "capability-profiles"],
     illustration: "/illustrations/networking-firewall.webp",
     body: (
       <>
         <Illustration src="/illustrations/networking-firewall.webp" alt="Networking and firewall - ports, DNS, and SSH tunnels" />
-        <h2>Your public address</h2>
-        <p>Think of your server's address on the internet. Every instance is reachable on the node's public IPv4 address, and each instance owns a unique SSH port on it. Your address and port stay the same across start, stop, and even rebuild. They only change when you delete the server and make a new one.</p>
-        <h2>What's reachable</h2>
-        <p>Your SSH port is always open to the world; that's how you connect. There is no firewall UI yet, so you can't open extra public ports from the dashboard -- a public port-mapping feature is on the roadmap. Until then, preview web apps locally with an SSH tunnel:</p>
-        <TerminalPreview showLineNumbers lines={["$ ssh -N root@102.89.13.22 -p 22000 -L 8080:localhost:80", "# then open http://localhost:8080 in your browser"]} />
+        <h2>Network modes</h2>
+        <p>Every instance gets a <strong>private IP</strong> (10.20.0.x) on the node's data network. The <strong>network mode</strong> (set by your plan) determines the public access:</p>
+        <table>
+          <thead>
+            <tr><th>Mode</th><th>Public IP</th><th>SSH Access</th><th>Service Ports</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code className="font-mono">routed</code></td><td>Dedicated IPv4 (e.g., <code className="font-mono">185.0.0.11</code>)</td><td><code className="font-mono">ssh root@185.0.0.11</code> (port 22)</td><td>Instance IP:80/443 directly</td></tr>
+            <tr><td><code className="font-mono">shared</code></td><td>Host node IP (e.g., <code className="font-mono">102.89.13.22</code>)</td><td><code className="font-mono">ssh -p 22000 root@102.89.13.22</code></td><td>Host port DNAT (e.g., port 30081)</td></tr>
+          </tbody>
+        </table>
+        <p><strong>Routed</strong> plans get a dedicated public IPv4 from the platform's IPAM pool. The node routes that IP to your instance's private IP. <strong>Shared</strong> plans use the host's public IP with host-port DNAT. Both modes keep your SSH port and service ports stable across rebuild/restart.</p>
+        <h2>Per-instance firewall</h2>
+        <p>Each instance gets its own iptables chain (<code className="font-mono">NAIRACLOUD-{">"}instanceId{"<"}</code>) in the host's FORWARD chain, scoped to the instance's public IP. Default policy:</p>
         <ul>
-          <li>Port 25 (SMTP) is blocked on every plan at the network level -- for sending email at scale use <span className="font-mono">SendGrid</span>, <span className="font-mono">Postmark</span>, or <span className="font-mono">SES</span>.</li>
-          <li>ICMP is allowed, so <span className="font-mono">ping</span> and traceroute work.</li>
-          <li>IPv6 is on the roadmap; until then egress uses NAT, which keeps things simple.</li>
+          <li>Allow SSH (TCP 22) inbound from anywhere</li>
+          <li>Allow established/related return traffic</li>
+          <li>Default-deny all other inbound</li>
+          <li>Egress: SMTP (25), cloud metadata (169.254.169.254), control plane IP blocked</li>
+        </ul>
+        <p>Custom firewall rules are on the roadmap. Today, use an SSH tunnel for local preview:</p>
+        <TerminalPreview showLineNumbers lines={["$ ssh -N root@185.0.0.11 -L 8080:localhost:80", "# then open http://localhost:8080 in your browser"]} />
+        <h2>Egress restrictions (all plans)</h2>
+        <ul>
+          <li>Port 25 (SMTP) blocked -- use SendGrid, Postmark, or SES for email.</li>
+          <li>Cloud metadata endpoint (169.254.169.254) blocked.</li>
+          <li>Control plane IP blocked -- instance cannot reach platform APIs directly.</li>
+          <li>Inter-instance traffic blocked (FORWARD DROP docker0→docker0).</li>
         </ul>
         <h2>Point a domain at your server</h2>
-        <p>At your registrar, create an <strong>A record</strong> with your domain name and your server's public IPv4 address as the value. Changes usually apply within minutes to an hour.</p>
+        <p>At your registrar, create an <strong>A record</strong> with your domain name and your server's public IPv4 address as the value.</p>
+        <p><strong>Routed plans:</strong> Point at your instance's dedicated IP (e.g., <code className="font-mono">185.0.0.11</code>).</p>
+        <p><strong>Shared plans:</strong> Point at the host node's IP (e.g., <code className="font-mono">102.89.13.22</code>).</p>
+        <p>Changes usually apply within minutes to an hour.</p>
         <TryIt title="Put your domain on your server">
           <ol className="list-decimal space-y-1 pl-1">
-            <li className="pl-2">Fetch your instance's public address and SSH port from its page in the dashboard.</li>
-            <li className="pl-2">At your registrar, add an A record: name <span className="font-mono">example.com</span>, value <span className="font-mono">102.89.13.22</span>.</li>
+            <li className="pl-2">Fetch your instance's public address from its page in the dashboard.</li>
+            <li className="pl-2">At your registrar, add an A record: name <code className="font-mono">example.com</code>, value <code className="font-mono">185.0.0.11</code>.</li>
           </ol>
-          <TerminalPreview showLineNumbers lines={["$ ping example.com", "PING example.com (102.89.13.22) 56(84) bytes of data."]} />
+          <TerminalPreview showLineNumbers lines={["$ ping example.com", "PING example.com (185.0.0.11) 56(84) bytes of data."]} />
           <p>Once it answers with your server's address, the internet can find it by name.</p>
         </TryIt>
       </>
@@ -258,6 +306,107 @@ export const DOCS: DocSection[] = [
     ),
   },
   {
+    slug: "capability-profiles",
+    title: "Capability profiles & security",
+    description: "minimal, docker, full -- isolation levels, read-only rootfs, Docker-in-Docker, and when to use each.",
+    related: ["creating-an-instance", "networking-firewall", "deploy-web-app", "deploy-api", "deploy-backend"],
+    illustration: "/illustrations/networking-firewall.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Capability profiles - isolation levels and security boundaries" />
+        <h2>Every plan has a capability profile (<code className="font-mono">capSet</code>)</h2>
+        <p>The <code className="font-mono">capSet</code> determines your instance's isolation level, what capabilities it has, and whether it can run Docker-in-Docker.</p>
+        <table>
+          <thead>
+            <tr><th>Profile</th><th>Rootfs</th><th>AppArmor</th><th>no-new-privileges</th><th>Docker-in-Docker</th><th>Best for</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code className="font-mono">minimal</code></td>
+              <td>Read-only</td>
+              <td>Custom profile</td>
+              <td>Yes</td>
+              <td>No</td>
+              <td>Untrusted workloads, CI runners, shared hosting</td>
+            </tr>
+            <tr>
+              <td><code className="font-mono">docker</code></td>
+              <td>Writable</td>
+              <td>unconfined (seccomp)</td>
+              <td>No</td>
+              <td><strong>Yes</strong></td>
+              <td>Apps, Docker Compose, DinD, build pipelines</td>
+            </tr>
+            <tr>
+              <td><code className="font-mono">full</code></td>
+              <td>Writable</td>
+              <td>unconfined</td>
+              <td>No</td>
+              <td>Yes</td>
+              <td>KVM, GPU, kernel modules, dedicated plans only</td>
+            </tr>
+          </tbody>
+        </table>
+        <h2>What each profile means</h2>
+        <h3><code className="font-mono">minimal</code> — Maximum isolation</h3>
+        <ul>
+          <li>Root filesystem <strong>read-only</strong> -- persistent data must go in volumes or <code className="font-mono">/var/lib/docker</code></li>
+          <li>Custom AppArmor profile blocks <code className="font-mono">/sys/** w</code>, <code className="font-mono">/proc/** w</code>, <code className="font-mono">/boot/** w</code>, mount/umount/ptrace/syslog</li>
+          <li><code className="font-mono">no-new-privileges</code> -- prevents privilege escalation</li>
+          <li>Baseline caps only (CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID, NET_BIND_SERVICE, NET_RAW, SYS_CHROOT, MKNOD, AUDIT_WRITE)</li>
+          <li>No <code className="font-mono">CAP_SYS_ADMIN</code>, <code className="font-mono">CAP_NET_ADMIN</code>, <code className="font-mono">CAP_SYS_PTRACE</code>, <code className="font-mono">CAP_SETFCAP</code></li>
+          <li>No Docker daemon access</li>
+        </ul>
+        <p><strong>Best for:</strong> Untrusted customer code, CI/CD runners, shared multi-tenant workloads.</p>
+        <h3><code className="font-mono">docker</code> — Docker-in-Docker (default for app plans)</h3>
+        <ul>
+          <li>Full Docker daemon inside the instance (DinD)</li>
+          <li><code className="font-mono">CAP_SYS_ADMIN</code> for nested mount/clone</li>
+          <li><code className="font-mono">CAP_NET_ADMIN</code> for bridge/network management</li>
+          <li><code className="font-mono">systempaths=unconfined</code> for session keyring access</li>
+          <li><code className="font-mono">cgroupns=host</code> for cgroup v2 controller delegation</li>
+          <li>Custom seccomp profile allows <code className="font-mono">keyctl</code>, <code className="font-mono">pivot_root</code> for nested runc</li>
+        </ul>
+        <p><strong>Best for:</strong> Application hosting, Docker Compose, CI/CD with Docker.</p>
+        <h3><code className="font-mono">full</code> — Privileged (dedicated plans only)</h3>
+        <ul>
+          <li><code className="font-mono">--privileged</code> -- all capabilities</li>
+          <li>Access to <code className="font-mono">/dev/kvm</code>, <code className="font-mono">/dev/dri</code>, <code className="font-mono">/dev/vfio</code> (if present on host)</li>
+          <li>Kernel module loading</li>
+        </ul>
+        <p><strong>Best for:</strong> KVM/libvirt, GPU workloads, kernel development, single-tenant dedicated hardware.</p>
+        <h2>Network security (all profiles)</h2>
+        <table>
+          <thead>
+            <tr><th>Control</th><th>Implementation</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Per-instance firewall</td><td>iptables chain <code className="font-mono">NAIRACLOUD-{">"}instanceId{"<"}</code> in FORWARD</td></tr>
+            <tr><td>Egress deny</td><td>SMTP (25), metadata, control plane IP blocked</td></tr>
+            <tr><td>Inter-instance isolation</td><td>FORWARD DROP docker0→docker0</td></tr>
+            <tr><td>Routed IPs</td><td><code className="font-mono">ip route add {">"}pub{"<"}/32 via {">"}priv{"<"}</code> + per-instance chain</td></tr>
+          </tbody>
+        </table>
+        <h2>Disk isolation (all plans)</h2>
+        <p>Each instance gets a dedicated ext4 disk image (sized to plan's storageGb), loop-mounted at <code className="font-mono">/var/lib/docker</code> inside the container. The instance sees only its allocated GB -- not the host's total disk.</p>
+        <h2>Instance identity</h2>
+        <ul>
+          <li>Instance ID: non-enumerable <code className="font-mono">cuid</code></li>
+          <li>Public IP: IPAM-allocated, stable across rebuild/migration</li>
+          <li>Private IP: 10.20.0.x on node's data network</li>
+          <li>SSH port: persisted across rebuild</li>
+        </ul>
+        <TryIt title="Check your instance's profile">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">SSH into your instance</li>
+            <li className="pl-2">Run: <code className="font-mono">cat /run/nairacloud/credentials.conf</code></li>
+          </ol>
+          <TerminalPreview showLineNumbers lines={["NAIRACLOUD_CAP_SET=docker", "NAIRACLOUD_NETWORK_MODE=routed"]} />
+        </TryIt>
+      </>
+    ),
+  },
+  {
     slug: "api-reference",
     title: "API reference",
     description: "Script your cloud -- deploy, start, stop, rebuild, delete, all over HTTPS.",
@@ -287,7 +436,7 @@ export const DOCS: DocSection[] = [
           <ol className="list-decimal space-y-1 pl-1" start={2}>
             <li className="pl-2">List your servers, reboot one, rebuild it (same IP!), then delete it:</li>
           </ol>
-          <TerminalPreview showLineNumbers lines={['$ curl -s -X POST https://api.nairacloud.xyz/v1/instances/<id>/rebuild \\', '    -H "Authorization: Bearer nc_live_..." \\', '    -d \'{"image":"ubuntu-24.04"}\'', '$ curl -s -X DELETE https://api.nairacloud.xyz/v1/instances/<id> \\', '    -H "Authorization: Bearer nc_live_..."']} />
+          <TerminalPreview showLineNumbers lines={['$ curl -s -X POST https://api.nairacloud.xyz/v1/instances/{">"}id{"<"}/rebuild \\', '    -H "Authorization: Bearer nc_live_..." \\', '    -d \'{"image":"ubuntu-24.04"}\'', '$ curl -s -X DELETE https://api.nairacloud.xyz/v1/instances/{">"}id{"<"} \\', '    -H "Authorization: Bearer nc_live_..."']} />
           <p>That is the whole loop -- deploy, use, destroy -- all scriptable.</p>
         </TryIt>
       </>

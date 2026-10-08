@@ -28,7 +28,9 @@
       "@nairacloud/provider-adapter": ["packages/provider-adapter/src"],
       "@nairacloud/provider-adapter/*": ["packages/provider-adapter/src/*"],
       "@nairacloud/domain": ["packages/domain/src"],
-      "@nairacloud/domain/*": ["packages/domain/src/*"]
+      "@nairacloud/domain/*": ["packages/domain/src/*"],
+      "@nairacloud/instance-platform": ["packages/instance-platform/src"],
+      "@nairacloud/instance-platform/*": ["packages/instance-platform/src/*"]
     }
   },
   "exclude": ["node_modules", "dist", "apps/node-agent"]

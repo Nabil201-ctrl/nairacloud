@@ -96,6 +96,7 @@ export class AgentAuthService {
       authMethod: 'agent_key',
       agentKeyId: meta.keyId,
       agentKeyName: meta.name,
+      mfa: false,
     };
   }
 
@@ -133,6 +134,7 @@ export class AgentAuthService {
       name: user.name ?? null,
       status: user.status,
       authMethod: 'agent_key',
+      mfa: false,
     };
   }
 

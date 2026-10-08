@@ -1,48 +1,41 @@
-# Deploying a Website (Static/SPA) on NairaCloud
+# Deploying a Static Website / SPA on NairaCloud
 
-> **TL;DR** — Provision an instance (~30 s), SSH in, serve static files via Caddy (~5 min). Total: **~10 minutes**.
-
----
-
-## Overview
-
-A **website** is the simplest deployment: static HTML/CSS/JS files (or a single-page app) served over HTTP/HTTPS. Caddy serves the files and handles TLS automatically.
-
-This is different from a **web app** (which has a backend API) — see [Web App Deployment](WEB_APP.md) for that.
+> **TL;DR** — Provision a minimal instance (~30 s), SSH in, run Caddy + static files (~2 min). Total: **~10 minutes** (including DNS).
 
 ---
 
 ## Prerequisites
 
-| What              | Notes                                                        |
-| ----------------- | ----------------------------------------------------------- |
-| NairaCloud account| Sign up at `https://api.nairacloud.com`.                     |
-| Domain name       | Register a domain (e.g., `your-site.com`).                  |
-| Built site files  | `index.html`, CSS, JS — output from Next.js, Vite, Hugo, etc.|
-| SSH key           | Upload to the dashboard before provisioning.                |
+| What         | How to get it                                                          |
+| ------------ | ---------------------------------------------------------------------- |
+| NairaCloud account | Sign up at `https://api.nairacloud.com`.                           |
+| SSH key      | `ssh-keygen -t ed25519` → upload public key in the dashboard.          |
+| Static files | Built output (e.g., `dist/`, `build/`, `public/`).                     |
+| Domain name  | Register via Namecheap, Cloudflare, etc.                               |
+
+**Recommended plan:** `capSet: minimal`, `networkMode: routed` for dedicated IP, or `shared` for cost savings.
 
 ---
 
 ## Step 1 — Provision an Instance (30 seconds)
 
-### Dashboard
+### Via Dashboard
 
 1. Go to **Instances → Create**.
-2. Choose any plan (FREE is fine for a static site).
-3. Hostname: `my-site`.
-4. OS: Ubuntu 24.04.
-5. Select your SSH key.
-6. Click **Create** → wait for **RUNNING**.
+2. Choose a minimal plan (e.g., 1 vCPU, 1 GB RAM, 10 GB storage, `capSet: minimal`).
+3. Set hostname, e.g. `my-website`.
+4. Select your SSH key.
+5. Click **Create**.
 
-### API
+### Via API
 
 ```bash
 curl -X POST https://api.nairacloud.com/v1/instances \
   -H "Content-Type: application/json" \
   -b "access-cookie=..." \
   -d '{
-    "planId": "plan_free",
-    "hostname": "my-site",
+    "planId": "plan_minimal_1gb",
+    "hostname": "my-website",
     "image": "ubuntu-24.04",
     "imageType": "os",
     "authMethod": "ssh-key",
@@ -50,167 +43,152 @@ curl -X POST https://api.nairacloud.com/v1/instances \
   }'
 ```
 
-Note the `ip` and `sshPort` from the instance response.
-
----
-
-## Step 2 — SSH Into Your Instance
+Poll for readiness:
 
 ```bash
-ssh -p <sshPort> root@<ip>
-# Example:
-ssh -p 22045 root@62.171.155.107
+INSTANCE_ID="<instance-id>"
+while :; do
+  status=$(curl -sb "access-cookie=..." \
+    "https://api.nairacloud.com/v1/instances/$INSTANCE_ID/payment-status" \
+    | jq -r '.instanceStatus')
+  echo "$status"; [ "$status" = "RUNNING" ] && break || sleep 5
+done
 ```
 
 ---
 
-## Step 3 — Upload Your Site
+## Step 2 — SSH & Deploy
 
-### Option A — SCP (simplest)
-
-From your local machine:
+### SSH
 
 ```bash
-# Replace with your SSH port and IP
-scp -P 22045 -r ./dist/* root@62.171.155.107:/root/site/
+# Routed plan
+ssh root@<instance-ip>
+
+# Shared plan
+ssh -p <sshPort> root@<host-ip>
 ```
 
-### Option B — Git clone
-
-If your site is in a Git repo:
+### Deploy static files with Caddy
 
 ```bash
-ssh -p 22045 root@62.171.155.107
-apt update && apt install -y git
-git clone https://github.com/yourname/your-site.git /root/site
-```
+# Create site directory
+mkdir -p /var/www/html
 
-### Option C — Build inside the instance
+# Copy your built files (scp, rsync, git clone, etc.)
+scp -r ./dist/* root@<ip>:/var/www/html/
+# Or inside instance:
+git clone https://github.com/yourorg/your-site.git /var/www/html
 
-```bash
-ssh -p <port> root@<ip>
-apt update && apt install -y nodejs npm
-git clone https://github.com/yourname/your-site.git
-cd your-site
-npm install
-npm run build
-# Output goes to ./dist or ./out
-```
-
----
-
-## Step 4 — Serve with Caddy (HTTP + Auto-HTTPS)
-
-### Install Caddy
-
-```bash
-# Inside the instance:
-apt install -y debian-keyring debian-archive-keyring apt-transport-https
-curl -1sLO https://dl.cloudsmith.io/n/caddy/stable/gpg.key
-curl -1sLO https://dl.cloudsmith.io/n/caddy/stable/debian.deb.txt
-apt install -y caddy
-```
-
-Or just use Docker:
-
-```bash
+# Run Caddy
 docker run -d \
   --name caddy \
   --restart unless-stopped \
-  -p 80:80 -p 443:443 \
-  -v /root/site:/usr/share/caddy \
-  -v /root/Caddyfile:/etc/caddy/Caddyfile \
+  -p 80:80 \
+  -p 443:443 \
+  -v /var/www/html:/usr/share/caddy \
   -v caddy_data:/data \
-  caddy:2
+  -v caddy_config:/config \
+  caddy:2-alpine
 ```
 
-### Caddyfile
+### Caddyfile (auto-HTTPS)
 
-```
+```bash
+cat > /etc/caddy/Caddyfile <<'EOF'
 your-domain.com {
-    file_server
+    root * /usr/share/caddy
     encode gzip
-    redir https://your-domain.com{uri} 308
-}
-```
-
-Save as `/root/Caddyfile`.
-
----
-
-## Step 5 — Point DNS
-
-At your DNS provider, create an **A record**:
-
-| Type | Name | Value     |
-| ---- | ---- | --------- |
-| A    | @    | `<your-ip>` |
-| A    | www  | `<your-ip>` |
-
-### Verify
-
-```bash
-# Wait for DNS, then check:
-curl -s https://your-domain.com | head -5
-curl -sI https://your-domain.com  # should show HTTP/2 200 + TLS cert
-```
-
----
-
-## For SPAs (React, Vue, Svelte, Next.js)
-
-If your site is a single-page app, add fallback routing so deep links work:
-
-**Caddyfile (SPA):**
-
-```
-your-domain.com {
     file_server
-    try_files {path} /index.html
+    try_files {path} {path}/ /index.html
 }
+EOF
+
+docker restart caddy
 ```
 
-Or with Docker:
+---
+
+## Step 3 — Map Your Domain
+
+**Routed plan (dedicated IP):**
+| Record | Name | Value |
+|--------|------|-------|
+| A      | `@`  | `<instance-ip>` |
+| A      | `www`| `<instance-ip>` |
+
+**Shared plan (host IP):**
+| Record | Name | Value |
+|--------|------|-------|
+| A      | `@`  | `<host-ip>` |
+| A      | `www`| `<host-ip>` |
+
+Caddy auto-provisions TLS via Let's Encrypt (ACME HTTP-01).
+
+---
+
+## Routing Modes
+
+| Mode | Public IP | Access |
+|------|-----------|--------|
+| **Routed** | Dedicated IPv4 | `https://your-domain.com` → instance IP |
+| **Shared** | Host node IP | `https://your-domain.com` → host DNAT |
+
+---
+
+## Capability Profile
+
+| CapSet | When to Use |
+|--------|-------------|
+| `minimal` | **Recommended** — static files only, max isolation, read-only rootfs |
+| `docker` | Need Docker Compose or build tools |
+| `full` | Dedicated plans only |
+
+---
+
+## Step 4 — Verify
 
 ```bash
-docker run -d \
-  --name caddy \
-  --restart unless-stopped \
-  -p 80:80 -p 443:443 \
-  -v /root/site:/usr/share/caddy \
-  -v /root/Caddyfile:/etc/caddy/Caddyfile \
-  -v caddy_data:/data \
-  caddy:2
+curl -I https://your-domain.com
+# Should return 200 with TLS
 ```
 
 ---
 
 ## Timing Summary
 
-| Step            | Duration  |
-| --------------- | --------- |
-| Provision       | ~30 seconds |
-| SSH + upload    | ~2 minutes  |
-| Caddy + DNS     | ~3 minutes  |
-| DNS propagation | ~5–45 min   |
-| **Total**       | **~10 min** |
+| Step                  | Duration |
+| --------------------- | -------- |
+| Instance provisioning | ~30 s    |
+| SSH + file copy       | ~1 min   |
+| Caddy start + TLS     | ~30 s    |
+| DNS propagation       | 5–45 min |
+| **Total**             | **~10 min** |
 
 ---
 
-## Troubleshooting
+## Capability Profile
 
-| Problem            | Solution                                    |
-| ------------------ | ------------------------------------------- |
-| 404 on deep link  | Add `try_files {path} /index.html` to Caddyfile. |
-| No HTTPS          | Wait for DNS to resolve, then restart Caddy. |
-| Files not loading | Check volume mount path: `-v /root/site:/usr/share/caddy`. |
-| "Forbidden"       | Ensure `index.html` exists in the site root. |
+| CapSet | When to Use |
+|--------|-------------|
+| `minimal` | **Recommended** — static files only, max isolation |
+| `docker` | Need build tools (npm run build) inside instance |
+| `full` | Dedicated plans only |
 
 ---
 
 ## Security Notes
 
-- Caddy auto-renews Let's Encrypt certificates (every 60 days).
-- Port 25 (SMTP) egress is blocked at the network level.
-- Cloud metadata (`169.254.169.254`) is blocked — safe from SSRF-based IAM theft.
-- Serve only static files — no server-side code execution unless you explicitly add it.
+- **Read-only rootfs** on `minimal` — static files in `/var/www/html` (bind-mounted volume).
+- **TLS auto-provisioned** by Caddy via Let's Encrypt.
+- **Egress restrictions** apply — no SMTP, no metadata, no control plane access.
+- **DNS A record** must point to instance IP (routed) or host IP (shared).
+
+---
+
+## Payment Verification
+
+```bash
+curl -sb "access-cookie=..." \
+  https://api.nairacloud.com/v1/instances/<id>/payment-status
+```

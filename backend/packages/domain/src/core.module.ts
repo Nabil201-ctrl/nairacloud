@@ -6,6 +6,7 @@ import { validateEnv } from '@nairacloud/common';
 import { MongooseModule } from '@nairacloud/mongoose';
 import { ProviderAdapterModule } from '@nairacloud/provider-adapter';
 import { RolesGuard } from '@nairacloud/common';
+import { MfaGuard } from '@nairacloud/common';
 import { AdminModule } from './admin/admin.module';
 import { AlertsModule } from './alerts/alerts.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
@@ -112,6 +113,7 @@ import { SecurityModule } from './security/security.module';
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: MfaGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: AgentMutationGuard },
     { provide: APP_GUARD, useClass: ThrottlerGuard },

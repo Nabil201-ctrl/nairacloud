@@ -71,6 +71,7 @@ export class ApiKeyService {
         name: user.name ?? null,
         status: user.status,
         authMethod: 'api_key',
+        mfa: false,
       };
     }
     throw new AppError('UNAUTHORIZED', 'Invalid API key', 401);

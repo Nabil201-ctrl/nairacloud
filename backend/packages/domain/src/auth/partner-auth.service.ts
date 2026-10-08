@@ -37,6 +37,7 @@ export class PartnerAuthService {
       name: program.companyName ?? null,
       status: UserStatus.ACTIVE,
       authMethod: 'partner_token',
+      mfa: false,
     };
   }
 }

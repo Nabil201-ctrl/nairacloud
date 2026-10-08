@@ -18,6 +18,7 @@ export const REDIS_KEYS = {
   identitySession: (sessionId: string) => `identity:session:${sessionId}`,
   identityOtp: (email: string) => `identity:otp:${email.toLowerCase()}`,
   identityOtpAttempts: (email: string) => `identity:otp:attempts:${email.toLowerCase()}`,
+  mfaAttempts: (userId: string) => `mfa:attempts:${userId}`,
   statusPage: 'cache:public:status',
   publicStats: 'cache:public:stats',
   adminOverview: 'cache:admin:overview',

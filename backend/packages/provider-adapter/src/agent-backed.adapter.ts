@@ -1,6 +1,7 @@
 import type { ProviderAdapter } from './adapter.interface';
 import { AgentClient } from './agent.client';
 import type {
+  ApplyFirewallArgs,
   ConsoleStream,
   ContainerInfo,
   InstanceHealth,
@@ -8,6 +9,8 @@ import type {
   InstanceSpec,
   NodeCapacity,
   ProviderInstanceRef,
+  RouteIpArgs,
+  UnrouteIpArgs,
 } from './types';
 
 /**
@@ -54,6 +57,23 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   }
   listContainers(): Promise<ContainerInfo[]> {
     return this.agent.listContainers();
+  }
+  routeIp(args: RouteIpArgs): Promise<void> {
+    return this.agent.routeIp({
+      instanceId: args.instanceId,
+      publicIp: args.publicIp,
+      privateIp: args.privateIp,
+    });
+  }
+  unrouteIp(args: UnrouteIpArgs): Promise<void> {
+    return this.agent.unrouteIp({ instanceId: args.instanceId, publicIp: args.publicIp });
+  }
+  applyFirewall(args: ApplyFirewallArgs): Promise<void> {
+    return this.agent.applyFirewall({
+      instanceId: args.instanceId,
+      publicIp: args.publicIp,
+      rules: args.rules,
+    });
   }
   redeployAgent(payload: {
     version: string;

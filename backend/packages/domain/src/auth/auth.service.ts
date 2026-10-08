@@ -10,9 +10,12 @@ import {
   OTP_MAX_ATTEMPTS,
   OTP_TTL_SECONDS,
   REDIS_KEYS,
+  generateMfaSecret,
+  mfaOtpAuthUri,
   randomOtp,
   randomToken,
   sha256,
+  verifyTotpCode,
   type AuthenticatedUser,
   type JwtPayload,
 } from '@nairacloud/common';
@@ -172,6 +175,7 @@ export class AuthService {
     const hasPendingLegal = pendingLegal.length > 0;
 
     const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
+    const requiresMfa = updated.twoFactorEnabled === true;
     const tokens = await this.issueTokens(
       {
         id: updated.id,
@@ -181,6 +185,7 @@ export class AuthService {
       },
       ip,
       userAgent,
+      { mfa: !requiresMfa },
     );
 
     return {
@@ -188,6 +193,7 @@ export class AuthService {
       user: this.safeUser(updated, org?.organizationId ?? ''),
       pendingLegalAcceptances: pendingLegal,
       hasPendingLegal,
+      mfaRequired: requiresMfa,
       ...tokens,
     };
   }
@@ -235,6 +241,7 @@ export class AuthService {
     const hasPendingLegal = pendingLegal.length > 0;
 
     const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
+    const requiresMfa = user.twoFactorEnabled === true;
     const tokens = await this.issueTokens(
       {
         id: user.id,
@@ -244,12 +251,14 @@ export class AuthService {
       },
       ip,
       userAgent,
+      { mfa: !requiresMfa },
     );
 
     return {
       user: this.safeUser(user, org?.organizationId ?? ''),
       pendingLegalAcceptances: pendingLegal,
       hasPendingLegal,
+      mfaRequired: requiresMfa,
       ...tokens,
     };
   }
@@ -292,6 +301,7 @@ export class AuthService {
       { id: user.id, email: user.email, role: user.role, orgId: payload.orgId },
       ip,
       userAgent,
+      { mfa: payload.mfa === true },
     );
   }
 
@@ -354,17 +364,98 @@ export class AuthService {
     return { message: 'Password updated' };
   }
 
+  // ── MFA (TOTP) ───────────────────────────────────────────────────────────
+
+  /** Start TOTP enrollment: generate a fresh secret (stored unconfirmed) + otpauth URI. */
+  async mfaSetup(userId: string) {
+    const secret = generateMfaSecret();
+    const user = await UserModel.findOne({ _id: userId });
+    if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    await UserModel.updateOne(
+      { _id: userId },
+      { $set: { twoFactorSecret: secret, twoFactorEnabled: false } },
+    );
+    const label = encodeURIComponent(user.email);
+    return { secret, uri: mfaOtpAuthUri(secret, label) };
+  }
+
+  /** Confirm a TOTP secret and activate 2FA for the account. */
+  async mfaEnable(userId: string, token: string) {
+    const user = await UserModel.findOne({ _id: userId });
+    if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    if (!user.twoFactorSecret) {
+      throw new AppError('MFA_NOT_SETUP', 'Call /auth/mfa/setup first', 400);
+    }
+    if (!verifyTotpCode(user.twoFactorSecret, token)) {
+      throw new AppError('MFA_INVALID', 'Invalid verification code', 400);
+    }
+    await UserModel.updateOne({ _id: userId }, { $set: { twoFactorEnabled: true } });
+    return { message: 'Two-factor authentication enabled' };
+  }
+
+  /** Complete the post-login MFA challenge: re-issue session tokens with mfa=true. */
+  async verifyMfaChallenge(userId: string, token: string, ip?: string, userAgent?: string) {
+    const user = await UserModel.findOne({ _id: userId });
+    if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    if (!user.twoFactorEnabled || !user.twoFactorSecret) {
+      throw new AppError('MFA_NOT_ENABLED', 'Two-factor authentication is not enabled', 400);
+    }
+    const attemptsKey = REDIS_KEYS.mfaAttempts(userId);
+    const attempts = await this.redis.incr(attemptsKey);
+    if (attempts === 1) await this.redis.expire(attemptsKey, OTP_TTL_SECONDS);
+    if (attempts > OTP_MAX_ATTEMPTS) {
+      throw new AppError('MFA_LOCKED', 'Too many MFA attempts. Try again later.', 429);
+    }
+    if (!verifyTotpCode(user.twoFactorSecret, token)) {
+      throw new AppError('MFA_INVALID', 'Invalid verification code', 400);
+    }
+    await this.redis.del(attemptsKey);
+    const org =
+      (await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 })) ?? null;
+    return this.issueTokens(
+      {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        orgId: org?.organizationId ?? '',
+      },
+      ip,
+      userAgent,
+      { mfa: true },
+    );
+  }
+
+  /** Disable 2FA (requires a valid current TOTP token). */
+  async mfaDisable(userId: string, token: string) {
+    const user = await UserModel.findOne({ _id: userId });
+    if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    if (!user.twoFactorEnabled || !user.twoFactorSecret) {
+      throw new AppError('MFA_NOT_ENABLED', 'Two-factor authentication is not enabled', 400);
+    }
+    if (!verifyTotpCode(user.twoFactorSecret, token)) {
+      throw new AppError('MFA_INVALID', 'Invalid verification code', 400);
+    }
+    await UserModel.updateOne(
+      { _id: userId },
+      { $set: { twoFactorEnabled: false, twoFactorSecret: undefined } },
+    );
+    return { message: 'Two-factor authentication disabled' };
+  }
+
   async issueTokens(
     user: { id: string; email: string; role: Role; orgId: string },
     ip?: string,
     userAgent?: string,
+    opts?: { mfa?: boolean },
   ) {
+    const mfa = opts?.mfa === true;
     const accessPayload: JwtPayload = {
       sub: user.id,
       email: user.email,
       role: user.role,
       orgId: user.orgId,
       typ: 'access',
+      mfa,
     };
     const refreshPayload: JwtPayload = { ...accessPayload, typ: 'refresh' };
     const access = await this.jwt.signAsync(accessPayload, {
@@ -395,6 +486,7 @@ export class AuthService {
       name: null,
       status: 'ACTIVE',
       authMethod: 'jwt',
+      mfa: payload.mfa === true,
     };
   }
 

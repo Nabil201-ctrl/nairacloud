@@ -23,6 +23,13 @@ import (
 //go:embed seccomp/docker-capset.json
 var dockerCapSetSeccomp []byte
 
+// instanceAppArmor is the AppArmor profile for managed instances.
+// It restricts filesystem access, capability usage, and network operations
+// beyond what Docker's default profile provides.
+//
+//go:embed apparmor/instance-profile
+var instanceAppArmor []byte
+
 type Spec struct {
 	InstanceID   string  `json:"instanceId"`
 	Hostname     string  `json:"hostname"`
@@ -853,7 +860,12 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	if privileged {
 		args = append(args, "--privileged")
 	} else {
-		args = append(args, "--security-opt", "apparmor=unconfined")
+		// Write AppArmor profile to disk (idempotent)
+		aaPath := filepath.Join(d.secretsBase, "apparmor-instance-profile")
+		if err := os.WriteFile(aaPath, instanceAppArmor, 0o644); err != nil {
+			return Ref{}, fmt.Errorf("write apparmor profile: %w", err)
+		}
+		args = append(args, "--security-opt", "apparmor="+aaPath)
 		args = append(args, "--cap-drop", "ALL")
 		for _, c := range caps {
 			args = append(args, "--cap-add", c)

@@ -105,3 +105,11 @@ export class ResetPasswordDto {
   })
   password!: string;
 }
+
+export class MfaChallengeDto {
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(6)
+  token!: string;
+}

@@ -2,12 +2,19 @@ import { Body, Controller, Get, Post, Req, Res } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
-import { CurrentUser, Public, SkipCsrf, type AuthenticatedUser } from '@nairacloud/common';
+import {
+  AppError,
+  CurrentUser,
+  Public,
+  SkipCsrf,
+  type AuthenticatedUser,
+} from '@nairacloud/common';
 import { AuthService } from './auth.service';
 import { clearAuthCookies, setAuthCookies } from './cookies';
 import {
   ForgotPasswordDto,
   LoginDto,
+  MfaChallengeDto,
   ResendVerificationDto,
   ResetPasswordDto,
   SignupDto,
@@ -53,7 +60,7 @@ export class AuthController {
       refresh: result.refresh,
       csrf: result.csrf,
     });
-    return { message: result.message, user: result.user };
+    return { message: result.message, user: result.user, mfaRequired: result.mfaRequired };
   }
 
   @Public()
@@ -88,7 +95,7 @@ export class AuthController {
       refresh: result.refresh,
       csrf: result.csrf,
     });
-    return { user: result.user };
+    return { user: result.user, mfaRequired: result.mfaRequired };
   }
 
   @SkipCsrf()
@@ -128,6 +135,70 @@ export class AuthController {
   @Post('reset-password')
   reset(@Body() dto: ResetPasswordDto) {
     return this.auth.resetPassword(dto.token, dto.password);
+  }
+
+  // ── MFA (TOTP) ───────────────────────────────────────────────────────────
+
+  @ApiCookieAuth('access-cookie')
+  @SkipCsrf()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('mfa/setup')
+  @ApiOperation({
+    summary:
+      'Generate a TOTP secret for MFA enrollment. Returns an otpauth:// URI + secret to scan with an authenticator app. Does NOT enable 2FA until /mfa/verify-code is called.',
+  })
+  mfaSetup(@CurrentUser() user: AuthenticatedUser) {
+    return this.auth.mfaSetup(user.id);
+  }
+
+  @ApiCookieAuth('access-cookie')
+  @SkipCsrf()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('mfa/verify-code')
+  @ApiOperation({
+    summary:
+      'Confirm the TOTP code from your authenticator app to enable two-factor authentication on your account.',
+  })
+  mfaEnable(@CurrentUser() user: AuthenticatedUser, @Body() dto: MfaChallengeDto) {
+    return this.auth.mfaEnable(user.id, dto.token);
+  }
+
+  @ApiCookieAuth('access-cookie')
+  @SkipCsrf()
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  @Post('mfa/challenge')
+  @ApiOperation({
+    summary:
+      'Complete the post-login MFA challenge with a TOTP code. On success swaps the session for an MFA-verified access token (required for admin endpoints).',
+  })
+  async mfaChallenge(
+    @Body() dto: MfaChallengeDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    // The just-issued (pre-MFA) access token is required to bind the challenge.
+    const user = req.user as AuthenticatedUser | undefined;
+    if (!user || user.authMethod !== 'jwt') {
+      throw new AppError('UNAUTHORIZED', 'MFA challenge requires a login session', 401);
+    }
+    const tokens = await this.auth.verifyMfaChallenge(
+      user.id,
+      dto.token,
+      clientIp(req),
+      req.headers['user-agent'],
+    );
+    setAuthCookies(res, this.config, tokens);
+    return { mfaVerified: true };
+  }
+
+  @ApiCookieAuth('access-cookie')
+  @SkipCsrf()
+  @Post('mfa/disable')
+  @ApiOperation({
+    summary: 'Disable two-factor authentication (requires a valid current TOTP code).',
+  })
+  mfaDisable(@CurrentUser() user: AuthenticatedUser, @Body() dto: MfaChallengeDto) {
+    return this.auth.mfaDisable(user.id, dto.token);
   }
 
   @Get('me')

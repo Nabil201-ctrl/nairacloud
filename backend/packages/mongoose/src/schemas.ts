@@ -452,6 +452,24 @@ const waitlistEntrySchema = new Schema(
   baseOpts,
 );
 
+const ipAllocationSchema = new Schema(
+  {
+    _id: stringId,
+    ip: { type: String, required: true, unique: true, index: true },
+    cidr: { type: String, required: true },
+    gatewayIp: { type: String, required: true },
+    nodeId: { type: String, default: '' },
+    instanceId: { type: String, default: '' },
+    status: { type: String, enum: ['free', 'reserved', 'allocated'], default: 'free', index: true },
+    reservedAt: { type: Date },
+    allocatedAt: { type: Date },
+    releasedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 const agentJobSchema = new Schema(
   {
     _id: stringId,
@@ -1048,6 +1066,7 @@ const ServiceAgentKeyModel = getModel('ServiceAgentKey', serviceAgentKeySchema);
 const PlanModel = getModel('Plan', planSchema);
 const NodeModel = getModel('Node', nodeSchema);
 const InstanceModel = getModel('Instance', instanceSchema);
+const IpAllocationModel = getModel('IpAllocation', ipAllocationSchema);
 const WaitlistEntryModel = getModel('WaitlistEntry', waitlistEntrySchema);
 const PartnerProgramModel = getModel('PartnerProgram', partnerProgramSchema);
 const PartnerUsageModel = getModel('PartnerUsage', partnerUsageSchema);
@@ -1098,12 +1117,16 @@ export {
   AuditLogModel,
   BreachNotificationModel,
   BuildLogModel,
+  BuildLogStreamModel,
+  BuildLogStreamChunkModel,
+  BuildJobModel,
   CookieConsentModel,
   DataSubjectRequestModel,
   IdentityVerificationSessionModel,
   IncidentModel,
   InstanceModel,
   InvoiceModel,
+  IpAllocationModel,
   LegalAcceptanceModel,
   LegalAuditLogModel,
   LegalVersionModel,
@@ -1114,14 +1137,11 @@ export {
   OrganizationModel,
   PaymentMethodModel,
   PaymentModel,
-   PlanModel,
-   PartnerDeploymentBillingModel,
-   PartnerProgramModel,
-   PartnerUsageModel,
-   BuildLogStreamModel,
-   BuildLogStreamChunkModel,
-   BuildJobModel,
-   ReferralHistoryModel,
+  PlanModel,
+  PartnerDeploymentBillingModel,
+  PartnerProgramModel,
+  PartnerUsageModel,
+  ReferralHistoryModel,
   ReferralModel,
   RefreshTokenModel,
   SshKeyModel,

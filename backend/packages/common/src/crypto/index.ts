@@ -77,7 +77,10 @@ export function sshFingerprint(publicKey: string): string {
   return `SHA256:${digest.toString('base64').replace(/=+$/, '')}`;
 }
 
+export * from './totp';
+
 const AES_ALGO = 'aes-256-gcm';
+
 const AES_VERSION = 'v1';
 
 /** Derive a fixed-width key from any passphrase (ONBOARD_ENC_KEY). */

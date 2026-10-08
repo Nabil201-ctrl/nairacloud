@@ -5,6 +5,7 @@ import type { Agent } from 'https';
 import type {
   ConsoleStream,
   ContainerInfo,
+  FirewallRule,
   InstanceHealth,
   InstanceMetrics,
   InstanceSpec,
@@ -125,6 +126,21 @@ export class AgentClient {
   async listContainers(): Promise<ContainerInfo[]> {
     const { data } = await this.request('GET', '/agent/v1/containers');
     return (data?.containers ?? []) as ContainerInfo[];
+  }
+
+  /** Route a public IPv4 -> private IP on the node (routed plans only). */
+  async routeIp(args: { instanceId: string; publicIp: string; privateIp: string }): Promise<void> {
+    await this.request('POST', '/agent/v1/network/route', args);
+  }
+
+  /** Remove a previously programmed public->private route + its firewall chain. */
+  async unrouteIp(args: { instanceId: string; publicIp: string }): Promise<void> {
+    await this.request('POST', '/agent/v1/network/unroute', args);
+  }
+
+  /** (Re)apply a per-instance firewall policy keyed by public IP + instance. */
+  async applyFirewall(args: { instanceId: string; publicIp: string; rules: FirewallRule[] }): Promise<void> {
+    await this.request('POST', '/agent/v1/network/firewall-apply', args);
   }
 
   private async request(method: string, path: string, body?: unknown) {

@@ -1,88 +1,223 @@
-# Architecture
+# NairaCloud Architecture — Control Plane & Runtime
 
-NairaCloud MVP runs on two upstream hosts (InterServer NODE-01, Contabo NODE-02) with a container runtime. The control plane never talks to Docker or libvirt. It talks to `ProviderAdapter`.
+> **TL;DR** — The platform is split into a **control plane** (NestJS, MongoDB, BullMQ) and **compute nodes** (Go node-agent + Docker). Instances are the customer-facing abstraction; containers are an implementation detail.
 
-```
-SPA ──HTTPS+cookies──► apps/api (NestJS)
-                         │ enqueue
-                         ▼
-                      Redis/BullMQ ──► apps/worker
-                         │ publish nc:ws
-                         ▼
-                   apps/ws-gateway ──► SPA /ws
+---
 
-worker/api ──HMAC/mTLS──► apps/node-agent (Go) on each node
-                              ├── docker run/stop/rm
-                              └── self-update: AgentRelease binary → sha256 verify → self-check
-                                  → in-place re-exec (same PID, containers untouched) → rollback
-                                  if no healthy heartbeat within the swap timeout
-```
+## High-Level Flow
 
-## Packages
-
-| Package                     | Responsibility                                                         |
-| --------------------------- | ---------------------------------------------------------------------- |
-| `packages/mongoose`         | Mongo schemas, models, enums (`User`, `Instance`, `Plan`, `Node`, ...) |
-| `packages/common`           | DTOs, guards, env, crypto, error envelope, queue/job constants         |
-| `packages/provider-adapter` | `ProviderAdapter` + InterServer/Contabo                                |
-| `packages/domain`           | Nest feature modules used by api + worker                              |
-
-## ProviderAdapter
-
-```ts
-interface ProviderAdapter {
-  createInstance(spec): Promise<ProviderInstanceRef>
-  deleteInstance(ref): Promise<void>
-  startInstance / stopInstance / restartInstance / rebuildInstance
-  getMetrics / getNodeCapacity / getConsole
-}
+```text
+CUSTOMER (Dashboard/API)
+        │
+        ▼
+CONTROL PLANE (api.nairacloud.com)
+  ├── Auth / RBAC / MFA
+  ├── Instances / Plans / Billing
+  ├── Scheduler (best-fit, headroom)
+  ├── IPAM (routed IPv4 pools)
+  ├── Provisioning (engine + bridges)
+  └── Audit / Metrics / Usage
+        │
+        ▼  (HMAC-authenticated HTTP)
+COMPUTE NODE (node-agent on :8444)
+  ├── Docker runtime (per-instance disk image)
+  ├── Network RPCs (route/unroute/firewall)
+  └── Health / Capacity / Rebuild
+        │
+        ▼
+INSTANCE (isolated container)
+  ├── Private IP (10.20.0.x)
+  ├── Public IP (routed) or host port (shared)
+  ├── Disk image (ext4, sized to plan)
+  ├── Capability profile (minimal/docker/full)
+  └── Customer workloads
 ```
 
-`AgentBackedAdapter` implements instance ops via the Go agent. `InterServerAdapter` and `ContaboAdapter` only differ on host-level APIs (reboot the upstream VPS). Register `LibvirtAdapter` later without touching `ProvisioningService`.
+---
 
-## Scheduler
+## Control Plane (NestJS + MongoDB)
 
-Best-fit among `status=ONLINE` nodes with `total - reserved - allocated >= ask`. Tie-break: most remaining RAM after placement. `NO_CAPACITY` is explicit — the instance is `WAITLISTED`, never queued forever.
+| Module | Responsibility |
+|--------|----------------|
+| `apps/api` | REST API, OpenAPI, WebSocket gateway |
+| `apps/worker` | BullMQ jobs (provisioning, rebuild, billing, cleanup) |
+| `apps/ws-gateway` | Real-time logs, console, metrics streaming |
+| `packages/domain` | Business logic (Instances, Nodes, Plans, Billing, Scheduler) |
+| `packages/mongoose` | MongoDB schemas (User, Instance, Node, Plan, IpAllocation, AuditLog) |
+| `packages/provider-adapter` | Abstract runtime interface (`ProviderAdapter`) |
+| `packages/instance-platform` | Engine library (scheduler, IPAM, provisioning, security) |
 
-Capacity reserve is an atomic Mongo `findOneAndUpdate` on `Node` (`reserved*` fields) backed by `SchedulerService.reserveCapacity`.
+### Key Services
 
-## Provisioning
+| Service | Role |
+|---------|------|
+| `InstancesService` | CRUD + ownership checks + provisioning trigger |
+| `ProvisioningService` | Legacy path (being migrated to engine) |
+| `SchedulerService` | Best-fit placement with headroom reservation |
+| `ResourceGovernorService` | Layer 11: per-tenant resource limits |
+| `AuditLogService` | Append-only audit trail |
+| `NodeService` | Node registration, health, capacity |
 
-Queue `provisioning`, 2 retries, exponential backoff.
+---
 
-1. Payment SUCCESS (or free plan)
-2. `selectNode`
-3. `reserveCapacity`
-4. `adapter.createInstance`
-5. `BOOTING` → `RUNNING`
-6. On failure: release capacity, `ERROR`, notify
+## Compute Node (Go node-agent)
 
-## Billing
+| Component | File | Responsibility |
+|-----------|------|----------------|
+| HTTP server | `internal/server/server.go` | HMAC auth, RPC handlers |
+| Docker runtime | `internal/runtime/docker.go` | Create/Delete/Start/Stop/Rebuild, disk images |
+| Network RPCs | `internal/server/network.go` | `routeIp`/`unrouteIp`/`applyFirewall` |
+| Seccomp/AppArmor | `internal/runtime/docker.go` | Profile loading + application |
+| Disk isolation | `internal/runtime/docker.go` | Sparse ext4 images, loop mount |
 
-**Money truth:** prepaid balances live in the app ledger (`Wallet` / `WalletTransaction`, whole NGN). Paystack is funding ingress and optional card checkout/renewal. Browser redirect is never success.
+### Node-Agent RPCs
 
-Paystack `transaction/initialize` stores `Payment PENDING` (instance checkout) or `WalletTransaction PENDING` (`wallet_fund_*`). Webhook is signature-verified (HMAC SHA512), fast-acked, processed on `billing.webhooks` with a Redis lock + unique `reference`. Branch: wallet ledger vs `Payment`. Only `charge.success` + `transaction/verify` with **amount/currency match** flips SUCCESS.
+| Endpoint | Purpose |
+|----------|---------|
+| `POST /agent/v1/instances` | Create instance (Spec → Ref) |
+| `DELETE /agent/v1/instances/:id` | Delete instance |
+| `POST /agent/v1/instances/:id/start\|stop\|restart` | Lifecycle |
+| `POST /agent/v1/instances/:id/rebuild` | Re-image, preserve disk + network identity |
+| `GET /agent/v1/instances/:id/metrics` | CPU/RAM/Disk/Net |
+| `GET /agent/v1/instances/:id/health` | Container + Docker health |
+| `POST /agent/v1/network/route` | `ip route add <pub>/32 via <priv>` |
+| `POST /agent/v1/network/unroute` | `ip route del` + drop iptables chain |
+| `POST /agent/v1/network/firewall-apply` | Per-instance iptables chain |
+| `POST /agent/v1/redeploy` | Binary self-upgrade (zero instance downtime) |
+| `POST /agent/v1/fix-host-firewall` | Cleanup host DNAT rules |
 
-Wallet credits flip PENDING→SUCCESS before incrementing balance. Debits use a conditional Mongo transaction (`writeConcern` + `deductInTx` re-checking `balance >= amount`). Min fund ₦1,000. Channels: card, bank, USSD, bank_transfer. Pending funding older than 24h expires to FAILED.
+---
 
-Instance create: `payWith: 'wallet'` (default) transactional debit or `fund_required`; `payWith: 'checkout'` keeps unpaid CREATING + `instanceId` for `POST /v1/billing/checkout`.
+## Engine Library (`packages/instance-platform`)
 
-Daily `subscription.cron`: optionally wallet-first renewals (`WALLET_FIRST_RENEWAL`) then saved-card charge → GRACE (+3d) → SUSPENDED (agent stop) → delete after 14d. See `docs/designs/wallet-ledger-paystack-funding.md`.
+Runtime-agnostic orchestration core:
 
-## Heartbeats
+| Component | File | Purpose |
+|-----------|------|---------|
+| `InstanceScheduler` | `engine/scheduler.ts` | Best-fit placement, headroom |
+| `ProvisioningEngine` | `engine/provisioning.ts` | Provision flow with rollback |
+| `SecureProvisioningEngine` | `security.ts` | AuthZ + audit + cleanup wrapper |
+| `IPAM` | `ipam.ts` | Pool management, allocate/release |
+| `InstanceStore` | `bridges.ts` | Mongoose-backed persistence |
+| `CapacityStore` | `bridges.ts` | Mongoose-backed capacity |
+| `ProviderAdapterBridge` | `bridges.ts` | Engine ↔ Backend adapter |
+| `IPAM` | `MongooseIpam` | Persistent IP allocation |
 
-Agent POST `/internal/nodes/:id/heartbeat` every 10–30s. Watchdog every 30s: `>60s` DEGRADED, `>5min` OFFLINE. OFFLINE nodes are excluded from scheduling.
+---
 
-## Metrics
+## Data Flow: Provisioning (Routed Mode)
 
-Agent pushes samples to `/internal/nodes/:id/metrics` → `UsageMetric`. Hourly rollup to `UsageRollup`. Prometheus is the graph source of truth long-term; MongoDB keeps billing-relevant rollups.
+```text
+1. Customer creates instance (API)
+   └── plan: capSet=docker, networkMode=routed
 
-## AuthZ
+2. Control plane
+   ├── Payment verification (payment-status endpoint)
+   ├── IPAM.allocate(instanceId, nodeId) → {ip: 185.0.0.11, nodeId}
+   ├── Scheduler.selectNode(ask) → nodeId
+   ├── CapacityStore.reserve(nodeId, ask) → atomic
+   └── InstanceStore.assignToNode(instanceId, nodeId)
 
-`CombinedAuthGuard` (JWT cookie/bearer or `nc_live_` key) + `RolesGuard` + `CsrfGuard` (browser mutating requests) + `@nestjs/throttler`.
+3. Node agent (via ProviderAdapterBridge)
+   ├── DockerRuntime.Create(spec) → Ref {privateIp: 10.20.0.2, sshPort: 22}
+   ├── network/route {publicIp: 185.0.0.11, privateIp: 10.20.0.2}
+   │   └── ip route add 185.0.0.11/32 via 10.20.0.2
+   ├── network/firewall-apply {publicIp: 185.0.0.11, rules: [...]}
+   │   └── iptables: NAIRACLOUD-<id> chain + FORWARD jump
+   └── InstanceStore.setNetworking(instanceId, {publicIp, privateIp, sshPort, portMappings})
 
-## Abuse control
+4. Instance status → RUNNING
+   Customer connects: ssh root@185.0.0.11
+```
 
-- **Egress port 25:** the node agent applies `iptables FORWARD -p tcp --dport 25 -j DROP` per managed container at create/start (re-applied on agent restart, removed on delete).
-- **Detection:** `abuse` queue, every 5 min. Aggregates `UsageMetric` (agent pushes docker-stats CPU per instance each heartbeat) over a 10-min window; ≥90% avg CPU with ≥3 samples creates an `OPEN` `AbuseCase` (`sustained_max_cpu`) + admin alert. No automated suspensions.
-- **Resolution:** admin resolves → `none` | `suspendInstance` (agent stop + SUSPENDED) | `suspendAccount` | `terminateAccount` (USER TERMINATED, instances stopped). All actions send an AUP notice (email + in-app) so the customer can reply to appeal. A `termination-sweep` job (6h) permanently deletes instance data and marks the account DELETED after 14 days.
+---
+
+## Security Layers (Defense in Depth)
+
+| Layer | Control Plane | Node Agent | Instance |
+|-------|---------------|------------|----------|
+| 1. Tenant isolation | `assertOwnership` (IDOR fail-closed) | N/A | Non-enumerable IDs |
+| 2. Host security | N/A | Caps/seccomp/AppArmor/read-only | Disk image isolation |
+| 3. Network | IPAM ownership, per-instance firewall | iptables chains, egress deny | Private IP + routed public |
+| 4. Control plane | MFA (layer 4), RBAC, audit | HMAC auth, command allow-list | N/A |
+| 5. API | Validation, rate limiting | N/A | N/A |
+| 6. Node auth | N/A | HMAC + timestamp + body | N/A |
+| 7. Secrets | Scrubbing in logs, revoke on delete | Credentials file (ro mount) | N/A |
+| 8. SSH | Keys-only, break-glass pwd | Injected at provision | N/A |
+| 9. Storage | Disk image per instance | Bind mount at /var/lib/docker | Ext4 image (plan-sized) |
+| 10. Deploy | Isolated compose stacks | N/A | N/A |
+| 11. Resource abuse | ResourceGovernor (wired) | Caps, pids-limit, memory | N/A |
+| 12. DDoS | Network separation | Host FORWARD DROP | N/A |
+| 13. Monitoring | AuditLog, metrics | Health endpoint | N/A |
+| 14. Backup | Encrypted, isolated (future) | N/A | N/A |
+| 15. Provision/delete | SecureProvisioningEngine | InstanceCleanUp | N/A |
+| 16. Supply chain | Trusted base images (future) | N/A | N/A |
+
+---
+
+## Network Planes
+
+### Management Plane (Platform → Node)
+- Node agent on port 8444 (HMAC auth)
+- Control plane → node commands (provision, health, capacity)
+- Customers **never** access this
+
+### Data Plane (Customer ↔ Instance)
+- **Routed**: Customer → instance public IP → node routes to private IP
+- **Shared**: Customer → host IP:hostPort → DNAT → instance
+- Inter-instance traffic: **blocked** (FORWARD DROP docker0→docker0)
+- Egress: deny-by-default (SMTP, metadata, control plane)
+
+---
+
+## Capability Profiles (capSet)
+
+| Profile | Runtime Flags | Use Case |
+|---------|---------------|----------|
+| `minimal` | `--read-only`, AppArmor, `no-new-privileges`, baseline caps | Untrusted, CI, shared |
+| `docker` | Custom seccomp, `systempaths=unconfined`, `cgroupns=host`, DinD caps | Apps, Docker Compose, DinD |
+| `full` | `--privileged` | KVM, GPU, dedicated |
+
+---
+
+## Instance Identity (Stable Across Lifecycle)
+
+| Property | Behavior |
+|----------|----------|
+| Instance ID | `cuid` (non-enumerable) |
+| Public IP | IPAM-allocated, stable across rebuild/migration |
+| Private IP | Reassigned on rebuild, node routes to new |
+| SSH port | Persisted across rebuild |
+| Service ports | Persisted via `portMappings` |
+
+---
+
+## Monitoring & Observability
+
+| Metric | Source |
+|--------|--------|
+| Instance health | `GET /agent/v1/instances/:id/health` (Docker + container) |
+| Resource usage | `GET /agent/v1/instances/:id/metrics` (CPU/RAM/Disk/Net) |
+| Node capacity | `GET /agent/v1/capacity` (total/used) |
+| Audit trail | `AuditLog` collection (append-only) |
+| Billing/usage | `UsageMetric` + `UsageRollup` (per-minute rollups) |
+| Real-time logs | WebSocket gateway → instance Docker logs |
+
+---
+
+## Deployment Guides (User-Facing)
+
+| Guide | Path |
+|-------|------|
+| Web App (compose + Caddy) | `docs/WEB_APP.md` |
+| API Service | `docs/API_DEPLOYMENT.md` |
+| Backend Worker | `docs/BACKEND_SERVICE.md` |
+| Static Website / SPA | `docs/WEBSITE_DEPLOYMENT.md` |
+| WebSocket Service | `docs/WEBSOCKET_DEPLOYMENT.md` |
+| Caddy Reference | `docs/CADDY_GUIDE.md` |
+
+---
+
+## Security Model (User-Facing)
+
+See `docs/SECURITY_MODEL.md` for capability profiles, network isolation, disk isolation, and threat model.

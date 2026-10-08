@@ -103,7 +103,32 @@ export type ConsoleStream = {
 };
 
 /**
- * Host-level operations that differ per upstream provider (InterServer vs Contabo).
+ * Host-level operations that differ per upstream provider (InterServer vs Contaco).
  * Instance-level ops go through the Go agent regardless of provider.
  */
 export type HostOperation = 'reboot' | 'reinstall' | 'resize';
+
+/** A single rule of a per-instance firewall policy (routed-networking only). */
+export type FirewallRule = {
+  action: 'accept' | 'drop';
+  direction: 'inbound' | 'outbound';
+  proto: 'tcp' | 'udp' | 'icmp' | 'all';
+  port?: number;
+  cidr?: string;
+  description?: string;
+};
+
+/** Routed-networking args. `privateIp` is the container IP the host can reach. */
+export type RouteIpArgs = {
+  nodeId: string;
+  instanceId: string;
+  publicIp: string;
+  privateIp: string;
+};
+export type UnrouteIpArgs = { nodeId: string; instanceId: string; publicIp: string };
+export type ApplyFirewallArgs = {
+  nodeId: string;
+  instanceId: string;
+  publicIp: string;
+  rules: FirewallRule[];
+};

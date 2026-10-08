@@ -15,7 +15,7 @@ export type DocNavSection = {
 export const DOC_NAV_SECTIONS: DocNavSection[] = [
   {
     label: "Getting started",
-    slugs: ["getting-started", "account", "creating-an-instance", "ssh-access"],
+    slugs: ["getting-started", "account", "creating-an-instance", "ssh-access", "capability-profiles"],
   },
   {
     label: "Deploying services",

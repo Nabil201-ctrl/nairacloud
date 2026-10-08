@@ -4,6 +4,8 @@ export type JwtPayload = {
   role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT' | 'PARTNER';
   orgId: string;
   typ: 'access' | 'refresh';
+  /** Whether the session has completed an MFA challenge. Only meaningful for interactive JWT sessions. */
+  mfa?: boolean;
 };
 
 export type AuthenticatedUser = {
@@ -17,6 +19,8 @@ export type AuthenticatedUser = {
   /** Present when authMethod is agent_key (n8n / CS AI service credential). */
   agentKeyId?: string;
   agentKeyName?: string;
+  /** Whether this interactive session has completed an MFA challenge. */
+  mfa: boolean;
 };
 
 export type ApiErrorBody = {
