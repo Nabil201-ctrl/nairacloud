@@ -1,0 +1,78 @@
+# NairaCloud Falco Configuration
+# Optimized for breakout detection on managed instances
+
+falco:
+  # Output configuration
+  json_output: true
+  json_include_output_property: true
+  json_include_tags_property: true
+  json_include_message_property: true
+
+  # Output to Unix socket for watchdog
+  syslog_output:
+    enabled: false
+  file_output:
+    enabled: true
+    keep_alive: true
+    filename: /var/log/falco/falco.log
+  program_output:
+    enabled: false
+  http_output:
+    enabled: false
+  grpc_output:
+    enabled: false
+  websocket_output:
+    enabled: false
+
+  # Unix socket for watchdog
+  unix_output:
+    enabled: true
+    socket_path: /run/falco/falco.sock
+
+  # Rules
+  rules_files:
+    - /etc/falco/falco_rules.yaml
+    - /etc/falco/falco_rules.local.yaml
+    - /opt/nairacloud/falco/nairacloud-rules.yaml
+
+  # Engine
+  engine:
+    kind: kernel
+    # Use modern eBPF probe if available
+    # kind: ebpf
+
+  # Filtering
+  filter: |
+    # Only process events from managed containers
+    container.image.repository contains "nairacloud" or
+    container.label.nairacloud_instance_id exists
+
+  # Alert on all priorities for breakout detection
+  priority: DEBUG
+
+# Custom rule overrides
+custom_rules:
+  - name: NairaCloud Sensitive Mount Detected
+    priority: CRITICAL
+  - name: NairaCloud Ptrace Detected
+    priority: CRITICAL
+  - name: NairaCloud Namespace Manipulation
+    priority: CRITICAL
+  - name: NairaCloud Kernel Module Load
+    priority: CRITICAL
+  - name: NairaCloud Raw I/O Access
+    priority: CRITICAL
+  - name: NairaCloud Hardware Device Access
+    priority: CRITICAL
+  - name: NairaCloud Privileged Capability Use
+    priority: CRITICAL
+  - name: NairaCloud Host Filesystem Write
+    priority: CRITICAL
+  - name: NairaCloud Network Namespace Escape
+    priority: CRITICAL
+  - name: NairaCloud Cgroup Manipulation
+    priority: CRITICAL
+  - name: NairaCloud Cryptominer
+    priority: CRITICAL
+  - name: NairaCloud Reverse Shell
+    priority: CRITICAL

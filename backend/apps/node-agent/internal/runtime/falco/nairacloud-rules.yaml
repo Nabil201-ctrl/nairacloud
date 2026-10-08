@@ -1,0 +1,231 @@
+# NairaCloud Falco Rules - Breakout Detection & Response
+# Detects container escapes, privilege escalations, and host breakouts
+# On detection: immediately quarantine instance + alert control plane
+
+# ---------------------------------------------------------------------------
+# MACRO: Managed instance container identifiers
+# ---------------------------------------------------------------------------
+- macro: nairacloud_instance
+  condition: container.image.repository contains "nairacloud" or container.label.nairacloud_instance_id exists
+
+- macro: nairacloud_instance_id
+  condition: container.label.nairacloud_instance_id
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via sensitive mount
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Sensitive Mount Detected
+  desc: Container attempting to mount sensitive host paths (/proc, /sys, /dev, /boot, /etc)
+  condition: >
+    nairacloud_instance and
+    (evt.type=mount and
+     (evt.arg.dest startswith /proc or
+      evt.arg.dest startswith /sys or
+      evt.arg.dest startswith /dev or
+      evt.arg.dest startswith /boot or
+      evt.arg.dest startswith /etc))
+  output: "BREAKOUT: Sensitive mount by %container.id (%container.image.repository) -> %evt.arg.dest (instance=%nairacloud_instance_id)"
+  priority: CRITICAL
+  tags: [breakout, container_escape, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via ptrace
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Ptrace Detected
+  desc: Process inside container attempting ptrace (process injection/memory read)
+  condition: >
+    nairacloud_instance and
+    evt.type=ptrace and
+    evt.arg.request != 0  # PTRACE_TRACEME = 0 is allowed
+  output: "BREAKOUT: Ptrace by %container.id (req=%evt.arg.request) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, ptrace, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via namespace manipulation
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Namespace Manipulation
+  desc: Container attempting unshare/clone with privileged flags (CLONE_NEWNS, CLONE_NEWUSER, etc)
+  condition: >
+    nairacloud_instance and
+    (evt.type=unshare or evt.type=clone or evt.type=clone3) and
+    (evt.arg.flags & 0x20000 > 0 or   # CLONE_NEWNS
+     evt.arg.flags & 0x10000000 > 0 or # CLONE_NEWUSER
+     evt.arg.flags & 0x4000000 > 0)    # CLONE_NEWCGROUP
+  output: "BREAKOUT: Namespace manipulation by %container.id (flags=%evt.arg.flags) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, namespace, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via module loading
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Kernel Module Load
+  desc: Container attempting to load kernel module (init_module/finit_module)
+  condition: >
+    nairacloud_instance and
+    (evt.type=init_module or evt.type=finit_module or evt.type=delete_module)
+  output: "BREAKOUT: Kernel module operation by %container.id instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, kernel_module, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via raw I/O
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Raw I/O Access
+  desc: Container attempting raw I/O (iopl/ioperm) - hardware access
+  condition: >
+    nairacloud_instance and
+    (evt.type=ioperm or evt.type=iopl)
+  output: "BREAKOUT: Raw I/O access by %container.id instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, raw_io, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via /dev/kvm, /dev/vfio, /dev/dri access
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Hardware Device Access
+  desc: Container accessing hardware devices (KVM, GPU, VFIO)
+  condition: >
+    nairacloud_instance and
+    (evt.type=open or evt.type=openat) and
+    (evt.arg.pathname contains "/dev/kvm" or
+     evt.arg.pathname contains "/dev/vfio" or
+     evt.arg.pathname contains "/dev/dri")
+  output: "BREAKOUT: Hardware device access by %container.id (%evt.arg.pathname) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, hardware, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via capability usage
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Privileged Capability Use
+  desc: Container using dangerous capabilities (SYS_MODULE, SYS_RAWIO, DAC_READ_SEARCH)
+  condition: >
+    nairacloud_instance and
+    evt.type=cap_capable and
+    (evt.arg.cap=16 or  # CAP_SYS_MODULE
+     evt.arg.cap=17 or  # CAP_SYS_RAWIO
+     evt.arg.cap=11 or  # CAP_DAC_READ_SEARCH
+     evt.arg.cap=24 or  # CAP_SYS_RESOURCE (bypass limits)
+     evt.arg.cap=22)    # CAP_SYS_ADMIN (if not expected)
+  output: "BREAKOUT: Privileged capability %evt.arg.cap by %container.id instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, capability, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via setuid/setgid execution
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Setuid Execution
+  desc: Container executing setuid/setgid binary (privilege escalation)
+  condition: >
+    nairacloud_instance and
+    evt.type=execve and
+    (proc.aname[0] = "su" or proc.aname[0] = "sudo" or proc.aname[0] = "pkexec" or
+     proc.aname[0] = "doas" or proc.aname[0] = "runuser" or
+     proc.vpid = 1)  # PID 1 inside container doing exec
+  output: "BREAKOUT: Setuid/privileged exec by %container.id (cmd=%proc.cmdline) instance=%nairacloud_instance_id"
+  priority: HIGH
+  tags: [breakout, setuid, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via writing to host filesystem
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Host Filesystem Write
+  desc: Container writing outside its mounted volumes (host filesystem)
+  condition: >
+    nairacloud_instance and
+    (evt.type=write or evt.type=pwrite or evt.type=writev) and
+    (fd.name startswith /proc or
+     fd.name startswith /sys or
+     fd.name startswith /boot or
+     fd.name startswith /etc or
+     fd.name startswith /usr or
+     fd.name startswith /lib or
+     fd.name startswith /bin or
+     fd.name startswith /sbin or
+     fd.name startswith /root)
+  output: "BREAKOUT: Host filesystem write by %container.id (fd=%fd.name) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, host_fs, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via network namespace breakout
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Network Namespace Escape
+  desc: Container attempting to manipulate host network (ip link, ip route, iptables)
+  condition: >
+    nairacloud_instance and
+    (proc.name in ("ip", "iptables", "nft", "tc", "ethtool", "brctl", "ovs-vsctl") or
+     (evt.type=execve and (proc.cmdline contains "ip link" or proc.cmdline contains "ip route" or proc.cmdline contains "iptables")))
+  output: "BREAKOUT: Network manipulation by %container.id (cmd=%proc.cmdline) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, network, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Container escape via cgroup manipulation
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Cgroup Manipulation
+  desc: Container attempting to modify cgroup limits or escape cgroup
+  condition: >
+    nairacloud_instance and
+    (evt.type=write and fd.name contains "/sys/fs/cgroup") or
+    (evt.type=openat and fd.name contains "/sys/fs/cgroup" and evt.arg.flags & 2 > 0)
+  output: "BREAKOUT: Cgroup manipulation by %container.id (fd=%fd.name) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [breakout, cgroup, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Suspicious shell spawn in container
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Suspicious Shell
+  desc: Unexpected interactive shell in container (potential attacker foothold)
+  condition: >
+    nairacloud_instance and
+    evt.type=execve and
+    (proc.name in ("bash", "sh", "zsh", "fish", "dash", "tcsh", "ksh") and
+     proc.args contains "-i" or proc.args contains "-l" or
+     proc.tty != 0)
+  output: "SUSPICIOUS: Interactive shell in %container.id (cmd=%proc.cmdline) instance=%nairacloud_instance_id"
+  priority: WARNING
+  tags: [suspicious, shell, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Cryptominer detection (high CPU + network)
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Cryptominer
+  desc: Suspicious CPU-intensive process with outbound connections (cryptomining)
+  condition: >
+    nairacloud_instance and
+    proc.name in ("xmrig", "cpuminer", "minerd", "ccminer", "ethminer", "phoenixminer", "lolminer", "teamredminer", "nanominer", "gminer") or
+    (proc.name in ("curl", "wget") and proc.args contains "stratum" or proc.args contains "pool")
+  output: "THREAT: Cryptominer detected in %container.id (proc=%proc.name) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [threat, cryptominer, nairacloud]
+
+# ---------------------------------------------------------------------------
+# RULE: Reverse shell detection
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Reverse Shell
+  desc: Suspicious outbound connection from shell (bash -i, nc, socat, etc)
+  condition: >
+    nairacloud_instance and
+    evt.type=connect and
+    (proc.name in ("bash", "sh", "nc", "ncat", "socat", "perl", "python", "python3", "php", "ruby") and
+     fd.sport != 0 and fd.sport != 22 and fd.sport != 443)
+  output: "THREAT: Reverse shell from %container.id (proc=%proc.name, dst=%fd.rip:%fd.rport) instance=%nairacloud_instance_id"
+  priority: CRITICAL
+  tags: [threat, reverse_shell, nairacloud]
+
+# ---------------------------------------------------------------------------
+# OUTPUT: Send to watchdog for immediate quarantine
+# ---------------------------------------------------------------------------
+- rule: NairaCloud Watchdog Trigger
+  desc: Internal rule to trigger watchdog quarantine on any CRITICAL breakout
+  condition: >
+    nairacloud_instance and
+    (priority = CRITICAL or priority = EMERGENCY) and
+    (tags contains "breakout" or tags contains "threat")
+  output: "WATCHDOG: Triggering quarantine for instance=%nairacloud_instance_id (rule=%rule.desc)"
+  priority: DEBUG
+  tags: [watchdog, nairacloud]
+  # This rule triggers the watchdog via the output handler

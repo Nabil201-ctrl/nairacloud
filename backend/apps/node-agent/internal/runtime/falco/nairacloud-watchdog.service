@@ -1,0 +1,25 @@
+[Unit]
+Description=NairaCloud Falco Watchdog
+After=falco.service
+Requires=falco.service
+
+[Service]
+Type=simple
+ExecStart=/opt/nairacloud/falco/watchdog.sh
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+Environment=NAIRACLOUD_API_URL=https://api.nairacloud.xyz
+Environment=NAIRACLOUD_HMAC_SECRET=zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVuKjGXKtHF9RtTC
+
+# Security hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/nairacloud /run/falco
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+
+[Install]
+WantedBy=multi-user.target
