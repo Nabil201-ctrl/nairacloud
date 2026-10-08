@@ -19,7 +19,7 @@
     "start:ws": "nest start ws-gateway",
     "start:ws:dev": "nest start ws-gateway --watch",
     "start:debug": "nest start api --debug --watch",
-    "lint": "eslint \"{apps,packages}/**/*.ts\" --fix",
+    "lint": "ESLINT_USE_FLAT_CONFIG=false eslint \"{apps,packages}/**/*.ts\" --fix",
     "format": "prettier --write \"{apps,packages,docs}/**/*.{ts,md,json}\"",
     "test": "jest",
     "test:watch": "jest --watch",
