@@ -48,7 +48,7 @@ jobs:
       - name: Build bootstrap image
         run: |
           cd backend/docs
-          docker build -t bootstrap:local .
+          docker build -f Dockerfile.bootstrap -t bootstrap:local .
       
       - name: Generate SBOM for bootstrap image
         id: bootstrap-sbom
@@ -96,7 +96,7 @@ jobs:
       - name: Build bootstrap image
         run: |
           cd backend/docs
-          docker build -t bootstrap:local .
+          docker build -f Dockerfile.bootstrap -t bootstrap:local .
       
       - name: Scan bootstrap image
         uses: aquasecurity/trivy-action@master
@@ -155,7 +155,7 @@ jobs:
       - name: Build bootstrap image
         run: |
           cd backend/docs
-          docker build -t bootstrap:local .
+          docker build -f Dockerfile.bootstrap -t bootstrap:local .
       
       - name: Sign bootstrap image
         run: |
@@ -215,7 +215,7 @@ jobs:
       - name: Verify bootstrap image signature
         run: |
           cd backend/docs
-          docker build -t bootstrap:local .
+          docker build -f Dockerfile.bootstrap -t bootstrap:local .
           cosign verify \
             --certificate-identity-regexp="https://github.com/${{ github.repository }}" \
             --certificate-oidc-issuer-regexp="https://token.actions.githubusercontent.com" \

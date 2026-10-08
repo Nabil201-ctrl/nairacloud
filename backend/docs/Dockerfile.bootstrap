@@ -1,0 +1,34 @@
+# NairaCloud Bootstrap Base Image
+# Runs sshd as PID 1, injects SSH_PUBLIC_KEY, drops port 25
+# Built for: ubuntu-22.04, ubuntu-24.04, debian-12
+
+ARG BASE_IMAGE=ubuntu:22.04
+FROM ${BASE_IMAGE}
+
+# Install sshd and cleanup tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openssh-server \
+    ca-certificates \
+    curl \
+    iptables \
+    && rm -rf /var/lib/apt/lists/*
+
+# Configure sshd
+RUN mkdir -p /run/sshd && \
+    sed -i 's/#Port 22/Port 22/' /etc/ssh/sshd_config && \
+    sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config && \
+    sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/' /etc/ssh/sshd_config && \
+    echo "AllowUsers root" >> /etc/ssh/sshd_config
+
+# Create entrypoint script
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+# Drop port 25 at host level (documented requirement)
+# Actual enforcement is via host iptables in node-agent
+
+EXPOSE 22
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["/usr/sbin/sshd", "-D", "-e"]
