@@ -220,4 +220,4 @@ jobs:
             --certificate-identity-regexp="https://github.com/${{ github.repository }}" \
             --certificate-oidc-issuer-regexp="https://token.actions.githubusercontent.com" \
             bootstrap:local
-        continue-on-error: true
+        continue-on-error: true# Supply chain test Thu Oct  8 13:33:31 CEST 2026
