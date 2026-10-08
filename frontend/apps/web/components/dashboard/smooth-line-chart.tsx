@@ -43,7 +43,10 @@ export function SmoothBarChart({
   valueFormatter?: (v: number) => string;
   showAxes?: boolean;
 }) {
-  const empty = data.length === 0 || data.every((d) => d.value === 0);
+  // Only an empty timeline means "no samples": a series of real 0 values
+  // is genuine idle usage and should render as flat bars, not the
+  // "No samples" placeholder.
+  const empty = data.length === 0;
   const chartData = useMemo(() => data.map((d) => ({ ...d })), [data]);
   // Keep bars readable when many samples are present (instance Metrics).
   const maxBarSize = chartData.length > 40 ? 10 : chartData.length > 20 ? 16 : 36;
@@ -135,7 +138,7 @@ export function SmoothLineChart({
   className?: string;
   valueFormatter?: (v: number) => string;
 }) {
-  const empty = data.length === 0 || data.every((d) => d.value === 0);
+  const empty = data.length === 0;
 
   const chartData = useMemo(() => data.map((d) => ({ ...d })), [data]);
 
@@ -215,7 +218,7 @@ export function SmoothAreaChart({
   valueFormatter?: (v: number) => string;
   showAxes?: boolean;
 }) {
-  const empty = data.length === 0 || data.every((d) => d.value === 0);
+  const empty = data.length === 0;
   const gradId = useMemo(
     () => `area-${color.replace(/[^a-zA-Z0-9]/g, "")}-${Math.round(height)}`,
     [color, height],

@@ -21,10 +21,7 @@ export class AiChatService {
   private readonly apiKey: string;
   private readonly model: string;
 
-  constructor(
-    @Inject('GROQ_API_KEY') apiKey: string,
-    @Inject('GROQ_MODEL') model: string,
-  ) {
+  constructor(@Inject('GROQ_API_KEY') apiKey: string, @Inject('GROQ_MODEL') model: string) {
     this.apiKey = apiKey;
     this.model = model;
   }

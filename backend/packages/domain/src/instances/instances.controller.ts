@@ -141,10 +141,7 @@ export class InstancesController {
    */
   @Post(':id/verify-payment')
   @Audit({ action: 'instance.verify_payment', resource: 'Instance' })
-  async verifyPayment(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-  ) {
+  async verifyPayment(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.verifyPayment(user.id, id, user.role);
   }
 
@@ -154,10 +151,7 @@ export class InstancesController {
    */
   @Get(':id/payment-status')
   @Audit({ action: 'instance.payment_status', resource: 'Instance' })
-  async paymentStatus(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-  ) {
+  async paymentStatus(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.paymentStatus(user.id, id, user.role);
   }
 

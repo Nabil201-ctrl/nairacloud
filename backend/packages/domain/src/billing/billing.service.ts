@@ -436,16 +436,31 @@ export class BillingService {
   async partnerUsage(partnerId: string, months: number = 1) {
     const since = new Date();
     since.setMonth(since.getMonth() - months);
-    const instances = await InstanceModel.find({ partnerId, deletedAt: null }).select('_id planId hostname status');
+    const instances = await InstanceModel.find({ partnerId, deletedAt: null }).select(
+      '_id planId hostname status',
+    );
     if (!instances.length) {
-      return { instanceCount: 0, since: since.toISOString(), totals: { cpuPct: 0, ramMb: 0, diskGb: 0, networkMb: 0, totalNgn: 0 }, perInstance: [] };
+      return {
+        instanceCount: 0,
+        since: since.toISOString(),
+        totals: { cpuPct: 0, ramMb: 0, diskGb: 0, networkMb: 0, totalNgn: 0 },
+        perInstance: [],
+      };
     }
     const instanceIds = instances.map((i) => i.id);
 
     // Average per-instance metrics over the window
     const metrics = await UsageMetricModel.aggregate([
       { $match: { instanceId: { $in: instanceIds }, timestamp: { $gte: since } } },
-      { $group: { _id: '$instanceId', cpuPct: { $avg: '$cpuPct' }, ramMb: { $avg: '$ramMb' }, diskGb: { $avg: '$diskGb' }, networkMb: { $avg: '$networkMb' } } },
+      {
+        $group: {
+          _id: '$instanceId',
+          cpuPct: { $avg: '$cpuPct' },
+          ramMb: { $avg: '$ramMb' },
+          diskGb: { $avg: '$diskGb' },
+          networkMb: { $avg: '$networkMb' },
+        },
+      },
     ]);
     const mByInstance = new Map(metrics.map((m) => [m._id, m]));
 
@@ -498,20 +513,18 @@ export class BillingService {
 
   // ---------- Per-deployment pay-per-use billing for hosting partners ----------
 
-  async createDeploymentCharge(
-    input: {
-      partnerId: string;
-      instanceId: string;
-      deploymentId?: string;
-      planName: string;
-      cpu: number;
-      ramMb: number;
-      storageGb: number;
-      priceNgn: number;
-      partnerEmail: string;
-      partnerName: string;
-    },
-  ): Promise<{ id: string; status: string; priceNgn: number }> {
+  async createDeploymentCharge(input: {
+    partnerId: string;
+    instanceId: string;
+    deploymentId?: string;
+    planName: string;
+    cpu: number;
+    ramMb: number;
+    storageGb: number;
+    priceNgn: number;
+    partnerEmail: string;
+    partnerName: string;
+  }): Promise<{ id: string; status: string; priceNgn: number }> {
     const charge = await PartnerDeploymentBillingModel.create({
       partnerId: input.partnerId,
       instanceId: input.instanceId,
@@ -527,7 +540,10 @@ export class BillingService {
     return { id: String(charge._id), status: 'PENDING', priceNgn: charge.priceNgn };
   }
 
-  async chargeDeploymentCharge(chargeId: string, email: string): Promise<{ status: string; charge: any }> {
+  async chargeDeploymentCharge(
+    chargeId: string,
+    email: string,
+  ): Promise<{ status: string; charge: any }> {
     const charge = await PartnerDeploymentBillingModel.findOne({ _id: chargeId });
     if (!charge) {
       throw new AppError('NOT_FOUND', 'Deployment charge not found', 404);
@@ -621,13 +637,21 @@ export class BillingService {
   }
 
   async createPartnerInvoice(partnerId: string) {
-    const instances = await InstanceModel.find({ partnerId, deletedAt: null, status: { $ne: InstanceStatus.DELETED } });
-    if (!instances.length) throw new AppError('NOT_FOUND', 'No instances to bill for this partner', 404);
+    const instances = await InstanceModel.find({
+      partnerId,
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    });
+    if (!instances.length)
+      throw new AppError('NOT_FOUND', 'No instances to bill for this partner', 404);
 
-    const plans = await PlanModel.find({ _id: { $in: [...new Set(instances.map((i) => i.planId))] } });
+    const plans = await PlanModel.find({
+      _id: { $in: [...new Set(instances.map((i) => i.planId))] },
+    });
     const planById = new Map(plans.map((p) => [String(p._id), p]));
 
-    const lineItems: { plan: string; count: number; unitPriceNgn: number; amountNgn: number }[] = [];
+    const lineItems: { plan: string; count: number; unitPriceNgn: number; amountNgn: number }[] =
+      [];
     const planCounts = new Map<string, number>();
     for (const inst of instances) {
       planCounts.set(inst.planId, (planCounts.get(inst.planId) ?? 0) + 1);

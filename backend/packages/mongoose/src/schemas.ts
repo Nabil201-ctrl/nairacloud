@@ -164,7 +164,7 @@ const planSchema = new Schema(
      * "docker"   — baseline + Docker-in-Docker caps (default for most plans).
      * "full"     — --privileged (dedicated/single-tenant plans only).
      */
-     capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'docker' },
+    capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'docker' },
     // Whether instances on this plan are dedicated (single-tenant, --privileged allowed).
     dedicated: { type: Boolean, default: false },
     /**
@@ -172,10 +172,12 @@ const planSchema = new Schema(
      * e.g. [{hostPort: 80, containerPort: 80}, {hostPort: 443, containerPort: 443}]
      * The agent auto-allocates host ports when hostPort is 0.
      */
-    portMappings: [{
-      hostPort: { type: Number },
-      containerPort: { type: Number },
-    }],
+    portMappings: [
+      {
+        hostPort: { type: Number },
+        containerPort: { type: Number },
+      },
+    ],
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
@@ -236,10 +238,12 @@ const instanceSchema = new Schema(
     ip: { type: String },
     sshPort: { type: Number },
     /** Published port mappings for services-only instances (SSH + extras). */
-    portMappings: [{
-      hostPort: { type: Number },
-      containerPort: { type: Number },
-    }],
+    portMappings: [
+      {
+        hostPort: { type: Number },
+        containerPort: { type: Number },
+      },
+    ],
     image: { type: String },
     sshKeyId: { type: String },
     authMethod: {
@@ -417,14 +421,7 @@ const buildJobSchema = new Schema(
     command: { type: String }, // build/deploy command (default: plan build cmd)
     status: {
       type: String,
-      enum: [
-        'PENDING',
-        'QUEUED',
-        'RUNNING',
-        'SUCCESS',
-        'FAILED',
-        'CANCELED',
-      ],
+      enum: ['PENDING', 'QUEUED', 'RUNNING', 'SUCCESS', 'FAILED', 'CANCELED'],
       default: 'PENDING',
     },
     logStreamId: { type: String }, // live SSE stream for build output
@@ -1072,7 +1069,10 @@ const PartnerProgramModel = getModel('PartnerProgram', partnerProgramSchema);
 const PartnerUsageModel = getModel('PartnerUsage', partnerUsageSchema);
 const AgentJobModel = getModel('AgentJob', agentJobSchema);
 const BuildLogModel = getModel('BuildLog', buildLogSchema);
-const PartnerDeploymentBillingModel = getModel('PartnerDeploymentBilling', partnerDeploymentBillingSchema);
+const PartnerDeploymentBillingModel = getModel(
+  'PartnerDeploymentBilling',
+  partnerDeploymentBillingSchema,
+);
 const BuildLogStreamModel = getModel('BuildLogStream', buildLogStreamSchema);
 const BuildLogStreamChunkModel = getModel('BuildLogStreamChunk', buildLogStreamChunkSchema);
 const BuildJobModel = getModel('BuildJob', buildJobSchema);
@@ -1105,7 +1105,10 @@ const SubprocessorObjectionModel = getModel('SubprocessorObjection', subprocesso
 const LegalAuditLogModel = getModel('LegalAuditLog', legalAuditLogSchema);
 const LegalVersionModel = getModel('LegalVersion', legalVersionSchema);
 const AgentReleaseModel = getModel('AgentRelease', agentReleaseSchema);
-const IdentityVerificationSessionModel = getModel('IdentityVerificationSession', identityVerificationSessionSchema);
+const IdentityVerificationSessionModel = getModel(
+  'IdentityVerificationSession',
+  identityVerificationSessionSchema,
+);
 
 export {
   AbuseCaseModel,
@@ -1179,9 +1182,11 @@ export type SubprocessorObjectionDocument =
 export type LegalAuditLogDocument = typeof LegalAuditLogModel extends Model<infer D> ? D : never;
 export type PartnerProgramDocument = typeof PartnerProgramModel extends Model<infer D> ? D : never;
 export type PartnerUsageDocument = typeof PartnerUsageModel extends Model<infer D> ? D : never;
-export type PartnerDeploymentBillingDocument = typeof PartnerDeploymentBillingModel extends Model<infer D> ? D : never;
+export type PartnerDeploymentBillingDocument =
+  typeof PartnerDeploymentBillingModel extends Model<infer D> ? D : never;
 export type BuildLogStreamDocument = typeof BuildLogStreamModel extends Model<infer D> ? D : never;
-export type BuildLogStreamChunkDocument = typeof BuildLogStreamChunkModel extends Model<infer D> ? D : never;
+export type BuildLogStreamChunkDocument =
+  typeof BuildLogStreamChunkModel extends Model<infer D> ? D : never;
 export type BuildJobDocument = typeof BuildJobModel extends Model<infer D> ? D : never;
 export type IdentityVerificationSessionDocument =
   typeof IdentityVerificationSessionModel extends Model<infer D> ? D : never;

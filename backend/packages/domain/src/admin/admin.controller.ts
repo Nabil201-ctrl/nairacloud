@@ -942,7 +942,9 @@ export class AdminController {
         return {
           ...i,
           id: String(i._id),
-          plan: plan ? { ...plan, id: String(plan._id), name: plan.name, priceNgn: plan.priceNgn } : null,
+          plan: plan
+            ? { ...plan, id: String(plan._id), name: plan.name, priceNgn: plan.priceNgn }
+            : null,
           user: user ? { id: String(user._id), email: user.email } : null,
         };
       }),
@@ -951,7 +953,10 @@ export class AdminController {
   }
 
   @Get('partners/:id/usage')
-  @ApiOperation({ summary: 'Aggregate usage for all instances in a partner program (avg CPU/RAM/disk/net + billed total).' })
+  @ApiOperation({
+    summary:
+      'Aggregate usage for all instances in a partner program (avg CPU/RAM/disk/net + billed total).',
+  })
   async partnerUsage(@Param('id') id: string, @Query('months') months = 1) {
     const m = Number(months);
     if (m < 1 || m > 12) {
@@ -968,7 +973,9 @@ export class AdminController {
 
   @Post('partners/:id/invoice')
   @Audit({ action: 'partner.invoice_create', resource: 'Invoice' })
-  @ApiOperation({ summary: 'Create a new invoice for a partner program covering all its instances.' })
+  @ApiOperation({
+    summary: 'Create a new invoice for a partner program covering all its instances.',
+  })
   async partnerCreateInvoice(@Param('id') id: string) {
     return this.billing.createPartnerInvoice(id);
   }

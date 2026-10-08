@@ -1,5 +1,12 @@
 import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
-import { InstanceModel, InstanceStatus, NodeModel, PlanModel, UsageMetricModel, UsageRollupModel } from '@nairacloud/mongoose';
+import {
+  InstanceModel,
+  InstanceStatus,
+  NodeModel,
+  PlanModel,
+  UsageMetricModel,
+  UsageRollupModel,
+} from '@nairacloud/mongoose';
 import { NotificationsService } from '../notifications/notifications.service';
 import { InstancesService } from '../instances/instances.service';
 import { injectRedis } from '../redis/redis.module';
@@ -137,9 +144,7 @@ export class UsageService {
       const mon = cursor.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
       const day = cursor.getUTCDate();
       const label =
-        granularity === 'minute' || granularity === 'hour'
-          ? `${hh}:${mm} UTC`
-          : `${mon} ${day}`;
+        granularity === 'minute' || granularity === 'hour' ? `${hh}:${mm} UTC` : `${mon} ${day}`;
       for (const iid of ids) {
         const b = byInstance.get(iid)?.get(iso);
         points.push({
@@ -148,7 +153,7 @@ export class UsageService {
           instanceId: iid,
           cpuPct: Math.round((b?.cpuPct ?? 0) * 100) / 100,
           ramMb: Math.round(b?.ramMb ?? 0),
-          diskGb: Math.round((b?.diskGb ?? 1000) / 1000),
+          diskGb: Math.round((b?.diskGb ?? 0) * 100) / 100,
           networkMb: Math.round((b?.networkMb ?? 0) * 100) / 100,
           samples: b?.samples ?? 0,
         });
@@ -379,7 +384,9 @@ export class UsageService {
       status: { $in: [InstanceStatus.RUNNING, InstanceStatus.BOOTING] },
       deletedAt: null,
       planId: { $ne: null, $exists: true },
-    }).select('_id planId hostname userId').lean();
+    })
+      .select('_id planId hostname userId')
+      .lean();
 
     for (const inst of instances) {
       try {
@@ -394,12 +401,14 @@ export class UsageService {
           { $match: { instanceId: inst.id, timestamp: { $gte: since } } },
           { $sort: { timestamp: 1 } },
           { $limit: 3 },
-          { $group: {
-            _id: null,
-            cpuPct: { $avg: '$cpuPct' },
-            ramMb: { $avg: '$ramMb' },
-            diskGb: { $avg: '$diskGb' },
-          } },
+          {
+            $group: {
+              _id: null,
+              cpuPct: { $avg: '$cpuPct' },
+              ramMb: { $avg: '$ramMb' },
+              diskGb: { $avg: '$diskGb' },
+            },
+          },
         ]).limit(1);
 
         const agg = m[0];
@@ -415,10 +424,15 @@ export class UsageService {
           cpuPct >= UsageService.USAGE_THRESHOLD_PCT
             ? { resource: 'cpu' as const, pct: cpuPct, used: agg.cpuPct, quota: plan.cpu }
             : ramPct >= UsageService.USAGE_THRESHOLD_PCT
-            ? { resource: 'ram' as const, pct: ramPct, used: agg.ramMb, quota: plan.ramMb }
-            : diskPct >= UsageService.USAGE_THRESHOLD_PCT
-            ? { resource: 'disk' as const, pct: diskPct, used: agg.diskGb, quota: plan.storageGb }
-            : null;
+              ? { resource: 'ram' as const, pct: ramPct, used: agg.ramMb, quota: plan.ramMb }
+              : diskPct >= UsageService.USAGE_THRESHOLD_PCT
+                ? {
+                    resource: 'disk' as const,
+                    pct: diskPct,
+                    used: agg.diskGb,
+                    quota: plan.storageGb,
+                  }
+                : null;
 
         if (!hot) continue;
 
@@ -436,12 +450,9 @@ export class UsageService {
               const meta: any = node.lastHeartbeatMeta || {};
               const observed = meta.usedRamMb ?? meta.ramUsedMb ?? 0;
               const allocated = node.allocatedRamMb ?? 0;
-              const nodeRamPct = node.totalRamMb
-                ? (observed / node.totalRamMb) * 100
-                : 0;
+              const nodeRamPct = node.totalRamMb ? (observed / node.totalRamMb) * 100 : 0;
               const unattributed = observed - allocated;
-              noisyNeighbor =
-                nodeRamPct > 85 || unattributed > 0.15 * node.totalRamMb;
+              noisyNeighbor = nodeRamPct > 85 || unattributed > 0.15 * node.totalRamMb;
             }
           } catch (err) {
             this.logger.error(
@@ -453,7 +464,12 @@ export class UsageService {
         const key = `usage:threshold:alert:${inst.id}`;
         const cooldown = (await this.redis.get(key)) as string | null;
         if (cooldown && now - parseInt(cooldown, 10) < UsageService.ALERT_COOLDOWN_MS) continue;
-        await this.redis.set(key, String(now), 'EX', Math.ceil(UsageService.ALERT_COOLDOWN_MS / 1000));
+        await this.redis.set(
+          key,
+          String(now),
+          'EX',
+          Math.ceil(UsageService.ALERT_COOLDOWN_MS / 1000),
+        );
 
         await this.notifications.usageThresholdExceeded({
           userId: inst.userId,
@@ -465,7 +481,9 @@ export class UsageService {
           noisyNeighbor,
         });
       } catch (err) {
-        this.logger.error(`usage threshold check failed for instance ${inst.id}: ${(err as Error).message}`);
+        this.logger.error(
+          `usage threshold check failed for instance ${inst.id}: ${(err as Error).message}`,
+        );
       }
     }
   }

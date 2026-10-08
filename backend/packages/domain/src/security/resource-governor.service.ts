@@ -69,13 +69,26 @@ export class ResourceGovernorService {
   assertResourceCeilings(plan: PlanResourceSpec): void {
     const maxCpu = Number(this.config.get<string | number>('NAIRACLOUD_MAX_CPU')) || Infinity;
     const maxRam = Number(this.config.get<string | number>('NAIRACLOUD_MAX_RAM_MB')) || Infinity;
-    const maxDisk = Number(this.config.get<string | number>('NAIRACLOUD_MAX_STORAGE_GB')) || Infinity;
-    if (plan.cpu > maxCpu) throw new AppError('PLAN_CPU_EXCEEDS_PLATFORM', 'Plan CPU exceeds platform ceiling', 400);
-    if (plan.ramMb > maxRam) throw new AppError('PLAN_RAM_EXCEEDS_PLATFORM', 'Plan RAM exceeds platform ceiling', 400);
-    if (plan.storageGb > maxDisk) throw new AppError('PLAN_STORAGE_EXCEEDS_PLATFORM', 'Plan storage exceeds platform ceiling', 400);
+    const maxDisk =
+      Number(this.config.get<string | number>('NAIRACLOUD_MAX_STORAGE_GB')) || Infinity;
+    if (plan.cpu > maxCpu)
+      throw new AppError('PLAN_CPU_EXCEEDS_PLATFORM', 'Plan CPU exceeds platform ceiling', 400);
+    if (plan.ramMb > maxRam)
+      throw new AppError('PLAN_RAM_EXCEEDS_PLATFORM', 'Plan RAM exceeds platform ceiling', 400);
+    if (plan.storageGb > maxDisk)
+      throw new AppError(
+        'PLAN_STORAGE_EXCEEDS_PLATFORM',
+        'Plan storage exceeds platform ceiling',
+        400,
+      );
     if (plan.capSet === 'full') {
       const allowed = this.config.get<string>('NAIRACLOUD_ALLOW_PRIVILEGED') === 'true';
-      if (!allowed) throw new AppError('PRIVILEGED_DENIED', 'Privileged instances are disabled on this cluster', 400);
+      if (!allowed)
+        throw new AppError(
+          'PRIVILEGED_DENIED',
+          'Privileged instances are disabled on this cluster',
+          400,
+        );
     }
   }
 
@@ -84,11 +97,7 @@ export class ResourceGovernorService {
    * scheduling. Centralizes the "validate resources" step of the provision
    * flow.
    */
-  async validateProvision(
-    userId: string,
-    orgId: string,
-    plan: PlanResourceSpec,
-  ): Promise<void> {
+  async validateProvision(userId: string, orgId: string, plan: PlanResourceSpec): Promise<void> {
     await this.assertOrganizationQuota(userId, orgId);
     this.assertPlanPortCap(plan);
     this.assertResourceCeilings(plan);

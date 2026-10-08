@@ -13,7 +13,10 @@ import { AiChatService } from './ai-chat.service';
     SupportService,
     AiChatService,
     { provide: 'GROQ_API_KEY', useFactory: () => process.env.GROQ_API_KEY || '' },
-    { provide: 'GROQ_MODEL', useFactory: () => process.env.GROQ_MODEL || 'llama-3.3-70b-versatile' },
+    {
+      provide: 'GROQ_MODEL',
+      useFactory: () => process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    },
   ],
   exports: [SupportService, AiChatService],
 })

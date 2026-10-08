@@ -138,7 +138,9 @@ export class InstancesService {
     // Detect partner provisioning: a PARTNER user passes the partner program
     // id as orgId. Partners get wholesale pricing, skip per-instance payment
     // gates, and instances are billed to the partner in bulk.
-    const user = (await UserModel.findOne({ _id: userId }).select({ role: 1 }).lean()) as unknown as { role?: string } | null;
+    const user = (await UserModel.findOne({ _id: userId })
+      .select({ role: 1 })
+      .lean()) as unknown as { role?: string } | null;
     let partnerProgram = null;
     if (user?.role === Role.PARTNER && orgId) {
       partnerProgram = await PartnerProgramModel.findOne({ _id: orgId, isActive: true }).lean();
@@ -427,12 +429,7 @@ export class InstancesService {
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
-  async get(
-    userId: string,
-    id: string,
-    role?: string,
-    opts?: { revealSecrets?: boolean },
-  ) {
+  async get(userId: string, id: string, role?: string, opts?: { revealSecrets?: boolean }) {
     const instance = await InstanceModel.findOne({ _id: id });
     if (!instance || instance.deletedAt) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
@@ -448,12 +445,7 @@ export class InstancesService {
     const isOwner = instance.userId === userId;
     const revealSecrets = opts?.revealSecrets !== false;
     let rootPassword: string | undefined;
-    if (
-      revealSecrets &&
-      isOwner &&
-      json.authMethod === 'password' &&
-      json.rootPasswordEnc
-    ) {
+    if (revealSecrets && isOwner && json.authMethod === 'password' && json.rootPasswordEnc) {
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
       if (encKey) {
         try {
@@ -628,12 +620,8 @@ export class InstancesService {
       status: { $ne: InstanceStatus.DELETED },
     }).lean();
 
-    const nodeIds = [
-      ...new Set(instances.map((i) => String(i.nodeId ?? '')).filter(Boolean)),
-    ];
-    const nodes = nodeIds.length
-      ? await NodeModel.find({ _id: { $in: nodeIds } }).lean()
-      : [];
+    const nodeIds = [...new Set(instances.map((i) => String(i.nodeId ?? '')).filter(Boolean))];
+    const nodes = nodeIds.length ? await NodeModel.find({ _id: { $in: nodeIds } }).lean() : [];
     const nodeById = new Map(nodes.map((n) => [String((n as any).id ?? (n as any)._id), n]));
 
     const results = await Promise.all(
@@ -688,15 +676,21 @@ export class InstancesService {
     id?: string;
     _id?: string;
     status: string;
-    nodeId: string | { id?: string; _id?: string; provider?: string; agentUrl?: string; agentHmacSecret?: string } | null;
+    nodeId:
+      | string
+      | {
+          id?: string;
+          _id?: string;
+          provider?: string;
+          agentUrl?: string;
+          agentHmacSecret?: string;
+        }
+      | null;
     providerRef?: string | null;
     node?: { id?: string; provider?: string; agentUrl?: string; agentHmacSecret?: string } | null;
   }) {
     const instanceId = String(instance.id ?? instance._id ?? '');
-    if (
-      instance.status !== InstanceStatus.RUNNING &&
-      instance.status !== InstanceStatus.BOOTING
-    ) {
+    if (instance.status !== InstanceStatus.RUNNING && instance.status !== InstanceStatus.BOOTING) {
       return {
         instanceId,
         status: 'down' as const,

@@ -10,6 +10,7 @@ export * from './decorators/skip-csrf.decorator';
 export * from './decorators/audit.decorator';
 export * from './decorators/mfa.decorator';
 export * from './security/secrets-scrubber';
+export * from './security/scrubbed-logger.service';
 export * from './filters/http-exception.filter';
 export * from './interceptors/transform.interceptor';
 export * from './guards/roles.guard';

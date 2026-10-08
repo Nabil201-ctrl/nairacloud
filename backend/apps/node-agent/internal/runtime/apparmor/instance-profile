@@ -1,37 +1,25 @@
 # NairaCloud managed instance AppArmor profile
 # This profile restricts filesystem access, capabilities, and network
 # beyond Docker's default profile to harden multi-tenant instances.
-
-#include <tunables/global>
+#
+# Deliberately self-contained: it does NOT `#include <abstractions/base>`,
+# which pulls in fsmount rules (proc/thread-self/attr/apparmor/exec) that
+# fail to load on hosts where the AppArmor module is present but the
+# required abstractions are not installed. On those hosts the agent skips
+# AppArmor entirely (see ensureAppArmorProfile) and relies on the
+# capability + seccomp + iptables egress enforcement instead.
+#
+# The `c` (create) modifier on directory rules is required for
+# mkdir/chown/chmod inside the instance. AppArmor 4.0.1 rejects it; the
+# agent probes for support and skips the profile when unavailable.
 
 profile nairacloud-instance flags=(attach_disconnected,mediate_deleted) {
-  #include <abstractions/base>
-  #include <abstractions/nameservice>
+  network inet stream,
+  network inet dgram,
+  network inet6 stream,
+  network inet6 dgram,
+  network netlink raw,
 
-  # Filesystem: allow read on system, write on designated paths
-  / r,
-  /usr/** r,
-  /lib/** r,
-  /lib64/** r,
-  /bin/** r,
-  /sbin/** r,
-  /etc/** r,
-  /opt/** r,
-  /var/** r,
-  /run/** rw,
-  /tmp/** rw,
-  /dev/shm/** rw,
-  /var/lib/docker/** rw,
-  /run/nairacloud/** r,
-
-  # Deny dangerous paths
-  deny /sys/** w,
-  deny /proc/sys/** w,
-  deny /proc/** w,
-  deny /boot/** w,
-  deny /root/** w,
-
-  # Capabilities: restrict to what's needed
   capability chown,
   capability dac_override,
   capability fowner,
@@ -47,24 +35,37 @@ profile nairacloud-instance flags=(attach_disconnected,mediate_deleted) {
   capability audit_write,
   capability dac_read_search,
   capability sys_admin,
-  capability sys_ptrace,
   capability sys_resource,
   capability net_admin,
 
-  # Network: allow standard socket operations
-  network inet stream,
-  network inet dgram,
-  network inet6 stream,
-  network inet6 dgram,
-  network netlink raw,
+  deny capability syslog,
 
-  # Deny dangerous operations
-  deny mount,
-  deny umount,
-  deny ptrace,
-  deny syslog,
+  / rix,
+  /entrypoint.sh rix,
+  /etc/** rwixc,
+  /usr/** rix,
+  /lib/** rix,
+  /lib64/** rix,
+  /bin/** rix,
+  /sbin/** rix,
+  /opt/** rwixc,
+  /var/** rwixc,
+  /run/** rwixc,
+  /tmp/** rwixc,
+  /dev/shm/** rwixc,
+  /dev/null rw,
+  /dev/zero rw,
+  /dev/random rw,
+  /dev/urandom rw,
+  /var/lib/docker/** rwixc,
+  /run/nairacloud/** rix,
+  /root/** rwixc,
 
-  # File rules for container runtime
+  /proc/** r,
+  deny /proc/sys/** w,
+  deny /sys/** w,
+  deny /boot/** w,
+
   /etc/hostname rw,
   /etc/hosts rw,
   /etc/resolv.conf rw,

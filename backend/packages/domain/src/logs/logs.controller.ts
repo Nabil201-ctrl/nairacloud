@@ -1,7 +1,21 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
-import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsString, IsOptional, IsInt, MinLength, MaxLength, ValidateNested, IsIn } from 'class-validator';
+import {
+  ApiCookieAuth,
+  ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
+  IsString,
+  IsOptional,
+  IsInt,
+  MinLength,
+  MaxLength,
+  ValidateNested,
+  IsIn,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { Audit, CurrentUser, type AuthenticatedUser, PaginationQueryDto } from '@nairacloud/common';
 import { LogsService } from './logs.service';
@@ -64,17 +78,30 @@ export class LogsController {
   constructor(private readonly logs: LogsService) {}
 
   @Post('logs')
-  @ApiOperation({ summary: 'Upload a build/deploy log for the authenticated partner. Max 2MB per log.' })
+  @ApiOperation({
+    summary: 'Upload a build/deploy log for the authenticated partner. Max 2MB per log.',
+  })
   async storeLog(@CurrentUser() user: AuthenticatedUser, @Body() dto: StoreLogDto) {
     return this.logs.storeLog(
-      { partnerId: user.id, deploymentId: dto.deploymentId, instanceId: dto.instanceId, kind: dto.kind, title: dto.title, logText: dto.logText, metadata: dto.metadata },
+      {
+        partnerId: user.id,
+        deploymentId: dto.deploymentId,
+        instanceId: dto.instanceId,
+        kind: dto.kind,
+        title: dto.title,
+        logText: dto.logText,
+        metadata: dto.metadata,
+      },
       user.id,
     );
   }
 
   @Get('logs')
   @ApiOperation({ summary: 'List build logs for the authenticated partner.' })
-  async listLogs(@CurrentUser() user: AuthenticatedUser, @Query() q: PaginationQueryDto & { kind?: string }) {
+  async listLogs(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() q: PaginationQueryDto & { kind?: string },
+  ) {
     const { page = 1, limit = 20 } = q;
     const items = await this.logs.listLogs(user.id, Number(page), Number(limit));
     const filtered = q.kind
@@ -98,9 +125,16 @@ export class LogsController {
   // ---------- Live build-log streaming (for partner customer dashboards) ----------
 
   @Post('logs/stream')
-  @ApiOperation({ summary: 'Create a new live build-log stream. One stream per build; stream the chunks to your customer dashboard via SSE.' })
+  @ApiOperation({
+    summary:
+      'Create a new live build-log stream. One stream per build; stream the chunks to your customer dashboard via SSE.',
+  })
   async createStream(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateStreamDto) {
-    return this.logs.createStream({ partnerId: user.id, deploymentId: dto.deploymentId, title: dto.title });
+    return this.logs.createStream({
+      partnerId: user.id,
+      deploymentId: dto.deploymentId,
+      title: dto.title,
+    });
   }
 
   @Post('logs/stream/:streamId/chunk')
@@ -120,7 +154,12 @@ export class LogsController {
     summary:
       'Live SSE stream of build-log chunks for this stream. Reconnect with ?afterChunkNumber=N to resume where you left off.',
   })
-  async liveStream(@CurrentUser() user: AuthenticatedUser, @Param('streamId') streamId: string, @Res({ passthrough: true }) res: Response, @Query('afterChunkNumber') afterChunkNumber: string) {
+  async liveStream(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('streamId') streamId: string,
+    @Res({ passthrough: true }) res: Response,
+    @Query('afterChunkNumber') afterChunkNumber: string,
+  ) {
     // Validate ownership: only the partner that owns the stream may read it.
     const stream = await this.logs.getStream(streamId, user.id);
     if (stream.status === 'closed') {
@@ -153,7 +192,10 @@ export class LogsController {
     res.on('close', () => controller.abort());
 
     while (!controller.signal.aborted) {
-      if (stream.status === 'closed' && lastChunkNumber >= (await this.logs.countChunks(streamId))) {
+      if (
+        stream.status === 'closed' &&
+        lastChunkNumber >= (await this.logs.countChunks(streamId))
+      ) {
         break;
       }
       try {

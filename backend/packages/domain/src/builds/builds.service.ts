@@ -9,9 +9,7 @@ import { JOBS, QUEUES } from '@nairacloud/common';
 export class BuildsService {
   private readonly logger = new Logger(BuildsService.name);
 
-  constructor(
-    @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
-  ) {}
+  constructor(@InjectQueue(QUEUES.BUILDS) private readonly builds: Queue) {}
 
   async triggerBuild(
     input: {
@@ -27,9 +25,15 @@ export class BuildsService {
     partnerEmail: string,
     partnerName: string,
   ): Promise<{ id: string; status: string; logStreamId: string }> {
-    const existing = (await BuildJobModel.findOne({ deploymentId: input.deploymentId }).lean()) as unknown as any;
+    const existing = (await BuildJobModel.findOne({
+      deploymentId: input.deploymentId,
+    }).lean()) as unknown as any;
     if (existing && ['PENDING', 'RUNNING'].includes(existing.status)) {
-      throw new AppError('BUILD_IN_PROGRESS', 'A build for this deployment is already in progress', 409);
+      throw new AppError(
+        'BUILD_IN_PROGRESS',
+        'A build for this deployment is already in progress',
+        409,
+      );
     }
 
     let plan = null;
@@ -41,7 +45,9 @@ export class BuildsService {
     } else {
       // Default to the cheapest active plan so a partner can trigger a build
       // without specifying a plan every time.
-      plan = (await PlanModel.findOne({ status: 'ACTIVE' }).sort({ sortOrder: 1 }).lean()) as unknown as any;
+      plan = (await PlanModel.findOne({ status: 'ACTIVE' })
+        .sort({ sortOrder: 1 })
+        .lean()) as unknown as any;
       if (!plan) {
         throw new AppError('PLAN_UNAVAILABLE', 'No active plan available for build', 400);
       }
@@ -56,26 +62,42 @@ export class BuildsService {
       ref: input.ref,
       command: input.command,
       image: input.image,
-      plan: plan ? { id: String(plan._id), name: plan.name, cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb, priceNgn: plan.priceNgn } : null,
+      plan: plan
+        ? {
+            id: String(plan._id),
+            name: plan.name,
+            cpu: plan.cpu,
+            ramMb: plan.ramMb,
+            storageGb: plan.storageGb,
+            priceNgn: plan.priceNgn,
+          }
+        : null,
       status: 'PENDING',
       logStreamId: 'pending',
       partnerEmail,
       partnerName,
     });
 
-    await this.builds.add(JOBS.BUILD_RUN, { buildId: build._id, instanceId: input.instanceId }, {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 3000 },
-      removeOnComplete: true,
-      removeOnFail: false,
-    });
+    await this.builds.add(
+      JOBS.BUILD_RUN,
+      { buildId: build._id, instanceId: input.instanceId },
+      {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 3000 },
+        removeOnComplete: true,
+        removeOnFail: false,
+      },
+    );
 
     this.logger.log(`build triggered: build=${build._id} deployment=${input.deploymentId}`);
     return { id: String(build._id), status: 'PENDING', logStreamId: build.logStreamId };
   }
 
   async getBuild(buildId: string, partnerId: string): Promise<any> {
-    const build = (await BuildJobModel.findOne({ _id: buildId, partnerId }).lean()) as unknown as any;
+    const build = (await BuildJobModel.findOne({
+      _id: buildId,
+      partnerId,
+    }).lean()) as unknown as any;
     if (!build) {
       throw new AppError('NOT_FOUND', 'Build not found', 404);
     }
@@ -98,7 +120,12 @@ export class BuildsService {
     };
   }
 
-  async listBuilds(partnerId: string, page: number, limit: number, q?: { status?: string; deploymentId?: string }) {
+  async listBuilds(
+    partnerId: string,
+    page: number,
+    limit: number,
+    q?: { status?: string; deploymentId?: string },
+  ) {
     const match: Record<string, unknown> = { partnerId };
     if (q?.status) match.status = q.status;
     if (q?.deploymentId) match.deploymentId = q.deploymentId;
@@ -132,7 +159,10 @@ export class BuildsService {
     if (['SUCCESS', 'FAILED', 'CANCELED'].includes(build.status)) {
       return { canceled: false };
     }
-    await BuildJobModel.updateOne({ _id: buildId }, { $set: { status: 'CANCELED', updatedAt: new Date() } });
+    await BuildJobModel.updateOne(
+      { _id: buildId },
+      { $set: { status: 'CANCELED', updatedAt: new Date() } },
+    );
     return { canceled: true };
   }
 }

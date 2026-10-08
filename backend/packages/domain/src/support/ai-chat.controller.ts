@@ -32,10 +32,7 @@ export class AiChatController {
 
   @Post()
   @ApiOperation({ summary: 'Send message to AI support assistant' })
-  async chat(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: ChatRequestDto,
-  ) {
+  async chat(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChatRequestDto) {
     return this.aiChat.chat(dto.messages, dto.systemPrompt);
   }
 }

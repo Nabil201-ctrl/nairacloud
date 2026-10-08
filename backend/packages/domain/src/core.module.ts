@@ -93,9 +93,8 @@ import { SecurityModule } from './security/security.module';
     HealthModule,
     InternalModule,
     NotificationsModule,
-     AbuseModule,
+    AbuseModule,
     SecurityModule,
-
 
     LegalModule,
     LegalAcceptanceModule,

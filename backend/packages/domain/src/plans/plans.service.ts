@@ -27,7 +27,10 @@ export class PlansService {
     };
   }
 
-  private enrichPlan(plan: Record<string, unknown>, extras: Awaited<ReturnType<PlansService['catalogExtras']>>) {
+  private enrichPlan(
+    plan: Record<string, unknown>,
+    extras: Awaited<ReturnType<PlansService['catalogExtras']>>,
+  ) {
     return {
       ...plan,
       ...extras,

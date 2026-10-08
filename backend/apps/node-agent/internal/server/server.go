@@ -78,6 +78,9 @@ func (s *Server) instances(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
+	// Accept either the bare instance id or its container name (nc-<id>); the
+	// runtime always works from the bare id so rebuilds never fork containers.
+	spec.InstanceID = strings.TrimPrefix(spec.InstanceID, "nc-")
 	ref, err := s.rt.Create(spec)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
@@ -89,7 +92,9 @@ func (s *Server) instances(w http.ResponseWriter, r *http.Request) {
 func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/agent/v1/instances/")
 	parts := strings.Split(path, "/")
-	id := parts[0]
+	// Tolerate a prefixed container name in the path; the runtime keys
+	// secrets, disks and containers off the bare id only.
+	id := strings.TrimPrefix(parts[0], "nc-")
 	action := ""
 	if len(parts) > 1 {
 		action = parts[1]
@@ -119,12 +124,14 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 				capSet = strings.TrimSpace(string(out))
 			}
 		}
-		// Prefer live container limits so rebuild keeps the same plan shape.
+		// Prefer live container limits and identity so a rebuild keeps the
+		// same plan shape and hostname instead of resetting them to defaults.
 		cpu := 1.0
 		ramMb := 512
 		storageGb := 10
+		hostname := id
 		if out, e := exec.Command("docker", "inspect", "-f",
-			`{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{index .Config.Labels "nairacloud.disk-image"}}`,
+			`{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.Config.Hostname}} {{index .Config.Labels "nairacloud.disk-image"}}`,
 			s.rt.Name(id)).Output(); e == nil {
 			fields := strings.Fields(string(out))
 			if len(fields) >= 2 {
@@ -135,6 +142,9 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 					ramMb = int(mem / 1024 / 1024)
 				}
 			}
+			if len(fields) >= 3 && fields[2] != "" && fields[2] != "0" {
+				hostname = fields[2]
+			}
 		}
 		// Preserve existing port mappings if the caller doesn't supply new ones.
 		portMappings := body.PortMappings
@@ -144,7 +154,7 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		rebuildRef, err = s.rt.Rebuild(id, body.Image, runtime.Spec{
 			InstanceID:    id,
 			Image:         body.Image,
-			Hostname:      id,
+			Hostname:      hostname,
 			CPU:           cpu,
 			RAMMb:         ramMb,
 			StorageGb:     storageGb,

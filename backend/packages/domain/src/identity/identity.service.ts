@@ -164,9 +164,7 @@ export class IdentityVerificationService {
     return { verified: true, email: session.email, userId: session.userId ?? null };
   }
 
-  async checkByEmail(
-    email: string,
-  ): Promise<{
+  async checkByEmail(email: string): Promise<{
     verified: boolean;
     email: string;
     userId: string | null;

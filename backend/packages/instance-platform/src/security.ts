@@ -182,7 +182,11 @@ export type ResourceLimit =
 
 export interface ResourceGovernor {
   /** True when the tenant is under all applicable limits. */
-  checkLimits(requester: Requester, limits: ResourceLimit[], usage: Record<string, number>): boolean;
+  checkLimits(
+    requester: Requester,
+    limits: ResourceLimit[],
+    usage: Record<string, number>,
+  ): boolean;
   recordUsage(requester: Requester, kind: ResourceLimit['kind'], n?: number): Promise<void>;
 }
 
@@ -285,11 +289,7 @@ export class SecureProvisioningEngine {
     }
   }
 
-  async rebuild(
-    requester: Requester,
-    instanceId: string,
-    image: string,
-  ): Promise<void> {
+  async rebuild(requester: Requester, instanceId: string, image: string): Promise<void> {
     const instance = await this.engine.store.loadProvisionContext(instanceId);
     assertOwnership(instance, requester);
     await this.audit.write({

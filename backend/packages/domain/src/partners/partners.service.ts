@@ -66,10 +66,7 @@ export class PartnersService {
     if (companyName.length < 2) {
       throw new AppError('VALIDATION_ERROR', 'Company name is required', 400);
     }
-    if (
-      !contactEmail ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)
-    ) {
+    if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
       throw new AppError('VALIDATION_ERROR', 'Valid contact email is required', 400);
     }
 
@@ -95,9 +92,7 @@ export class PartnersService {
       website: input.website?.trim() || null,
       tier: input.tier ?? 'standard',
       wholesaleDiscount: discount,
-      rateCard: input.rateCard
-        ? new Map(Object.entries(input.rateCard))
-        : undefined,
+      rateCard: input.rateCard ? new Map(Object.entries(input.rateCard)) : undefined,
       maxInstances: input.maxInstances ?? 0,
       createdBy,
       apiTokenPrefix,

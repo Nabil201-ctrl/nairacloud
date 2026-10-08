@@ -35,11 +35,7 @@ export type ComputeNode = {
 export function fits(node: ComputeNode, ask: ResourceAsk): boolean {
   const free = (a: keyof ResourceAsk) =>
     node.total[a] - (node.reserved[a] ?? 0) - (node.allocated[a] ?? 0);
-  return (
-    free('cpu') >= ask.cpu &&
-    free('ramMb') >= ask.ramMb &&
-    free('storageGb') >= ask.storageGb
-  );
+  return free('cpu') >= ask.cpu && free('ramMb') >= ask.ramMb && free('storageGb') >= ask.storageGb;
 }
 
 /** Remaining RAM after placing `ask` on `node` (lower = worse fit). */
@@ -47,9 +43,7 @@ export function remainingRam(node: ComputeNode, ask: ResourceAsk): number {
   return node.total.ramMb - (node.reserved.ramMb ?? 0) - (node.allocated.ramMb ?? 0) - ask.ramMb;
 }
 
-export type ScheduleResult =
-  | { ok: true; node: ComputeNode }
-  | { ok: false; reason: 'NO_CAPACITY' };
+export type ScheduleResult = { ok: true; node: ComputeNode } | { ok: false; reason: 'NO_CAPACITY' };
 
 /**
  * Best-fit placement.
@@ -63,6 +57,6 @@ export function selectNode(nodes: ComputeNode[], ask: ResourceAsk): ScheduleResu
   if (candidates.length === 0) {
     return { ok: false, reason: 'NO_CAPACITY' };
   }
-candidates.sort((a, b) => remainingRam(b, ask) - remainingRam(a, ask));
+  candidates.sort((a, b) => remainingRam(b, ask) - remainingRam(a, ask));
   return { ok: true, node: candidates[0]! };
 }

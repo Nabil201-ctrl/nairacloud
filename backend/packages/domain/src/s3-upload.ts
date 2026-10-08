@@ -28,14 +28,24 @@ function canonicalHeaders(headers: Record<string, string>): string {
 }
 
 function signedHeaders(headers: Record<string, string>): string {
-  return Object.keys(headers)
-    .sort()
-    .join(';');
+  return Object.keys(headers).sort().join(';');
 }
 
-function canonicalRequest(method: string, path: string, headers: Record<string, string>, payloadHash: string): string {
+function canonicalRequest(
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  payloadHash: string,
+): string {
   const canonicalQuery = '';
-  return [method, path, canonicalQuery, canonicalHeaders(headers), signedHeaders(headers), payloadHash].join('\n');
+  return [
+    method,
+    path,
+    canonicalQuery,
+    canonicalHeaders(headers),
+    signedHeaders(headers),
+    payloadHash,
+  ].join('\n');
 }
 
 function credentialScope(date: string, region: string, service: string): string {
@@ -47,9 +57,7 @@ function stringToSign(canonicalRequest: string, datetime: string, scope: string)
 }
 
 function signingKey(date: string, region: string, service: string, secret: string): Buffer {
-  const kDate = crypto.createHmac('sha256', `AWS4${secret}`)
-    .update(date)
-    .digest();
+  const kDate = crypto.createHmac('sha256', `AWS4${secret}`).update(date).digest();
   const kRegion = crypto.createHmac('sha256', kDate).update(region).digest();
   const kService = crypto.createHmac('sha256', kRegion).update(service).digest();
   return crypto.createHmac('sha256', kService).update('aws4_request').digest();
@@ -59,7 +67,11 @@ function signingKey(date: string, region: string, service: string, secret: strin
  * Upload a Buffer to S3 using a direct PUT with SigV4 signed headers.
  * Works with the standard S3 endpoint and S3-compatible endpoints (e.g. MinIO, DigitalOcean Spaces).
  */
-export async function s3PutObject(config: S3Config, key: string, body: Buffer | string): Promise<string> {
+export async function s3PutObject(
+  config: S3Config,
+  key: string,
+  body: Buffer | string,
+): Promise<string> {
   const endpoint = new URL(config.endpoint ?? `https://s3.${config.region}.amazonaws.com`);
   const path = `/${config.bucket}/${encodeURIComponent(key)}`;
   const date = now();
@@ -70,7 +82,7 @@ export async function s3PutObject(config: S3Config, key: string, body: Buffer | 
   const payloadHash = sha256hex(typeof body === 'string' ? body : hex(body));
 
   const headers: Record<string, string> = {
-    'host': endpoint.host,
+    host: endpoint.host,
     'x-amz-date': datetime,
     'x-amz-content-sha256': payloadHash,
     'content-type': 'application/zip',

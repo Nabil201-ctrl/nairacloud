@@ -1,7 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
-import { AppError, randomToken, timingSafeEqualStr, type AuthenticatedUser } from '@nairacloud/common';
+import {
+  AppError,
+  randomToken,
+  timingSafeEqualStr,
+  type AuthenticatedUser,
+} from '@nairacloud/common';
 import {
   InstanceModel,
   InstanceStatus,
@@ -76,7 +81,10 @@ export class AgentAuthService {
     for (const candidate of candidates) {
       const match = await argon2.verify(candidate.hashedKey, raw);
       if (!match) continue;
-      await ServiceAgentKeyModel.updateOne({ _id: candidate.id }, { $set: { lastUsedAt: new Date() } });
+      await ServiceAgentKeyModel.updateOne(
+        { _id: candidate.id },
+        { $set: { lastUsedAt: new Date() } },
+      );
       return { keyId: candidate.id, name: candidate.name };
     }
 
@@ -111,21 +119,18 @@ export class AgentAuthService {
       );
     }
 
-    const user = id
-      ? await UserModel.findOne({ _id: id })
-      : await UserModel.findOne({ email });
+    const user = id ? await UserModel.findOne({ _id: id }) : await UserModel.findOne({ email });
     if (!user) throw new AppError('NOT_FOUND', 'Customer not found', 404);
     if (user.role !== 'CUSTOMER') {
       throw new AppError('FORBIDDEN', 'Target account is not a customer', 403);
     }
-    if (
-      user.status === UserStatus.DELETED ||
-      user.status === UserStatus.TERMINATED
-    ) {
+    if (user.status === UserStatus.DELETED || user.status === UserStatus.TERMINATED) {
       throw new AppError('ACCOUNT_SUSPENDED', 'Customer account is not available', 403);
     }
 
-    const member = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
+    const member = await OrganizationMemberModel.findOne({ userId: user.id }).sort({
+      createdAt: 1,
+    });
     return {
       id: user.id,
       email: user.email,
@@ -144,9 +149,7 @@ export class AgentAuthService {
     if (!id && !email) {
       throw new AppError('VALIDATION_ERROR', 'Provide id or email query parameter', 400);
     }
-    const user = id
-      ? await UserModel.findOne({ _id: id })
-      : await UserModel.findOne({ email });
+    const user = id ? await UserModel.findOne({ _id: id }) : await UserModel.findOne({ email });
     if (!user || user.role !== 'CUSTOMER') {
       throw new AppError('NOT_FOUND', 'Customer not found', 404);
     }
@@ -171,7 +174,11 @@ export class AgentAuthService {
       InstanceStatus.ERROR,
     ];
     const [instanceCount, activeInstanceCount, subscriptionCount] = await Promise.all([
-      InstanceModel.countDocuments({ userId, deletedAt: null, status: { $ne: InstanceStatus.DELETED } }),
+      InstanceModel.countDocuments({
+        userId,
+        deletedAt: null,
+        status: { $ne: InstanceStatus.DELETED },
+      }),
       InstanceModel.countDocuments({
         userId,
         deletedAt: null,

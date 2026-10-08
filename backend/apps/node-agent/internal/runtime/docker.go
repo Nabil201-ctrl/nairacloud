@@ -335,19 +335,129 @@ func ensureDockerSeccomp() (string, error) {
 	return path, nil
 }
 
+// ensureAppArmorProfile writes the embedded instance profile to disk and
+// loads it into the kernel if it is not already loaded. It returns the
+// profile name Docker should apply via --security-opt apparmor=.
+//
+// The profile is skipped (returns an error) when AppArmor is not enabled on
+// the host, when the kernel refuses to load it, or when the host's
+// apparmor_parser does not support the `c` (create) modifier. That modifier
+// is required for mkdir/chown/chmod inside the instance, and on AppArmor
+// 4.0.1 it is rejected by the parser — without it every instance fails to
+// create /root/.ssh and crashes in a restart loop. Callers log and fall
+// back to the cap/seccomp-only hardening in that case.
+func ensureAppArmorProfile() (string, error) {
+	dir := envDefault("NAIRACLOUD_SECRETS_DIR", "/var/lib/nairacloud")
+	path := filepath.Join(dir, "apparmor-instance-profile")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, instanceAppArmor, 0o644); err != nil {
+		return "", err
+	}
+	// Load the profile if AppArmor is enabled and the profile is not loaded.
+	if enabled, err := apparmorEnabled(); err != nil || !enabled {
+		return "", fmt.Errorf("apparmor not enabled on this host")
+	}
+	if !apparmorSupportsCreate() {
+		return "", fmt.Errorf("apparmor_parser does not support the create (c) modifier; skipping instance AppArmor profile")
+	}
+	name := "nairacloud-instance"
+	if loaded, err := apparmorProfileLoaded(name); err == nil && loaded {
+		return name, nil
+	}
+	if out, err := exec.Command("apparmor_parser", "-L", path).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("apparmor_parser %s: %s: %w", path, strings.TrimSpace(string(out)), err)
+	}
+	return name, nil
+}
+
+// apparmorSupportsCreate probes the host's apparmor_parser for the `c`
+// (create) modifier, which is required for mkdir/chown/chmod inside the
+// instance. AppArmor 4.0.1 rejects it; newer kernels (5.x+) support it.
+// The probe is cached for the lifetime of the agent process.
+var apparmorCreateSupported bool
+
+func apparmorSupportsCreate() bool {
+	if apparmorCreateSupported {
+		return true
+	}
+	dir, err := os.MkdirTemp("", "naa-apparmor-probe-")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(dir)
+	probe := filepath.Join(dir, "probe")
+	if err := os.WriteFile(probe, []byte("profile na-create-probe {\n  /tmp rwlc,\n}\n"), 0o644); err != nil {
+		return false
+	}
+	if out, err := exec.Command("apparmor_parser", "-r", probe).CombinedOutput(); err != nil {
+		log.Printf("apparmor: create modifier unsupported (%s); skipping instance profile", strings.TrimSpace(string(out)))
+		return false
+	}
+	apparmorCreateSupported = true
+	return true
+}
+
+// apparmorEnabled reports whether the AppArmor module is enabled on the host.
+func apparmorEnabled() (bool, error) {
+	b, err := os.ReadFile("/sys/module/apparmor/parameters/enabled")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(string(b)) == "Y", nil
+}
+
+// apparmorProfileLoaded reports whether the named profile is loaded into the
+// kernel. /sys/kernel/security/apparmor/profiles lists loaded profiles as
+// "name (complain|enforce|unconfined)".
+func apparmorProfileLoaded(name string) (bool, error) {
+	b, err := os.ReadFile("/sys/kernel/security/apparmor/profiles")
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) > 0 && f[0] == name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // egressChain is FORWARD: container-bridged traffic hits the ACCEPT rules
 // (RELATED/ESTABLISHED and iifname docker0) before DOCKER-USER, so denies
 // must live in FORWARD ahead of them to actually drop packets.
 const egressChain = "FORWARD"
 
+// ensureForwardEstablishedAccept keeps an unconditional ESTABLISHED/RELATED
+// ACCEPT at the top of FORWARD. Without it the egress deny rules would also
+// drop the reply half of inbound connections (e.g. a control-plane request
+// published into an instance's port), because the container's SYN-ACK back to
+// the deny destination is itself destined there. An ESTABLISHED connection
+// must already have passed the deny rules as a NEW first packet, so allowing
+// its established/related traffic does not weaken the egress block.
+func ensureForwardEstablishedAccept() {
+	args := []string{"-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"}
+	if exec.Command("iptables", append([]string{"-C", egressChain}, args...)...).Run() == nil {
+		return
+	}
+	if out, err := exec.Command("iptables", append([]string{"-I", egressChain, "1"}, args...)...).CombinedOutput(); err != nil {
+		log.Printf("egress: iptables FORWARD established accept insert: %s (%v)", strings.TrimSpace(string(out)), err)
+	}
+}
+
 // ensureEgressDrop inserts an iptables DROP rule in FORWARD if missing, ahead
-// of the ACCEPT rules so it actually fires for container-bridged traffic.
+// of the ACCEPT rules so it actually fires for container-bridged traffic. The
+// unconditional ESTABLISHED/RELATED ACCEPT is kept at position 1 so replies to
+// inbound connections are never dropped; new drops are inserted at position 2.
 func ensureEgressDrop(args ...string) {
+	ensureForwardEstablishedAccept()
 	check := append([]string{"-C", egressChain}, args...)
 	if exec.Command("iptables", check...).Run() == nil {
 		return
 	}
-	insert := append([]string{"-I", egressChain, "1"}, args...)
+	insert := append([]string{"-I", egressChain, "2"}, args...)
 	out, err := exec.Command("iptables", insert...).CombinedOutput()
 	if err != nil {
 		log.Printf("egress: iptables insert %v: %s (%v)", args, strings.TrimSpace(string(out)), err)
@@ -690,7 +800,16 @@ func instanceIDFromCID(cid string) string {
 	return strings.TrimPrefix(cid, "nc-")
 }
 
-func (d *DockerRuntime) Name(id string) string { return "nc-" + id }
+// normalizeInstanceID strips any container-name prefix from an id so the same
+// instance always maps to one bare id. The control plane normally sends the
+// bare id, but a rebuild/delete may arrive with the prefixed container name;
+// without this every such request would create a second "nc-nc-<id>" container
+// and a fresh disk image, orphaning the instance's real data.
+func normalizeInstanceID(id string) string {
+	return strings.TrimPrefix(id, "nc-")
+}
+
+func (d *DockerRuntime) Name(id string) string { return "nc-" + normalizeInstanceID(id) }
 
 // SetNodeID updates the registered node id so breakout alerts can be routed
 // to the control plane's /internal/nodes/:id/breakouts endpoint. Called by
@@ -804,6 +923,10 @@ func unquoteShell(s string) string {
 }
 
 func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
+	// Normalize the id once: labels, secret paths, disk image names and the
+	// container name must all be derived from the bare id, never a prefixed
+	// one, or rebuilds fork into nc-nc-<id> duplicates with empty data.
+	spec.InstanceID = normalizeInstanceID(spec.InstanceID)
 	// Resolve port mappings: if the caller provides none, default to SSH-only.
 	mappings := spec.PortMappings
 	if len(mappings) == 0 {
@@ -860,20 +983,19 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	if privileged {
 		args = append(args, "--privileged")
 	} else {
-		// Write AppArmor profile to disk (idempotent)
-		aaPath := filepath.Join(d.secretsBase, "apparmor-instance-profile")
-		if err := os.WriteFile(aaPath, instanceAppArmor, 0o644); err != nil {
-			return Ref{}, fmt.Errorf("write apparmor profile: %w", err)
-		}
-		args = append(args, "--security-opt", "apparmor="+aaPath)
+		// Capabilities: drop everything, then grant the profile's set.
 		args = append(args, "--cap-drop", "ALL")
 		for _, c := range caps {
 			args = append(args, "--cap-add", c)
 		}
-		// Read-only root filesystem: a compromised container cannot persist
-		// malware or tamper with its own image; all state lives on the
-		// bind-mounted disk image or the tmpfs mounts below.
-		args = append(args, "--read-only")
+		// NOTE: the root filesystem is intentionally NOT mounted read-only.
+		// The instance entrypoint writes to /root/.ssh (authorized_keys),
+		// /etc/profile.d (MOTD), /etc/ssh/sshd_config.d, /etc/docker
+		// (daemon.json), /etc/shadow (chpasswd) and /var/log — all on the
+		// rootfs. A read-only root made every instance crash in a restart
+		// loop. Filesystem isolation comes from the bind-mounted disk image
+		// (state never touches the host), the tmpfs mounts below, the
+		// capability/seccomp profile, and the iptables egress enforcement.
 		// Drop access to host devices that are never needed inside a managed
 		// instance (GPU, KVM, DRI, random, full disk). Docker's default
 		// already hides most; this makes the intent explicit and survives
@@ -882,6 +1004,17 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		args = append(args, "--device", "/dev/zero:/dev/zero:rw")
 		args = append(args, "--device", "/dev/random:/dev/random:rw")
 		args = append(args, "--device", "/dev/urandom:/dev/urandom:rw")
+		// AppArmor hardens the instance beyond the cap/seccomp set, but only
+		// when the host actually has it loaded. On hosts without AppArmor
+		// (or where the module is present but the profile fails to load, e.g.
+		// a missing fsmount abstraction) applying the profile makes runc
+		// abort with "apparmor failed to apply profile" — every instance
+		// would fail to start. Detect first and skip when unavailable.
+		if aa, err := ensureAppArmorProfile(); err == nil {
+			args = append(args, "--security-opt", "apparmor="+aa)
+		} else {
+			log.Printf("apparmor: skipping instance profile: %v", err)
+		}
 		// Shared docker profile: nested containers need keyctl + pivot_root
 		// (custom seccomp), unmasked /proc/keys (systempaths=unconfined), and
 		// must NOT set no-new-privileges (nested runc cannot apply caps).
@@ -1010,18 +1143,27 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 			return fmt.Errorf("cannot materialize shared DinD seccomp profile: %w", err)
 		}
 	}
-	// Non-privileged instances use --read-only + an explicit device allowlist;
-	// confirm the host engine accepts both so a fresh node does not silently
-	// ship instances with writable rootfs or unrestricted device access.
-	// We test by attempting an actual write (access(2) reports -w based on
-	// file permissions, not the ro mount flag, so it is unreliable here).
-	probeCmd := "touch /ro-test 2>/dev/null && (echo 'read-only NOT enforced'; exit 1) || (test -w /dev/null && test -r /dev/urandom)"
-	out, err := exec.Command("docker", "run", "--rm", "--read-only",
+	// Non-privileged instances run with an explicit device allowlist
+	// (null/zero/urandom only) and no --read-only — the entrypoint writes to
+	// /root/.ssh, /etc/ssh/sshd_config.d, /etc/docker, /etc/profile.d and
+	// /etc/shadow, so a read-only root crashes every instance. Confirm the
+	// host engine accepts the device allowlist so a fresh node does not
+	// silently ship instances with unrestricted device access.
+	probeCmd := "test -w /dev/null && test -r /dev/urandom && test ! -w /dev/kvm"
+	out, err := exec.Command("docker", "run", "--rm",
 		"--device", "/dev/null:/dev/null:rw",
+		"--device", "/dev/zero:/dev/zero:rw",
+		"--device", "/dev/random:/dev/random:rw",
 		"--device", "/dev/urandom:/dev/urandom:rw",
 		"alpine:latest", "sh", "-c", probeCmd).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("node cannot run read-only instances with device allowlist: %s: %w", strings.TrimSpace(string(out)), err)
+		return fmt.Errorf("node cannot run instances with the device allowlist: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	// If AppArmor is available, confirm the instance profile actually loads
+	// so a fresh node does not silently ship instances whose --security-opt
+	// apparmor= makes runc abort at start time.
+	if _, err := ensureAppArmorProfile(); err != nil {
+		log.Printf("apparmor: instance profile unavailable on this host: %v", err)
 	}
 	return nil
 }

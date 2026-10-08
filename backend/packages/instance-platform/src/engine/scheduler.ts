@@ -96,18 +96,12 @@ export class InstanceScheduler {
 
 function fits(node: ComputeNode, ask: ResourceAsk): boolean {
   const freeCpu = node.total.cpu - (node.reserved.cpu ?? 0) - (node.allocated.cpu ?? 0);
-  const freeRam =
-    node.total.ramMb - (node.reserved.ramMb ?? 0) - (node.allocated.ramMb ?? 0);
+  const freeRam = node.total.ramMb - (node.reserved.ramMb ?? 0) - (node.allocated.ramMb ?? 0);
   const freeDisk =
     node.total.storageGb - (node.reserved.storageGb ?? 0) - (node.allocated.storageGb ?? 0);
   return freeCpu >= ask.cpu && freeRam >= ask.ramMb && freeDisk >= ask.storageGb;
 }
 
 function remainingRam(node: ComputeNode, ask: ResourceAsk): number {
-  return (
-    node.total.ramMb -
-    (node.reserved.ramMb ?? 0) -
-    (node.allocated.ramMb ?? 0) -
-    ask.ramMb
-  );
+  return node.total.ramMb - (node.reserved.ramMb ?? 0) - (node.allocated.ramMb ?? 0) - ask.ramMb;
 }

@@ -1,7 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { AppError, type AuthenticatedUser } from '@nairacloud/common';
-import { PartnerProgramDocument, PartnerProgramModel, Role, UserStatus } from '@nairacloud/mongoose';
+import {
+  PartnerProgramDocument,
+  PartnerProgramModel,
+  Role,
+  UserStatus,
+} from '@nairacloud/mongoose';
 
 const PARTNER_TOKEN_PREFIX = 'nc_partner_';
 export { PARTNER_TOKEN_PREFIX };
@@ -16,8 +21,9 @@ export class PartnerAuthService {
     }
 
     const prefix = raw.slice(0, 12);
-    const program = (await PartnerProgramModel.findOne({ apiTokenPrefix: prefix })
-      .lean()) as unknown as PartnerProgramDocument | null;
+    const program = (await PartnerProgramModel.findOne({
+      apiTokenPrefix: prefix,
+    }).lean()) as unknown as PartnerProgramDocument | null;
     if (!program) {
       throw new AppError('UNAUTHORIZED', 'Invalid partner token', 401);
     }

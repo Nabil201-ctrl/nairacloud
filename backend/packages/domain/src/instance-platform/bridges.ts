@@ -12,7 +12,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppError, aes256GcmDecrypt } from '@nairacloud/common';
-import { AuditLogModel, InstanceModel, IpAllocationModel, NodeModel, PlanModel } from '@nairacloud/mongoose';
+import {
+  AuditLogModel,
+  InstanceModel,
+  IpAllocationModel,
+  NodeModel,
+  PlanModel,
+} from '@nairacloud/mongoose';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import type {
   InstanceSpec,
@@ -462,7 +468,17 @@ export class MongoAuditLog implements AuditLog {
  *----------------------------------------------------------------------- */
 
 export class MongooseIpam implements IPAM {
-  async createPool(cidr: string, gatewayIp: IPv4): Promise<{ cidr: string; gatewayIp: IPv4; allocations: Map<IPv4, { ip: IPv4; nodeId: string; instanceId?: string; status: 'free' | 'reserved' | 'allocated' }> }> {
+  async createPool(
+    cidr: string,
+    gatewayIp: IPv4,
+  ): Promise<{
+    cidr: string;
+    gatewayIp: IPv4;
+    allocations: Map<
+      IPv4,
+      { ip: IPv4; nodeId: string; instanceId?: string; status: 'free' | 'reserved' | 'allocated' }
+    >;
+  }> {
     const base = cidr.split('/')[0].split('.').map(Number);
     const bits = parseInt(cidr.split('/')[1], 10);
     const hostBits = 32 - bits;
@@ -470,12 +486,18 @@ export class MongooseIpam implements IPAM {
     const first = (base[0] << 24) | (base[1] << 16) | (base[2] << 8) | base[3];
     const last = first + count - 1;
     const gatewayParts = gatewayIp.split('.').map(Number);
-    const gatewayNum = (gatewayParts[0] << 24) | (gatewayParts[1] << 16) | (gatewayParts[2] << 8) | gatewayParts[3];
+    const gatewayNum =
+      (gatewayParts[0] << 24) | (gatewayParts[1] << 16) | (gatewayParts[2] << 8) | gatewayParts[3];
 
     for (let i = 0; i < count; i++) {
       const addr = first + i;
       if (i === 0 || addr === last || addr === gatewayNum) continue;
-      const ip = [(addr >>> 24) & 0xff, (addr >>> 16) & 0xff, (addr >>> 8) & 0xff, addr & 0xff].join('.');
+      const ip = [
+        (addr >>> 24) & 0xff,
+        (addr >>> 16) & 0xff,
+        (addr >>> 8) & 0xff,
+        addr & 0xff,
+      ].join('.');
       await IpAllocationModel.updateOne(
         { _id: ip },
         {

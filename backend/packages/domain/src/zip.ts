@@ -25,7 +25,12 @@ function crc32(buf: Buffer): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function buildLocalHeader(name: string, crc: number, compressedSize: number, uncompressedSize: number): Buffer {
+function buildLocalHeader(
+  name: string,
+  crc: number,
+  compressedSize: number,
+  uncompressedSize: number,
+): Buffer {
   const nameBuf = Buffer.from(name, 'utf8');
   const header = Buffer.allocUnsafe(30 + nameBuf.length);
   header.writeUInt32LE(ZIP_LOCAL_SIG, 0);
@@ -89,7 +94,14 @@ function buildEOCD(centralDirSize: number, centralDirOffset: number, numEntries:
 export type ZipEntry = { name: string; data: Buffer | string };
 
 export function createZip(entries: ZipEntry[]): Buffer {
-  const parts: { name: string; crc: number; compressedSize: number; uncompressedSize: number; localOffset: number; compressedData: Buffer }[] = [];
+  const parts: {
+    name: string;
+    crc: number;
+    compressedSize: number;
+    uncompressedSize: number;
+    localOffset: number;
+    compressedData: Buffer;
+  }[] = [];
   const chunks: Buffer[] = [];
 
   let offset = 0;
@@ -115,7 +127,13 @@ export function createZip(entries: ZipEntry[]): Buffer {
 
   for (const part of parts) {
     centralChunks.push(
-      buildCentralHeader(part.name, part.crc, part.compressedSize, part.uncompressedSize, part.localOffset),
+      buildCentralHeader(
+        part.name,
+        part.crc,
+        part.compressedSize,
+        part.uncompressedSize,
+        part.localOffset,
+      ),
     );
   }
 

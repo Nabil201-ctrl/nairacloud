@@ -15,7 +15,7 @@ async function bootstrap() {
     bufferLogs: true,
     rawBody: true,
   });
-  app.useLogger(app.get(Logger));
+  app.useLogger(app.get('APP_LOGGER'));
 
   const config = app.get(ConfigService);
   const sentryDsn = config.get<string>('SENTRY_DSN');

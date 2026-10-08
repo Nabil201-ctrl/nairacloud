@@ -243,25 +243,32 @@ export default function UsagePage() {
 
   // Per-instance averages for the SELECTED range — derived from the same
   // series so switching 24h/7d/30d updates every ring, chart and row at once.
+  // Only periods with real samples count: the backend zero-fills the full
+  // timeline (samples: 0) so ranges always have a full X axis, and folding
+  // those placeholder points into the average would dilute real usage toward
+  // zero whenever samples cover only part of the window.
   const perInstanceRange = useMemo(() => {
-    const map = new Map<string, { cpu: number; ram: number; disk: number; network: number }>();
-    if (!series?.points?.length) return map;
+    const acc = new Map<string, { cpu: number; ram: number; disk: number; network: number; n: number }>();
+    if (!series?.points?.length) return new Map<string, { cpu: number; ram: number; disk: number; network: number }>();
     for (const p of series.points) {
-      const prev = map.get(p.instanceId) ?? { cpu: 0, ram: 0, disk: 0, network: 0 };
-      map.set(p.instanceId, {
+      if (p.samples <= 0) continue;
+      const prev = acc.get(p.instanceId) ?? { cpu: 0, ram: 0, disk: 0, network: 0, n: 0 };
+      acc.set(p.instanceId, {
         cpu: prev.cpu + p.cpuPct,
         ram: prev.ram + p.ramMb,
         disk: prev.disk + p.diskGb,
         network: prev.network + p.networkMb,
+        n: prev.n + 1,
       });
     }
-    for (const [id, acc] of map) {
-      const n = series.points.filter((p) => p.instanceId === id).length || 1;
+    const map = new Map<string, { cpu: number; ram: number; disk: number; network: number }>();
+    for (const [id, a] of acc) {
+      const n = a.n || 1;
       map.set(id, {
-        cpu: acc.cpu / n,
-        ram: acc.ram / n,
-        disk: acc.disk / n,
-        network: acc.network / n,
+        cpu: a.cpu / n,
+        ram: a.ram / n,
+        disk: a.disk / n,
+        network: a.network / n,
       });
     }
     return map;
@@ -292,8 +299,11 @@ export default function UsagePage() {
             : (p: (typeof pts)[0]) => p.networkMb;
     // Aggregate per-instance series into a single timeline so the chart shows
     // the fleet average for the selected range (24h / 7d / 30d / LIVE).
+    // Placeholder points (samples: 0) are skipped: they carry no measurement,
+    // and averaging them in would drag every bar toward zero.
     const byTime = new Map<string, { sum: number; n: number; periodStart: string }>();
     for (const p of pts) {
+      if (p.samples <= 0) continue;
       const cur = byTime.get(p.periodStart) ?? { sum: 0, n: 0, periodStart: p.periodStart };
       cur.sum += sel(p);
       cur.n += 1;
@@ -366,12 +376,13 @@ export default function UsagePage() {
   const rangeLabelShort = rangeLabel(range);
 
   const avgById = useMemo(() => {
-    const map = new Map<string, { cpu: number; ram: number; disk: number }>();
+    const map = new Map<string, { cpu: number; ram: number; disk: number; network: number }>();
     for (const row of summary?.last24h ?? []) {
       map.set(row.instanceId, {
         cpu: row._avg?.cpuPct ?? 0,
         ram: row._avg?.ramMb ?? 0,
         disk: row._avg?.diskGb ?? 0,
+        network: row._avg?.networkMb ?? 0,
       });
     }
     return map;

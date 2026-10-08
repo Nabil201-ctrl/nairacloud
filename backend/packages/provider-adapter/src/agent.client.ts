@@ -139,7 +139,11 @@ export class AgentClient {
   }
 
   /** (Re)apply a per-instance firewall policy keyed by public IP + instance. */
-  async applyFirewall(args: { instanceId: string; publicIp: string; rules: FirewallRule[] }): Promise<void> {
+  async applyFirewall(args: {
+    instanceId: string;
+    publicIp: string;
+    rules: FirewallRule[];
+  }): Promise<void> {
     await this.request('POST', '/agent/v1/network/firewall-apply', args);
   }
 

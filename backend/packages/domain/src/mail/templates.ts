@@ -14,10 +14,7 @@ function preheader(text: string): string {
 }
 
 function wrap(title: string, bodyHtml: string, pre: string): string {
-  const safeTitle = title
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  const safeTitle = title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const safePre = preheader(pre);
 
   return `<!doctype html>
@@ -152,8 +149,14 @@ export function orderPlacedEmail(input: {
   planName: string;
 }): { subject: string; html: string; text: string } {
   const greeting = input.name ?? 'there';
-  const safeHost = input.hostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safePlan = input.planName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeHost = input.hostname
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safePlan = input.planName
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: `Order received — ${input.hostname}`,
     text: `Hi ${greeting},\n\nWe have received your order for ${safeHost} (${safePlan}). Your instance is being provisioned and will be live shortly — we'll email you the moment it's ready.\n\nNairaCloud — https://${domain}`,
@@ -229,7 +232,10 @@ export function abuseSuspensionEmail(hostname: string | null): {
   text: string;
 } {
   const accountWide = !hostname;
-  const safeHost = (hostname ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeHost = (hostname ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: accountWide
       ? 'Account suspended — Acceptable Use Policy'
@@ -243,7 +249,9 @@ export function abuseSuspensionEmail(hostname: string | null): {
        <p style="background:#1A1A1E;border-left:3px solid #EF4444;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
          If you believe this is a mistake, simply reply to this email and an engineer will review your case.
        </p>`,
-      accountWide ? `Your account has been suspended for violating our Acceptable Use Policy.` : `Your instance ${hostname} has been suspended for violating our Acceptable Use Policy.`,
+      accountWide
+        ? `Your account has been suspended for violating our Acceptable Use Policy.`
+        : `Your instance ${hostname} has been suspended for violating our Acceptable Use Policy.`,
     ),
   };
 }
@@ -299,10 +307,22 @@ export function invoiceEmail(input: {
     hour: '2-digit',
     minute: '2-digit',
   });
-  const safeNumber = input.number.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safePlan = input.planName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeHost = input.hostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeUrl = input.dashboardUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeNumber = input.number
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safePlan = input.planName
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeHost = input.hostname
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeUrl = input.dashboardUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: `Invoice ${input.number} — NairaCloud`,
     text: `Hi ${greeting},\n\nYou have been charged ${formatted} for ${safePlan} (${safeHost}).\n\nInvoice: ${safeNumber}\nAmount: ${formatted}\nPaid: ${paid}\n\nView and download your invoice: ${safeUrl}\n\nNairaCloud — https://${domain}`,
@@ -335,7 +355,10 @@ export function subprocessorNotificationEmail(input: {
   objectionDeadline: string;
   objectionUrl: string;
 }): { subject: string; html: string; text: string } {
-  const safeUrl = input.objectionUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeUrl = input.objectionUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: `New Subprocessor Added — NairaCloud`,
     text: `Hi ${input.userName},\n\nWe have added a new subprocessor: ${input.subprocessorName}.\nPurpose: ${input.purpose}\nLocation: ${input.location}\nTransfer mechanism: ${input.transferMechanism}\n\nYou can object by ${input.objectionDeadline}: ${input.objectionUrl}\n\nNairaCloud — https://${domain}`,
@@ -363,7 +386,10 @@ export function dsarVerificationEmail(input: {
   type: string;
   expiresHours: number;
 }): { subject: string; html: string; text: string } {
-  const safeUrl = input.verifyUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeUrl = input.verifyUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: `Verify your ${input.type} request — NairaCloud`,
     text: `Click to verify your ${input.type} request: ${input.verifyUrl}\nThis link expires in ${input.expiresHours} hours.\n\nNairaCloud — https://${domain}`,
@@ -392,7 +418,10 @@ export function breachNotificationDpaEmail(input: {
   containmentActions: string[];
 }): { subject: string; html: string; text: string } {
   const severity = input.severity.toUpperCase();
-  const safeDesc = input.description.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeDesc = input.description
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: `[URGENT] Data Breach Notification — ${severity} — ${input.title}`,
     text: `Incident ID: ${input.incidentId}\nTitle: ${input.title}\nSeverity: ${severity}\nDetected: ${input.detectedAt}\nPersonal Data Affected: ${input.personalDataAffected ? 'YES' : 'NO'}\nData Categories: ${input.dataCategories.join(', ') || 'N/A'}\nEstimated Subjects: ${input.estimatedSubjects || 'Unknown'}\n\nDescription:\n${input.description}\n\nContainment Actions:\n${input.containmentActions.join('\n') || 'None yet'}\n\nContact: dpo@${domain}`,
@@ -423,7 +452,10 @@ export function breachNotificationUserEmail(input: {
   actionsTaken: string[];
   contactEmail: string;
 }): { subject: string; html: string; text: string } {
-  const safeDesc = input.description.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeDesc = input.description
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: `Important: Security Incident Notification — NairaCloud`,
     text: `Hi ${input.userName},\n\nWe are writing to inform you of a security incident that may have affected your personal data.\n\nIncident: ${input.incidentTitle}\nDescription: ${input.description}\nDetected: ${input.detectedAt}\nData Categories: ${input.dataCategories.join(', ')}\nActions Taken: ${input.actionsTaken.join(', ')}\n\nContact: ${input.contactEmail}\n\nNairaCloud — https://${domain}`,
@@ -474,12 +506,27 @@ export function onboardingWelcomeEmail(input: {
   knowledgeBaseUrl: string;
 }): { subject: string; html: string; text: string } {
   const greeting = input.name ?? 'there';
-  const safeHost = input.instanceHostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeLogin = input.loginUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeHost = input.instanceHostname
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeLogin = input.loginUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   const safeSsh = input.sshUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeBilling = input.billingUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeSupport = input.supportUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeKb = input.knowledgeBaseUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeBilling = input.billingUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeSupport = input.supportUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeKb = input.knowledgeBaseUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 
   return {
     subject: `Welcome aboard, ${input.name ?? 'friend'} — your first instance is ready!`,
@@ -521,7 +568,6 @@ export function onboardingWelcomeEmail(input: {
     ),
   };
 }
-
 
 export function nodeStatusAdminEmail(input: {
   nodeId: string;
@@ -574,61 +620,63 @@ export function nodeStatusAdminEmail(input: {
        </div>`.trim();
 
   return {
-    subject: alertType === 'node.offline'
-      ? `Alert: ${nodeName} went OFFLINE — ${instanceCount} instances affected`
-      : `Node ${nodeName} — snapshot uploaded`,
-    text: `${alertType === 'node.offline' ? 'ALERT' : 'NOTIFICATION'}: ${nodeName} went OFFLINE
-`
-      + `${timeAgo}
+    subject:
+      alertType === 'node.offline'
+        ? `Alert: ${nodeName} went OFFLINE — ${instanceCount} instances affected`
+        : `Node ${nodeName} — snapshot uploaded`,
+    text:
+      `${alertType === 'node.offline' ? 'ALERT' : 'NOTIFICATION'}: ${nodeName} went OFFLINE
+` +
+      `${timeAgo}
 
-`
-      + `Node details:
-`
-      + `- Node ID: ${nodeId}
-`
-      + `- Node name: ${nodeName}
-`
-      + `- IP: ${nodeIp ?? '—'}
-`
-      + `- Status: ${nodeStatus}
-`
-      + `- CPU: ${totalCpu ?? '—'} vCPU
-`
-      + `- RAM: ${totalRamMb ?? '—'} MB
-`
-      + `- Storage: ${totalStorageGb ?? '—'} GB
+` +
+      `Node details:
+` +
+      `- Node ID: ${nodeId}
+` +
+      `- Node name: ${nodeName}
+` +
+      `- IP: ${nodeIp ?? '—'}
+` +
+      `- Status: ${nodeStatus}
+` +
+      `- CPU: ${totalCpu ?? '—'} vCPU
+` +
+      `- RAM: ${totalRamMb ?? '—'} MB
+` +
+      `- Storage: ${totalStorageGb ?? '—'} GB
 
-`
-      + `Impact:
-`
-      + `- ${instanceCount} instance(s) running on this node
-`
-      + `- ${userCount} user(s) are affected
+` +
+      `Impact:
+` +
+      `- ${instanceCount} instance(s) running on this node
+` +
+      `- ${userCount} user(s) are affected
 
-`
-      + `What to do:
-`
-      + `- Check the node's health and network connectivity
-`
-      + `- Restart the node agent or the machine if needed
-`
-      + `- Instances will be rescheduled to a healthy node when this one comes back
+` +
+      `What to do:
+` +
+      `- Check the node's health and network connectivity
+` +
+      `- Restart the node agent or the machine if needed
+` +
+      `- Instances will be rescheduled to a healthy node when this one comes back
 
-`
-      + (nodeBackupUrl
+` +
+      (nodeBackupUrl
         ? `A snapshot was uploaded to S3. Keep this ID for support:
 - Backup ID: ${nodeBackupZip}
 - Download: ${nodeBackupUrl}
 `
-        : '')
-      + `Need help? Open a support ticket from the dashboard.
-`
-      + `NairaCloud — https://${domain}
+        : '') +
+      `Need help? Open a support ticket from the dashboard.
+` +
+      `NairaCloud — https://${domain}
 ${supportEmail}`,
     html: wrap(
       alertType === 'node.offline' ? 'Server node went offline' : 'Backup snapshot uploaded',
       `<p style="font-size:15px;color:#A1A1AA;">Hi, an automated alert from NairaCloud.</p>
-       <p style="font-size:18px;color:#F4F4F6;"><strong>${alertType === 'node.offline' ? 'A server node on our network has gone offline and we couldn\'t reach it.' : 'We have backed up a node on our network.'}</strong></p>
+       <p style="font-size:18px;color:#F4F4F6;"><strong>${alertType === 'node.offline' ? "A server node on our network has gone offline and we couldn't reach it." : 'We have backed up a node on our network.'}</strong></p>
 
        <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
          <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#00D9A0;">What happened</p>
@@ -663,11 +711,11 @@ ${supportEmail}`,
   };
 }
 
-
-export function clusterFullEmail(input: {
-  name: string | null;
-  hostname?: string;
-}): { subject: string; html: string; text: string } {
+export function clusterFullEmail(input: { name: string | null; hostname?: string }): {
+  subject: string;
+  html: string;
+  text: string;
+} {
   const greeting = input.name ?? 'there';
   return {
     subject: 'Your cluster is at capacity right now',
@@ -701,7 +749,6 @@ export function clusterFullEmail(input: {
     ),
   };
 }
-
 
 export function usageMonitoringEmail(input: {
   name: string | null;
@@ -780,8 +827,7 @@ export function usageThresholdExceededEmail(input: {
 }): { subject: string; html: string; text: string } {
   const { name, instanceHostname, resource, usagePct, used, quota, noisyNeighbor = false } = input;
   const greeting = name ?? 'there';
-  const resourceLabel =
-    resource === 'cpu' ? 'CPU' : resource === 'ram' ? 'memory' : 'disk space';
+  const resourceLabel = resource === 'cpu' ? 'CPU' : resource === 'ram' ? 'memory' : 'disk space';
   const usageDisplay = Math.round(usagePct);
 
   const noisyNeighborNote = noisyNeighbor
@@ -835,7 +881,6 @@ ${
     ),
   };
 }
-
 
 export function planUpgradeEmail(input: {
   name: string | null;

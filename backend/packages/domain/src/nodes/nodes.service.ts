@@ -173,10 +173,7 @@ export class NodesService {
    * Alerts are deduped by AlertsService (one email per episode per instance),
    * so a single misbehaving service does not page the team 200 times a minute.
    */
-  async ingestBreakouts(
-    nodeId: string,
-    breakouts: Array<Record<string, unknown>>,
-  ): Promise<void> {
+  async ingestBreakouts(nodeId: string, breakouts: Array<Record<string, unknown>>): Promise<void> {
     const node = await NodeModel.findOne({ _id: nodeId });
     if (!node) return;
     for (const b of breakouts) {
@@ -252,20 +249,24 @@ export class NodesService {
   private async exportNodeOfflineBackup(node: any): Promise<void> {
     try {
       const result = await this.exportService.exportNodeForSupport(node.id);
-      await this.alerts.nodeStatusAdmin('node.offline.backup', `Node ${node.name} — backup snapshot uploaded`, {
-        nodeId: node.id,
-        nodeName: node.name,
-        nodeIp: node.ip,
-        nodeStatus: node.status,
-        lastHeartbeatAt: node.lastHeartbeatAt,
-        totalCpu: node.totalCpu,
-        totalRamMb: node.totalRamMb,
-        totalStorageGb: node.totalStorageGb,
-        instanceCount: result.instanceCount,
-        userCount: result.userCount,
-        nodeBackupUrl: result.zipUrl,
-        nodeBackupZip: result.zipKey,
-      });
+      await this.alerts.nodeStatusAdmin(
+        'node.offline.backup',
+        `Node ${node.name} — backup snapshot uploaded`,
+        {
+          nodeId: node.id,
+          nodeName: node.name,
+          nodeIp: node.ip,
+          nodeStatus: node.status,
+          lastHeartbeatAt: node.lastHeartbeatAt,
+          totalCpu: node.totalCpu,
+          totalRamMb: node.totalRamMb,
+          totalStorageGb: node.totalStorageGb,
+          instanceCount: result.instanceCount,
+          userCount: result.userCount,
+          nodeBackupUrl: result.zipUrl,
+          nodeBackupZip: result.zipKey,
+        },
+      );
     } catch (err) {
       // A failed backup must never stop the watchdog; log and carry on.
       this.logger.error(`Node export backup failed for ${node.name}: ${(err as Error).message}`);

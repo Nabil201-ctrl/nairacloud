@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
-import { LoggerModule } from 'nestjs-pino';
+import { LoggerModule, Logger } from 'nestjs-pino';
 import { validateEnv } from '@nairacloud/common';
 import { MongooseModule } from '@nairacloud/mongoose';
 import { RedisModule } from '@nairacloud/domain';
 import { EventsGateway } from './events.gateway';
 import { ConsoleProxyService } from './console-proxy.service';
+import { ScrubbedLoggerService, createScrubbedLoggerProvider } from '@nairacloud/common';
 
 @Module({
   imports: [
@@ -33,6 +34,14 @@ import { ConsoleProxyService } from './console-proxy.service';
       inject: [ConfigService],
     }),
   ],
-  providers: [EventsGateway, ConsoleProxyService],
+  providers: [
+    EventsGateway,
+    ConsoleProxyService,
+    createScrubbedLoggerProvider(Logger),
+    {
+      provide: 'APP_LOGGER',
+      useExisting: 'SCRUBBED_LOGGER',
+    },
+  ],
 })
 export class WsModule {}

@@ -1,8 +1,20 @@
 import { Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
-import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCookieAuth,
+  ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import { IsString, IsOptional, IsIn } from 'class-validator';
-import { AppError, Audit, CurrentUser, type AuthenticatedUser, PaginationQueryDto } from '@nairacloud/common';
+import {
+  AppError,
+  Audit,
+  CurrentUser,
+  type AuthenticatedUser,
+  PaginationQueryDto,
+} from '@nairacloud/common';
 import { BuildsService } from './builds.service';
 import { LogsService } from '../logs/logs.service';
 import { PartnerProgramModel } from '@nairacloud/mongoose';
@@ -47,30 +59,43 @@ class TriggerBuildDto {
 @ApiCookieAuth('access-cookie')
 @Controller('partner')
 export class BuildsController {
-  constructor(private readonly builds: BuildsService, private readonly logs: LogsService) {}
+  constructor(
+    private readonly builds: BuildsService,
+    private readonly logs: LogsService,
+  ) {}
 
   @Post('builds')
-  @ApiOperation({ summary: 'Trigger a build (deployment) for one of your users. Code is built on a provisioned instance and build output streams live.' })
+  @ApiOperation({
+    summary:
+      'Trigger a build (deployment) for one of your users. Code is built on a provisioned instance and build output streams live.',
+  })
   async triggerBuild(@CurrentUser() user: AuthenticatedUser, @Body() dto: TriggerBuildDto) {
     const partner = (await PartnerProgramModel.findById(user.id).lean()) as any;
     if (!partner) {
       throw new AppError('NOT_FOUND', 'Partner program not found', 404);
     }
-    return this.builds.triggerBuild({
-      partnerId: user.id,
-      deploymentId: dto.deploymentId,
-      branch: dto.branch || 'main',
-      ref: dto.ref || '',
-      instanceId: dto.instanceId,
-      planId: dto.planId,
-      image: dto.image,
-      command: dto.command,
-    }, partner.contactEmail, partner.companyName);
+    return this.builds.triggerBuild(
+      {
+        partnerId: user.id,
+        deploymentId: dto.deploymentId,
+        branch: dto.branch || 'main',
+        ref: dto.ref || '',
+        instanceId: dto.instanceId,
+        planId: dto.planId,
+        image: dto.image,
+        command: dto.command,
+      },
+      partner.contactEmail,
+      partner.companyName,
+    );
   }
 
   @Get('builds')
   @ApiOperation({ summary: 'List builds for your partner program.' })
-  async listBuilds(@CurrentUser() user: AuthenticatedUser, @Query() q: PaginationQueryDto & { status?: string; deploymentId?: string }) {
+  async listBuilds(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() q: PaginationQueryDto & { status?: string; deploymentId?: string },
+  ) {
     const { page = 1, limit = 20 } = q;
     return this.builds.listBuilds(user.id, Number(page), Number(limit), {
       status: q.status,
@@ -95,7 +120,12 @@ export class BuildsController {
     summary:
       'Live SSE stream of build output for this build. Reconnect with ?afterChunkNumber=N to resume.',
   })
-  async liveBuildLogs(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response, @Query('afterChunkNumber') afterChunkNumber: string) {
+  async liveBuildLogs(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) res: Response,
+    @Query('afterChunkNumber') afterChunkNumber: string,
+  ) {
     const build = await this.builds.getBuild(id, user.id);
     const stream = await this.logs.getStream(build.logStreamId, user.id);
     if (stream.status === 'closed') {
@@ -124,7 +154,10 @@ export class BuildsController {
     res.on('close', () => controller.abort());
 
     while (!controller.signal.aborted) {
-      if (stream.status === 'closed' && lastChunkNumber >= (await this.logs.countChunks(build.logStreamId))) {
+      if (
+        stream.status === 'closed' &&
+        lastChunkNumber >= (await this.logs.countChunks(build.logStreamId))
+      ) {
         break;
       }
       try {

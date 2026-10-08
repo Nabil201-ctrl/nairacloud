@@ -32,7 +32,14 @@ import { PartnerAuthService } from './partner-auth.service';
     ReferralsModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard, CsrfGuard, CombinedAuthGuard, PartnerAuthService],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    JwtAuthGuard,
+    CsrfGuard,
+    CombinedAuthGuard,
+    PartnerAuthService,
+  ],
   exports: [AuthService, JwtAuthGuard, CsrfGuard, CombinedAuthGuard, JwtModule, PartnerAuthService],
 })
 export class AuthModule {}

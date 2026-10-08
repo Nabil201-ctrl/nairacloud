@@ -1,5 +1,11 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCookieAuth,
+  ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import { IsEmail, IsInt, IsOptional, IsString, MinLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Audit, CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
@@ -104,10 +110,7 @@ export class PartnersController {
     summary:
       'Create a hosting-platform partner program. The platform gets a partner token (nc_partner_*) to provision instances for its customers and upload build logs; it is billed wholesale.',
   })
-  async create(
-    @Body() body: CreatePartnerDto,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
+  async create(@Body() body: CreatePartnerDto, @CurrentUser() user: AuthenticatedUser) {
     return this.partners.create(
       {
         companyName: body.companyName,
@@ -153,7 +156,9 @@ export class PartnersController {
 
   @Post(':id/regenerate-token')
   @Audit({ action: 'partner.token_rotate', resource: 'PartnerProgram' })
-  @ApiOperation({ summary: 'Rotate the partner API token; the old token is immediately invalidated.' })
+  @ApiOperation({
+    summary: 'Rotate the partner API token; the old token is immediately invalidated.',
+  })
   async regenerateToken(@Param('id') id: string) {
     return this.partners.regenerateToken(id);
   }

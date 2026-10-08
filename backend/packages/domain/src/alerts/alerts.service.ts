@@ -128,20 +128,24 @@ export class AlertsService {
    * Node health alert with a readable, structured email: node details,
    * who is affected, and next steps. Used for OFFLINE and snapshot uploads.
    */
-  async nodeStatusAdmin(type: string, title: string, metadata: {
-    nodeId: string;
-    nodeName: string;
-    nodeIp: string | null;
-    nodeStatus: string;
-    lastHeartbeatAt?: string | null;
-    totalCpu: number | null;
-    totalRamMb: number | null;
-    totalStorageGb: number | null;
-    instanceCount: number;
-    userCount: number;
-    nodeBackupUrl: string | null;
-    nodeBackupZip: string | null;
-  }) {
+  async nodeStatusAdmin(
+    type: string,
+    title: string,
+    metadata: {
+      nodeId: string;
+      nodeName: string;
+      nodeIp: string | null;
+      nodeStatus: string;
+      lastHeartbeatAt?: string | null;
+      totalCpu: number | null;
+      totalRamMb: number | null;
+      totalStorageGb: number | null;
+      instanceCount: number;
+      userCount: number;
+      nodeBackupUrl: string | null;
+      nodeBackupZip: string | null;
+    },
+  ) {
     // Don't spam the admin: respect the same cooldown as regular admin alerts.
     if (!(await this.emailDue(type, metadata))) return;
 
@@ -180,37 +184,49 @@ export class AlertsService {
     for (const email of recipients) {
       try {
         const tpl = this.templateForNode({
-          nodeId, nodeName, nodeIp, nodeStatus, lastHeartbeatAt,
-          totalCpu, totalRamMb, totalStorageGb, instanceCount,
-          userCount, nodeBackupUrl, nodeBackupZip,
+          nodeId,
+          nodeName,
+          nodeIp,
+          nodeStatus,
+          lastHeartbeatAt,
+          totalCpu,
+          totalRamMb,
+          totalStorageGb,
+          instanceCount,
+          userCount,
+          nodeBackupUrl,
+          nodeBackupZip,
         });
         await this.mail.send({ to: email, ...tpl });
         this.logger.log(
           `Node status alert sent to ${email} type=${type} node=${nodeName} instances=${instanceCount}`,
         );
       } catch (err) {
-        this.logger.error(`Failed to send node status alert to ${email}: ${(err as Error).message}`);
+        this.logger.error(
+          `Failed to send node status alert to ${email}: ${(err as Error).message}`,
+        );
       }
     }
   }
 
-  private templateForNode(
-    m: {
-      nodeId: string;
-      nodeName: string;
-      nodeIp: string | null;
-      nodeStatus: string;
-      lastHeartbeatAt?: string | null;
-      totalCpu: number | null;
-      totalRamMb: number | null;
-      totalStorageGb: number | null;
-      instanceCount: number;
-      userCount: number;
-      nodeBackupUrl: string | null;
-      nodeBackupZip: string | null;
-    },
-  ) {
-    return nodeStatusAdminEmail({ alertType: m.nodeStatus === 'OFFLINE' ? 'node.offline' : 'node.offline.backup', ...m });
+  private templateForNode(m: {
+    nodeId: string;
+    nodeName: string;
+    nodeIp: string | null;
+    nodeStatus: string;
+    lastHeartbeatAt?: string | null;
+    totalCpu: number | null;
+    totalRamMb: number | null;
+    totalStorageGb: number | null;
+    instanceCount: number;
+    userCount: number;
+    nodeBackupUrl: string | null;
+    nodeBackupZip: string | null;
+  }) {
+    return nodeStatusAdminEmail({
+      alertType: m.nodeStatus === 'OFFLINE' ? 'node.offline' : 'node.offline.backup',
+      ...m,
+    });
   }
 
   async resolved(type: string, metadata?: object) {

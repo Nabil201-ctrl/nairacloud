@@ -71,7 +71,9 @@ export class BuildQueueProcessor extends WorkerHost {
   }
 
   private async getBuild(buildId: string): Promise<any> {
-    return BuildJobModel.findById(buildId).lean().then((b) => b ?? null);
+    return BuildJobModel.findById(buildId)
+      .lean()
+      .then((b) => b ?? null);
   }
 
   private async provisionOrRebuildBuildInstance(build: any, planId: string): Promise<string> {
@@ -87,7 +89,9 @@ export class BuildQueueProcessor extends WorkerHost {
       branch: build.branch,
       ref: build.ref,
       partnerBuild: true,
-      hostname: build.deploymentId ? `deploy-${build.deploymentId.slice(0, 12)}` : `deploy-${build._id.slice(0, 12)}`,
+      hostname: build.deploymentId
+        ? `deploy-${build.deploymentId.slice(0, 12)}`
+        : `deploy-${build._id.slice(0, 12)}`,
       image: build.image || 'ubuntu-22.04',
       authMethod: 'password',
       status: InstanceStatus.CREATING,
@@ -96,7 +100,11 @@ export class BuildQueueProcessor extends WorkerHost {
     return instance._id.toString();
   }
 
-  private async rebuildInstance(instanceId: string, planId: string, image: string): Promise<string> {
+  private async rebuildInstance(
+    instanceId: string,
+    planId: string,
+    image: string,
+  ): Promise<string> {
     await InstanceModel.updateOne(
       { _id: instanceId, deletedAt: null },
       { $set: { planId, image, status: InstanceStatus.CREATING, updatedAt: new Date() } },
@@ -108,7 +116,10 @@ export class BuildQueueProcessor extends WorkerHost {
   private async waitForInstanceReady(instanceId: string): Promise<any> {
     const start = Date.now();
     while (Date.now() - start < INSTANCE_READY_TIMEOUT_MS) {
-      const inst = (await InstanceModel.findOne({ _id: instanceId, deletedAt: null }).lean()) as any;
+      const inst = (await InstanceModel.findOne({
+        _id: instanceId,
+        deletedAt: null,
+      }).lean()) as any;
       if (inst && InstanceStatus.RUNNING) {
         return inst;
       }
@@ -245,6 +256,9 @@ export class BuildQueueProcessor extends WorkerHost {
   }
 
   private async updateBuild(buildId: string, updates: Partial<any>): Promise<void> {
-    await BuildJobModel.updateOne({ _id: buildId }, { $set: { updatedAt: new Date(), ...updates } });
+    await BuildJobModel.updateOne(
+      { _id: buildId },
+      { $set: { updatedAt: new Date(), ...updates } },
+    );
   }
 }

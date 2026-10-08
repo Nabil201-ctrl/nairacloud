@@ -58,25 +58,28 @@ export class NodeExportService {
     const users: any[] = await UserModel.find({ _id: { $in: userIds } }).lean();
 
     const planIds = Array.from(new Set(instances.map((i) => i.planId)));
-    const plans: any[] = await PlanModel.find({ _id: { $in: planIds } }).select({ name: 1, price: 1 }).lean();
+    const plans: any[] = await PlanModel.find({ _id: { $in: planIds } })
+      .select({ name: 1, price: 1 })
+      .lean();
 
     const now = new Date();
     const timestamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
-    const readme = `Node export snapshot\n`
-      + `===================\n\n`
-      + `Node: ${node.name} (${nodeId})\n`
-      + `Node status: ${node.status}\n`
-      + `Node IP: ${node.ip ?? '—'}\n`
-      + `Exported at: ${timestamp}\n\n`
-      + `Instances on node: ${instances.length}\n`
-      + `Users tied to instances: ${users.length}\n`
-      + `Plans referenced: ${plans.length}\n\n`
-      + `Purpose: diagnostic / support snapshot taken because the node went down.\n`
-      + `Contents: node.json, instances.json, users.json, plans.json\n\n`
-      + `Note: container-level data lives on the node itself and is not captured\n`
-      + `here — only control-plane metadata. Restore / investigate on the node\n`
-      + `after it is back online.\n`;
+    const readme =
+      `Node export snapshot\n` +
+      `===================\n\n` +
+      `Node: ${node.name} (${nodeId})\n` +
+      `Node status: ${node.status}\n` +
+      `Node IP: ${node.ip ?? '—'}\n` +
+      `Exported at: ${timestamp}\n\n` +
+      `Instances on node: ${instances.length}\n` +
+      `Users tied to instances: ${users.length}\n` +
+      `Plans referenced: ${plans.length}\n\n` +
+      `Purpose: diagnostic / support snapshot taken because the node went down.\n` +
+      `Contents: node.json, instances.json, users.json, plans.json\n\n` +
+      `Note: container-level data lives on the node itself and is not captured\n` +
+      `here — only control-plane metadata. Restore / investigate on the node\n` +
+      `after it is back online.\n`;
 
     const entries = [
       { name: `node-${timestamp}.json`, data: JSON.stringify(node, null, 2) },
@@ -91,7 +94,9 @@ export class NodeExportService {
     const config = this.getConfig();
     const zipUrl = await s3PutObject(config, zipKey, zipBuffer);
 
-    this.logger.log(`Node export for ${node.name}: ${instances.length} instances, ${users.length} users -> ${zipUrl}`);
+    this.logger.log(
+      `Node export for ${node.name}: ${instances.length} instances, ${users.length} users -> ${zipUrl}`,
+    );
 
     return { zipUrl, zipKey, node, instanceCount: instances.length, userCount: users.length };
   }

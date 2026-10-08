@@ -43,7 +43,13 @@ export * from './engine/scheduler';
 export * from './engine/provisioning';
 
 // Control plane: billing gate + IPAM + scheduler composition over the engine
-export { ControlPlane, ControlPlaneError, type InstanceAddress, type NodeNetworks, type ComputeNode as ComputeNodeWithNetworks } from './control-plane';
+export {
+  ControlPlane,
+  ControlPlaneError,
+  type InstanceAddress,
+  type NodeNetworks,
+  type ComputeNode as ComputeNodeWithNetworks,
+} from './control-plane';
 export type { Plan, BillingLedger, DebitResult, Wallet } from './billing';
 
 // Security

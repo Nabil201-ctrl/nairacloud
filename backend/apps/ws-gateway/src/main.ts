@@ -1,12 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { IoAdapter } from '@nestjs/platform-socket.io';
-import { Logger } from 'nestjs-pino';
 import { ConfigService } from '@nestjs/config';
 import { WsModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(WsModule, { bufferLogs: true });
-  app.useLogger(app.get(Logger));
+  app.useLogger(app.get('APP_LOGGER'));
   app.useWebSocketAdapter(new IoAdapter(app));
 
   const config = app.get(ConfigService);

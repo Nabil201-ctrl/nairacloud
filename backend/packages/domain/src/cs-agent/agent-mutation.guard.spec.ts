@@ -24,15 +24,11 @@ describe('AgentMutationGuard', () => {
   });
 
   it('allows agent GET', () => {
-    expect(
-      guard.canActivate(ctx('GET', '/v1/instances', { authMethod: 'agent_key' })),
-    ).toBe(true);
+    expect(guard.canActivate(ctx('GET', '/v1/instances', { authMethod: 'agent_key' }))).toBe(true);
   });
 
   it('allows agent support ticket create', () => {
-    expect(
-      guard.canActivate(ctx('POST', '/v1/support', { authMethod: 'agent_key' })),
-    ).toBe(true);
+    expect(guard.canActivate(ctx('POST', '/v1/support', { authMethod: 'agent_key' }))).toBe(true);
   });
 
   it('blocks agent instance start', () => {

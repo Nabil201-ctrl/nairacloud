@@ -49,7 +49,9 @@ export class LogsService {
       metadata: input.metadata ?? null,
     });
 
-    this.logger.log(`Build log stored: ${input.title || '—'} (${sizeBytes} bytes) for partner ${input.partnerId}`);
+    this.logger.log(
+      `Build log stored: ${input.title || '—'} (${sizeBytes} bytes) for partner ${input.partnerId}`,
+    );
     return {
       id: String(log._id),
       sizeBytes,
@@ -80,7 +82,19 @@ export class LogsService {
     };
   }
 
-  async getLog(logId: string, partnerId: string): Promise<{ id: string; kind: string; title: string | null; instanceId: string | null; deploymentId: string | null; logText: string; sizeBytes: number; createdAt: string }> {
+  async getLog(
+    logId: string,
+    partnerId: string,
+  ): Promise<{
+    id: string;
+    kind: string;
+    title: string | null;
+    instanceId: string | null;
+    deploymentId: string | null;
+    logText: string;
+    sizeBytes: number;
+    createdAt: string;
+  }> {
     const log = (await BuildLogModel.findOne({ _id: logId, partnerId }).lean()) as unknown as any;
     if (!log) {
       throw new AppError('NOT_FOUND', 'Build log not found', 404);
@@ -112,9 +126,11 @@ export class LogsService {
 
   // ---------- Live build-log streaming (for customer dashboards) ----------
 
-  async createStream(
-    input: { partnerId: string; deploymentId?: string; title?: string },
-  ): Promise<{ streamId: string; createdAt: string }> {
+  async createStream(input: {
+    partnerId: string;
+    deploymentId?: string;
+    title?: string;
+  }): Promise<{ streamId: string; createdAt: string }> {
     const stream = await BuildLogStreamModel.create({
       streamId: `stream_${Date.now()}_${randomToken(8)}`,
       deploymentId: input.deploymentId ?? null,
@@ -124,10 +140,7 @@ export class LogsService {
     return { streamId: stream.streamId, createdAt: stream.createdAt.toISOString() };
   }
 
-  async appendChunk(
-    streamId: string,
-    content: string,
-  ): Promise<{ chunkNumber: number }> {
+  async appendChunk(streamId: string, content: string): Promise<{ chunkNumber: number }> {
     const stream = (await BuildLogStreamModel.findOne({ streamId }).lean()) as unknown as any;
     if (!stream) {
       throw new AppError('NOT_FOUND', 'Log stream not found', 404);
@@ -143,7 +156,9 @@ export class LogsService {
       );
     }
 
-    const last = (await BuildLogStreamChunkModel.findOne({ streamId }).sort({ chunkNumber: -1 }).lean()) as unknown as any;
+    const last = (await BuildLogStreamChunkModel.findOne({ streamId })
+      .sort({ chunkNumber: -1 })
+      .lean()) as unknown as any;
     const chunkNumber = (last?.chunkNumber ?? -1) + 1;
 
     await BuildLogStreamChunkModel.create({
@@ -168,7 +183,10 @@ export class LogsService {
   }
 
   async getStream(streamId: string, partnerId: string) {
-    const stream = (await BuildLogStreamModel.findOne({ streamId, partnerId }).lean()) as unknown as any;
+    const stream = (await BuildLogStreamModel.findOne({
+      streamId,
+      partnerId,
+    }).lean()) as unknown as any;
     if (!stream) {
       throw new AppError('NOT_FOUND', 'Log stream not found', 404);
     }
@@ -186,7 +204,10 @@ export class LogsService {
     streamId: string,
     afterChunkNumber: number | null,
     limit: number,
-  ): Promise<{ chunks: { chunkNumber: number; content: string; createdAt: string }[]; lastChunkNumber: number }> {
+  ): Promise<{
+    chunks: { chunkNumber: number; content: string; createdAt: string }[];
+    lastChunkNumber: number;
+  }> {
     const where: { streamId: string; chunkNumber?: { $gt: number } } = { streamId };
     if (afterChunkNumber !== null) {
       where.chunkNumber = { $gt: afterChunkNumber };
@@ -196,7 +217,9 @@ export class LogsService {
       .limit(limit)
       .lean()) as unknown as { chunkNumber: number; content: string; createdAt: Date }[];
 
-    const last = (await BuildLogStreamChunkModel.findOne({ streamId }).sort({ chunkNumber: -1 }).lean()) as unknown as any;
+    const last = (await BuildLogStreamChunkModel.findOne({ streamId })
+      .sort({ chunkNumber: -1 })
+      .lean()) as unknown as any;
     return {
       chunks: chunks.map((c) => ({
         chunkNumber: c.chunkNumber,
