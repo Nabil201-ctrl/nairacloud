@@ -6,12 +6,14 @@ Requires=falco.service
 [Service]
 Type=simple
 ExecStart=/opt/nairacloud/falco/watchdog.sh
+ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh nairacloud-watchdog
 Restart=always
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
 Environment=NAIRACLOUD_API_URL=https://api.nairacloud.xyz
 Environment=NAIRACLOUD_HMAC_SECRET=zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVuKjGXKtHF9RtTC
+Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
 
 # Security hardening
 NoNewPrivileges=yes

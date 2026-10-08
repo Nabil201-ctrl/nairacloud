@@ -43,12 +43,12 @@ install_falco() {
             curl -fsSL https://falco.org/repo/falcosecurity-packages.asc | gpg --dearmor -o /usr/share/keyrings/falco-archive-keyring.gpg
             echo "deb [signed-by=/usr/share/keyrings/falco-archive-keyring.gpg] https://download.falco.org/packages/deb stable main" > /etc/apt/sources.list.d/falcosecurity.list
             apt-get update
-            apt-get install -y falco=$FALCO_VERSION-*
+            apt-get install -y falco=$FALCO_VERSION-* oathtool
             ;;
         centos|rhel|fedora|rocky|almalinux)
             curl -fsSL https://falco.org/repo/falcosecurity-packages.asc | gpg --dearmor -o /usr/share/keyrings/falco-archive-keyring.gpg
             echo -e "[falcosecurity]\nname=FalcoSecurity\nbaseurl=https://download.falco.org/packages/rpm/\$releasever/\$basearch/\nenabled=1\ngpgcheck=1\ngpgkey=https://falco.org/repo/falcosecurity-packages.asc" > /etc/yum.repos.d/falcosecurity.repo
-            dnf install -y falco-$FALCO_VERSION
+            dnf install -y falco-$FALCO_VERSION oathtool
             ;;
         *)
             log "ERROR: Unsupported OS: $OS"
@@ -84,10 +84,13 @@ install_watchdog() {
     
     local script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     cp "$script_dir/watchdog.sh" "$WATCHDOG_SCRIPT"
+    cp "$script_dir/mfa-gate.sh" "/opt/nairacloud/falco/mfa-gate.sh"
     chmod +x "$WATCHDOG_SCRIPT"
+    chmod +x "/opt/nairacloud/falco/mfa-gate.sh"
     
-    # Install systemd service
+    # Install systemd services
     cp "$script_dir/nairacloud-watchdog.service" "$SERVICE_FILE"
+    cp "$script_dir/falco.service" "/etc/systemd/system/falco.service"
     
     # Create log directory
     mkdir -p /var/log/falco
@@ -95,43 +98,17 @@ install_watchdog() {
     
     # Create quarantine directory
     mkdir -p /var/lib/nairacloud/quarantine
+    
+    # Create MFA token directory
+    mkdir -p /run/nairacloud
+    chmod 700 /run/nairacloud
 }
 
 # Configure Falco service
 configure_falco_service() {
-    log "Configuring Falco service..."
+    log "Configuring Falco service (MFA-gated)..."
     
-    cat > /etc/systemd/system/falco.service <<'EOF'
-[Unit]
-Description=Falco Container Security Monitor
-Documentation=https://falco.org/docs/
-After=network.target docker.service
-Requires=docker.service
-
-[Service]
-Type=notify
-ExecStart=/usr/bin/falco \
-    --config=/etc/falco/falco.yaml \
-    --pidfile=/run/falco/falco.pid
-Restart=always
-RestartSec=10
-StandardOutput=journal
-StandardError=journal
-LimitNOFILE=1048576
-LimitMEMLOCK=infinity
-
-# Security
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=yes
-ReadWritePaths=/run/falco /var/log/falco /var/lib/nairacloud
-CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_RESOURCE CAP_SYS_ADMIN CAP_NET_ADMIN CAP_IPC_LOCK CAP_IPC_OWNER CAP_SYS_RESOURCE
-
-[Install]
-WantedBy=multi-user.target
-EOF
-    
+    # Falco service is already copied by install_watchdog
     systemctl daemon-reload
     systemctl enable falco
     systemctl enable nairacloud-watchdog
