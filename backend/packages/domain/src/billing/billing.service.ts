@@ -344,6 +344,40 @@ export class BillingService {
   }
 
   /**
+   * Run a reconcile cycle: find payments stuck in a non-terminal state
+   * (not SUCCESS/FAILED) and re-verify them with Paystack.
+   * Intended as a repeatable job (every 5 minutes) to drive the
+   * stuck-instance rate toward zero without manual intervention.
+   */
+  async reconcilePayments() {
+    const payments = await PaymentModel.find({
+      status: { $ne: 'SUCCESS', $ne: 'FAILED' },
+    }).lean();
+    for (const payment of payments) {
+      try {
+        const verified = await this.paystack.verify(payment.reference);
+        if (verified.status === 'success') {
+          await this.onChargeSuccess(payment.reference, verified as any);
+        } else {
+          await PaymentModel.updateOne(
+            { _id: payment.id },
+            { $set: { status: 'FAILED', rawPayload: verified } },
+          );
+        }
+      } catch (err) {
+        this.logger.error(
+          `Payment reconcile failed for reference ${payment.reference}`,
+          err,
+        );
+        // Leave in current state; next cycle will retry
+      }
+    }
+    this.logger.log(
+      `Payment reconcile cycle completed — ${payments.length} payments checked`,
+    );
+  }
+
+  /**
    * Check if a payment reference has been verified and provisioned.
    * Used by the frontend polling loop while instance is CREATING.
    */
