@@ -191,14 +191,24 @@ export const DOCS: DocSection[] = [
       <>
         <Illustration src="/illustrations/networking-firewall.webp" alt="SSH access - key exchange and encrypted connection" />
         <h2>What SSH is</h2>
-        <p>SSH is the safe way to get into your server from your laptop. Instead of a password, you use a <em>key</em> -- a pair of files: one public (yours to share, we keep it) and one private (never leaves your machine).</p>
+        <p>SSH is the safe way to get into your server from your laptop. The recommended method is a <em>key</em> -- a pair of files: one public (yours to share, we keep it) and one private (never leaves your machine). You can also log in with a root password; both are covered below.</p>
         <h2>Adding an SSH key</h2>
         <p>Under <strong>SSH Keys</strong> in the dashboard, choose <strong>Auto-generate</strong> to create a brand-new keypair in your browser. Download the private key once -- we only store the public half. You can also paste in an existing public key (a file ending in <span className="font-mono">.pub</span>).</p>
         <TerminalPreview showLineNumbers lines={["# Optional: make your own key instead", "$ ssh-keygen -t ed25519 -C you@nairacloud", "$ cat ~/.ssh/id_ed25519.pub", splash("ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud")]} />
         <h2>Connecting</h2>
-        <p>Open your instance's page. It shows an <strong>SSH Command</strong> you can copy (it includes the exact port), plus <strong>Address</strong> and <strong>SSH Port</strong> separately for putting the pieces together yourself. Run the connect line from the machine holding your private key -- you'll be greeted with the NairaCloud welcome banner.</p>
+        <p>Open your instance's page. It shows an <strong>SSH Command</strong> you can copy (it includes the exact address and port), plus <strong>Address</strong> and <strong>SSH Port</strong> separately if you'd rather assemble the line yourself. Run it from the machine holding your private key -- you'll be greeted with the NairaCloud welcome banner.</p>
+        <p>There are <strong>two ways in</strong>, depending on the instance's network mode. The dashboard always shows the right one, so you never have to guess:</p>
+        <table>
+          <thead>
+            <tr><th>Mode</th><th>What you connect to</th><th>Command</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code className="font-mono">routed</code></td><td>The instance's own dedicated IPv4, port 22</td><td><code className="font-mono">ssh root@185.0.0.11</code></td></tr>
+            <tr><td><code className="font-mono">shared</code></td><td>The host node's IP on your unique SSH port</td><td><code className="font-mono">ssh -p 22003 root@62.171.155.107</code></td></tr>
+          </tbody>
+        </table>
         <TerminalPreview showLineNumbers lines={[
-          "$ ssh root@62.171.155.107 -p 22003",
+          "$ ssh -p 22003 root@62.171.155.107",
           "  Host:             metys-ai",
           "  Time:             Tue Oct  9 06:28:54 UTC 2026",
           "  Instance ID:      nc-cmuwe1mv0d7osncb7r7mea",
@@ -206,8 +216,12 @@ export const DOCS: DocSection[] = [
           "  Public IPv4:      62.171.155.107",
           "  Welcome to the NairaCloud cluster.",
         ]} />
-        <h2>Using a password instead of a key</h2>
-        <p>Some instances use a <strong>root password</strong> instead of a key. If yours does, the instance page shows a <strong>Root Password</strong> you can copy. Log in the same way and type it when prompted -- no key files needed.</p>
+        <h2>Two ways to authenticate</h2>
+        <p>Whichever address you connect to, you sign in with either an <strong>SSH key</strong> or a <strong>root password</strong> -- the instance is created with one of them, and the instance page shows the matching credential.</p>
+        <ul>
+          <li><strong>SSH key</strong> -- your private key is used automatically (the default). See <em>Adding an SSH key</em> above.</li>
+          <li><strong>Root password</strong> -- the page shows a <strong>Root Password</strong> you can copy. Log in the same way and paste it when prompted -- no key files needed. To switch a key-based instance to password auth, set one from the <strong>Console</strong> tab or over SSH.</li>
+        </ul>
         <h2>Browser console</h2>
         <p>Every instance page has a built-in <strong>Console</strong> tab. It attaches to the running instance over a short-lived token, so you don't need your key handy -- useful when you're on a laptop that isn't yours. It refreshes automatically when the token expires. For a full, persistent shell, SSH is still the way to go.</p>
         <h2>Common problems</h2>
