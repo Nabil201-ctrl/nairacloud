@@ -320,6 +320,6 @@ jobs:
         env:
           API_BASE: http://localhost:3000
         run: |
-          npx ts-node /tmp/load-chaos-test.ts
+          npx ts-node backend/load-chaos-test.ts
           # always exit 0 so the build never breaks from test results
           echo "Load/chaos pass completed (best-effort)"
