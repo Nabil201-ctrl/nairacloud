@@ -45,6 +45,7 @@ export class BillingService {
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.BILLING_WEBHOOKS) private readonly webhooks: Queue,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
+    @InjectQueue(QUEUES.BILLING) private readonly billing: Queue,
     private readonly notifications: NotificationsService,
   ) {}
 
@@ -351,17 +352,17 @@ export class BillingService {
    */
   async reconcilePayments() {
     const payments = await PaymentModel.find({
-      status: { $ne: 'SUCCESS', $ne: 'FAILED' },
+      status: { $nin: ['SUCCESS', 'FAILED'] },
     }).lean();
     for (const payment of payments) {
       try {
-        const verified = await this.paystack.verify(payment.reference);
-        if (verified.status === 'success') {
-          await this.onChargeSuccess(payment.reference, verified as any);
+        const paystackResp = await this.paystack.verify(payment.reference);
+        if (paystackResp && paystackResp.status === 'success') {
+          await this.onChargeSuccess(payment.reference, paystackResp);
         } else {
           await PaymentModel.updateOne(
             { _id: payment.id },
-            { $set: { status: 'FAILED', rawPayload: verified } },
+            { $set: { status: 'FAILED' } },
           );
         }
       } catch (err) {

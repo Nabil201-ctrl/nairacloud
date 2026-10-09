@@ -29,6 +29,7 @@ export const REDIS_KEYS = {
 export const QUEUES = {
   PROVISIONING: 'provisioning',
   BILLING_WEBHOOKS: 'billing.webhooks',
+  BILLING: 'billing',
   SUBSCRIPTION_CRON: 'subscription.cron',
   NOTIFICATIONS: 'notifications',
   METRICS_ROLLUP: 'metrics.rollup',
@@ -59,6 +60,7 @@ export const JOBS = {
   SLA_BREACH_ALERT: 'sla-breach-alert',
   AUTO_ASSIGN_TICKET: 'auto-assign-ticket',
   BUILD_RUN: 'build-run',
+  PAYMENT_RECONCILE: 'payment-reconcile',
 } as const;
 
 /** Pending wallet funding older than this is marked FAILED (expired). */

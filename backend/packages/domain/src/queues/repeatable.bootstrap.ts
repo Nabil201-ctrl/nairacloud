@@ -13,6 +13,7 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
     @InjectQueue(QUEUES.METRICS_ROLLUP) private readonly rollup: Queue,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
     @InjectQueue(QUEUES.ABUSE) private readonly abuse: Queue,
+    @InjectQueue(QUEUES.BILLING) private readonly billing: Queue,
   ) {}
 
   async onModuleInit(): Promise<void> {
