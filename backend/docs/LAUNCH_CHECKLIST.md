@@ -48,11 +48,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       and admin can't ship broken via Vercel auto-deploy. Fixed the nested
       workspace install (`npm --prefix frontend`) and dropped the broken
       `next lint` / Playwright steps.
-- [ ] **Frontend ESLint + e2e in CI.** No ESLint config exists yet (`next lint`
-      prompts and fails), and the Playwright `test` steps were calling an
-      invalid jest flag. Add configs and a real e2e job.
+- [ ] **Frontend ESLint + e2e in CI.** Work in progress: ESLint configs
+      (`eslint`, `eslint-config-next`) have been installed and minimal configs
+      added to `frontend/.eslintrc.js`, but `next lint` compatibility with the
+      installed ESLint version requires further tuning. A real e2e job requires
+      Playwright browsers + a running server; this is a P2 follow-up.
 - [ ] **Secrets rotation** for node agent HMAC, JWT, Paystack, and onboard key;
-      confirm no secrets in git history.
+      confirm no secrets in git history. *Added runtime validation in
+      `env.ts` + CI grep step that warns on placeholder values.*
 
 ## P2 — Nice to have
 
