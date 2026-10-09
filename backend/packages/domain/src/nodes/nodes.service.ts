@@ -327,7 +327,7 @@ export class NodesService {
     if (opts.nodeId) where.nodeId = opts.nodeId;
     if (opts.instanceId) where.instanceId = opts.instanceId;
 
-    const [total, docs, open, quarantined] = await Promise.all([
+    const [total, docs, open, quarantined, dryRun] = await Promise.all([
       SecurityEventModel.countDocuments(where),
       SecurityEventModel.find(where)
         .sort({ occurredAt: -1, createdAt: -1 })
@@ -335,11 +335,12 @@ export class NodesService {
         .limit(opts.limit),
       SecurityEventModel.countDocuments({ status: 'OPEN' }),
       SecurityEventModel.countDocuments({ kind: 'quarantine', status: 'OPEN' }),
+      SecurityEventModel.countDocuments({ kind: 'quarantine', status: 'OPEN', dryRun: true }),
     ]);
     return {
       items: docs.map((d) => d.toJSON()),
       meta: paginationMeta(opts.page, opts.limit, total),
-      summary: { open, quarantined },
+      summary: { open, quarantined, dryRun },
     };
   }
 

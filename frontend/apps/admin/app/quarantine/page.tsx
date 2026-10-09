@@ -50,9 +50,10 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 export default function QuarantinePage() {
   const [events, setEvents] = useState<SecurityEvent[]>([]);
-  const [summary, setSummary] = useState<{ open: number; quarantined: number }>({
+  const [summary, setSummary] = useState<{ open: number; quarantined: number; dryRun: number }>({
     open: 0,
     quarantined: 0,
+    dryRun: 0,
   });
   const [filter, setFilter] = useState<Filter>("open");
   const [loading, setLoading] = useState(true);
@@ -66,7 +67,7 @@ export default function QuarantinePage() {
       else if (f === "egress_breach") params.set("kind", "egress_breach");
       const data = (await api().get(`/v1/admin/security-events?${params.toString()}`)) as {
         items: SecurityEvent[];
-        summary?: { open: number; quarantined: number };
+        summary?: { open: number; quarantined: number; dryRun: number };
       };
       setEvents(data.items ?? []);
       if (data.summary) setSummary(data.summary);
@@ -123,6 +124,16 @@ export default function QuarantinePage() {
             <span>Open Events</span>
           </div>
           <p className="mt-1 font-mono text-2xl font-bold text-text">{summary.open}</p>
+        </div>
+        <div className="rounded-lg border border-info/40 bg-info/10 p-4">
+          <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-info">
+            <ShieldCheck size={13} weight="bold" />
+            <span>QUARANTINE · DRY-RUN</span>
+          </div>
+          <p className="mt-1 font-mono text-2xl font-bold text-info">{summary.dryRun}</p>
+          <p className="mt-1 text-xs text-info/80">
+            detected but NOT enforced — instance was not suspended and the owner was not notified
+          </p>
         </div>
       </section>
 
