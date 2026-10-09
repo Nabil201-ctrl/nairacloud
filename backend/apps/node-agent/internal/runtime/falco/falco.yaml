@@ -1,78 +1,58 @@
 # NairaCloud Falco Configuration
-# Optimized for breakout detection on managed instances
+# Uses the falco 0.38 flat config schema (no `falco:` nesting).
+#
+# DRIVER: a legacy eBPF probe is REQUIRED at the path below. The node-agent/falco
+# onboarding script builds it from falcosecurity/libs when no prebuilt probe is
+# available (see install.sh -> ensure_legacy_probe). Modern-eBPF cannot be relied
+# on here: it silently fails scap_init on some VPS kernels.
+#
+# EVENTS: emitted as one JSON document per line to /var/log/falco/falco.log
+# (keep_alive) and to stdout. The watchdog tails the file; falco gRPC is OFF.
 
-falco:
-  # Output configuration
-  json_output: true
-  json_include_output_property: true
-  json_include_tags_property: true
-  json_include_message_property: true
+rules_files:
+  - /etc/falco/falco_rules.yaml
+  - /opt/nairacloud/falco/nairacloud-rules.yaml
 
-  # Output to Unix socket for watchdog
-  syslog_output:
-    enabled: false
-  file_output:
-    enabled: true
-    keep_alive: true
-    filename: /var/log/falco/falco.log
-  program_output:
-    enabled: false
-  http_output:
-    enabled: false
-  grpc_output:
-    enabled: false
-  websocket_output:
-    enabled: false
+# Explicit path to the legacy eBPF probe object. Overrides the default
+# "$HOME/.falco/falco-bpf.o" lookup, which is invisible under ProtectHome.
+driver:
+  ebpf:
+    path: /opt/nairacloud/falco/falco-bpf.o
 
-  # Unix socket for watchdog
-  unix_output:
-    enabled: true
-    socket_path: /run/falco/falco.sock
+engine:
+  kind: ebpf
 
-  # Rules
-  rules_files:
-    - /etc/falco/falco_rules.yaml
-    - /etc/falco/falco_rules.local.yaml
-    - /opt/nairacloud/falco/nairacloud-rules.yaml
+# Only syscalls from containers we manage. Drops host-level noise so the
+# ring-buffer stays cold and the rules file keeps decisions per-instance.
+filter: container.id != host
 
-  # Engine
-  engine:
-    kind: kernel
-    # Use modern eBPF probe if available
-    # kind: ebpf
+# Output every rule priority; rules already carry meaningful priorities.
+priority: warning
 
-  # Filtering
-  filter: |
-    # Only process events from managed containers
-    container.image.repository contains "nairacloud" or
-    container.label.nairacloud_instance_id exists
+# Structured JSON output with the fields the watchdog needs (rule, priority,
+# tags, output, output_fields incl. container.label.*, container.name).
+json_output: true
+json_include_output_property: true
+json_include_tags_property: true
+json_include_message_property: true
+json_include_falco_output_property: true
+json_include_output_fields: true
 
-  # Alert on all priorities for breakout detection
-  priority: DEBUG
+# stdout -> journald (operator debugging)
+stdout_output:
+  enabled: true
 
-# Custom rule overrides
-custom_rules:
-  - name: NairaCloud Sensitive Mount Detected
-    priority: CRITICAL
-  - name: NairaCloud Ptrace Detected
-    priority: CRITICAL
-  - name: NairaCloud Namespace Manipulation
-    priority: CRITICAL
-  - name: NairaCloud Kernel Module Load
-    priority: CRITICAL
-  - name: NairaCloud Raw I/O Access
-    priority: CRITICAL
-  - name: NairaCloud Hardware Device Access
-    priority: CRITICAL
-  - name: NairaCloud Privileged Capability Use
-    priority: CRITICAL
-  - name: NairaCloud Host Filesystem Write
-    priority: CRITICAL
-  - name: NairaCloud Network Namespace Escape
-    priority: CRITICAL
-  - name: NairaCloud Cgroup Manipulation
-    priority: CRITICAL
-  - name: NairaCloud Cryptominer
-    priority: CRITICAL
-  - name: NairaCloud Reverse Shell
-    priority: CRITICAL
+# file -> /var/log/falco/falco.log (watchdog tail -F source)
+file_output:
+  enabled: true
+  keep_alive: true
+  filename: /var/log/falco/falco.log
+
+# The watchdog does NOT use gRPC; keep both off to mirror the file-only design.
+grpc_output:
+  enabled: false
+grpc:
+  enabled: false
+
+webserver:
+  enabled: false

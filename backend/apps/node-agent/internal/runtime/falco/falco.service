@@ -5,9 +5,9 @@ After=network.target docker.service
 Requires=docker.service
 
 [Service]
-Type=notify
+Type=simple
 ExecStart=/usr/bin/falco \
-    --config=/etc/falco/falco.yaml \
+    -c /etc/falco/falco.yaml \
     --pidfile=/run/falco/falco.pid
 ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh falco
 Restart=always
@@ -16,15 +16,23 @@ StandardOutput=journal
 StandardError=journal
 LimitNOFILE=1048576
 LimitMEMLOCK=infinity
-Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+
+# Driver: legacy eBPF probe (built by install.sh; see falco.yaml engine.kind).
+# NOTE: this falco build hardcodes the probe path to $HOME/.falco/falco-bpf.o
+# (ignores driver.ebpf.path + FALCO_BPF_PROBE), so HOME must point at a dir
+# that is READABLE under ProtectHome=yes. install.sh seeds
+# $HOME/.falco/falco-bpf.o accordingly.
+Environment=HOME=/opt/nairacloud/falco
+# MFA secret for mfa-gate.sh (ExecStopPre); injected at install time.
+EnvironmentFile=-/var/lib/nairacloud/watchdog.env
 
 # Security hardening
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/run/falco /var/log/falco /var/lib/nairacloud
-CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_RESOURCE CAP_SYS_ADMIN CAP_NET_ADMIN CAP_IPC_LOCK CAP_IPC_OWNER CAP_SYS_RESOURCE
+ReadWritePaths=/run/falco /var/log/falco
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_NET_ADMIN CAP_IPC_LOCK CAP_IPC_OWNER
 
 [Install]
 WantedBy=multi-user.target

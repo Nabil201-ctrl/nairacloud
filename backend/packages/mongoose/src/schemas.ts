@@ -762,6 +762,42 @@ const abuseCaseSchema = new Schema(
   baseOpts,
 );
 
+/**
+ * A security event reported by a node's security daemons. Two kinds:
+ *  - 'quarantine'    : falco detected a breakout and the node watchdog killed
+ *                      the container + blocked its network (auto-contained).
+ *  - 'egress_breach' : the node agent's egress monitor saw a denied destination
+ *                      (alert-only, no container kill).
+ * Surfaced on the admin Security/Quarantine dashboard; resolved (acknowledged)
+ * by an operator.
+ */
+const securityEventSchema = new Schema(
+  {
+    _id: stringId,
+    nodeId: { type: String },
+    nodeName: { type: String },
+    instanceId: { type: String },
+    instanceHostname: { type: String },
+    userId: { type: String },
+    kind: { type: String, enum: ['quarantine', 'egress_breach'], default: 'egress_breach' },
+    status: { type: String, enum: ['OPEN', 'RESOLVED'], default: 'OPEN' },
+    rule: { type: String },
+    priority: { type: String },
+    reason: { type: String },
+    output: { type: String },
+    containerIp: { type: String },
+    dstIp: { type: String },
+    dstPort: { type: String },
+    occurredAt: { type: Date },
+    appealDeadline: { type: Date },
+    resolvedAt: { type: Date },
+    resolvedBy: { type: String },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 const systemSettingSchema = new Schema(
   {
     _id: stringId,
@@ -1094,6 +1130,7 @@ const IncidentModel = getModel('Incident', incidentSchema);
 const NotificationModel = getModel('Notification', notificationSchema);
 const NotificationSettingsModel = getModel('NotificationSettings', notificationSettingsSchema);
 const AbuseCaseModel = getModel('AbuseCase', abuseCaseSchema);
+const SecurityEventModel = getModel('SecurityEvent', securityEventSchema);
 const SystemSettingModel = getModel('SystemSetting', systemSettingSchema);
 const AlertEmailCooldownModel = getModel('AlertEmailCooldown', alertEmailCooldownSchema);
 const LegalAcceptanceModel = getModel('LegalAcceptance', legalAcceptanceSchema);
@@ -1147,6 +1184,7 @@ export {
   ReferralHistoryModel,
   ReferralModel,
   RefreshTokenModel,
+  SecurityEventModel,
   SshKeyModel,
   SubprocessorModel,
   SubprocessorObjectionModel,
@@ -1164,6 +1202,7 @@ export {
 };
 
 export type UserDocument = typeof UserModel extends Model<infer D> ? D : never;
+export type SecurityEventDocument = typeof SecurityEventModel extends Model<infer D> ? D : never;
 export type OrganizationDocument = typeof OrganizationModel extends Model<infer D> ? D : never;
 export type InstanceDocument = typeof InstanceModel extends Model<infer D> ? D : never;
 export type AuditLogDocument = typeof AuditLogModel extends Model<infer D> ? D : never;

@@ -46,6 +46,11 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
       {},
       { repeat: { every: 6 * 60 * 60 * 1000 }, jobId: 'termination-sweep' },
     );
+    await this.abuse.add(
+      JOBS.QUARANTINE_SWEEP,
+      {},
+      { repeat: { every: 6 * 60 * 60 * 1000 }, jobId: 'quarantine-sweep' },
+    );
     this.logger.log('Repeatable jobs registered');
   }
 }

@@ -54,6 +54,7 @@ export const JOBS = {
   NODE_ONBOARD: 'node-onboard',
   ABUSE_SCAN: 'abuse-scan',
   TERMINATION_SWEEP: 'termination-sweep',
+  QUARANTINE_SWEEP: 'quarantine-sweep',
   SLA_CHECK: 'sla-check',
   SLA_BREACH_ALERT: 'sla-breach-alert',
   AUTO_ASSIGN_TICKET: 'auto-assign-ticket',

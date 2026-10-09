@@ -12,15 +12,17 @@ RestartSec=5
 StandardOutput=journal
 StandardError=journal
 Environment=NAIRACLOUD_API_URL=https://api.nairacloud.xyz
-Environment=NAIRACLOUD_HMAC_SECRET=zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVuKjGXKtHF9RtTC
-Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+# NODE_ID + NAIRACLOUD_HMAC_SECRET + NAIRACLOUD_MFA_SECRET are injected into
+# /var/lib/nairacloud/watchdog.env during onboarding (install.sh). Never
+# hardcode the control-plane secret in a shipped unit file.
+EnvironmentFile=-/var/lib/nairacloud/watchdog.env
 
 # Security hardening
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/nairacloud /run/falco
+ReadWritePaths=/var/lib/nairacloud /run/nairacloud /var/log/falco
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
 
 [Install]

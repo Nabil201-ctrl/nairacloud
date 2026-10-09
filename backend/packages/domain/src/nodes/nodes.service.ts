@@ -5,12 +5,27 @@ import {
   MongooseService,
   NodeModel,
   NodeStatus,
+  SecurityEventModel,
 } from '@nairacloud/mongoose';
+import { paginationMeta } from '@nairacloud/common';
 import { injectRedis } from '../redis/redis.module';
 import { Redis } from 'ioredis';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { AlertsService } from '../alerts/alerts.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { NodeExportService, NodeExportResult } from '../node-export.service';
+
+/** Normalize an event timestamp (epoch seconds/ms or ISO string) to a Date. */
+function parseEventTime(v: unknown): Date {
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    return new Date(v < 1e12 ? v * 1000 : v);
+  }
+  if (typeof v === 'string' && v) {
+    const d = new Date(v);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  return new Date();
+}
 
 /**
  * Observed resource usage reported by the node agent. The agent measures
@@ -45,6 +60,7 @@ export class NodesService {
     private readonly db: MongooseService,
     private readonly realtime: RealtimePublisher,
     private readonly alerts: AlertsService,
+    private readonly notifications: NotificationsService,
     private readonly exportService: NodeExportService,
     @injectRedis() private readonly redis: Redis,
   ) {}
@@ -165,13 +181,16 @@ export class NodesService {
   }
 
   /**
-   * Ingest egress-breakout attempts reported by the node agent. Each attempt
-   * is recorded as an admin alert so the on-call team is paged when a managed
-   * instance tries to reach a denied destination (SMTP/25, cloud metadata,
-   * control plane, or another tenant on the same bridge).
+   * Ingest breakout attempts reported by the node's security daemons.
    *
-   * Alerts are deduped by AlertsService (one email per episode per instance),
-   * so a single misbehaving service does not page the team 200 times a minute.
+   * Two producers post here:
+   *  - the falco watchdog (quarantine): payload carries `rule`/`priority`/`output`.
+   *  - the node-agent egress monitor: payload carries `dstIp`/`dstPort`/`denyReason`.
+   *
+   * Every attempt is recorded as a SecurityEvent (surfaced on the admin
+   * Security/Quarantine dashboard) and raised as an admin alert. Alerts are
+   * deduped by AlertsService (one email per episode per instance), so a single
+   * misbehaving service does not page the team 200 times a minute.
    */
   async ingestBreakouts(nodeId: string, breakouts: Array<Record<string, unknown>>): Promise<void> {
     const node = await NodeModel.findOne({ _id: nodeId });
@@ -179,22 +198,169 @@ export class NodesService {
     for (const b of breakouts) {
       const instanceId = String(b.instanceId ?? b.instanceID ?? '');
       const dstIp = String(b.dstIp ?? b.dstIP ?? '');
-      const dstPort = b.dstPort ?? '';
-      const reason = String(b.denyReason ?? b.reason ?? 'egress');
-      const title = `Instance ${instanceId} egress breakout: ${reason} -> ${dstIp}:${dstPort}`;
+      const dstPort = String(b.dstPort ?? '');
+      const rule = String(b.rule ?? '');
+      const priority = String(b.priority ?? '').toUpperCase();
+      const containerIp = String(b.containerIp ?? b.containerIP ?? '');
+      const reason = rule || String(b.denyReason ?? b.reason ?? 'egress');
+      const kind: 'quarantine' | 'egress_breach' = rule ? 'quarantine' : 'egress_breach';
+      const occurredAt = parseEventTime(b.timestamp);
+
+      // Resolve the instance (payload may carry either the cuid or the
+      // hostname / container suffix) so the dashboard can show + link it.
+      let instanceHostname = '';
+      let userId = '';
+      if (instanceId) {
+        const inst = await InstanceModel.findOne({
+          $or: [{ _id: instanceId }, { hostname: instanceId }],
+        }).select('id hostname userId');
+        if (inst) {
+          instanceHostname = inst.hostname ?? '';
+          userId = inst.userId ?? '';
+        }
+      }
+
+      // Quarantined instances are suspended on the control plane too (so the
+      // user dashboard reflects it) and the owner is notified with a 2-day
+      // appeal window; after that the case is closed with no refunds.
+      const appealDeadline =
+        kind === 'quarantine' ? new Date(Date.now() + 2 * 86400_000) : undefined;
+
+      await SecurityEventModel.create({
+        nodeId,
+        nodeName: node.name,
+        instanceId,
+        instanceHostname,
+        userId,
+        kind,
+        rule,
+        priority,
+        reason,
+        output: String(b.output ?? ''),
+        containerIp,
+        dstIp,
+        dstPort,
+        occurredAt,
+        appealDeadline,
+        status: 'OPEN',
+      });
+
+      const label = instanceHostname || instanceId || 'unknown';
+
+      if (kind === 'quarantine') {
+        // Mirror the node-side containment on the control plane so the user
+        // dashboard shows the instance as suspended (and reconciliers don't
+        // try to restart a quarantined container).
+        await InstanceModel.updateOne(
+          { $or: [{ _id: instanceId }, { hostname: instanceId }] },
+          {
+            status: InstanceStatus.SUSPENDED,
+            errorMessage: `Security quarantine: ${rule || reason}`,
+          },
+        );
+        if (userId) {
+          try {
+            await this.notifications.securityQuarantined({
+              userId,
+              instanceHostname: label,
+              reason: rule || reason,
+              appealDeadline: appealDeadline!,
+            });
+          } catch (err) {
+            this.logger.error(`quarantine notification failed for ${userId}: ${err}`);
+          }
+        }
+      }
+
+      const title =
+        kind === 'quarantine'
+          ? `Instance ${label} quarantined on ${node.name}: ${rule || reason}`
+          : `Instance ${label} egress breakout: ${reason} -> ${dstIp}:${dstPort}`;
       // eslint-disable-next-line no-console
-      this.logger.warn(`egress breakout on node ${node.name}: ${title}`);
+      this.logger.warn(`security event on node ${node.name}: ${title}`);
       await this.alerts.admin('instance.egress_breach', title, {
         nodeId,
         instanceId,
+        instanceHostname,
+        kind,
+        rule,
+        priority,
         dstIp,
         dstPort,
         denyReason: reason,
-        containerIp: String(b.containerIp ?? b.containerIP ?? ''),
+        containerIp,
         timestamp: b.timestamp,
         node: { name: node.name, ip: node.ip, status: node.status },
       });
     }
+  }
+
+  /** Admin feed of security events (quarantine + egress breaches). */
+  async listSecurityEvents(opts: {
+    page: number;
+    limit: number;
+    status?: string;
+    kind?: string;
+    nodeId?: string;
+    instanceId?: string;
+  }) {
+    const where: Record<string, unknown> = {};
+    if (opts.status) where.status = opts.status.toUpperCase();
+    if (opts.kind) where.kind = opts.kind;
+    if (opts.nodeId) where.nodeId = opts.nodeId;
+    if (opts.instanceId) where.instanceId = opts.instanceId;
+
+    const [total, docs, open, quarantined] = await Promise.all([
+      SecurityEventModel.countDocuments(where),
+      SecurityEventModel.find(where)
+        .sort({ occurredAt: -1, createdAt: -1 })
+        .skip((opts.page - 1) * opts.limit)
+        .limit(opts.limit),
+      SecurityEventModel.countDocuments({ status: 'OPEN' }),
+      SecurityEventModel.countDocuments({ kind: 'quarantine', status: 'OPEN' }),
+    ]);
+    return {
+      items: docs.map((d) => d.toJSON()),
+      meta: paginationMeta(opts.page, opts.limit, total),
+      summary: { open, quarantined },
+    };
+  }
+
+  /** Acknowledge/resolve a security event (operator action). */
+  async resolveSecurityEvent(id: string, resolvedBy: string) {
+    const ev = await SecurityEventModel.findOne({ _id: id });
+    if (!ev) return null;
+    await SecurityEventModel.updateOne(
+      { _id: id },
+      { status: 'RESOLVED', resolvedAt: new Date(), resolvedBy },
+    );
+    return SecurityEventModel.findOne({ _id: id });
+  }
+
+  /**
+   * Close quarantined-instance cases whose 2-day appeal window has elapsed
+   * without an appeal. It is a hard deadline: the case is closed and, per the
+   * suspension notice, no refunds are issued. Runs on a repeatable job.
+   */
+  async sweepExpiredQuarantines(): Promise<number> {
+    const now = new Date();
+    const expired = await SecurityEventModel.find({
+      kind: 'quarantine',
+      status: 'OPEN',
+      appealDeadline: { $lt: now },
+    }).select('id instanceId instanceHostname');
+    if (expired.length === 0) return 0;
+    const ids = expired.map((e) => e.id);
+    await SecurityEventModel.updateMany(
+      { _id: { $in: ids } },
+      { status: 'RESOLVED', resolvedAt: now, resolvedBy: 'system' },
+    );
+    this.logger.warn(
+      `quarantine sweep: closed ${expired.length} case(s) after appeal deadline (${expired
+        .map((e) => e.instanceHostname || e.instanceId)
+        .join(', ')})`,
+    );
+    return expired.length;
   }
 
   async watchdog(): Promise<{ degraded: number; offline: number }> {

@@ -279,6 +279,38 @@ function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * Files shipped to every node and consumed by the falco installer
+ * (apps/node-agent/internal/runtime/falco). The installer copies them out of
+ * its own directory, so they must all live side by side on the node.
+ */
+const FALCO_BUNDLE_FILES = [
+  'install.sh',
+  'falco.yaml',
+  'nairacloud-rules.yaml',
+  'watchdog.sh',
+  'mfa-gate.sh',
+  'falco.service',
+  'nairacloud-watchdog.service',
+] as const;
+
+/** Locate the falco installer bundle on the control-plane filesystem. */
+function resolveFalcoBundleDir(): string {
+  const candidates = [
+    process.env.NODE_FALCO_BUNDLE_PATH ?? '',
+    join(process.cwd(), 'apps/node-agent/internal/runtime/falco'),
+    join(process.cwd(), 'backend/apps/node-agent/internal/runtime/falco'),
+    '/opt/nairacloud/falco-install',
+  ].filter(Boolean);
+  for (const dir of candidates) {
+    if (FALCO_BUNDLE_FILES.every((f) => existsSync(join(dir, f)))) return dir;
+  }
+  throw new Error(
+    `falco installer bundle not found (tried: ${candidates.join(', ')}). ` +
+      'Set NODE_FALCO_BUNDLE_PATH or ship apps/node-agent/internal/runtime/falco with the backend.',
+  );
+}
+
 function dbusRefused(out: string): boolean {
   return /Failed to connect to system scope bus|Connection refused/i.test(out);
 }
@@ -462,6 +494,56 @@ export class NodeOnboardingProcessor extends WorkerHost {
       await mustExec(signedAgentGet(agentHmacSecret, '/agent/v1/capacity', agentPort), 30_000);
       const hostname = (await exec('hostname')).out.trim();
 
+      // Breakout detection + auto-quarantine (falco + watchdog) on every node.
+      // Best-effort by default so a probe-build failure does not block enroll.
+      if (this.config.get<boolean>('NODE_ONBOARD_INSTALL_FALCO', true) !== false) {
+        if (online) {
+          try {
+            await this.installFalcoSecurity(
+              session,
+              exec,
+              { id: node.id, name: node.name },
+              {
+                controlPlaneUrl,
+                agentHmacSecret,
+              },
+            );
+            log.push({
+              at: new Date().toISOString(),
+              stage: 'falco',
+              cmd: 'install.sh',
+              out: 'falco + watchdog installed',
+              code: 0,
+            });
+          } catch (secErr) {
+            const secMsg = secErr instanceof Error ? secErr.message : String(secErr);
+            this.logger.error(`falco install failed node=${node.name}: ${secMsg}`);
+            log.push({
+              at: new Date().toISOString(),
+              stage: 'falco',
+              cmd: 'install.sh',
+              out: secMsg.slice(0, 1000),
+              code: -1,
+            });
+            await this.alerts.admin(
+              'node.falco_failed',
+              `Falco/watchdog install failed on ${node.name} (${host})`,
+              { nodeId: node.id, name: node.name, error: secMsg.slice(0, 1000) },
+            );
+            if (this.config.get<boolean>('NODE_ONBOARD_FALCO_REQUIRED', false)) throw secErr;
+          }
+        } else {
+          this.logger.warn(`node ${node.name} offline — skipping falco install`);
+          log.push({
+            at: new Date().toISOString(),
+            stage: 'falco',
+            cmd: 'install.sh',
+            out: 'skipped: node has no internet',
+            code: 0,
+          });
+        }
+      }
+
       const nodeNow = await NodeModel.findOne({ _id: node.id });
       const keepStatus =
         nodeNow?.status === NodeStatus.PROVISIONING || nodeNow?.status === NodeStatus.FAILED
@@ -596,6 +678,51 @@ export class NodeOnboardingProcessor extends WorkerHost {
     throw new Error(
       `node-agent binary not found (tried: ${candidates.join(', ')}). Rebuild the backend image with the agent payload.`,
     );
+  }
+
+  /**
+   * Upload the falco/watchdog bundle and run the (self-verifying) installer so
+   * every onboarded node gets breakout detection + auto-quarantine. Best-effort:
+   * callers decide whether a failure should fail the whole onboard.
+   */
+  private async installFalcoSecurity(
+    session: SshSession,
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    node: { id: string; name: string },
+    opts: { controlPlaneUrl: string; agentHmacSecret: string },
+  ): Promise<void> {
+    const bundleDir = resolveFalcoBundleDir();
+    const remoteDir = '/opt/nairacloud/falco-install';
+    this.logger.log(`installing falco security agent on ${node.name} from ${bundleDir}`);
+
+    await exec(`mkdir -p ${remoteDir}`, 30_000);
+    for (const file of FALCO_BUNDLE_FILES) {
+      await session.writeFile(join(remoteDir, file), readFileSync(join(bundleDir, file)));
+    }
+    await exec(
+      `chmod +x ${remoteDir}/install.sh ${remoteDir}/watchdog.sh ${remoteDir}/mfa-gate.sh`,
+      30_000,
+    );
+
+    const mfaSecret =
+      this.config.get<string>('NAIRACLOUD_MFA_SECRET') ??
+      this.config.get<string>('MFA_SECRET') ??
+      'JBSWY3DPEHPK3PXP';
+    const falcoVersion = this.config.get<string>('FALCO_VERSION') ?? '0.38.0';
+    const env = [
+      `NODE_ID=${shellQuote(node.id)}`,
+      `NAIRACLOUD_API_URL=${shellQuote(opts.controlPlaneUrl)}`,
+      `NAIRACLOUD_HMAC_SECRET=${shellQuote(opts.agentHmacSecret)}`,
+      `NAIRACLOUD_MFA_SECRET=${shellQuote(mfaSecret)}`,
+      `FALCO_VERSION=${shellQuote(falcoVersion)}`,
+    ].join(' ');
+
+    // apt + legacy eBPF probe build can take several minutes.
+    const r = await exec(`${env} bash ${remoteDir}/install.sh`, 1_800_000);
+    if (r.code !== 0) {
+      throw new Error(`falco installer failed (${r.code}): ${r.out.slice(-1500)}`);
+    }
+    this.logger.log(`falco security agent installed on ${node.name}`);
   }
 
   /**

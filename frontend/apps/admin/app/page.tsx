@@ -45,6 +45,19 @@ type Incident = {
   updatedAt?: string;
 };
 
+type SecurityEvent = {
+  id: string;
+  kind?: string;
+  rule?: string;
+  reason?: string;
+  priority?: string;
+  instanceHostname?: string;
+  instanceId?: string;
+  nodeName?: string;
+  occurredAt?: string;
+  createdAt?: string;
+};
+
 function capacityPct(nodes: OverviewNode[]): number | null {
   const total = nodes.reduce((a, n) => a + (n.totalRamMb ?? 0), 0);
   const allocated = nodes.reduce((a, n) => a + (n.allocatedRamMb ?? 0), 0);
@@ -61,6 +74,7 @@ function nodeRamPct(n: OverviewNode): number | null {
 export default function OverviewPage() {
   const [nodes, setNodes] = useState<OverviewNode[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
   const [totalCustomers, setTotalCustomers] = useState(0);
   const [totalInstances, setTotalInstances] = useState(0);
   const [runningInstances, setRunningInstances] = useState(0);
@@ -71,7 +85,7 @@ export default function OverviewPage() {
 
   const loadData = async () => {
     try {
-      const [overview, inc] = await Promise.all([
+      const [overview, inc, sec] = await Promise.all([
         api().get("/v1/admin/overview") as Promise<{
           users: number;
           instances: number;
@@ -82,6 +96,9 @@ export default function OverviewPage() {
           payments24h: number;
         }>,
         api().get("/v1/admin/incidents") as Promise<Incident[]>,
+        api().get("/v1/admin/security-events?status=OPEN&limit=5") as Promise<{
+          items?: SecurityEvent[];
+        }>,
       ]);
 
       setNodes(overview.nodes ?? []);
@@ -92,6 +109,7 @@ export default function OverviewPage() {
       setRevenue24hNgn(overview.revenue24hNgn ?? 0);
       setPayments24h(overview.payments24h ?? 0);
       setIncidents(inc ?? []);
+      setSecurityEvents(sec?.items ?? []);
     } catch (err) {
       console.error("Failed to load overview metrics", err);
     } finally {
@@ -107,6 +125,15 @@ export default function OverviewPage() {
 
   // Active alerts from offline/degraded nodes and non-resolved incidents
   const alerts: { tone: "danger" | "warn"; title: string; at: string; href: string; body: string }[] = [
+    ...securityEvents.map((e) => ({
+      tone: "danger" as "danger" | "warn",
+      title: `${
+        (e.kind ?? "") === "quarantine" ? "Quarantined container" : "Egress breach"
+      }: ${e.instanceHostname || e.instanceId || "unknown"} on ${e.nodeName ?? "node"}`,
+      at: e.occurredAt ?? e.createdAt ?? "",
+      href: "/quarantine",
+      body: e.rule || e.reason || "Security event detected by a node watchdog.",
+    })),
     ...nodes
       .filter((n) => n.status !== "ONLINE")
       .map((n) => {
@@ -332,7 +359,7 @@ export default function OverviewPage() {
           </section>
 
           {/* Quick Operations Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <Link
               href="/nodes"
               className="flex items-center justify-between rounded-lg border border-border/70 bg-surface/40 p-4 hover:border-accent/40 hover:bg-surface transition-all group"
@@ -364,6 +391,21 @@ export default function OverviewPage() {
                 <p className="text-[11px] text-text-muted mt-0.5">Automated detection queue</p>
               </div>
               <ArrowRight size={14} className="text-text-muted group-hover:text-accent group-hover:translate-x-0.5 transition-all" />
+            </Link>
+
+            <Link
+              href="/quarantine"
+              className="flex items-center justify-between rounded-lg border border-danger/40 bg-danger/5 p-4 hover:border-danger/60 hover:bg-danger/10 transition-all group"
+            >
+              <div>
+                <p className="font-semibold text-xs text-text">Security Quarantine</p>
+                <p className="text-[11px] text-text-muted mt-0.5">
+                  {securityEvents.length > 0
+                    ? `${securityEvents.length} active event${securityEvents.length === 1 ? "" : "s"}`
+                    : "Breakout containment"}
+                </p>
+              </div>
+              <ArrowRight size={14} className="text-danger/70 group-hover:text-danger group-hover:translate-x-0.5 transition-all" />
             </Link>
           </div>
         </div>

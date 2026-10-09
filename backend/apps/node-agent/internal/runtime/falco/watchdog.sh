@@ -1,13 +1,21 @@
 #!/bin/bash
 # NairaCloud Falco Watchdog
-# Listens for Falco alerts and immediately quarantines instances on breakout detection
+# Tails /var/log/falco/falco.log (JSON lines, keep_alive) and quarantines
+# instances on CRITICAL/ALERT/EMERGENCY breakout/threat events.
+#
+# Reads falco's file output ONLY (falco gRPC is disabled). Resolves the
+# instance from the container label `nairacloud.instance` via output_fields.
 
 set -euo pipefail
 
-FALCO_SOCKET="/run/falco/falco.sock"
-QUARANTINE_DIR="/var/lib/nairacloud/quarantine"
+FALCO_LOG="${FALCO_LOG:-/var/log/falco/falco.log}"
+QUARANTINE_DIR="${QUARANTINE_DIR:-/var/lib/nairacloud/quarantine}"
 CONTROL_PLANE_URL="${NAIRACLOUD_API_URL:-http://localhost:3000}"
 HMAC_SECRET="${NAIRACLOUD_HMAC_SECRET:-}"
+NODE_ID="${NODE_ID:-$(cat /var/lib/nairacloud/node-id 2>/dev/null || echo '')}"
+# Priorities that trigger an automatic quarantine (NOTICE/WARNING/HIGH are
+# logged + alerted but never quarantine to avoid false-positive take-downs).
+QUARANTINE_PRIORITIES="CRITICAL ALERT EMERGENCY"
 
 mkdir -p "$QUARANTINE_DIR"
 
@@ -15,129 +23,164 @@ log() {
     echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"
 }
 
-# Send alert to control plane
+# ---------------------------------------------------------------------------
+# Control-plane alert (HMAC-signed, mirrors node-agent /runtime/breakout.go)
+# endpoint: POST /internal/nodes/:nodeId/breakouts  (bulk or single object)
+# HMAC-SHA256(secret, ts + METHOD + path + raw_body) hex.
+# ---------------------------------------------------------------------------
 alert_control_plane() {
-    local instance_id="$1"
-    local rule="$2"
-    local output="$3"
-    local priority="$4"
-    local timestamp=$(date +%s)
-    
-    local payload=$(jq -n \
-        --arg instance_id "$instance_id" \
-        --arg rule "$rule" \
-        --arg output "$output" \
-        --arg priority "$priority" \
-        --arg timestamp "$timestamp" \
-        '{instanceId: $instance_id, rule: $rule, output: $output, priority: $priority, timestamp: ($timestamp|tonumber)}')
-    
-    local signature=$(echo -n "${timestamp}POST/internal/nodes/breakout${payload}" | \
+    local instance_id="$1" rule="$2" output="$3" priority="$4" dst_ip="$5"
+    [ -z "$HMAC_SECRET" ] && { log "alert skipped (no HMAC_SECRET)"; return 0; }
+    [ -z "$NODE_ID" ] && { log "alert skipped (no NODE_ID)"; return 0; }
+    local path="/internal/nodes/${NODE_ID}/breakouts"
+    local ts=$(date +%s)
+    local payload=$(jq -nc \
+        --arg instanceId "$instance_id" --arg rule "$rule" --arg output "$output" \
+        --arg priority "$priority" --arg ts "$ts" --arg dstIp "$dst_ip" \
+        '{instanceId:$instanceId, rule:$rule, output:$output, priority:$priority,
+          timestamp:($ts|tonumber), dstIp:$dstIp}')
+    local signature=$(printf '%s' "${ts}POST${path}${payload}" | \
         openssl dgst -sha256 -hmac "$HMAC_SECRET" -binary | xxd -p -c 256)
-    
-    curl -s -X POST "${CONTROL_PLANE_URL}/internal/nodes/breakout" \
+    curl -s -m 10 -X POST "${CONTROL_PLANE_URL}${path}" \
         -H "Content-Type: application/json" \
-        -H "X-Timestamp: ${timestamp}" \
+        -H "X-Timestamp: ${ts}" \
         -H "X-Signature: ${signature}" \
-        -d "$payload" >/dev/null 2>&1 || log "Failed to alert control plane"
+        -d "$payload" >/dev/null 2>&1 ||
+        log "WARN: failed to alert control plane (instance=$instance_id rule=$rule)"
 }
 
-# Quarantine instance immediately
-quarantine_instance() {
+# ---------------------------------------------------------------------------
+# Instance resolution + quarantine
+# ---------------------------------------------------------------------------
+resolve_container() {
+    # instance_id -> container id via the nairacloud.instance label
     local instance_id="$1"
-    local reason="$2"
-    
-    log "QUARANTINE: Instance $instance_id - $reason"
-    
-    # 1. Stop the container (SIGKILL for immediate stop)
-    docker kill "$instance_id" 2>/dev/null || true
-    
-    # 2. Remove network access - delete host DNAT rules
-    local container_ip=$(docker inspect "$instance_id" --format '{{.NetworkSettings.IPAddress}}' 2>/dev/null || echo "")
-    if [ -n "$container_ip" ]; then
-        iptables -t nat -D PREROUTING -d "$container_ip" -j DNAT 2>/dev/null || true
-        iptables -D FORWARD -d "$container_ip" -j DROP 2>/dev/null || true
-    fi
-    
-    # 3. Apply strict quarantine iptables rules
-    local quarantine_chain="QUARANTINE-${instance_id}"
-    iptables -N "$quarantine_chain" 2>/dev/null || true
-    iptables -F "$quarantine_chain"
-    iptables -A "$quarantine_chain" -j DROP
-    iptables -I FORWARD -s "$container_ip" -j "$quarantine_chain" 2>/dev/null || true
-    iptables -I FORWARD -d "$container_ip" -j "$quarantine_chain" 2>/dev/null || true
-    iptables -I INPUT -s "$container_ip" -j "$quarantine_chain" 2>/dev/null || true
-    
-    # 4. Move instance to quarantine directory (preserve for forensics)
-    local instance_dir="/var/lib/nairacloud/instances/$instance_id"
-    local quarantine_instance_dir="$QUARANTINE_DIR/$instance_id-$(date +%s)"
-    if [ -d "$instance_dir" ]; then
-        mv "$instance_dir" "$quarantine_instance_dir" 2>/dev/null || true
-    fi
-    
-    # 5. Save quarantine metadata
-    cat > "$quarantine_instance_dir/quarantine.json" <<EOF
-{
-    "instanceId": "$instance_id",
-    "reason": "$reason",
-    "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-    "containerIp": "$container_ip",
-    "quarantineChain": "$quarantine_chain"
-}
-EOF
-    
-    log "Instance $instance_id quarantined to $quarantine_instance_dir"
+    docker ps -a -q --filter "label=nairacloud.instance=${instance_id}" 2>/dev/null | head -1
 }
 
-# Process Falco JSON output
+quarantine_instance() {
+    local instance_id="$1" reason="$2" container_id="$3"
+    log "QUARANTINE: instance=$instance_id container=${container_id:-?} reason=$reason"
+
+    local cname=""
+    if [ -n "$container_id" ]; then
+        cname=$(docker inspect "$container_id" --format '{{.Name}}' 2>/dev/null | tr -d '/')
+    fi
+
+    # Capture the container IP BEFORE killing it (docker clears it once stopped).
+    local container_ip=""
+    if [ -n "$container_id" ]; then
+        container_ip=$(docker inspect "$container_id" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' 2>/dev/null | tr -d ' ' || echo "")
+        [ -z "$container_ip" ] && container_ip=$(docker inspect "$container_id" --format '{{.NetworkSettings.IPAddress}}' 2>/dev/null || echo "")
+    fi
+
+    docker kill "${cname:-${container_id:-$instance_id}}" 2>/dev/null || true
+
+    # Block remaining traffic at FORWARD/INPUT for the container network
+    if [ -n "$container_ip" ]; then
+        local qchain="QUARANTINE-${instance_id}"
+        iptables -N "$qchain" 2>/dev/null || true
+        iptables -F "$qchain"
+        iptables -A "$qchain" -j DROP
+        iptables -I FORWARD -s "$container_ip" -j "$qchain" 2>/dev/null || true
+        iptables -I FORWARD -d "$container_ip" -j "$qchain" 2>/dev/null || true
+        iptables -I INPUT -s "$container_ip" -j "$qchain" 2>/dev/null || true
+    fi
+
+    # Move instance data aside (forensics)
+    local instance_dir="/var/lib/nairacloud/instances/$instance_id"
+    local qdir="$QUARANTINE_DIR/$instance_id-$(date +%s)"
+    mkdir -p "$qdir"
+    if [ -d "$instance_dir" ]; then
+        mv "$instance_dir" "$qdir/instance" 2>/dev/null || true
+    fi
+
+    printf '{"instanceId":"%s","reason":"%s","containerId":"%s","containerName":"%s","containerIp":"%s","timestamp":"%s"}\n' \
+        "$instance_id" "$reason" "${container_id:-}" "$cname" "$container_ip" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        > "$qdir/quarantine.json"
+    log "Instance $instance_id quarantined to $qdir (container=${cname:-$container_id})"
+}
+
+# ---------------------------------------------------------------------------
+# Event processing
+# ---------------------------------------------------------------------------
+declare -A last_alert
+should_dedup() {
+    local key="$1"
+    local now=$(date +%s)
+    local prev="${last_alert[$key]:-0}"
+    if [ $((now - prev)) -lt 60 ]; then
+        return 0
+    fi
+    last_alert["$key"]="$now"
+    return 1
+}
+
 process_falco_event() {
     local line="$1"
-    
-    # Parse JSON
-    local instance_id=$(echo "$line" | jq -r '.output_fields.nairacloud_instance_id // empty')
     local rule=$(echo "$line" | jq -r '.rule // empty')
-    local output=$(echo "$line" | jq -r '.output // empty')
     local priority=$(echo "$line" | jq -r '.priority // empty')
+    local output=$(echo "$line" | jq -r '.output // empty')
     local tags=$(echo "$line" | jq -r '.tags // [] | join(",")')
-    
-    # Skip if not a NairaCloud instance
-    [ -z "$instance_id" ] && return 0
-    
-    # Skip DEBUG/INFO priority
-    case "$priority" in
-        DEBUG|INFO|NOTICE) return 0 ;;
+    local iid=$(echo "$line" | jq -r '.output_fields["container.name"] // empty')
+    local cname="$iid"
+    local cid=$(echo "$line" | jq -r '.output_fields["container.id"] // empty')
+    local dst_ip=$(echo "$line" | jq -r '.output_fields["fd.rip"] // empty')
+
+    # Instance id: container name is "nc-<instanceId>"; fall back to the
+    # nairacloud.instance docker label via container id.
+    if [ -n "$iid" ]; then
+        iid="${iid#nc-}"
+    fi
+    if [ -z "$iid" ] && [ -n "$cid" ]; then
+        iid=$(docker inspect "$cid" --format '{{index .Config.Labels "nairacloud.instance"}}' 2>/dev/null || echo "")
+        [ -z "$iid" ] || cname="nc-$iid"
+    fi
+    [ -z "$iid" ] && { [ -n "$rule" ] && log "skip: no instance for rule=$rule cid=${cid:-?}"; return 0; }
+
+    local is_threat=0
+    case ",$tags," in
+        *,breakout,*|*,threat,*) is_threat=1 ;;
     esac
-    
-    # Check for breakout/threat tags
-    if [[ "$tags" == *"breakout"* ]] || [[ "$tags" == *"threat"* ]]; then
-        log "BREAKOUT DETECTED: instance=$instance_id rule=$rule priority=$priority"
-        
-        # Immediate quarantine
-        quarantine_instance "$instance_id" "Falco rule: $rule - $output"
-        
-        # Alert control plane
-        alert_control_plane "$instance_id" "$rule" "$output" "$priority"
-    fi
+    [ -z "$priority" ] && priority="INFO"
+    priority=$(printf '%s' "$priority" | tr '[:lower:]' '[:upper:]')
+
+    case " $QUARANTINE_PRIORITIES " in
+        *" $priority "*)
+            if [ "$is_threat" = "1" ]; then
+                should_dedup "q:$iid:$rule" && return 0
+                log "BREAKOUT DETECTED: instance=$iid rule=$rule priority=$priority tags=$tags"
+                local container_id=$(resolve_container "$iid")
+                [ -z "$container_id" ] && container_id="$cid"
+                quarantine_instance "$iid" "Falco rule: $rule - $output" "$container_id"
+                alert_control_plane "$iid" "$rule" "$output" "$priority" "$dst_ip"
+            else
+                should_dedup "a:$iid:$rule" && return 0
+                log "ALERT (no quarantine, no breakout/threat tag): instance=$iid rule=$rule priority=$priority"
+                alert_control_plane "$iid" "$rule" "$output" "$priority" "$dst_ip"
+            fi
+            ;;
+        *)
+            log "info: instance=$iid rule=$rule priority=$priority"
+            ;;
+    esac
 }
 
-# Main loop - read from Falco socket or stdin
 main() {
-    log "NairaCloud Falco Watchdog starting..."
-    
-    # If Falco socket exists, read from it; otherwise read from stdin
-    if [ -S "$FALCO_SOCKET" ]; then
-        log "Reading from Falco socket: $FALCO_SOCKET"
-        socat -u UNIX-CONNECT:"$FALCO_SOCKET" - | while IFS= read -r line; do
-            process_falco_event "$line"
-        done
-    else
-        log "Reading from stdin"
-        while IFS= read -r line; do
-            process_falco_event "$line"
-        done
-    fi
+    log "NairaCloud Falco Watchdog starting (node=$NODE_ID) tailing $FALCO_LOG"
+
+    # Wait for the log file (falco may not have created it yet), then stream.
+    while [ ! -f "$FALCO_LOG" ]; do
+        log "waiting for $FALCO_LOG ..."
+        sleep 5
+    done
+
+    # Start from the CURRENT end so we don't replay ancient events on boot.
+    tail -n0 -F "$FALCO_LOG" | while IFS= read -r line; do
+        process_falco_event "$line"
+    done
 }
 
-# Handle signals
 trap 'log "Watchdog shutting down"; exit 0' SIGTERM SIGINT
 
 main

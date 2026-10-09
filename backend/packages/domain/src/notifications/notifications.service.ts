@@ -16,6 +16,7 @@ import {
   invoiceEmail,
   orderPlacedEmail,
   paymentFailedEmail,
+  quarantineSuspensionEmail,
   suspensionEmail,
   usageMonitoringEmail,
   usageThresholdExceededEmail,
@@ -313,6 +314,38 @@ export class NotificationsService {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
         this.logger.error(`abuse suspended email error for ${userId}: ${err}`);
+      }
+    }
+  }
+
+  /**
+   * Security-quarantine suspension notice. The instance was auto-contained by
+   * a node watchdog after a breakout; the user can appeal within the 2-day
+   * window or the case is closed with no refunds.
+   */
+  async securityQuarantined(input: {
+    userId: string;
+    instanceHostname: string;
+    reason: string;
+    appealDeadline: Date;
+  }) {
+    const tpl = quarantineSuspensionEmail(
+      input.instanceHostname,
+      input.reason,
+      input.appealDeadline,
+    );
+    await this.deliverInApp(input.userId, 'security.quarantine', tpl.subject, tpl.text, {
+      instanceHostname: input.instanceHostname,
+      reason: input.reason,
+      appealDeadline: input.appealDeadline.toISOString(),
+    });
+    const user = await UserModel.findOne({ _id: input.userId });
+    const settings = user ? await NotificationSettingsModel.findOne({ userId: user.id }) : null;
+    if (settings?.emailInstanceAlerts !== false && user) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`security quarantine email error for ${input.userId}: ${err}`);
       }
     }
   }

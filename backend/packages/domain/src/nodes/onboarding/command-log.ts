@@ -5,7 +5,7 @@
  */
 export type CommandLogEntry = {
   at: string;
-  stage: 'probe' | 'onboard';
+  stage: 'probe' | 'onboard' | 'falco';
   cmd: string;
   out: string;
   code: number;

@@ -904,6 +904,33 @@ export class AdminController {
     return this.abuse.resolve(id, user.id, dto.status, dto.action ?? 'none');
   }
 
+  @Get('security-events')
+  @ApiOperation({ summary: 'Security events: container quarantines + egress breaches' })
+  securityEvents(
+    @Query()
+    q: PaginationQueryDto & {
+      status?: string;
+      kind?: string;
+      nodeId?: string;
+      instanceId?: string;
+    },
+  ) {
+    return this.nodes.listSecurityEvents({
+      page: q.page,
+      limit: q.limit,
+      status: q.status,
+      kind: q.kind,
+      nodeId: q.nodeId,
+      instanceId: q.instanceId,
+    });
+  }
+
+  @Post('security-events/:id/resolve')
+  @Audit({ action: 'security.resolve', resource: 'SecurityEvent' })
+  resolveSecurityEvent(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.nodes.resolveSecurityEvent(id, user.id);
+  }
+
   @Get('audit-logs')
   auditLogs(@Query() q: PaginationQueryDto & { userId?: string; resource?: string }) {
     return this.audit.list(q.page, q.limit, { userId: q.userId, resource: q.resource });
