@@ -33,6 +33,8 @@ type SecurityEvent = {
   dstPort?: string;
   occurredAt?: string;
   createdAt?: string;
+  dryRun?: boolean;
+  enforcedAt?: string | null;
   resolvedAt?: string | null;
   resolvedBy?: string | null;
 };
@@ -155,6 +157,7 @@ export default function QuarantinePage() {
           {events.map((e) => {
             const isOpen = (e.status ?? "").toUpperCase() === "OPEN";
             const isQuarantine = (e.kind ?? "") === "quarantine";
+            const isDryRun = Boolean(e.dryRun);
             const label = e.instanceHostname || e.instanceId || "unknown";
             const title = e.rule || e.reason || "Security event";
             const dateStr = e.occurredAt ?? e.createdAt;
@@ -184,12 +187,26 @@ export default function QuarantinePage() {
                       <span
                         className={`font-mono text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
                           isQuarantine
-                            ? "text-danger bg-danger/10 border-danger/30"
+                            ? isDryRun
+                              ? "text-warning bg-warning/10 border-warning/30"
+                              : "text-danger bg-danger/10 border-danger/30"
                             : "text-warning bg-warning/10 border-warning/30"
                         }`}
                       >
-                        {isQuarantine ? "QUARANTINED" : "EGRESS BREACH"}
+                        {isQuarantine
+                          ? isDryRun
+                            ? "QUARANTINE · DRY-RUN"
+                            : "QUARANTINED"
+                          : "EGRESS BREACH"}
                       </span>
+                      {isDryRun && (
+                        <span
+                          className="font-mono text-[10px] font-bold uppercase tracking-wider text-warning border border-warning/40 bg-warning/10 px-2 py-0.5 rounded"
+                          title="Detected but NOT enforced — instance was not suspended and the owner was not notified."
+                        >
+                          not enforced
+                        </span>
+                      )}
                       {e.priority && (
                         <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted border border-border/70 px-2 py-0.5 rounded">
                           {e.priority}

@@ -65,6 +65,16 @@ export class NodesService {
     @injectRedis() private readonly redis: Redis,
   ) {}
 
+  /**
+   * Whether falco quarantine events should actually suspend the instance.
+   * Defaults to `false` (dry-run/alert-only) so false positives can't take
+   * paying customers offline before the ruleset has proven itself.
+   * Flip to enforce with SECURITY_QUARANTINE_MODE=enforce.
+   */
+  private get quarantineEnforce(): boolean {
+    return (process.env.SECURITY_QUARANTINE_MODE ?? 'dry-run') === 'enforce';
+  }
+
   async register(dto: {
     name: string;
     provider: string;
@@ -220,11 +230,14 @@ export class NodesService {
         }
       }
 
-      // Quarantined instances are suspended on the control plane too (so the
-      // user dashboard reflects it) and the owner is notified with a 2-day
-      // appeal window; after that the case is closed with no refunds.
-      const appealDeadline =
-        kind === 'quarantine' ? new Date(Date.now() + 2 * 86400_000) : undefined;
+      // Enforcement is gated so a falco false-positive cannot suspend a paying
+      // customer until the rule set has proven itself. Default is `dry-run`
+      // (record + alert only); set SECURITY_QUARANTINE_MODE=enforce to suspend.
+      const enforce = kind === 'quarantine' && this.quarantineEnforce;
+
+      // Enforced quarantines get a 2-day appeal window; after that the case is
+      // closed with no refunds. Dry-run events need no appeal window.
+      const appealDeadline = enforce ? new Date(Date.now() + 2 * 86400_000) : undefined;
 
       await SecurityEventModel.create({
         nodeId,
@@ -242,12 +255,14 @@ export class NodesService {
         dstPort,
         occurredAt,
         appealDeadline,
+        dryRun: kind === 'quarantine' && !enforce,
+        enforcedAt: enforce ? new Date() : undefined,
         status: 'OPEN',
       });
 
       const label = instanceHostname || instanceId || 'unknown';
 
-      if (kind === 'quarantine') {
+      if (enforce) {
         // Mirror the node-side containment on the control plane so the user
         // dashboard shows the instance as suspended (and reconciliers don't
         // try to restart a quarantined container).
@@ -274,7 +289,9 @@ export class NodesService {
 
       const title =
         kind === 'quarantine'
-          ? `Instance ${label} quarantined on ${node.name}: ${rule || reason}`
+          ? `Instance ${label} ${
+              enforce ? 'quarantined' : 'quarantine detected (dry-run, NOT enforced)'
+            } on ${node.name}: ${rule || reason}`
           : `Instance ${label} egress breakout: ${reason} -> ${dstIp}:${dstPort}`;
       // eslint-disable-next-line no-console
       this.logger.warn(`security event on node ${node.name}: ${title}`);

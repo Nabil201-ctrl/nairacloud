@@ -1,4 +1,64 @@
-# Launch checklist
+# NairaCloud — Pre-Launch Checklist
+
+Status: **late beta — not launch-ready**. This is the working checklist to get
+from "works on the main node" to "safe to open to paying customers".
+
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done
+
+---
+
+## P0 — Blockers (do not launch without these)
+
+- [x] **Clean-build + boot gate in CI.** `backend-build-smoke` compiles the
+      control plane from scratch and boots `api`, `worker` and `ws-gateway`
+      against throwaway Mongo/Redis, with `npm run typecheck`. Catches the
+      Nest DI / logger-recursion class of failure that reached production.
+      (`backend/scripts/smoke-boot.mjs`, `.github/workflows/ci.yml`)
+- [x] **Quarantine dry-run / alert-only mode.** Falco events still record and
+      alert, but no longer suspend instances or notify owners unless
+      `SECURITY_QUARANTINE_MODE=enforce`. Default is `dry-run`.
+      (`nodes.service.ts`, `env.ts`, admin quarantine page).
+- [ ] **Load / chaos pass.** Concurrent provisions, Paystack webhook replay,
+      node restart mid-provision, worker restart under load. Record pass/fail
+      and the breaking point.
+- [ ] **HA / second node.** Control plane + main node are single points of
+      failure. Add at least one more compute node and a health-based evacuation
+      path; document control-plane recovery.
+- [ ] **Monitoring + alerting + rollback.** Uptime checks on api/worker/ws,
+      queue-depth alarms, error-rate alarms, and a one-command rollback to the
+      previous known-good deploy.
+- [ ] **Payment reliability.** Measure the stuck-instance rate that forced the
+      manual retry + polling escape hatch (`afe2961`); drive it to ~0 with
+      idempotent webhook handling and reconciliation.
+- [ ] **Abuse / support runbook.** What to do on a real breakout, a false
+      positive, a payment dispute, and a compromised instance.
+
+## P1 — Should have
+
+- [ ] **Instance lifecycle/rolling updates.** Existing instances don't pick up
+      entrypoint/agent changes without a rebuild (banners were patched by hand).
+      Add a managed migration/rebuild path.
+- [ ] **First-class networking.** Replace the manual DNAT workaround for
+      host ports 80/443 with multi-port publish + a node-managed reverse proxy.
+- [ ] **Quarantine false-positive telemetry.** Run dry-run for a measured
+      period, tag false positives, then promote individual rules to enforce.
+- [ ] **Load/fault tests in CI or a staging env** for the provisioning engine
+      (loopback ext4 image + DinD capability profiles).
+- [ ] **Frontend build gates in CI for both apps** (typecheck + build), so web
+      and admin can't ship broken via Vercel auto-deploy.
+- [ ] **Secrets rotation** for node agent HMAC, JWT, Paystack, and onboard key;
+      confirm no secrets in git history.
+
+## P2 — Nice to have
+
+- [ ] Staging environment that mirrors prod topology.
+- [ ] Cost/usage reconciliation against the node agent's observed usage.
+- [ ] Customer-facing status page wired to real health checks.
+- [ ] Automated dependency/security scanning review (supply-chain workflow).
+
+---
+
+## Operational readiness (config / infra / finance)
 
 - [ ] JWT secrets and `AGENT_HMAC_SECRET` rotated off `.env.example` values
 - [ ] `COOKIE_SECURE=true` behind HTTPS
@@ -16,3 +76,35 @@
 - [ ] Abuse scan producing cases and admin resolve actions verified end to end
 - [ ] Rate limits observed on `/v1/auth/*` and `POST /v1/instances`
 - [ ] OpenAPI consumed by the frontend client generator
+
+---
+
+## How to run the new gate locally
+
+```bash
+# throwaway backing services
+docker run -d --rm --name nc-smoke-mongo -p 27018:27017 mongo:7
+docker run -d --rm --name nc-smoke-redis -p 6380:6379 redis:7-alpine
+
+cd backend
+export DATABASE_URL="mongodb://127.0.0.1:27018/nairacloud_smoke" \
+       REDIS_URL="redis://127.0.0.1:6380" REDIS_HOST=127.0.0.1 REDIS_PORT=6380 \
+       JWT_ACCESS_SECRET="smoke_access_secret_0123456789_0123456789" \
+       JWT_REFRESH_SECRET="smoke_refresh_secret_0123456789_0123456789" \
+       AGENT_HMAC_SECRET="smoke_agent_hmac_secret_0123456789" \
+       NODE_ENV=test API_PORT=3010 WS_PORT=3012
+
+npm run typecheck
+npm run build
+npm run smoke   # boots api, worker, ws-gateway; fails on any startup crash
+```
+
+## Quarantine mode
+
+| Value               | Behaviour                                                        |
+| ------------------- | ---------------------------------------------------------------- |
+| `dry-run` (default) | Record event + alert admins. **No** suspend, **no** owner notify. |
+| `enforce`           | Suspend instance, notify owner with the 2-day appeal window.     |
+
+Set `SECURITY_QUARANTINE_MODE=enforce` only after the falco ruleset has survived
+a dry-run period with an acceptable false-positive rate.

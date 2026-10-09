@@ -790,6 +790,10 @@ const securityEventSchema = new Schema(
     dstPort: { type: String },
     occurredAt: { type: Date },
     appealDeadline: { type: Date },
+    /** True when the event was recorded but NOT enforced (alert-only mode). */
+    dryRun: { type: Boolean, default: false },
+    /** When the instance was actually suspended (enforced events only). */
+    enforcedAt: { type: Date },
     resolvedAt: { type: Date },
     resolvedBy: { type: String },
     createdAt: { type: Date, default: Date.now },
