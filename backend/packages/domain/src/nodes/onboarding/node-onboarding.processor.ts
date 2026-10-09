@@ -79,7 +79,7 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
 
   hostname_label="\${NAIRACLOUD_HOSTNAME:-$(hostname 2>/dev/null || printf instance)}"
   instance_id="\${NAIRACLOUD_INSTANCE_ID:-unknown}"
-  node_label="\${NAIRACLOUD_NODE_NAME:-NairaCloud}"
+  node_instances="\${NAIRACLOUD_NODE_INSTANCES:-N/A}"
   public_ip="\${NAIRACLOUD_PUBLIC_IP:-N/A}"
   plan_cpu="\${NAIRACLOUD_CPU:-}"
   plan_ram_mb="\${NAIRACLOUD_RAM_MB:-}"
@@ -163,7 +163,7 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
   printf '  Host:            %s\\n' "$hostname_label"
   printf '  Time:            %s\\n' "$(LC_ALL=C date '+%a %b %-d %H:%M:%S %Z %Y' 2>/dev/null || date)"
   printf '  Instance ID:     %s\\n' "$instance_id"
-  printf '  Cluster node:    %s\\n' "$node_label"
+  printf '  Users on node:   %s\\n' "$node_instances"
   printf '  Public IPv4:     %s\\n' "$public_ip"
   printf '  --------------------------------------------------------\\n'
   printf '  vCPU (this VM):  %s\\n' "$cpu_cores"

@@ -196,23 +196,38 @@ export const DOCS: DocSection[] = [
         <p>Under <strong>SSH Keys</strong> in the dashboard, choose <strong>Auto-generate</strong> to create a brand-new keypair in your browser. Download the private key once -- we only store the public half. You can also paste in an existing public key (a file ending in <span className="font-mono">.pub</span>).</p>
         <TerminalPreview showLineNumbers lines={["# Optional: make your own key instead", "$ ssh-keygen -t ed25519 -C you@nairacloud", "$ cat ~/.ssh/id_ed25519.pub", splash("ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud")]} />
         <h2>Connecting</h2>
-        <p>Open your instance's page and copy the connect line -- it includes the exact port. Run it from the machine holding the private key.</p>
-        <TerminalPreview showLineNumbers lines={["$ ssh root@102.89.13.22 -p 22000", "Welcome to Ubuntu 24.04 LTS (GNU/Linux 5.15.0-91 x86_64)"]} />
+        <p>Open your instance's page. It shows an <strong>SSH Command</strong> you can copy (it includes the exact port), plus <strong>Address</strong> and <strong>SSH Port</strong> separately for putting the pieces together yourself. Run the connect line from the machine holding your private key -- you'll be greeted with the NairaCloud welcome banner.</p>
+        <TerminalPreview showLineNumbers lines={[
+          "$ ssh root@62.171.155.107 -p 22003",
+          "  Host:             metys-ai",
+          "  Time:             Tue Oct  9 06:28:54 UTC 2026",
+          "  Instance ID:      nc-cmuwe1mv0d7osncb7r7mea",
+          "  Users on node:    2",
+          "  Public IPv4:      62.171.155.107",
+          "  Welcome to the NairaCloud cluster.",
+        ]} />
+        <h2>Using a password instead of a key</h2>
+        <p>Some instances use a <strong>root password</strong> instead of a key. If yours does, the instance page shows a <strong>Root Password</strong> you can copy. Log in the same way and type it when prompted -- no key files needed.</p>
+        <h2>Browser console</h2>
+        <p>Every instance page has a built-in <strong>Console</strong> tab. It attaches to the running instance over a short-lived token, so you don't need your key handy -- useful when you're on a laptop that isn't yours. It refreshes automatically when the token expires. For a full, persistent shell, SSH is still the way to go.</p>
         <h2>Common problems</h2>
         <ul>
-          <li><strong>Permission denied</strong> -- your private key is missing or locked. Make sure you're running the connect line from the machine that holds it.</li>
+          <li><strong>Permission denied</strong> -- your private key is missing or locked, or you used the wrong one. Make sure you're running the connect line from the machine that holds this instance's key.</li>
           <li><strong>Connection refused</strong> -- two easy checks: the server is running, and you used the exact port from the dashboard.</li>
-          <li><strong>Lost your private key?</strong> We never store private keys, so it can't be recovered. Delete the server and create a fresh one with a new key -- it gets a fresh disk and a new SSH port.</li>
+          <li><strong>Lost your private key?</strong> If your instance has a root password, use that. Otherwise we never store private keys, so a key-only instance can't be recovered. Delete it and create a fresh one -- it gets a new disk and a new SSH port.</li>
         </ul>
-        <h2>There is no browser console yet</h2>
-        <p>The dashboard's console is on the way. Today the way in is SSH. If your network blocks direct connections, try a phone hotspot or a VPN.</p>
         <TryIt title="Connect for real, end to end">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Auto-generate a key under <strong>SSH Keys</strong> and download the private file.</li>
             <li className="pl-2">Deploy an instance with that key.</li>
             <li className="pl-2">From the instance page, copy the SSH command and run it. On first connect, type <span className="font-mono">yes</span> when asked to trust the host.</li>
+            <li className="pl-2">No terminal handy? Open the <strong>Console</strong> tab on the instance page instead.</li>
           </ol>
-          <TerminalPreview showLineNumbers lines={["$ ssh root@102.89.13.22 -p 22000", "Welcome to Ubuntu 24.04 LTS (GNU/Linux 5.15.0-91 x86_64)", splash("uname -a")]} />
+          <TerminalPreview showLineNumbers lines={[
+            "$ ssh root@62.171.155.107 -p 22003",
+            "  Welcome to the NairaCloud cluster.",
+            splash("uname -a"),
+          ]} />
           <p>That welcome message means it worked. Now try <span className="font-mono">reboot</span> -- the machine restarts and your connection details stay the same.</p>
         </TryIt>
       </>
@@ -309,7 +324,7 @@ export const DOCS: DocSection[] = [
     slug: "capability-profiles",
     title: "Capability profiles & security",
     description: "minimal, docker, full -- isolation levels, read-only rootfs, Docker-in-Docker, and when to use each.",
-    related: ["creating-an-instance", "networking-firewall", "deploy-web-app", "deploy-api", "deploy-backend"],
+    related: ["creating-an-instance", "networking-firewall", "deploy-web-app", "deploy-api", "deploy-backend", "quarantine-appeals"],
     illustration: "/illustrations/networking-firewall.webp",
     body: (
       <>
@@ -387,6 +402,7 @@ export const DOCS: DocSection[] = [
             <tr><td>Routed IPs</td><td><code className="font-mono">ip route add {">"}pub{"<"}/32 via {">"}priv{"<"}</code> + per-instance chain</td></tr>
           </tbody>
         </table>
+        <p>If the runtime monitor ever detects a breakout attempt, the node auto-suspends the instance. You get a 2-day window to appeal. See <a className="text-accent underline underline-offset-2" href="/docs/quarantine-appeals">Instance quarantines &amp; appeals</a>.</p>
         <h2>Disk isolation (all plans)</h2>
         <p>Each instance gets a dedicated ext4 disk image (sized to plan's storageGb), loop-mounted at <code className="font-mono">/var/lib/docker</code> inside the container. The instance sees only its allocated GB -- not the host's total disk.</p>
         <h2>Instance identity</h2>
@@ -402,6 +418,49 @@ export const DOCS: DocSection[] = [
             <li className="pl-2">Run: <code className="font-mono">cat /run/nairacloud/credentials.conf</code></li>
           </ol>
           <TerminalPreview showLineNumbers lines={["NAIRACLOUD_CAP_SET=docker", "NAIRACLOUD_NETWORK_MODE=routed"]} />
+        </TryIt>
+      </>
+    ),
+  },
+  {
+    slug: "quarantine-appeals",
+    title: "Instance quarantines & appeals",
+    description: "Why an instance gets suspended, what a security quarantine is, your 2-day appeal window, and when a case is closed with no refunds.",
+    related: ["capability-profiles", "billing-subscriptions", "creating-an-instance", "vps-monitoring"],
+    illustration: "/illustrations/networking-firewall.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Security quarantine - when an instance is suspended and how to appeal" />
+        <h2>What a quarantine is</h2>
+        <p>Every instance runs under a runtime security monitor that watches for attempts to break out of the container or do things a guest should never do. When the monitor detects a <strong>breakout attempt</strong> -- for example trying to escape the container, loading kernel modules, or touching host-only paths -- the node <strong>auto-contains</strong> the instance:</p>
+        <ul>
+          <li>The instance is stopped immediately so it can't cause harm.</li>
+          <li>Its status flips to <code className="font-mono">SUSPENDED</code> in your dashboard.</li>
+          <li>You get an email and an in-app notification with the reason and your appeal deadline.</li>
+        </ul>
+        <p>Quarantines only fire on real breakout signals from the runtime monitor. Normal egress filtering (for example SMTP on port 25 being blocked) is denied silently and does <strong>not</strong> suspend your instance.</p>
+        <h2>Your appeal window (2 days)</h2>
+        <p>Mistakes happen, and false positives get cleared. You have <strong>48 hours</strong> from the suspension notice to appeal:</p>
+        <ol>
+          <li className="pl-2">Reply to the suspension email you received, or open a support ticket quoting your instance hostname.</li>
+          <li className="pl-2">Explain what your instance was doing. Legitimate workloads that tripped a false positive are reinstated quickly.</li>
+        </ol>
+        <p>While an appeal is in progress your data stays intact -- nothing is deleted.</p>
+        <h2>If no appeal is received</h2>
+        <p>If we hear nothing within the 2-day window, the case is <strong>closed and no refunds are issued</strong> for the suspended period.</p>
+        <h2>How to avoid getting suspended</h2>
+        <ul>
+          <li>Keep your OS and containers patched and up to date.</li>
+          <li>Don't run crypto-miners, open relays, or anything that probes other hosts.</li>
+          <li>Don't modify kernel modules, disable the security monitor, or try to reach the host filesystem.</li>
+          <li>Stick to the documented network modes -- egress filtering applies to every plan.</li>
+        </ul>
+        <TryIt title="Check your own instance">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Open your instance in the dashboard.</li>
+            <li className="pl-2">If the status is <code className="font-mono">SUSPENDED</code>, open the notice for the reason and appeal deadline.</li>
+            <li className="pl-2">Appeal before the deadline -- after that the case is closed with no refunds.</li>
+          </ol>
         </TryIt>
       </>
     ),
