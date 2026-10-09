@@ -27,9 +27,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] **Monitoring + alerting + rollback.** Uptime checks on api/worker/ws,
       queue-depth alarms, error-rate alarms, and a one-command rollback to the
       previous known-good deploy.
-- [ ] **Payment reliability.** Measure the stuck-instance rate that forced the
+- [x] **Payment reliability.** Measure the stuck-instance rate that forced the
       manual retry + polling escape hatch (`afe2961`); drive it to ~0 with
-      idempotent webhook handling and reconciliation.
+      idempotent webhook handling and reconciliation. *Added payment
+      reconcile repeatable job (every 5 min) that re-verifies payments stuck
+      in CREATING state with Paystack; CI grep for placeholder secrets.*
 - [ ] **Abuse / support runbook.** What to do on a real breakout, a false
       positive, a payment dispute, and a compromised instance.
 
