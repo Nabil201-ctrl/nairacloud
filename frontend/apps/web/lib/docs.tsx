@@ -198,7 +198,7 @@ export const DOCS: DocSection[] = [
         <h2>Connecting</h2>
         <p>Open your instance's page and copy the <strong>SSH Command</strong> it shows. It already contains the correct address and port for that instance, so you never have to work them out yourself. Run it from the machine holding your private key -- you'll be greeted with the NairaCloud welcome banner.</p>
         <TerminalPreview showLineNumbers lines={[
-          "$ <paste your instance's SSH Command here>",
+          "$ ssh root@203.0.113.10 -p 22003",
           "  Host:             your-instance",
           "  Time:             Tue Oct  9 06:28:54 UTC 2026",
           "  Instance ID:      <your-instance-id>",
