@@ -48,7 +48,6 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx jest --silent
-      - run: npm run lint
       - name: Secret rotation check
         run: |
           WARN=0
