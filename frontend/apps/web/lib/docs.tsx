@@ -196,26 +196,17 @@ export const DOCS: DocSection[] = [
         <p>Under <strong>SSH Keys</strong> in the dashboard, choose <strong>Auto-generate</strong> to create a brand-new keypair in your browser. Download the private key once -- we only store the public half. You can also paste in an existing public key (a file ending in <span className="font-mono">.pub</span>).</p>
         <TerminalPreview showLineNumbers lines={["# Optional: make your own key instead", "$ ssh-keygen -t ed25519 -C you@nairacloud", "$ cat ~/.ssh/id_ed25519.pub", splash("ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud")]} />
         <h2>Connecting</h2>
-        <p>Open your instance's page. It shows an <strong>SSH Command</strong> you can copy (it includes the exact address and port), plus <strong>Address</strong> and <strong>SSH Port</strong> separately if you'd rather assemble the line yourself. Run it from the machine holding your private key -- you'll be greeted with the NairaCloud welcome banner.</p>
-        <p>There are <strong>two ways in</strong>, depending on the instance's network mode. The dashboard always shows the right one, so you never have to guess:</p>
-        <table>
-          <thead>
-            <tr><th>Mode</th><th>What you connect to</th><th>Command</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code className="font-mono">routed</code></td><td>The instance's own dedicated IPv4, port 22</td><td><code className="font-mono">ssh root@185.0.0.11</code></td></tr>
-            <tr><td><code className="font-mono">shared</code></td><td>The host node's IP on your unique SSH port</td><td><code className="font-mono">ssh -p 22003 root@62.171.155.107</code></td></tr>
-          </tbody>
-        </table>
+        <p>Open your instance's page and copy the <strong>SSH Command</strong> it shows. It already contains the correct address and port for that instance, so you never have to work them out yourself. Run it from the machine holding your private key -- you'll be greeted with the NairaCloud welcome banner.</p>
         <TerminalPreview showLineNumbers lines={[
-          "$ ssh -p 22003 root@62.171.155.107",
-          "  Host:             metys-ai",
+          "$ <paste your instance's SSH Command here>",
+          "  Host:             your-instance",
           "  Time:             Tue Oct  9 06:28:54 UTC 2026",
-          "  Instance ID:      nc-cmuwe1mv0d7osncb7r7mea",
+          "  Instance ID:      <your-instance-id>",
           "  Users on node:    2",
-          "  Public IPv4:      62.171.155.107",
+          "  Public IPv4:      203.0.113.10",
           "  Welcome to the NairaCloud cluster.",
         ]} />
+        <p>Prefer to assemble it yourself? The page also shows the <strong>Address</strong> and <strong>SSH Port</strong> separately, so the command is simply <code className="font-mono">ssh root@&lt;address&gt; -p &lt;port&gt;</code>.</p>
         <h2>Two ways to authenticate</h2>
         <p>Whichever address you connect to, you sign in with either an <strong>SSH key</strong> or a <strong>root password</strong> -- the instance is created with one of them, and the instance page shows the matching credential.</p>
         <ul>
@@ -238,7 +229,7 @@ export const DOCS: DocSection[] = [
             <li className="pl-2">No terminal handy? Open the <strong>Console</strong> tab on the instance page instead.</li>
           </ol>
           <TerminalPreview showLineNumbers lines={[
-            "$ ssh root@62.171.155.107 -p 22003",
+            "$ ssh root@203.0.113.10 -p 22003",
             "  Welcome to the NairaCloud cluster.",
             splash("uname -a"),
           ]} />
