@@ -44,8 +44,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       period, tag false positives, then promote individual rules to enforce.
 - [ ] **Load/fault tests in CI or a staging env** for the provisioning engine
       (loopback ext4 image + DinD capability profiles).
-- [ ] **Frontend build gates in CI for both apps** (typecheck + build), so web
-      and admin can't ship broken via Vercel auto-deploy.
+- [x] **Frontend build gates in CI for both apps** (typecheck + build), so web
+      and admin can't ship broken via Vercel auto-deploy. Fixed the nested
+      workspace install (`npm --prefix frontend`) and dropped the broken
+      `next lint` / Playwright steps.
+- [ ] **Frontend ESLint + e2e in CI.** No ESLint config exists yet (`next lint`
+      prompts and fails), and the Playwright `test` steps were calling an
+      invalid jest flag. Add configs and a real e2e job.
 - [ ] **Secrets rotation** for node agent HMAC, JWT, Paystack, and onboard key;
       confirm no secrets in git history.
 
