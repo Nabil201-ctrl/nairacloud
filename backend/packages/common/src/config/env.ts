@@ -121,6 +121,14 @@ export const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+const PLACEHOLDER_SECRETS = {
+  jwt_access: 'change-me-access-secret-min-32-chars-long',
+  jwt_refresh: 'change-me-refresh-secret-min-32-chars-long',
+  agent_hmac: 'change-me-agent-hmac-secret-min-32',
+  paystack_secret: 'sk_test_xxx',
+  paystack_public: 'pk_test_xxx',
+};
+
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema.safeParse(config);
   if (!parsed.success) {
@@ -129,7 +137,28 @@ export function validateEnv(config: Record<string, unknown>): Env {
       .join('\n');
     throw new Error(`Invalid environment variables:\n${formatted}`);
   }
-  return parsed.data;
+  const data = parsed.data;
+  const warnings: string[] = [];
+  if (data.JWT_ACCESS_SECRET === PLACEHOLDER_SECRETS.jwt_access) {
+    warnings.push('JWT_ACCESS_SECRET matches the example default; rotate before launch.');
+  }
+  if (data.JWT_REFRESH_SECRET === PLACEHOLDER_SECRETS.jwt_refresh) {
+    warnings.push('JWT_REFRESH_SECRET matches the example default; rotate before launch.');
+  }
+  if (data.AGENT_HMAC_SECRET === PLACEHOLDER_SECRETS.agent_hmac) {
+    warnings.push('AGENT_HMAC_SECRET matches the example default; rotate before launch.');
+  }
+  if (data.PAYSTACK_SECRET_KEY === PLACEHOLDER_SECRETS.paystack_secret) {
+    warnings.push('PAYSTACK_SECRET_KEY matches the example default; rotate before launch.');
+  }
+  if (data.PAYSTACK_PUBLIC_KEY === PLACEHOLDER_SECRETS.paystack_public) {
+    warnings.push('PAYSTACK_PUBLIC_KEY matches the example default; rotate before launch.');
+  }
+  if (warnings.length > 0) {
+    console.warn(`⚠️  Environment secret warnings (rotate before launch):`);
+    for (const w of warnings) console.warn(`  - ${w}`);
+  }
+  return data;
 }
 
 export function corsOrigins(raw: string): string[] {

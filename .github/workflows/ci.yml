@@ -49,6 +49,34 @@ jobs:
       - run: npm ci
       - run: npx jest --silent
       - run: npm run lint
+      - name: Secret rotation check
+        run: |
+          WARN=0
+          # Check for placeholder secrets that should be rotated before launch
+          if grep -Rl 'change-me-access-secret-min-32-chars-long' backend/ --include="*.ts" --include="*.js" --include="*.env" 2>/dev/null | grep -v ".env.example" | grep -v "/node_modules/" | grep -v ".next"; then
+            echo "⚠️  JWT_ACCESS_SECRET placeholder found in source (rotate before launch)"
+            WARN=$((WARN+1))
+          fi
+          if grep -Rl 'change-me-refresh-secret-min-32-chars-long' backend/ --include="*.ts" --include="*.js" --include="*.env" 2>/dev/null | grep -v ".env.example" | grep -v "/node_modules/" | grep -v ".next"; then
+            echo "⚠️  JWT_REFRESH_SECRET placeholder found in source (rotate before launch)"
+            WARN=$((WARN+1))
+          fi
+          if grep -Rl 'change-me-agent-hmac-secret-min-32' backend/ --include="*.ts" --include="*.js" --include="*.env" 2>/dev/null | grep -v ".env.example" | grep -v "/node_modules/" | grep -v ".next"; then
+            echo "⚠️  AGENT_HMAC_SECRET placeholder found in source (rotate before launch)"
+            WARN=$((WARN+1))
+          fi
+          if grep -Rl 'sk_test_xxx' backend/ --include="*.ts" --include="*.js" --include="*.env" 2>/dev/null | grep -v ".env.example" | grep -v "/node_modules/" | grep -v ".next"; then
+            echo "⚠️  PAYSTACK_SECRET_KEY placeholder found in source (rotate before launch)"
+            WARN=$((WARN+1))
+          fi
+          if grep -Rl 'pk_test_xxx' backend/ --include="*.ts" --include="*.js" --include="*.env" 2>/dev/null | grep -v ".env.example" | grep -v "/node_modules/" | grep -v ".next"; then
+            echo "⚠️  PAYSTACK_PUBLIC_KEY placeholder found in source (rotate before launch)"
+            WARN=$((WARN+1))
+          fi
+          if [ "$WARN" -gt 0 ]; then
+            echo "Run 'openssl rand -base64 48' to generate strong secrets, then update .env."
+            echo "See: backend/packages/common/src/config/env.ts for validation."
+          fi
 
   # Backend lint & typecheck (lint script exists; typecheck stepped out)
   backend-lint:
