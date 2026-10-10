@@ -26,6 +26,8 @@ export interface ProviderAdapter {
   stopInstance(ref: ProviderInstanceRef): Promise<void>;
   restartInstance(ref: ProviderInstanceRef): Promise<void>;
   rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<ProviderInstanceRef>;
+  /** Reset the instance's root password (used by the cluster-access recovery flow). */
+  setInstancePassword(ref: ProviderInstanceRef, password: string): Promise<void>;
   getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics>;
   getInstanceHealth(ref: ProviderInstanceRef): Promise<InstanceHealth>;
   getNodeCapacity(nodeId: string): Promise<NodeCapacity>;

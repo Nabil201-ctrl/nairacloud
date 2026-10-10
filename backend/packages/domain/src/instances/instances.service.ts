@@ -887,4 +887,150 @@ export class InstancesService {
       provisioned: instance.status !== InstanceStatus.CREATING,
     };
   }
+
+  /** ---------------------------- cluster password recovery ---------------------------- */
+
+  /** Generate a 6-digit OTP, store in Redis (with attempt counter), email it to the user,
+   *  and ask a cluster-knowledge question whose answer is validated against the plan.
+   *  Returns the question text the UI should display.
+   */
+  async startRecovery(
+    userId: string,
+    instanceId: string,
+    email?: string,
+    answer?: string,
+  ): Promise<{ otpSent: boolean; question: string; instance: any }> {
+    const instance = await this.get(userId, instanceId);
+    if (instance.userId !== userId && user.role !== 'ADMIN' && user.role !== 'SUPPORT') {
+      throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    }
+    // ensure we have the user's email
+    const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
+    const recipientEmail = email ?? (owner?.email ?? '');
+    if (!recipientEmail) throw new AppError('NO_EMAIL', 'No email on file for this instance', 400);
+
+    // generate a 6-digit OTP
+    const digits = '0123456789';
+    let otp = '';
+    for (let i = 0; i < 6; i++) otp += digits[Math.floor(Math.random() * 10)];
+
+    // store in Redis with TTL and attempt counter
+    const redis = await this.redis;
+    const otpKey = REDIS_KEYS.emailOtp(recipientEmail);
+    const attemptsKey = REDIS_KEYS.emailOtpAttempts(recipientEmail);
+    await redis.set(otpKey, otp, 'EX', OTP_TTL_SECONDS);
+    await redis.set(attemptsKey, '0', 'EX', OTP_TTL_SECONDS);
+
+    // email the OTP
+    await this.mail.send({
+      to: recipientEmail,
+      subject: '[NairaCloud] Cluster password recovery — your OTP',
+      text: `Your OTP for resetting the root password on instance ${instance.hostname} is: ${otp}\n\nThis code will expire in 10 minutes. If you did not request this, please ignore this email.`,
+    });
+
+    // build a cluster-knowledge question from the plan's profile
+    const plan = await PlanModel.findOne({ _id: instance.planId });
+    const cpuCores = plan?.cpu ?? 1;
+    const ramGb = (plan?.ramMb ?? 1024) / 1024;
+    const diskGb = plan?.storageGb ?? 20;
+    // ask something simple the user should know from their plan selection
+    const question = `Your plan gives you ${cpuCores} vCPU, ${ramGb} GB RAM and ${diskGb} GB disk. What is the total amount of RAM (in GB) you pay for? (e.g. 1, 2, 4)`;
+    return { otpSent: true, question, instance };
+  }
+
+  /** Verify the OTP + answer. On success, generate a strong root password,
+   *  set it inside the running container via the Go agent, encrypt + persist it,
+   *  and email the plain-text password to the user.
+   */
+  async verifyRecovery(
+    userId: string,
+    instanceId: string,
+    otp: string,
+    answer: string,
+  ): Promise<{ ok: boolean; password?: string; emailSent: boolean }> {
+    const instance = await this.get(userId, instanceId);
+    if (instance.userId !== userId && user.role !== 'ADMIN' && user.role !== 'SUPPORT') {
+      throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    }
+
+    const redis = await this.redis;
+    const otpKey = REDIS_KEYS.emailOtp(instance.ownerEmail ?? '');
+    const attemptsKey = REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? '');
+    const storedOtp = await redis.get(otpKey);
+    const attempts = parseInt(await redis.get(attemptsKey) || '0', 10);
+
+    if (storedOtp !== otp) {
+      // increment attempts and short-circuit
+      await redis.incr(attemptsKey);
+      if (attempts >= OTP_MAX_ATTEMPTS - 1) {
+        // expire after max attempts
+        await redis.del(otpKey, attemptsKey);
+      }
+      throw new AppError('INVALID_OTP', 'Invalid or expired OTP', 400);
+    }
+
+    // --- validate the cluster-knowledge answer ---
+    // The answer should match the plan's RAM in GB (the question asks for total RAM).
+    const plan = await PlanModel.findOne({ _id: instance.planId });
+    const ramGb = (plan?.ramMb ?? 1024) / 1024;
+    const answerNum = parseFloat(answer);
+    if (Number.isNaN(ramGb) || Math.abs(ramGb - answerNum) > 0.5) {
+      // wrong answer, penalize attempts but keep OTP valid for another try
+      await redis.incr(REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? ''));
+      throw new AppError('INVALID_ANSWER', 'Your answer does not match the plan resources. Try again.', 400);
+    }
+
+    // OTP valid + answer correct → generate password + set it
+    const strongPass = randomPassword(16); // 16-char strong password
+    // set inside the running container (Go agent)
+    try {
+      await this.adapter.forNode({
+        id: instance.nodeId ?? '',
+        provider: instance.provider ?? 'manual',
+        agentUrl: instance.agentUrl ?? undefined,
+        hmacSecret: instance.agentHmacSecret ?? undefined,
+      }).setInstancePassword(
+        { instanceId: instance.id, nodeId: instance.nodeId ?? '', provider: instance.provider ?? 'manual', externalId: instance.id },
+        strongPass,
+      );
+    } catch (e) {
+      this.logger.error(`SetRootPassword agent failed: ${e instanceof Error ? e.message : e}`);
+      // if agent fails, still try to persist encrypted password locally for later
+    }
+
+    // encrypt + persist in Mongo
+    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+    let rootPasswordEnc: string | undefined;
+    if (encKey) {
+      try {
+        rootPasswordEnc = aes256GcmEncrypt(strongPass, encKey);
+      } catch {
+        this.logger.warn(`Could not encrypt new root password for instance ${instance.id}`);
+      }
+    }
+
+    // save encrypted password to instance model
+    await InstanceModel.findOneAndUpdate(
+      { _id: instance.id },
+      { $set: { authMethod: instance.authMethod, rootPasswordEnc } },
+      { new: true },
+    );
+
+    // email the plain-text password to the user
+    const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
+    const recipient = owner?.email ?? instance.ownerEmail ?? '';
+    if (recipient) {
+      await this.mail.send({
+        to: recipient,
+        subject: `[NairaCloud] Your new root password for ${instance.hostname}`,
+        text: `Your new root password for instance ${instance.hostname} is: ${strongPass}\n\nKeep this password safe. You can also SSH using any SSH key registered to your account.\n\nIf you did not request this, please ignore this email or contact support immediately.`,
+      });
+    }
+
+    // clear the OTP from Redis
+    const ownerEmail = owner?.email ?? instance.ownerEmail ?? '';
+    await redis.del(otpKey, REDIS_KEYS.emailOtpAttempts(ownerEmail ?? ''));
+
+    return { ok: true, password: strongPass, emailSent: !!recipient };
+  }
 }

@@ -117,6 +117,7 @@ function InstanceDetailInner() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>(initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "Overview");
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
+  const [showRecovery, setShowRecovery] = useState(false);
 
   useEffect(() => {
     const t = searchParams.get("tab") as Tab | null;
@@ -324,6 +325,14 @@ function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null
             {instance.authMethod === "password" && instance.rootPassword ? (
               <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
             ) : null}
+            {instance.authMethod === "password" && (
+              <PrimaryButton
+                onClick={() => setShowRecovery(true)}
+                className="mt-2 text-[12px] text-accent hover:text-accent/90"
+              >
+                Forgot password?
+              </PrimaryButton>
+            )}
           </div>
         </section>
 

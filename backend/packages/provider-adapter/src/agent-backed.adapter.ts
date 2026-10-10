@@ -43,6 +43,9 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   rebuildInstance(ref: ProviderInstanceRef, image: string): Promise<ProviderInstanceRef> {
     return this.agent.rebuildInstance(ref, image);
   }
+  setInstancePassword(ref: ProviderInstanceRef, password: string): Promise<void> {
+    return this.agent.setInstancePassword(ref, password);
+  }
   getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics> {
     return this.agent.getMetrics(ref);
   }

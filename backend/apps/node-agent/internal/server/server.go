@@ -161,6 +161,19 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 			CapSet:        capSet,
 			PortMappings:  portMappings,
 		})
+	case action == "password" && r.Method == http.MethodPost:
+		var body struct {
+			Password string `json:"password"`
+		}
+		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		if len(body.Password) < 8 {
+			http.Error(w, "password too short", 400)
+			return
+		}
+		err = s.rt.SetRootPassword(id, body.Password)
 	case action == "metrics" && r.Method == http.MethodGet:
 		m, e := s.rt.Metrics(id)
 		if e != nil {

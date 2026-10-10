@@ -930,6 +930,57 @@ func unquoteShell(s string) string {
 	return strings.ReplaceAll(s, `'\''`, "'")
 }
 
+// SetRootPassword resets the root password of a running instance and persists
+// it to credentials.conf so a later rebuild keeps the new password. Used by the
+// control plane's "restore cluster access" flow when a user forgets the password.
+func (d *DockerRuntime) SetRootPassword(id string, password string) error {
+	id = normalizeInstanceID(id)
+	name := d.Name(id)
+	if out, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", name).CombinedOutput(); err != nil {
+		return fmt.Errorf("instance not found: %s", strings.TrimSpace(string(out)))
+	}
+	// Change the password inside the running container. chpasswd reads
+	// "user:password" from stdin, so the password is never interpolated into a
+	// shell string (no injection surface).
+	cmd := exec.Command("docker", "exec", "-i", name, "chpasswd")
+	cmd.Stdin = strings.NewReader("root:" + password + "\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("chpasswd: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	// Persist for rebuilds. Best-effort: the live password is already changed.
+	_ = d.updateStoredPassword(id, password)
+	return nil
+}
+
+// updateStoredPassword rewrites the ROOT_PASSWORD line in credentials.conf,
+// preserving every other key, and keeps the file at 0600.
+func (d *DockerRuntime) updateStoredPassword(id, password string) error {
+	p := filepath.Join(d.secretsBase, id, "credentials.conf")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		if mkErr := os.MkdirAll(filepath.Dir(p), 0o700); mkErr != nil {
+			return mkErr
+		}
+		return os.WriteFile(p, []byte("ROOT_PASSWORD="+shellEscape(password)+"\n"), 0o600)
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	replaced := false
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "ROOT_PASSWORD=") {
+			lines[i] = "ROOT_PASSWORD=" + shellEscape(password)
+			replaced = true
+		}
+	}
+	if !replaced {
+		lines = append(lines, "ROOT_PASSWORD="+shellEscape(password))
+	}
+	out := strings.Join(lines, "\n") + "\n"
+	if err := os.WriteFile(p, []byte(out), 0o600); err != nil {
+		return err
+	}
+	return os.Chown(p, os.Getuid(), os.Getgid())
+}
+
 func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	// Normalize the id once: labels, secret paths, disk image names and the
 	// container name must all be derived from the bare id, never a prefixed

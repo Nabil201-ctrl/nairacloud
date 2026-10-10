@@ -79,6 +79,11 @@ export class AgentClient {
     return data as ProviderInstanceRef;
   }
 
+  /** Reset the instance's root password inside its container (break-glass recovery). */
+  async setInstancePassword(ref: ProviderInstanceRef, password: string): Promise<void> {
+    await this.request('POST', `/agent/v1/instances/${ref.instanceId}/password`, { password });
+  }
+
   async getMetrics(ref: ProviderInstanceRef): Promise<InstanceMetrics> {
     const { data } = await this.request('GET', `/agent/v1/instances/${ref.instanceId}/metrics`);
     return {

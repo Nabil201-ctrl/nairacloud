@@ -50,7 +50,7 @@ export function AuthLayout({
 
         <footer className="pt-4 text-center md:text-left">
           <p className="font-mono text-[11px] text-text-muted tracking-tight">
-            Naira billing &middot; Paystack secured &middot; SSH-key auth
+            &nbsp;
           </p>
         </footer>
       </div>

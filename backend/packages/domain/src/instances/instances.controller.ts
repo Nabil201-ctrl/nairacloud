@@ -175,4 +175,26 @@ export class InstancesController {
   consoleToken(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.consoleToken(user.id, id, user.role);
   }
+
+  @Post(':id/recovery/start')
+  @Audit({ action: 'instance.recovery_start', resource: 'Instance' })
+  @ApiOperation({ summary: 'Start cluster password recovery. An OTP is sent to the owner email. A cluster-knowledge question must also be answered.' })
+  async recoveryStart(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: { email?: string; answer?: string },
+  ) {
+    return this.instances.startRecovery(user.id, id, dto.email, dto.answer);
+  }
+
+  @Post(':id/recovery/verify')
+  @Audit({ action: 'instance.recovery_verify', resource: 'Instance' })
+  @ApiOperation({ summary: 'Verify OTP and cluster answer, then set a new root password' })
+  async recoveryVerify(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: { otp: string; answer: string },
+  ) {
+    return this.instances.verifyRecovery(user.id, id, dto.otp, dto.answer);
+  }
 }
