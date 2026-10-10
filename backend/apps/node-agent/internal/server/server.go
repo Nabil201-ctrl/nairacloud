@@ -264,8 +264,11 @@ iptables -F DOCKER-USER 2>/dev/null
 iptables -D INPUT -p tcp -m multiport --dports 80,443,3000,8000,3001 -j ACCEPT 2>/dev/null
 iptables -A INPUT -p tcp --dport 22 -j ACCEPT
 for port in 80 443 3000 8000 3001; do
-  iptables -C OUTPUT -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port" 2>/dev/null || \
-  iptables -t nat -A OUTPUT -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port"
+  # Scope OUTPUT DNAT to locally-destined traffic (the node's own IP/loopback).
+  # An unscoped `-A OUTPUT --dport <port> -j DNAT` also hijacks the node's
+  # outbound traffic to those ports (breaking host TLS to the control plane).
+  iptables -C OUTPUT -m addrtype --dst-type LOCAL -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port" 2>/dev/null || \
+  iptables -t nat -A OUTPUT -m addrtype --dst-type LOCAL -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port"
 done
 `
   cmd := exec.Command("bash", "-c", script)

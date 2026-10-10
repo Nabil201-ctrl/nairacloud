@@ -156,10 +156,14 @@ On Main-node-1, for instance IP `172.17.0.2` (confirm with `docker inspect`):
 ```bash
 IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' nc-cmuwe1mv0d7osncb7r7mea)
 
-iptables -t nat -C DOCKER -p tcp --dport 80  -j DNAT --to-destination ${IP}:80  2>/dev/null || \
-  iptables -t nat -A DOCKER -p tcp -m tcp --dport 80  -j DNAT --to-destination ${IP}:80
-iptables -t nat -C DOCKER -p tcp --dport 443 -j DNAT --to-destination ${IP}:443 2>/dev/null || \
-  iptables -t nat -A DOCKER -p tcp -m tcp --dport 443 -j DNAT --to-destination ${IP}:443
+# NOTE: always scope these with `! -i docker0`. An unscoped DNAT rule (in DOCKER
+# or PREROUTING) also matches the INSTANCE'S OWN outbound traffic to these ports
+# (e.g. container -> 1.1.1.1:80) and redirects it back into the container,
+# silently breaking outbound HTTP/HTTPS + ACME for the instance.
+iptables -t nat -C DOCKER ! -i docker0 -p tcp --dport 80  -j DNAT --to-destination ${IP}:80  2>/dev/null || \
+  iptables -t nat -A DOCKER ! -i docker0 -p tcp -m tcp --dport 80  -j DNAT --to-destination ${IP}:80
+iptables -t nat -C DOCKER ! -i docker0 -p tcp --dport 443 -j DNAT --to-destination ${IP}:443 2>/dev/null || \
+  iptables -t nat -A DOCKER ! -i docker0 -p tcp -m tcp --dport 443 -j DNAT --to-destination ${IP}:443
 
 # ACCEPT must sit BEFORE the DOCKER catch-all DROP
 iptables -C DOCKER -d ${IP}/32 ! -i docker0 -o docker0 -p tcp --dport 80  -j ACCEPT 2>/dev/null || \
@@ -172,6 +176,15 @@ Saved snapshot: `/etc/iptables.rules.nairacloud-metys`
 Boot helper: `/etc/network/if-pre-up.d/nairacloud-metys-ports`
 
 **Caveat:** recreating the instance container can change its bridge IP; re-apply DNAT or move to first-class multi-port publish (Phase B).
+
+**Never add an unscoped `-A PREROUTING ... --dport <port> -j DNAT` (or an
+unscoped `-A OUTPUT ... -j DNAT`) for these ports.** An unscoped PREROUTING DNAT
+also matches the instance's *own outbound* traffic to those ports and redirects
+it back into the container, so the instance silently loses outbound HTTP/HTTPS
+(and Let's Encrypt ACME) on 80/443/3000/8000/3001 — while DNS, MongoDB and AMQP
+still work, which makes it look intermittent. Scope every DNAT with
+`! -i docker0` (external ingress) or `--dst-type LOCAL` (host→own-IP hairpin).
+The canonical fixer is `backend/scripts/cluster-firewall-fix.sh`.
 
 ## DNS checklist
 

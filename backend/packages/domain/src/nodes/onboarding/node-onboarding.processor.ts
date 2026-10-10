@@ -148,6 +148,19 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
     processes=$(ps -e 2>/dev/null | awk 'NR > 1 && NF { n++ } END { print n + 0 }')
   fi
 
+  # Outbound internet reachability. Probe real HTTPS over TCP: ICMP/ping can
+  # still succeed when outbound 80/443 is broken (e.g. a bad DNAT rule), so ping
+  # is NOT a valid test. curl or wget succeeding counts as reachable. Run each
+  # under \`timeout\` so a black-holed route can never stall the login banner.
+  internet='no'
+  net_timeout=''
+  command -v timeout >/dev/null 2>&1 && net_timeout='timeout 5'
+  if command -v curl >/dev/null 2>&1 && $net_timeout curl -4 -fsS --connect-timeout 2 --max-time 4 -o /dev/null https://www.google.com 2>/dev/null; then
+    internet='yes'
+  elif command -v wget >/dev/null 2>&1 && $net_timeout wget -q -T4 -O /dev/null https://www.google.com 2>/dev/null; then
+    internet='yes'
+  fi
+
   printf '\\n'
   printf '  ========================================================\\n'
   printf '                                                           \\n'
@@ -165,6 +178,7 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
   printf '  Instance ID:     %s\\n' "$instance_id"
   printf '  Users on node:   %s\\n' "$node_instances"
   printf '  Public IPv4:     %s\\n' "$public_ip"
+  printf '  Internet:        %s\\n' "$internet"
   printf '  --------------------------------------------------------\\n'
   printf '  vCPU (this VM):  %s\\n' "$cpu_cores"
   printf '  Load average:    %s\\n' "$load"
