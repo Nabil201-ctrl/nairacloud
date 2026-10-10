@@ -49,7 +49,6 @@ export default function OnboardingPage() {
   function finish(redirect: string): void {
     document.cookie = "nc_onboarded=1; path=/; max-age=31536000; samesite=lax";
     router.push(redirect);
-    router.refresh();
   }
 
   async function finishAndRoute(): Promise<void> {
