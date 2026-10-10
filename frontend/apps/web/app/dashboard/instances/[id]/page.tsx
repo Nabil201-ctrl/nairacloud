@@ -272,7 +272,7 @@ function InstanceDetailInner() {
       </div>
 
       <div className="pb-8">
-        {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} />}
+        {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} setShowRecovery={setShowRecovery} />}
         {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
         {tab === "Metrics" && <MetricsTab id={instance.id} planName={instance.plan} plan={plan ?? null} />}
         {tab === "Networking" && <NetworkingTab ip={instance.sshHost} />}
@@ -310,7 +310,7 @@ function InstanceDetailInner() {
   );
 }
 
-function OverviewTab({ instance, plan }: { instance: Instance; plan: Plan | null }) {
+function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; plan: Plan | null; setShowRecovery: React.Dispatch<React.SetStateAction<boolean>> }) {
   const uptime = isRunningStatus(instance.status) ? hoursSince(instance.createdAt) : null;
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
