@@ -31,19 +31,15 @@ async function bootstrap() {
   app.use(cookieParser());
 
   const origins = corsOrigins(config.get('CORS_ORIGINS', config.get('FRONTEND_URL', '')));
-  app.enableCors({
-    origin: origins.length ? origins : true,
-    credentials: true,
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'X-CSRF-Token',
-      'X-Request-Id',
-      'X-NairaCloud-Customer-Id',
-      'X-NairaCloud-Customer-Email',
-    ],
-    exposedHeaders: ['X-Request-Id', 'X-CSRF-Token'],
-    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+  // CORS configuration
+  const allowedOrigins = ["https://www.nairacloud.xyz", "https://nairacloud.xyz", "https://admin.nairacloud.xyz", "https://app.nairacloud.xyz"];
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (allowedOrigins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+    }
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    next();
   });
 
   app.setGlobalPrefix(config.get('API_PREFIX', 'v1'), {
