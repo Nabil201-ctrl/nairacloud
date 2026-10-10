@@ -31,7 +31,6 @@ export default function LoginPage() {
       await api().post("/v1/auth/login", { email, password });
       toast.success("Welcome back to NairaCloud");
       router.push("/dashboard");
-      router.refresh();
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_UNVERIFIED") {
         router.push(`/verify-email?email=${encodeURIComponent(email)}`);
