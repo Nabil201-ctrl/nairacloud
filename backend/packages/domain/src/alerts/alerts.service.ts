@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AlertEmailCooldownModel, NotificationModel, UserModel } from '@nairacloud/mongoose';
 import { MailService } from '../mail/mail.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { AiChatService } from '../support/ai-chat.service';
 import { nodeStatusAdminEmail } from '../mail/templates';
 
 /**
@@ -75,7 +76,39 @@ export class AlertsService {
     private readonly mail: MailService,
     private readonly realtime: RealtimePublisher,
     private readonly config: ConfigService,
+    private readonly ai: AiChatService,
   ) {}
+
+  /**
+   * Ask the AI to explain an alert's raw data in plain language for the admin
+   * email. Best-effort: returns null (and the email keeps its structured
+   * details) when the model is unavailable, so alerts never depend on the LLM.
+   */
+  private async explainAlert(
+    type: string,
+    title: string,
+    metadata?: object,
+  ): Promise<string | null> {
+    const lines: string[] = [];
+    if (metadata) flattenMeta('', metadata, lines, 0);
+    // Feed the model the COMPLETE dataset (no truncation) and let it explain
+    // the whole situation, covering every data point that matters.
+    const data = lines.join('\n') || 'no extra details recorded';
+    return this.ai.explain(
+      [
+        'You are an SRE assistant for NairaCloud, a cloud hosting platform.',
+        'You are given an internal infrastructure alert and its complete raw data.',
+        'Explain the situation to an on-call admin: what happened, the most likely',
+        'cause, who or what is affected, and what to check or do first.',
+        'Cover every data point that matters and include all relevant details —',
+        'do not omit or summarise away anything important.',
+        'Use only the given data, never invent values. Write plain text only',
+        '(no markdown, no headings, no bullet lists).',
+      ].join(' '),
+      `Alert type: ${type}\nTitle: ${title}\nData:\n${data}`,
+      900,
+    );
+  }
 
   async admin(type: string, title: string, metadata?: object) {
     this.logger.warn(`ADMIN ALERT ${type}: ${title}`);
@@ -105,13 +138,20 @@ export class AlertsService {
       lines.length > MAX_DETAIL_LINES
         ? `<p>… and ${lines.length - MAX_DETAIL_LINES} more details (see the dashboard).</p>`
         : '';
-    const text = `${title}${lines.length ? `\n${shown.join('\n')}` : ''}`;
+    const explanation = await this.explainAlert(type, title, metadata);
+    const aiHtml = explanation
+      ? `<div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:14px;margin:12px 0;"><p style="margin:0 0 6px 0;font-size:12px;font-weight:700;color:#00D9A0;text-transform:uppercase;letter-spacing:.04em;">AI explanation</p><p style="margin:0;font-size:14px;color:#A1A1AA;">${escapeHtml(explanation)}</p></div>`
+      : '';
+    const text =
+      `${title}` +
+      (explanation ? `\n\nAI explanation: ${explanation}` : '') +
+      (lines.length ? `\n${shown.join('\n')}` : '');
     for (const email of recipients) {
       try {
         await this.mail.send({
           to: email,
           subject: `[NairaCloud] ${title}`,
-          html: `<p>${escapeHtml(title)}</p>${detail}${trunc}`,
+          html: `<p>${escapeHtml(title)}</p>${aiHtml}${detail}${trunc}`,
           text,
         });
       } catch (err) {
@@ -181,6 +221,8 @@ export class AlertsService {
       nodeBackupZip,
     } = metadata;
 
+    const aiExplanation = await this.explainAlert(type, title, metadata);
+
     for (const email of recipients) {
       try {
         const tpl = this.templateForNode({
@@ -196,6 +238,7 @@ export class AlertsService {
           userCount,
           nodeBackupUrl,
           nodeBackupZip,
+          aiExplanation,
         });
         await this.mail.send({ to: email, ...tpl });
         this.logger.log(
@@ -222,6 +265,7 @@ export class AlertsService {
     userCount: number;
     nodeBackupUrl: string | null;
     nodeBackupZip: string | null;
+    aiExplanation?: string | null;
   }) {
     return nodeStatusAdminEmail({
       alertType: m.nodeStatus === 'OFFLINE' ? 'node.offline' : 'node.offline.backup',

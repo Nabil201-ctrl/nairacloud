@@ -161,7 +161,7 @@ export async function analyzeConsoleOutput(
     .join('\n')
     .slice(-1500);
   const apiKey = process.env.GROQ_API_KEY;
-  const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  const model = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b';
   if (!apiKey) return { shouldInput: false };
 
   try {

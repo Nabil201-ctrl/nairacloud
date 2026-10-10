@@ -620,6 +620,7 @@ export function nodeStatusAdminEmail(input: {
   nodeBackupUrl: string | null;
   nodeBackupZip: string | null;
   alertType: 'node.offline' | 'node.offline.backup';
+  aiExplanation?: string | null;
 }): { subject: string; html: string; text: string } {
   const {
     nodeId,
@@ -635,6 +636,7 @@ export function nodeStatusAdminEmail(input: {
     nodeBackupUrl,
     nodeBackupZip,
     alertType,
+    aiExplanation,
   } = input;
 
   const timeAgo = lastHeartbeatAt
@@ -656,6 +658,14 @@ export function nodeStatusAdminEmail(input: {
          <p style="margin:0 0 10px 0;font-size:13px;color:#A1A1AA;">The automatic snapshot was not created for this node (S3 export may not be configured). Check the dashboard settings.</p>
        </div>`.trim();
 
+  const aiSection = aiExplanation
+    ? `
+       <div style="background:#0E2A22;border:1px solid #1A7A5C;border-radius:10px;padding:18px;margin:16px 0;">
+         <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;color:#2EE6B5;text-transform:uppercase;letter-spacing:0.04em;">AI explanation</p>
+         <p style="margin:0;font-size:14px;color:#D4D4D8;line-height:1.5;">${preheader(aiExplanation)}</p>
+       </div>`.trim()
+    : '';
+
   return {
     subject:
       alertType === 'node.offline'
@@ -667,6 +677,9 @@ export function nodeStatusAdminEmail(input: {
       `${timeAgo}
 
 ` +
+      (aiExplanation ? `AI explanation: ${aiExplanation}
+
+` : '') +
       `Node details:
 ` +
       `- Node ID: ${nodeId}
@@ -712,8 +725,10 @@ export function nodeStatusAdminEmail(input: {
 ${supportEmail}`,
     html: wrap(
       alertType === 'node.offline' ? 'Server node went offline' : 'Backup snapshot uploaded',
-      `<p style="font-size:15px;color:#A1A1AA;">Hi, an automated alert from NairaCloud.</p>
+      `       <p style="font-size:15px;color:#A1A1AA;">Hi, an automated alert from NairaCloud.</p>
        <p style="font-size:18px;color:#F4F4F6;"><strong>${alertType === 'node.offline' ? "A server node on our network has gone offline and we couldn't reach it." : 'We have backed up a node on our network.'}</strong></p>
+
+       ${aiSection}
 
        <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
          <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#00D9A0;">What happened</p>

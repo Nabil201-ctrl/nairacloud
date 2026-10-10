@@ -15,7 +15,7 @@ import { AiChatService } from './ai-chat.service';
     { provide: 'GROQ_API_KEY', useFactory: () => process.env.GROQ_API_KEY || '' },
     {
       provide: 'GROQ_MODEL',
-      useFactory: () => process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+      useFactory: () => process.env.GROQ_MODEL || 'qwen/qwen3.8-27b',
     },
   ],
   exports: [SupportService, AiChatService],

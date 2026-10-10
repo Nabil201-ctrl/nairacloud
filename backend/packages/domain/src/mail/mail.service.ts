@@ -58,7 +58,7 @@ export class MailService {
       this.logger.log(`[console-mail] to=${message.to} subject=${message.subject}`);
       return;
     }
-    await axios.post(
+    const { data } = await axios.post(
       'https://api.resend.com/emails',
       {
         from,
@@ -67,9 +67,11 @@ export class MailService {
         html: message.html,
         text: message.text,
       },
-      { headers: { Authorization: `Bearer ${apiKey}` } },
+      { headers: { Authorization: `Bearer ${apiKey}` }, timeout: 15_000 },
     );
-    this.logger.log(`Resend accepted mail to=${message.to} subject=${message.subject}`);
+    this.logger.log(
+      `Resend accepted mail to=${message.to} subject=${message.subject} id=${data?.id ?? 'n/a'}`,
+    );
   }
 
   private async sendMailtrap(message: MailMessage): Promise<void> {

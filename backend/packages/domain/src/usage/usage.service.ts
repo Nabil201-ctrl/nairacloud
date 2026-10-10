@@ -397,8 +397,10 @@ export class UsageService {
 
         if (!plan.cpu || !plan.ramMb || !plan.storageGb) continue;
 
+        // `inst` is a lean doc, so the `id` virtual is absent — use the raw _id.
+        const instId = String((inst as { _id?: unknown })._id ?? (inst as { id?: unknown }).id);
         const m = await UsageMetricModel.aggregate([
-          { $match: { instanceId: inst.id, timestamp: { $gte: since } } },
+          { $match: { instanceId: instId, timestamp: { $gte: since } } },
           { $sort: { timestamp: 1 } },
           { $limit: 3 },
           {

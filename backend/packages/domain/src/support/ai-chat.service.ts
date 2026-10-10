@@ -84,6 +84,46 @@ export class AiChatService {
     }
   }
 
+  /**
+   * One-shot completion used to explain structured data in internal emails.
+   * Unlike `chat`, this returns null (never a canned apology message) when the
+   * model is unavailable, so callers can cleanly omit the section.
+   */
+  async explain(
+    systemPrompt: string,
+    userContent: string,
+    maxTokens = 600,
+  ): Promise<string | null> {
+    if (!this.apiKey) return null;
+    try {
+      const response = await axios.post(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          model: this.model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userContent },
+          ],
+          temperature: 0.2,
+          max_tokens: maxTokens,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${this.apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          timeout: 8000,
+        },
+      );
+      const content = response.data?.choices?.[0]?.message?.content;
+      return typeof content === 'string' && content.trim() ? content.trim() : null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Groq explain failed: ${msg}`);
+      return null;
+    }
+  }
+
   private getDefaultSystemPrompt(): string {
     return [
       'You are NairaCloud Support Assistant, an AI helper for NairaCloud customers.',

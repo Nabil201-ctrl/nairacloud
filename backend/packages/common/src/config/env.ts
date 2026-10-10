@@ -110,7 +110,7 @@ export const envSchema = z.object({
   SECURITY_QUARANTINE_MODE: z.enum(['dry-run', 'enforce']).default('dry-run'),
 
   GROQ_API_KEY: z.string().optional().default(''),
-  GROQ_MODEL: z.string().optional().default('llama-3.3-70b-versatile'),
+  GROQ_MODEL: z.string().optional().default('qwen/qwen3.8-27b'),
 
   /**
    * Optional bootstrap CS-agent API key (raw `nc_agent_…` secret).
