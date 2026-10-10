@@ -213,7 +213,8 @@ export class AuthService {
     await this.assertNotLocked(email, ip);
 
     const user = await UserModel.findOne({ email });
-    const ok = user ? await argon2.verify(user.passwordHash, password) : false;
+    const hasPasswordHash = !!user?.passwordHash;
+    const ok = hasPasswordHash ? await argon2.verify(user.passwordHash, password) : false;
     if (!user || !ok) {
       await this.recordFailedLogin(email, ip);
       throw new AppError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
