@@ -210,7 +210,39 @@ On `Main-node-1` the operator additionally maintains, by hand:
 Onboarding does not create or reconcile these. A node relying on host DNAT for
 customer-facing ports must keep them outside the control plane.
 
-### Onboarding restarts falco — instances are snapshotted and restored
+### Falco loads the stock ruleset alongside the NairaCloud one
+
+`falco.yaml` sets `rules_files: [/etc/falco/falco_rules.yaml (Falco's 25 stock
+rules), /opt/nairacloud/falco/nairacloud-rules.yaml (ours, 13)]`. This is
+intentional — the local ruleset is layered on top, not replacing the defaults —
+but it means ordinary host activity generates warnings. On `Main-node-1` the
+stock rules fire on things like `Read sensitive file untrusted` (PAM files during
+normal sshd logins) and `Drop and execute new binary in container` for nested
+Docker. Expect a steady low-level trickle in `/var/log/falco/falco.log`.
+
+**This is not a quarantine risk.** Only 7 rules can ever trigger a quarantine —
+all of them from the NairaCloud ruleset (`Sensitive Mount`, `Ptrace`, `Namespace
+Manipulation`, `Kernel Module Load`, `Raw I/O`, `Hardware Device`, `Privileged
+Capability Use`); no stock Falco rule carries a quarantine priority *and* a
+`breakout`/`threat` tag. On top of that `SECURITY_QUARANTINE_MODE=dry-run`
+records and alerts without enforcing.
+
+### falco.log had no logrotate stanza
+
+Falco holds the log fd open (`keep_alive`), so the app never rotates it.
+`Main-node-1` reached **200MB / 236k lines** with no `/etc/logrotate.d/falco`
+at all, so it would have grown until the disk filled. `install.sh` now installs
+a stanza (daily, 50M, keep 7, `copytruncate` — required because renaming would
+leave Falco writing to the old inode).
+
+### The driver self-test measures the wrong output
+
+`falco.yaml` sends events to `file_output`, so Falco's stdout counter stays at
+`Events detected: 0` even while the driver streams normally. The original
+self-test grepped stdout for a non-zero count and therefore could never pass.
+It now checks two real signals: that Falco logged `Opening 'syscall' source`
+with the BPF probe (it exits non-zero if the probe fails to attach), and that
+`/var/log/falco/falco.log` grew during the window.
 
 `install.sh` stops falco to attach the legacy eBPF probe and starts it again.
 Releasing the probe makes Falco's own cleanup take processes under cgroups it
@@ -226,6 +258,30 @@ avoiding needless churn.
 Verified on `Main-node-1`: a deliberately stopped test container was restored,
 while `metys-ai` was left alone, and a full onboard left it at `Up 28 hours`
 with all four nested services healthy.
+
+---
+
+## Verifying the alert path
+
+The watchdog posts to `POST /internal/nodes/:id/breakouts`, HMAC-signed with
+`AGENT_HMAC_SECRET`. This path rots silently — zero alerts means zero
+verification. To check it end to end:
+
+```bash
+path="/internal/nodes/$NODE_ID/breakouts"
+ts=$(date +%s)
+payload='{"instanceId":"<id>","rule":"NairaCloud Self-Test Probe","output":"synthetic","priority":"WARNING","timestamp":'"$ts"',"dstIp":""}'
+sig=$(printf '%s' "${ts}POST${path}${payload}" | openssl dgst -sha256 -hmac "$AGENT_HMAC_SECRET" -binary | xxd -p -c 256)
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$API$path" \
+  -H 'Content-Type: application/json' -H "X-Timestamp: $ts" \
+  -H "X-Signature: $sig" -d "$payload"
+# 201 + a new SecurityEvent row (instanceId resolved to hostname, userId set)
+# a bad signature must return 401
+# delete the test row afterwards
+```
+
+Confirmed working on 2026-10-11: valid → 201 with the event resolved to
+`hostname: metys-ai`; invalid signature → 401.
 
 ---
 

@@ -307,28 +307,64 @@ install_nairacloud_units() {
 }
 
 # ---------------------------------------------------------------------------
+# falco.log grows without bound — Falco holds the fd open (keep_alive), so it
+# is never rotated by the app. On Main-node-1 it reached 200MB with no
+# logrotate stanza at all. copytruncate is required because renaming the file
+# leaves Falco writing to the old inode.
+# ---------------------------------------------------------------------------
+install_logrotate() {
+    cat > /etc/logrotate.d/falco <<'EOF'
+/var/log/falco/*.log {
+    daily
+    size 50M
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su root root
+}
+EOF
+    log "Installed /etc/logrotate.d/falco (daily, 50M, keep 7)"
+}
+
+# ---------------------------------------------------------------------------
 # 5. Self-test: run falco in the foreground (no systemd service yet on a fresh
 #    node) and confirm the driver actually streams syscall events.
 # ---------------------------------------------------------------------------
 verify_falco_streams() {
-    log "Self-testing falco driver (20s capture window)..."
+    log "Self-testing falco driver (25s capture window)..."
     # Free the probe if a previously-installed unit is running. `systemctl kill`
     # bypasses ExecStopPre (the MFA gate) and is enough to release the driver.
     systemctl stop falco 2>/dev/null || systemctl kill -s TERM falco 2>/dev/null || true
     sleep 1
     pkill -x falco 2>/dev/null || true
     sleep 1
-    local rc=0
+    local rc=0 logfile=/var/log/falco/falco.log before=0 after=0
+    # This node's falco.yaml sends events to file_output, so stdout's
+    # "Events detected: N" counter stays 0 even when the driver is streaming —
+    # checking stdout alone made this self-test a guaranteed false negative.
+    # Measure the file output instead, and fall back to stdout for configs
+    # that write there.
+    [ -f "$logfile" ] && before=$(wc -l < "$logfile" 2>/dev/null || echo 0)
     timeout 25 /usr/bin/falco -c "$FALCO_CONFIG" --pidfile=/run/falco/falco.pid >/tmp/falco-selftest.log 2>&1 || rc=$?
-    # Diagnostic only — a quiet 25s window is not a reason to abort. With the
-    # DinD plumbing excluded, a healthy but idle node legitimately sees no
-    # events. Callers treat a non-zero return as a warning.
-    if ! grep -qE "Events detected: [1-9]" /tmp/falco-selftest.log; then
-        log "WARN: falco self-test saw zero events in the capture window (rc=$rc)"
-        tail -5 /tmp/falco-selftest.log 2>/dev/null | sed 's/^/    /'
+    [ -f "$logfile" ] && after=$(wc -l < "$logfile" 2>/dev/null || echo 0)
+
+    # Two independent signals that the driver is live:
+    #   1. falco opened the syscall source with the BPF probe (it exits
+    #      non-zero if the probe fails to attach), and
+    #   2. at least one event was emitted during the window.
+    if ! grep -q "Opening 'syscall' source" /tmp/falco-selftest.log 2>/dev/null; then
+        log "ERROR: falco did not attach the BPF syscall source (rc=$rc) — breakout detection is OFF"
+        tail -10 /tmp/falco-selftest.log 2>/dev/null | sed 's/^/    /'
         return 1
     fi
-    log "falco self-test OK (events detected)"
+    if [ "$after" -le "$before" ] && ! grep -qE "Events detected: [1-9]" /tmp/falco-selftest.log; then
+        log "WARN: driver attached but no events in the capture window (quiet node is normal)"
+        return 1
+    fi
+    log "falco self-test OK (driver attached, $((after - before)) events streamed)"
     rm -f /tmp/falco-selftest.log
     return 0
 }
@@ -344,6 +380,7 @@ main() {
     install_nairacloud_config
     verify_falco_streams || log "WARN: driver self-test inconclusive; continuing"
     install_nairacloud_units
+    install_logrotate
     ensure_services_up
 
     log "SUCCESS. Verify:"
