@@ -14,7 +14,7 @@ POST /v1/admin/nodes/onboard
   └─ NodeOnboardingService.onboard()   persists the Node row (status PROVISIONING),
                                        queues JOBS.NODE_ONBOARD
   └─ NodeOnboardingProcessor           (worker) SSHes in and runs:
-       probe → prereqs (docker, falco pkg) → falco bundle + install.sh
+       probe → prereqs (docker) → falco bundle + install.sh
        → bootstrap image builds → pickAgentPort → start agent → health check
 ```
 
@@ -144,33 +144,39 @@ All fixed and verified; all four images now build on-node.
 
 ## Known issues / caveats
 
-### `AGENT_HMAC_SECRET` is shared across every node
+### `AGENT_HMAC_SECRET` is shared across every node — by design, not a bug
 
-`onboard()` generates a per-node `randomToken(32)`, but the processor
-**discards it**:
+`onboard()` generates a per-node `randomToken(32)`, but the processor discards it
+and writes the global env value instead (processor.ts:454, and again at :619):
 
 ```ts
-const agentHmacSecret = this.config.getOrThrow<string>('AGENT_HMAC_SECRET'); // processor.ts:420
-// ...later overwrites the node row with it:
-agentHmacSecret: aes256GcmEncrypt(agentHmacSecret, encKey),                  // processor.ts:573
+// Agents authenticate against the control plane's global AGENT_HMAC_SECRET
+// (see AgentHmacGuard) — the node agent calls /internal/nodes/* on the
+// control plane, which validates with that same config value.
+const agentHmacSecret = this.config.getOrThrow<string>('AGENT_HMAC_SECRET');
 ```
 
-So the encrypted per-node secret always decrypts back to the global env value.
-Consequences:
+This is **required** for auth to work in both directions:
 
-- Rotating `AGENT_HMAC_SECRET` breaks every node's agent at once; there is no
-  per-node copy to fall back to.
-- `retryOnboard()` reuses the stored credential, so it keeps working.
+| Direction | Signed with | Validated against |
+|---|---|---|
+| control plane → agent | `node.agentHmacSecret` (decrypted) | agent's local copy |
+| agent → control plane (`/internal/nodes/*`) | agent's local copy | `config.AGENT_HMAC_SECRET` (`agent-hmac.guard.ts:21`) |
 
-Fixing this means threading the random secret from `onboard()` into the
-processor instead of reading the env var.
+Switching to a per-node secret would fix the control-plane→agent direction and
+**break the agent→control-plane one** — heartbeats and every agent RPC would
+start returning 401. The unused `randomToken(32)` in `onboard()` is vestigial
+and could be deleted, but nothing more.
+
+Real consequence to plan for: **rotating `AGENT_HMAC_SECRET` requires restarting
+the agent on every node**, in the same change. There is no per-node copy to fall
+back to.
 
 ### The agent port is recorded per-node, not global
 
 `AGENT_PORT` (default 8443) is only the **starting point** for the scan. Each
 node records whatever port it lands on in `agentUrl`. Anything hardcoding the
-port — including `backend/docs/ARCHITECTURE.md`, which still says 8444 — will
-drift. Read `Node.agentUrl`.
+port will drift — read `Node.agentUrl`.
 
 ### Falco false-positive tuning is coarse
 
@@ -180,12 +186,19 @@ through those same binaries is also suppressed. The CRITICAL mount rule keeps
 its own detection, and quarantine still requires a `CRITICAL|ALERT|EMERGENCY`
 priority **plus** a `breakout`/`threat` tag — two independent guards.
 
-### `installFalcoWatchdog` and `install.sh` both install Falco
+### Falco is installed by exactly one path
 
-`installFalcoWatchdog` (inside `installPrereqs`) installs the package; then
-`installFalcoSecurity` uploads the bundle and runs `install.sh`, which installs
-it again. Redundant but harmless — `install.sh` is the authoritative path and
-carries the fallback chain.
+There used to be two installers: an inline one in `installPrereqs`
+(`installFalcoWatchdog`) and the bundle-driven `installFalcoSecurity` →
+`install.sh`. They overlapped completely and had drifted — the inline copy is
+where the `falco=0.38.0-*` bug lived, so it got "fixed" in two places with no
+shared source of truth.
+
+`installFalcoWatchdog` is removed. `install.sh` is the single installer: it
+installs the package and toolchain, builds the legacy eBPF probe, writes the
+config, self-tests the driver, installs the units, and (via the `EXIT` trap)
+always leaves the services running. `getFalcoRules()` and friends remain only as
+callers of the bundle reader.
 
 ### Hand-maintained node config is outside onboarding
 

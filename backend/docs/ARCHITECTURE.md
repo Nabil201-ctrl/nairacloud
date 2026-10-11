@@ -19,7 +19,7 @@ CONTROL PLANE (api.nairacloud.com)
   └── Audit / Metrics / Usage
         │
         ▼  (HMAC-authenticated HTTP)
-COMPUTE NODE (node-agent on :8444)
+COMPUTE NODE (node-agent on the port recorded in `Node.agentUrl`)
   ├── Docker runtime (per-instance disk image)
   ├── Network RPCs (route/unroute/firewall)
   └── Health / Capacity / Rebuild
@@ -158,7 +158,9 @@ Runtime-agnostic orchestration core:
 ## Network Planes
 
 ### Management Plane (Platform → Node)
-- Node agent on port 8444 (HMAC auth)
+- Node agent on the per-node port recorded in `Node.agentUrl` (HMAC auth).
+  `AGENT_PORT` (default 8443) is only the *start* of the scan — onboarding takes
+  the first free port and stores it, so nodes do not necessarily share a port.
 - Control plane → node commands (provision, health, capacity)
 - Customers **never** access this
 
