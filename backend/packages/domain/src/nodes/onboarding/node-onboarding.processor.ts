@@ -22,6 +22,10 @@ type BootstrapImage = {
   base: string;
   tag: string;
   install: string;
+  /** Docker's apt repository path segment. Ubuntu and Debian ship separate
+   *  package sets under download.docker.com/linux/<distro>, so this cannot be
+   *  shared across apt images. */
+  dockerRepo?: 'ubuntu' | 'debian';
 };
 
 const BOOTSTRAP_IMAGES: BootstrapImage[] = [
@@ -30,18 +34,21 @@ const BOOTSTRAP_IMAGES: BootstrapImage[] = [
     base: 'ubuntu:22.04',
     tag: 'nairacloud/bootstrap:ubuntu-22.04',
     install: 'apt-get',
+    dockerRepo: 'ubuntu',
   },
   {
     logical: 'ubuntu-24.04',
     base: 'ubuntu:24.04',
     tag: 'nairacloud/bootstrap:ubuntu-24.04',
     install: 'apt-get',
+    dockerRepo: 'ubuntu',
   },
   {
     logical: 'debian-12',
     base: 'debian:12',
     tag: 'nairacloud/bootstrap:debian-12',
     install: 'apt-get',
+    dockerRepo: 'debian',
   },
   {
     logical: 'almalinux-9',
@@ -242,16 +249,24 @@ exec /usr/sbin/sshd -D
 `;
 
 function bootstrapDockerfile(img: BootstrapImage): string {
+  // ca-certificates + curl must be installed BEFORE the Docker CE step: the
+  // stock ubuntu/debian base images ship neither, and the docker-apt line
+  // starts with `curl`, which fails with exit 127 ("command not found") and
+  // takes the whole image build down with it. ca-certificates is also required
+  // for curl to verify the download.docker.com TLS chain.
+  // RHEL-family images already ship curl-minimal, which CONFLICTS with the full
+  // curl package — installing curl there aborts the build, so prefer the
+  // minimal variant and only fall back to full curl.
   const pkg =
     img.install === 'dnf'
-      ? 'RUN dnf -y install openssh-server && dnf clean all'
-      : 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd';
+      ? 'RUN dnf -y install openssh-server ca-certificates && (dnf -y install curl-minimal || dnf -y install curl) && dnf clean all'
+      : 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server ca-certificates curl && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd';
   // Install Docker CE so instances with the "full" capability profile can run
   // Docker-in-Docker. The entrypoint starts dockerd on boot if present.
   const dockerInstall =
     img.install === 'dnf'
       ? 'RUN dnf -y install dnf-plugins-core && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo && dnf -y install docker-ce docker-ce-cli containerd.io && dnf clean all'
-      : 'RUN install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io && rm -rf /var/lib/apt/lists/*';
+      : `RUN install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'}/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'} $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io && rm -rf /var/lib/apt/lists/*`;
   return [
     `FROM ${img.base}`,
     pkg,
@@ -323,6 +338,25 @@ function resolveFalcoBundleDir(): string {
     `falco installer bundle not found (tried: ${candidates.join(', ')}). ` +
       'Set NODE_FALCO_BUNDLE_PATH or ship apps/node-agent/internal/runtime/falco with the backend.',
   );
+}
+
+/**
+ * Read one file from the falco installer bundle.
+ *
+ * The get*() helpers below used to resolve their path with
+ * `path.resolve(__dirname, '../../../../../apps/...')`, which does not resolve
+ * under the webpack bundle in the container — every one of them silently fell
+ * back to its stale embedded stub (the rules stub is a single CRITICAL rule).
+ * resolveFalcoBundleDir() is the same resolver installFalcoSecurity uploads
+ * from, so reading through it guarantees the configs written to the node match
+ * the bundle shipped in the image.
+ */
+function readFalcoBundleFile(file: string): string | null {
+  try {
+    return readFileSync(join(resolveFalcoBundleDir(), file), 'utf8');
+  } catch {
+    return null;
+  }
 }
 
 function dbusRefused(out: string): boolean {
@@ -492,7 +526,19 @@ export class NodeOnboardingProcessor extends WorkerHost {
       this.openAgentPort(exec, agentPort);
 
       if (this.config.get<boolean>('NODE_ONBOARD_BUILD_IMAGES', true) !== false) {
-        await this.buildBootstrapImages(session, exec, mustExec);
+        // Bootstrap images are provisioning stock, not a prerequisite for
+        // enrolling the node. A build failure must not fail onboarding —
+        // otherwise a transient registry error leaves the node FAILED and the
+        // security stack stopped.
+        try {
+          await this.buildBootstrapImages(session, exec, mustExec);
+        } catch (err) {
+          this.logger.warn(
+            `bootstrap image build failed (node stays online; build later): ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
       }
 
       await this.startNodeAgent(session, exec, mustExec);
@@ -820,6 +866,11 @@ export class NodeOnboardingProcessor extends WorkerHost {
     await this.installFalcoWatchdog(exec, mustExec);
   }
 
+  /** Falco version to pin, matching the FALCO_VERSION baked into the bundle. */
+  private falcoPin(): string {
+    return this.config.get<string>('FALCO_VERSION') ?? '0.38.0';
+  }
+
   /**
    * Install Falco runtime security monitor + NairaCloud Watchdog.
    * This provides kernel-level breakout detection with immediate quarantine.
@@ -854,7 +905,17 @@ export class NodeOnboardingProcessor extends WorkerHost {
           'echo "deb [signed-by=/usr/share/keyrings/falco-archive-keyring.gpg] https://download.falco.org/packages/deb stable main" > /etc/apt/sources.list.d/falcosecurity.list',
           10_000,
         );
-        await mustExec('apt-get update && apt-get install -y falco=0.38.0-* oathtool', 300_000);
+        await exec('apt-get update', 300_000);
+        // oathtool backs the MFA gate and is independent of the falco package,
+        // so install it on its own and never let a falco failure hide it.
+        await exec('apt-get install -y oathtool', 300_000);
+        // Falco prunes old builds from the repo over time, so the exact pin may
+        // legitimately be gone. Note `falco=0.38.0-*` does NOT match the plain
+        // `0.38.0` build — try exact, then suffixed, then unpinned.
+        await mustExec(
+          `apt-get install -y "falco=${this.falcoPin()}" || apt-get install -y "falco=${this.falcoPin()}-*" || apt-get install -y falco`,
+          300_000,
+        );
       } else if (['centos', 'rhel', 'fedora', 'rocky', 'almalinux'].includes(os)) {
         await exec(
           'curl -fsSL https://falco.org/repo/falcosecurity-packages.asc | gpg --dearmor -o /usr/share/keyrings/falco-archive-keyring.gpg',
@@ -864,7 +925,11 @@ export class NodeOnboardingProcessor extends WorkerHost {
           'echo -e "[falcosecurity]\\nname=FalcoSecurity\\nbaseurl=https://download.falco.org/packages/rpm/$releasever/$basearch/\\nenabled=1\\ngpgcheck=1\\ngpgkey=https://falco.org/repo/falcosecurity-packages.asc" > /etc/yum.repos.d/falcosecurity.repo',
           10_000,
         );
-        await mustExec('dnf install -y falco-0.38.0 oathtool', 300_000);
+        await exec('dnf install -y oathtool', 300_000);
+        await mustExec(
+          `dnf install -y "falco-${this.falcoPin()}" || dnf install -y "falco-${this.falcoPin()}*" || dnf install -y falco`,
+          300_000,
+        );
       } else {
         this.logger.warn(`unsupported OS for Falco: ${os}, skipping`);
         return;
@@ -928,16 +993,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
   }
 
   private async getFalcoRules(): Promise<string> {
-    // Read from embedded file in node-agent
-    const fs = await import('fs');
-    const path = await import('path');
-    const rulesPath = path.resolve(
-      __dirname,
-      '../../../../../apps/node-agent/internal/runtime/falco/nairacloud-rules.yaml',
-    );
-    if (fs.existsSync(rulesPath)) {
-      return fs.readFileSync(rulesPath, 'utf8');
-    }
+    const fromBundle = readFalcoBundleFile('nairacloud-rules.yaml');
+    if (fromBundle !== null) return fromBundle;
     // Fallback: return minimal rules
     return `# NairaCloud Falco Rules - Minimal fallback
 - macro: nairacloud_instance
@@ -950,15 +1007,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
   }
 
   private async getFalcoConfig(): Promise<string> {
-    const fs = await import('fs');
-    const path = await import('path');
-    const configPath = path.resolve(
-      __dirname,
-      '../../../../../apps/node-agent/internal/runtime/falco/falco.yaml',
-    );
-    if (fs.existsSync(configPath)) {
-      return fs.readFileSync(configPath, 'utf8');
-    }
+    const fromBundle = readFalcoBundleFile('falco.yaml');
+    if (fromBundle !== null) return fromBundle;
     return `falco:
   json_output: true
   json_include_output_property: true
@@ -977,15 +1027,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
   }
 
   private async getWatchdogScript(): Promise<string> {
-    const fs = await import('fs');
-    const path = await import('path');
-    const scriptPath = path.resolve(
-      __dirname,
-      '../../../../../apps/node-agent/internal/runtime/falco/watchdog.sh',
-    );
-    if (fs.existsSync(scriptPath)) {
-      return fs.readFileSync(scriptPath, 'utf8');
-    }
+    const fromBundle = readFalcoBundleFile('watchdog.sh');
+    if (fromBundle !== null) return fromBundle;
     return `#!/bin/bash
 # Fallback watchdog - minimal
 echo "Watchdog started"
@@ -993,15 +1036,8 @@ while read line; do echo "Event: $line"; done`;
   }
 
   private async getMfaGateScript(): Promise<string> {
-    const fs = await import('fs');
-    const path = await import('path');
-    const scriptPath = path.resolve(
-      __dirname,
-      '../../../../../apps/node-agent/internal/runtime/falco/mfa-gate.sh',
-    );
-    if (fs.existsSync(scriptPath)) {
-      return fs.readFileSync(scriptPath, 'utf8');
-    }
+    const fromBundle = readFalcoBundleFile('mfa-gate.sh');
+    if (fromBundle !== null) return fromBundle;
     return `#!/bin/bash
 # Fallback MFA gate
 echo "MFA required"
@@ -1009,23 +1045,19 @@ exit 1`;
   }
 
   private async getFalcoService(): Promise<string> {
-    const fs = await import('fs');
-    const path = await import('path');
-    const servicePath = path.resolve(
-      __dirname,
-      '../../../../../apps/node-agent/internal/runtime/falco/falco.service',
-    );
-    if (fs.existsSync(servicePath)) {
-      return fs.readFileSync(servicePath, 'utf8');
-    }
+    const fromBundle = readFalcoBundleFile('falco.service');
+    if (fromBundle !== null) return fromBundle;
+    // NOTE: falco takes the config via `-c`; there is no `--config` option.
     return `[Unit]
 Description=Falco Container Security Monitor
 After=network.target docker.service
 Requires=docker.service
 
 [Service]
-Type=notify
-ExecStart=/usr/bin/falco --config=/etc/falco/falco.yaml --pidfile=/run/falco/falco.pid
+Type=simple
+ExecStart=/usr/bin/falco \
+    -c /etc/falco/falco.yaml \
+    --pidfile=/run/falco/falco.pid
 ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh falco
 Restart=always
 RestartSec=10
@@ -1036,15 +1068,8 @@ WantedBy=multi-user.target`;
   }
 
   private async getWatchdogService(): Promise<string> {
-    const fs = await import('fs');
-    const path = await import('path');
-    const servicePath = path.resolve(
-      __dirname,
-      '../../../../../apps/node-agent/internal/runtime/falco/nairacloud-watchdog.service',
-    );
-    if (fs.existsSync(servicePath)) {
-      return fs.readFileSync(servicePath, 'utf8');
-    }
+    const fromBundle = readFalcoBundleFile('nairacloud-watchdog.service');
+    if (fromBundle !== null) return fromBundle;
     return `[Unit]
 Description=NairaCloud Falco Watchdog
 After=falco.service
@@ -1258,6 +1283,28 @@ echo "agent running pid=\${pid}"
   ): Promise<number> {
     const base = this.config.get<number>('AGENT_PORT', 8443);
     const attempts = this.config.get<number>('AGENT_PORT_ATTEMPTS', 50);
+    // Re-onboarding must not walk the port forward: the currently running
+    // agent occupies its own port, so a naive "first free port" scan would
+    // see it busy and pick the next one, then the next run pick another,
+    // and agentUrl would drift on every onboard. Reuse the port this node's
+    // own agent is already listening on.
+    const current = await exec(
+      `sed -n 's/^Environment=AGENT_LISTEN=:\\([0-9]\\{1,5\\}\\).*/\\1/p' /etc/systemd/system/nairacloud-agent.service 2>/dev/null | head -1`,
+      5_000,
+    );
+    const existingPort = Number(current.out.trim());
+    if (current.code === 0 && existingPort >= 1 && existingPort <= 65535) {
+      // `ss` prints the kernel comm name, truncated to 15 chars, so the
+      // agent shows up as "nairacloud-node" rather than the full binary name.
+      const owner = await exec(
+        `ss -ltnpH "sport = :${existingPort}" 2>/dev/null | grep -o 'nairacloud-node' | head -1`,
+        5_000,
+      );
+      if (owner.code === 0 && owner.out.includes('nairacloud-node')) {
+        this.logger.log(`reusing existing agent port ${existingPort}`);
+        return existingPort;
+      }
+    }
     for (let port = base; port < base + attempts; port++) {
       if (!(await this.hostPortInUse(exec, port))) {
         this.logger.log(`agent port ${port} is free — using it`);

@@ -21,12 +21,14 @@
 - macro: nairacloud_dind_plumbing
   condition: >
     proc.name in ("dockerd", "dockerd-current", "dockerd-experimental",
-                  "containerd", "docker-proxy") or
+                  "containerd", "docker-proxy", "docker", "docker-compose",
+                  "com.docker.backend") or
     proc.name startswith "runc" or
-    proc.name startswith "containerd-shim" or
+    proc.name startswith "containerd" or
+    proc.name startswith "dockerd" or
     proc.pname startswith "runc" or
-    proc.pname = "containerd" or
-    proc.pname = "dockerd"
+    proc.pname startswith "containerd" or
+    proc.pname startswith "dockerd"
 
 # ---------------------------------------------------------------------------
 # RULE: Container escape via sensitive mount
@@ -166,6 +168,7 @@
   desc: Container writing to cgroup vfs files (informational; alert only - escape path is covered by the mount rule)
   condition: >
     nairacloud_instance and
+    not nairacloud_dind_plumbing and
     evt.type in (write, openat, openat2) and
     fd.name contains "/sys/fs/cgroup"
   output: "BREAKOUT: Cgroup manipulation by %container.id (fd=%fd.name) instance=%container.name"
@@ -179,6 +182,7 @@
   desc: Unexpected interactive shell in container (potential attacker foothold)
   condition: >
     nairacloud_instance and
+    not nairacloud_dind_plumbing and
     evt.type=execve and
     (proc.name in ("bash", "sh", "zsh", "fish", "dash", "tcsh", "ksh") and
      proc.args contains "-i" or proc.args contains "-l" or

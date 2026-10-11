@@ -71,6 +71,23 @@ export const envSchema = z.object({
     .transform((v) => v === true || v === 'true')
     .default(true),
 
+  /** When true, onboarding installs the Falco breakout-detection stack
+   *  (falco + nairacloud-watchdog) on the node. Declared here so the flag is
+   *  coerced to a real boolean; an undeclared key falls through to process.env
+   *  as the string "false", which never satisfies `!== false`. */
+  NODE_ONBOARD_INSTALL_FALCO: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(true),
+
+  /** When true, a Falco install failure fails onboarding instead of being
+   *  logged best-effort. Defaults to false so a missing falco bundle never
+   *  blocks enrolling a node. */
+  NODE_ONBOARD_FALCO_REQUIRED: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(false),
+
   /** Base port the node agent should listen on. Onboarding scans from here
    *  upward when the base port is already taken on the host. */
   AGENT_PORT: z.coerce.number().int().min(1).max(65535).default(8443),

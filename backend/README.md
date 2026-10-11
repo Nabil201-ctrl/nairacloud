@@ -73,6 +73,7 @@ packages/prisma  packages/provider-adapter  packages/common  packages/domain
 | [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) | MVP gate |
 | [docs/CS_AGENT.md](docs/CS_AGENT.md) | n8n Customer Service AI — reuse `/v1` + `nc_agent_` keys |
 | [docs/METYS_SCOUTBEE.md](docs/METYS_SCOUTBEE.md) | ScoutBee + IPA on metys-ai (DNS, DNAT, compose) |
+| [docs/NODE_ONBOARDING.md](docs/NODE_ONBOARDING.md) | Node onboarding — Falco/watchdog stack, bootstrap images, env flags, known issues |
 
 ## Out of scope (MVP)
 

@@ -17,6 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/apps/node-agent/bin/node-agent /usr/local/bin/nairacloud-node-agent
+# Falco installer bundle consumed by node onboarding (resolveFalcoBundleDir).
+# Without this the runner stage ships no bundle and every onboard skips Falco.
+COPY --from=build /app/apps/node-agent/internal/runtime/falco ./apps/node-agent/internal/runtime/falco
 COPY package.json ./
 ARG APP=api
 ENV APP=${APP}
