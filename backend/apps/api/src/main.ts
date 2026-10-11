@@ -33,7 +33,7 @@ async function bootstrap() {
   const origins = corsOrigins(config.get('CORS_ORIGINS', config.get('FRONTEND_URL', '')));
   // CORS configuration
   const allowedOrigins = ["https://www.nairacloud.xyz", "https://nairacloud.xyz", "https://admin.nairacloud.xyz", "https://app.nairacloud.xyz"];
-  app.use((req, res, next) => {
+  app.use((req: any, res: any, next: any) => {
     const origin = req.headers.origin;
     if (allowedOrigins.includes(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);

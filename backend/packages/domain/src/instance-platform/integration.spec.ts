@@ -117,6 +117,7 @@ function fakeBackend(): { backend: BackendAdapter; calls: Record<string, unknown
     stopInstance: async () => undefined,
     restartInstance: async () => undefined,
     rebuildInstance: async () => ref,
+    setInstancePassword: async () => undefined,
     getMetrics: async (): Promise<InstanceMetrics> => ({
       cpuPct: 0,
       ramMb: 0,

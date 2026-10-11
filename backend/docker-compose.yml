@@ -8,10 +8,14 @@ services:
     env_file: .env
     environment:
       - NODE_OPTIONS=--max-old-space-size=1024
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./certs:/etc/nairacloud/certs:ro
+    depends_on:
+      redis:
+        condition: service_healthy
     mem_limit: 1536m
     mem_reservation: 384m
     healthcheck:
@@ -37,8 +41,12 @@ services:
     env_file: .env
     environment:
       - NODE_OPTIONS=--max-old-space-size=1024
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
     volumes:
       - ./certs:/etc/nairacloud/certs:ro
+    depends_on:
+      redis:
+        condition: service_healthy
     mem_limit: 1536m
     mem_reservation: 256m
     logging: *app_logging
@@ -54,8 +62,12 @@ services:
     env_file: .env
     environment:
       - NODE_OPTIONS=--max-old-space-size=384
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
     ports:
       - "127.0.0.1:3002:3002"
+    depends_on:
+      redis:
+        condition: service_healthy
     mem_limit: 512m
     mem_reservation: 128m
     logging: *app_logging

@@ -11,6 +11,8 @@ import {
   QUEUES,
   REDIS_KEYS,
   CONSOLE_TOKEN_TTL_SECONDS,
+  OTP_TTL_SECONDS,
+  OTP_MAX_ATTEMPTS,
   paginationMeta,
   randomToken,
   randomPassword,
@@ -38,6 +40,7 @@ import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
+import { MailService } from '../mail/mail.service';
 import { ResourceGovernorService } from '../security/resource-governor.service';
 
 import { WalletService } from '../billing/wallet.service';
@@ -74,6 +77,7 @@ export class InstancesService {
     private readonly db: MongooseService,
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
+    private readonly mail: MailService,
     private readonly wallet: WalletService,
     private readonly paystack: PaystackClient,
     private readonly config: ConfigService,
@@ -900,8 +904,11 @@ export class InstancesService {
     email?: string,
     answer?: string,
   ): Promise<{ otpSent: boolean; question: string; instance: any }> {
-    const instance = await this.get(userId, instanceId);
-    if (instance.userId !== userId && user.role !== 'ADMIN' && user.role !== 'SUPPORT') {
+    const [instance, user] = await Promise.all([
+      this.get(userId, instanceId),
+      UserModel.findById(userId),
+    ]);
+    if (instance.userId !== userId && user?.role !== 'ADMIN' && user?.role !== 'SUPPORT') {
       throw new AppError('NOT_FOUND', 'Instance not found', 404);
     }
     // ensure we have the user's email
@@ -926,6 +933,7 @@ export class InstancesService {
       to: recipientEmail,
       subject: '[NairaCloud] Cluster password recovery — your OTP',
       text: `Your OTP for resetting the root password on instance ${instance.hostname} is: ${otp}\n\nThis code will expire in 10 minutes. If you did not request this, please ignore this email.`,
+      html: `<p>Your OTP for resetting the root password on instance <b>${instance.hostname}</b> is: <b>${otp}</b></p><p>This code will expire in 10 minutes. If you did not request this, please ignore this email.</p>`,
     });
 
     // build a cluster-knowledge question from the plan's profile
@@ -948,8 +956,11 @@ export class InstancesService {
     otp: string,
     answer: string,
   ): Promise<{ ok: boolean; password?: string; emailSent: boolean }> {
-    const instance = await this.get(userId, instanceId);
-    if (instance.userId !== userId && user.role !== 'ADMIN' && user.role !== 'SUPPORT') {
+    const [instance, user] = await Promise.all([
+      this.get(userId, instanceId),
+      UserModel.findById(userId),
+    ]);
+    if (instance.userId !== userId && user?.role !== 'ADMIN' && user?.role !== 'SUPPORT') {
       throw new AppError('NOT_FOUND', 'Instance not found', 404);
     }
 
@@ -984,7 +995,7 @@ export class InstancesService {
     const strongPass = randomPassword(16); // 16-char strong password
     // set inside the running container (Go agent)
     try {
-      await this.adapter.forNode({
+      await this.adapters.forNode({
         id: instance.nodeId ?? '',
         provider: instance.provider ?? 'manual',
         agentUrl: instance.agentUrl ?? undefined,
@@ -1024,6 +1035,7 @@ export class InstancesService {
         to: recipient,
         subject: `[NairaCloud] Your new root password for ${instance.hostname}`,
         text: `Your new root password for instance ${instance.hostname} is: ${strongPass}\n\nKeep this password safe. You can also SSH using any SSH key registered to your account.\n\nIf you did not request this, please ignore this email or contact support immediately.`,
+        html: `<p>Your new root password for instance <b>${instance.hostname}</b> is: <b>${strongPass}</b></p><p>Keep this password safe. You can also SSH using any SSH key registered to your account.</p><p>If you did not request this, please ignore this email or contact support immediately.</p>`,
       });
     }
 
