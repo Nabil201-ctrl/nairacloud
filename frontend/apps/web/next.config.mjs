@@ -5,6 +5,13 @@ const nextConfig = {
   output: 'standalone',
   // Required for instrumentation.ts on Next.js 14.x
   experimental: { instrumentationHook: true },
+  async rewrites() {
+    const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
+    return [
+      { source: "/v1/:path*", destination: `${api}/v1/:path*` },
+      { source: "/ws/:path*", destination: `${api}/ws/:path*` },
+    ];
+  },
   async headers() {
     const scriptSrc = [
       "'self'",

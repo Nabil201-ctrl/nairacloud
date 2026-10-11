@@ -11,13 +11,13 @@ export const metadata: Metadata = { robots: { index: false, follow: false }, tit
 
 /**
  * Fail-closed gates (middleware only sees session presence):
- * no cookie -> /login, PENDING_VERIFICATION -> /verify-email,
+ * no cookie or no session -> /login, PENDING_VERIFICATION -> /verify-email,
  * verified but not onboarded -> /onboarding.
  */
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const user = await getSessionUser();
   if (!cookies().get("nc_access")) redirect("/login");
-  if (!user) return <DashboardShell name={null}>{children}</DashboardShell>;
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
   if (user.status === "PENDING_VERIFICATION") redirect("/verify-email");
   if (user.status !== "ACTIVE") redirect("/login");
   if (!cookies().get("nc_onboarded") && user.role === "CUSTOMER") redirect("/onboarding");

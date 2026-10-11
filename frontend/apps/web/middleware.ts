@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PUBLIC = ["/", "/pricing", "/status", "/docs", "/terms", "/privacy", "/aup"];
+const PUBLIC = ["/", "/pricing", "/status", "/docs", "/terms", "/privacy", "/aup", "/first-vps"];
 const AUTH = ["/login", "/signup"];
 const AUTHORIZED = ["/dashboard", "/onboarding", "/billing"];
 
