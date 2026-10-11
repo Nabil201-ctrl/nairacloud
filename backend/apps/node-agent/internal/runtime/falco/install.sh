@@ -42,13 +42,47 @@ aptget() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "$@
 # probe can be built/attached. `set -e` plus fail()'s exit means any later
 # failure would otherwise leave the node with NO runtime security until reboot
 # (services are only started at the very end of main). Always bring them back.
+#
+# Restarting falco releases the eBPF probe, and Falco's own cleanup is known to
+# take processes under cgroups it monitored down with it. Any instance running
+# BEFORE this script ran must therefore be restored afterwards — otherwise an
+# onboarding run silently takes customer instances offline (they are managed
+# outside this script, so nothing else would restart them).
 # ---------------------------------------------------------------------------
+INSTANCE_SNAPSHOT=/run/nairacloud/instances-before-falco.txt
+
+snapshot_running_instances() {
+    mkdir -p /run/nairacloud 2>/dev/null || true
+    docker ps --filter 'name=nc-' --format '{{.Names}}' > "$INSTANCE_SNAPSHOT" 2>/dev/null || true
+}
+
+restore_running_instances() {
+    [ -s "$INSTANCE_SNAPSHOT" ] || return 0
+    command -v docker >/dev/null 2>&1 || return 0
+    local name state
+    while read -r name; do
+        [ -n "$name" ] || continue
+        state=$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || echo "")
+        if [ "$state" != "true" ]; then
+            log "WARN: instance $name is not running after falco restart — restarting it"
+            docker start "$name" >/dev/null 2>&1 \
+                || log "ERROR: could not restart instance $name (needs manual recovery)"
+        fi
+    done < "$INSTANCE_SNAPSHOT"
+}
+
 ensure_services_up() {
+    # Only restart falco if it is not already active: an unnecessary restart
+    # churns every process under the probe for no reason.
+    if ! systemctl is-active --quiet falco; then
+        systemctl restart falco >/dev/null 2>&1 || systemctl start falco >/dev/null 2>&1 || true
+    fi
     systemctl enable falco nairacloud-watchdog >/dev/null 2>&1 || true
-    systemctl restart falco >/dev/null 2>&1 || systemctl start falco >/dev/null 2>&1 || true
     systemctl start nairacloud-watchdog >/dev/null 2>&1 || true
+    restore_running_instances
 }
 trap ensure_services_up EXIT
+snapshot_running_instances
 
 # ---------------------------------------------------------------------------
 # OS / tooling detection

@@ -210,6 +210,23 @@ On `Main-node-1` the operator additionally maintains, by hand:
 Onboarding does not create or reconcile these. A node relying on host DNAT for
 customer-facing ports must keep them outside the control plane.
 
+### Onboarding restarts falco — instances are snapshotted and restored
+
+`install.sh` stops falco to attach the legacy eBPF probe and starts it again.
+Releasing the probe makes Falco's own cleanup take processes under cgroups it
+was monitoring down with them, which **can stop a running instance**. Nothing
+else would restart it: a hand-made instance like `metys-ai` is not managed by
+the control plane.
+
+`install.sh` therefore snapshots every `nc-*` container before it touches
+falco, and `ensure_services_up` (the `EXIT` trap) starts back any that is no
+longer running. It also only *restarts* falco when it is not already active,
+avoiding needless churn.
+
+Verified on `Main-node-1`: a deliberately stopped test container was restored,
+while `metys-ai` was left alone, and a full onboard left it at `Up 28 hours`
+with all four nested services healthy.
+
 ---
 
 ## Rollback
