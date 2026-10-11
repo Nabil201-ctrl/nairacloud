@@ -178,7 +178,10 @@ export class InstancesController {
 
   @Post(':id/recovery/start')
   @Audit({ action: 'instance.recovery_start', resource: 'Instance' })
-  @ApiOperation({ summary: 'Start cluster password recovery. An OTP is sent to the owner email. A cluster-knowledge question must also be answered.' })
+  @ApiOperation({
+    summary:
+      'Start cluster password recovery. An OTP is sent to the owner email. A cluster-knowledge question must also be answered.',
+  })
   async recoveryStart(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

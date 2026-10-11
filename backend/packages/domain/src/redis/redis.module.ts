@@ -14,7 +14,7 @@ export function injectRedis() {
 function createRedisNoop(config: ConfigService): Redis {
   const noop = new Redis({
     host: '127.0.0.1',
-    port: 1,  // Port 1 will definitely fail to connect
+    port: 1, // Port 1 will definitely fail to connect
     password: '',
     maxRetriesPerRequest: null,
     enableReadyCheck: false,
@@ -23,15 +23,37 @@ function createRedisNoop(config: ConfigService): Redis {
   // Wrap all common Redis methods to return null
   // This ensures no Redis operations can throw errors
   const noopMethods = [
-    'get', 'set', 'mget', 'incr', 'del', 'exists', 'ttl', 'expire',
-    'keys', 'hget', 'hset', 'hdel', 'sadd', 'smembers', 'scard',
-    'publish', 'subscribe', 'unsubscribe', 'flushdb', 'info',
-    'ping', 'multi', 'exec', 'select', 'command', 'dbsize'
+    'get',
+    'set',
+    'mget',
+    'incr',
+    'del',
+    'exists',
+    'ttl',
+    'expire',
+    'keys',
+    'hget',
+    'hset',
+    'hdel',
+    'sadd',
+    'smembers',
+    'scard',
+    'publish',
+    'subscribe',
+    'unsubscribe',
+    'flushdb',
+    'info',
+    'ping',
+    'multi',
+    'exec',
+    'select',
+    'command',
+    'dbsize',
   ];
 
-  noopMethods.forEach(method => {
+  noopMethods.forEach((method) => {
     if (typeof (noop as any)[method] === 'function') {
-      (noop as any)[method] = async function(...args: any[]) {
+      (noop as any)[method] = async function (...args: any[]) {
         return null;
       };
     }

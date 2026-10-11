@@ -360,22 +360,14 @@ export class BillingService {
         if (paystackResp && paystackResp.status === 'success') {
           await this.onChargeSuccess(payment.reference, paystackResp);
         } else {
-          await PaymentModel.updateOne(
-            { _id: payment.id },
-            { $set: { status: 'FAILED' } },
-          );
+          await PaymentModel.updateOne({ _id: payment.id }, { $set: { status: 'FAILED' } });
         }
       } catch (err) {
-        this.logger.error(
-          `Payment reconcile failed for reference ${payment.reference}`,
-          err,
-        );
+        this.logger.error(`Payment reconcile failed for reference ${payment.reference}`, err);
         // Leave in current state; next cycle will retry
       }
     }
-    this.logger.log(
-      `Payment reconcile cycle completed — ${payments.length} payments checked`,
-    );
+    this.logger.log(`Payment reconcile cycle completed — ${payments.length} payments checked`);
   }
 
   /**

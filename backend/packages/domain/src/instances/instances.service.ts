@@ -913,7 +913,7 @@ export class InstancesService {
     }
     // ensure we have the user's email
     const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
-    const recipientEmail = email ?? (owner?.email ?? '');
+    const recipientEmail = email ?? owner?.email ?? '';
     if (!recipientEmail) throw new AppError('NO_EMAIL', 'No email on file for this instance', 400);
 
     // generate a 6-digit OTP
@@ -968,7 +968,7 @@ export class InstancesService {
     const otpKey = REDIS_KEYS.emailOtp(instance.ownerEmail ?? '');
     const attemptsKey = REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? '');
     const storedOtp = await redis.get(otpKey);
-    const attempts = parseInt(await redis.get(attemptsKey) || '0', 10);
+    const attempts = parseInt((await redis.get(attemptsKey)) || '0', 10);
 
     if (storedOtp !== otp) {
       // increment attempts and short-circuit
@@ -988,22 +988,33 @@ export class InstancesService {
     if (Number.isNaN(ramGb) || Math.abs(ramGb - answerNum) > 0.5) {
       // wrong answer, penalize attempts but keep OTP valid for another try
       await redis.incr(REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? ''));
-      throw new AppError('INVALID_ANSWER', 'Your answer does not match the plan resources. Try again.', 400);
+      throw new AppError(
+        'INVALID_ANSWER',
+        'Your answer does not match the plan resources. Try again.',
+        400,
+      );
     }
 
     // OTP valid + answer correct → generate password + set it
     const strongPass = randomPassword(16); // 16-char strong password
     // set inside the running container (Go agent)
     try {
-      await this.adapters.forNode({
-        id: instance.nodeId ?? '',
-        provider: instance.provider ?? 'manual',
-        agentUrl: instance.agentUrl ?? undefined,
-        hmacSecret: instance.agentHmacSecret ?? undefined,
-      }).setInstancePassword(
-        { instanceId: instance.id, nodeId: instance.nodeId ?? '', provider: instance.provider ?? 'manual', externalId: instance.id },
-        strongPass,
-      );
+      await this.adapters
+        .forNode({
+          id: instance.nodeId ?? '',
+          provider: instance.provider ?? 'manual',
+          agentUrl: instance.agentUrl ?? undefined,
+          hmacSecret: instance.agentHmacSecret ?? undefined,
+        })
+        .setInstancePassword(
+          {
+            instanceId: instance.id,
+            nodeId: instance.nodeId ?? '',
+            provider: instance.provider ?? 'manual',
+            externalId: instance.id,
+          },
+          strongPass,
+        );
     } catch (e) {
       this.logger.error(`SetRootPassword agent failed: ${e instanceof Error ? e.message : e}`);
       // if agent fails, still try to persist encrypted password locally for later

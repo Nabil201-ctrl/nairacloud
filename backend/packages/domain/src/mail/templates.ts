@@ -677,9 +677,11 @@ export function nodeStatusAdminEmail(input: {
       `${timeAgo}
 
 ` +
-      (aiExplanation ? `AI explanation: ${aiExplanation}
+      (aiExplanation
+        ? `AI explanation: ${aiExplanation}
 
-` : '') +
+`
+        : '') +
       `Node details:
 ` +
       `- Node ID: ${nodeId}

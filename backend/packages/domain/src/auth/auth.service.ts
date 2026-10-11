@@ -307,14 +307,29 @@ export class AuthService {
   }
 
   async forgotPassword(emailRaw: string) {
-    const email = emailRaw.toLowerCase().trim();
-    const user = await UserModel.findOne({ email });
-    if (user && user.status === UserStatus.ACTIVE) {
-      const token = randomToken(32);
-      await this.redis.set(REDIS_KEYS.passwordReset(token), user.id, 'EX', 30 * 60);
-      const url = `${this.config.get('FRONTEND_URL')}/reset-password?token=${token}`;
-      const tpl = passwordResetEmail(url);
-      await this.mail.send({ to: user.email, ...tpl });
+    try {
+      const email = emailRaw?.toLowerCase()?.trim() ?? '';
+      if (!email) {
+        return { message: 'If an account exists, a reset link was sent.' };
+      }
+      const user = await UserModel.findOne({ email });
+      if (user && user.status === UserStatus.ACTIVE) {
+        const token = randomToken(32);
+        try {
+          await this.redis.set(REDIS_KEYS.passwordReset(token), user.id, 'EX', 30 * 60);
+        } catch (redisErr) {
+          this.logger.error(`Redis error in forgotPassword: ${redisErr}`);
+        }
+        const url = `${this.config.get('FRONTEND_URL')}/reset-password?token=${token}`;
+        const tpl = passwordResetEmail(url);
+        try {
+          await this.mail.send({ to: user.email, ...tpl });
+        } catch (mailErr) {
+          this.logger.error(`Mail send error in forgotPassword: ${mailErr}`);
+        }
+      }
+    } catch (err) {
+      this.logger.error(`forgotPassword error: ${err}`);
     }
     return { message: 'If an account exists, a reset link was sent.' };
   }
