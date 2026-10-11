@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { Logo } from "./logo";
-import { ShieldCheck } from "@phosphor-icons/react";
 
 interface AuthCardProps {
   title: string;
@@ -45,10 +44,7 @@ export function AuthCard({ title, sub, badge, children }: AuthCardProps) {
           <div className="mt-6">{children}</div>
         </div>
 
-        <div className="mt-6 flex items-center justify-center gap-1.5 text-[12px] text-text-muted">
-          <ShieldCheck size={13} weight="fill" className="text-text-muted" />
-          <span>256-bit TLS &middot; Paystack secured &middot; SOC 2</span>
-        </div>
+
       </motion.div>
     </div>
   );

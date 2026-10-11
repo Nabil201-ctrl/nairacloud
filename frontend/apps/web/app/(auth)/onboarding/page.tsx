@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
-import { sshKeySchema } from "@/lib/validation";
+import { sshKeySchema, email as emailSchema } from "@/lib/validation";
 import { downloadTextFile, generateEd25519SshKey } from "@/lib/ssh-keygen";
 import { AuthCard } from "@/components/auth-card";
 import { Field, Submit, inputClass } from "@/components/field";
 import { SecondaryButton } from "@/components/dashboard";
+import { OtpInput } from "@/components/otp-input";
+import { EnvelopeSimple } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
 import {
   Globe,
@@ -35,7 +37,11 @@ const USE_CASES = [
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const params = useSearchParams();
   const [step, setStep] = useState(1);
+  const [email, setEmail] = useState(params.get("email") ?? "");
+  const [otp, setOtp] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const [useCase, setUseCase] = useState<string>("Website");
   const [keyName, setKeyName] = useState("");
   const [publicKey, setPublicKey] = useState("");
@@ -64,6 +70,40 @@ export default function OnboardingPage() {
       finish("/dashboard");
     } finally {
       setPending(false);
+    }
+  }
+
+  async function onVerifyEmail(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    if (!emailSchema.safeParse(email).success || otp.length !== 6) {
+      setError("Enter your email and the 6-digit code");
+      return;
+    }
+    setPending(true);
+    setError("");
+    try {
+      await api().post("/v1/auth/verify-email", { email, otp });
+      toast.success("Email verified — welcome!");
+      setStep(2);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Invalid or expired code. Try again.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function onResend(): Promise<void> {
+    if (cooldown > 0 || !emailSchema.safeParse(email).success) return;
+    try {
+      await api().post("/v1/auth/resend-verification", { email });
+      setCooldown(45);
+      toast.success("New code sent to your inbox");
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError ? err.message : "Could not resend. Wait a moment.",
+      );
     }
   }
 
@@ -116,13 +156,23 @@ export default function OnboardingPage() {
 
   return (
     <AuthCard
-      title={step === 1 ? "What are you building?" : "Add your SSH key"}
+      title={
+        step === 1
+          ? "Verify your email"
+          : step === 2
+            ? "What are you building?"
+            : "Add your SSH key"
+      }
       sub={
         step === 1
-          ? "Helps us optimize your dashboard experience."
-          : "Authorize your machine for instant root access."
+          ? "Enter the 6-digit code we sent to your inbox."
+          : step === 2
+            ? "Helps us optimize your dashboard experience."
+            : "Authorize your machine for instant root access."
       }
-      badge={step === 1 ? "STEP 1 OF 2" : "STEP 2 OF 2"}
+      badge={
+        step === 1 ? "STEP 1 OF 3" : step === 2 ? "STEP 2 OF 3" : "STEP 3 OF 3"
+      }
     >
       <div className="mb-5 flex gap-1.5" aria-hidden>
         <div className="h-[3px] flex-1 rounded-sm bg-white" />
@@ -131,13 +181,72 @@ export default function OnboardingPage() {
             step >= 2 ? "bg-white" : "bg-border-subtle"
           }`}
         />
+        <div
+          className={`h-[3px] flex-1 rounded-sm transition-colors duration-300 ${
+            step >= 3 ? "bg-white" : "bg-border-subtle"
+          }`}
+        />
       </div>
 
       {step === 1 ? (
         <form
+          onSubmit={(e) => void onVerifyEmail(e)}
+          className="space-y-4"
+          noValidate
+        >
+          <Field label="Email">
+            <input
+              type="email"
+              required
+              className={inputClass}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@company.ng"
+            />
+          </Field>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="block text-[13px] font-medium text-text-muted">
+                Verification code
+              </label>
+              <span className="font-mono text-[11px] text-text-muted">6 digits</span>
+            </div>
+            <OtpInput value={otp} onChange={setOtp} />
+          </div>
+
+          {error && (
+            <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
+              <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="pt-1">
+            <Submit pending={pending}>
+              <span>Verify & continue</span>
+              <ArrowRight size={15} weight="bold" />
+            </Submit>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-border-subtle pt-4">
+            <span className="text-[12px] text-text-muted">No code received?</span>
+            <button
+              type="button"
+              onClick={() => void onResend()}
+              disabled={cooldown > 0}
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-accent transition-colors hover:text-accent-hover disabled:text-text-disabled"
+            >
+              <EnvelopeSimple size={13} />
+              <span>{cooldown > 0 ? `${cooldown}s` : "Resend"}</span>
+            </button>
+          </div>
+        </form>
+      ) : step === 2 ? (
+        <form
           onSubmit={(e) => {
             e.preventDefault();
-            setStep(2);
+            setStep(3);
           }}
           className="space-y-4"
         >

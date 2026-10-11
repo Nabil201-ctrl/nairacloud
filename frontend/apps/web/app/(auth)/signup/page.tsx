@@ -20,6 +20,8 @@ function SignupForm() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
 
   async function onSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
@@ -28,16 +30,24 @@ function SignupForm() {
       setError(parsed.error.issues[0]?.message ?? "Please check your input");
       return;
     }
+    if (!acceptedTerms || !acceptedPrivacy) {
+      setError("You must accept the Terms of Service and Privacy Policy");
+      return;
+    }
     setPending(true);
     setError("");
     try {
       await api().post("/v1/auth/signup", {
         email,
         password,
+        legalAcceptances: [
+          { documentType: "terms", version: "1.0.0" },
+          { documentType: "privacy", version: "1.0.0" },
+        ],
         ...(referralCode ? { referralCode } : {}),
       });
-      toast.success("Account created — check your inbox for the code");
-      router.push(`/verify-email?email=${encodeURIComponent(email)}`);
+      toast.success("Account created");
+      router.push(`/onboarding?email=${encodeURIComponent(email)}`);
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -108,6 +118,47 @@ function SignupForm() {
             <span>{error}</span>
           </div>
         )}
+
+        <div className="space-y-2 pt-1">
+          <label className="flex cursor-pointer items-start gap-2 text-[12px] text-text-muted">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-accent"
+            />
+            <span>
+              I agree to the{" "}
+              <a
+                href="/terms"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent hover:text-accent-hover"
+              >
+                Terms of Service
+              </a>
+            </span>
+          </label>
+          <label className="flex cursor-pointer items-start gap-2 text-[12px] text-text-muted">
+            <input
+              type="checkbox"
+              checked={acceptedPrivacy}
+              onChange={(e) => setAcceptedPrivacy(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-accent"
+            />
+            <span>
+              I agree to the{" "}
+              <a
+                href="/privacy"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent hover:text-accent-hover"
+              >
+                Privacy Policy
+              </a>
+            </span>
+          </label>
+        </div>
 
         <div className="pt-1">
           <Submit pending={pending}>
