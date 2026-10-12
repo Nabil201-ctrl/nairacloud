@@ -480,6 +480,7 @@ export class NodesService {
     'allocatedStorageGb',
     'sellPlan',
     'status',
+    'isPrivate',
     'lastHeartbeatAt',
     'lastHeartbeatMeta',
     'commandLog',

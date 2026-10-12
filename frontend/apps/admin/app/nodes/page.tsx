@@ -17,6 +17,8 @@ import {
   ArrowRight,
   Trash,
   Note,
+  LockSimple,
+  LockSimpleOpen,
 } from "@phosphor-icons/react";
 import { PageHead, Pill, Meter, CopyBadge, LivePulse, TableSkeleton, EmptyState, btnPrimary, btnGhost } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -55,6 +57,7 @@ type Node = {
   sellPlan?: { mode?: string; plan?: string; slices?: number; cpuPerSlice?: number; ramMbPerSlice?: number; storageGbPerSlice?: number } | null;
   commandLog?: CommandLogEntry[] | null;
   onboardError?: string | null;
+  isPrivate?: boolean;
   _count?: { instances?: number };
 };
 
@@ -102,6 +105,7 @@ export default function NodesPage() {
   // Dialog actions
   const [actionNode, setActionNode] = useState<{ node: Node; type: "drain" | "maintenance" | "reconcile" } | null>(null);
   const [unboardNode, setUnboardNode] = useState<{ node: Node; notes: string } | null>(null);
+  const [privateToggleNode, setPrivateToggleNode] = useState<{ node: Node; notes: string } | null>(null);
 
   const { isConnected, probeProgress, error: socketError, clearProbeProgress } = useRealtime();
 
@@ -226,6 +230,21 @@ export default function NodesPage() {
       toast.error(err?.message || "Failed to unboard node");
     }
     setUnboardNode(null);
+  };
+
+  const handlePrivateToggle = async (node: Node, notes: string) => {
+    try {
+      const res = await api().post<{ isPrivate: boolean }>(`/v1/admin/nodes/${node.id}/toggle-private`, { notes });
+      toast.success(`${node.name} marked as ${res.isPrivate ? "private" : "public"}`, {
+        description: res.isPrivate
+          ? "Node excluded from automatic customer provisioning. Admins can still manually assign instances."
+          : "Node available for automatic customer provisioning.",
+      });
+      await loadNodes();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to toggle private status");
+    }
+    setPrivateToggleNode(null);
   };
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? nodes[0] ?? null;
@@ -473,6 +492,20 @@ export default function NodesPage() {
                       <Trash size={10} weight="bold" />
                       <span className="ml-1">Unboard</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrivateToggleNode({ node, notes: "" })}
+                      disabled={statusUpper === "PROVISIONING" || statusUpper === "DRAINING" || statusUpper === "MAINTENANCE"}
+                      title={node.isPrivate ? "Make node public for customer provisioning" : "Mark node as private/test cluster (excluded from auto-provisioning)"}
+                      className={`press rounded-md border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors disabled:opacity-40 ${
+                        node.isPrivate
+                          ? "border-accent/50 bg-accent/10 text-accent hover:bg-accent/20"
+                          : "border-warning/50 bg-warning/10 text-warning hover:bg-warning/20"
+                      }`}
+                    >
+                      {node.isPrivate ? <LockSimpleOpen size={10} weight="bold" /> : <LockSimple size={10} weight="bold" />}
+                      <span className="ml-1">{node.isPrivate ? "Public" : "Private"}</span>
+                    </button>
                   </div>
 
                   <Link
@@ -627,6 +660,77 @@ export default function NodesPage() {
           </div>
         )}
       </Modal>
+
+      {/* Private/Cluster Toggle Confirmation Modal */}
+      {privateToggleNode && (
+        <Modal
+          open={!!privateToggleNode}
+          title={privateToggleNode.node.isPrivate ? `Make ${privateToggleNode.node.name} public?` : `Make ${privateToggleNode.node.name} private/test cluster?`}
+          onClose={() => setPrivateToggleNode(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setPrivateToggleNode(null)} className={btnGhost}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!privateToggleNode.notes.trim() || privateToggleNode.notes.length < 5}
+                onClick={() => privateToggleNode && void handlePrivateToggle(privateToggleNode.node, privateToggleNode.notes)}
+                className={btnPrimary}
+              >
+                {privateToggleNode.node.isPrivate ? "Make Public" : "Make Private"}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+              <p className="text-sm font-semibold text-warning flex items-center gap-2">
+                <Warning size={16} weight="bold" />
+                {privateToggleNode.node.isPrivate
+                  ? "Node will be available for customer provisioning"
+                  : "Node will be excluded from automatic customer provisioning"}
+              </p>
+              <p className="mt-2 text-sm text-text-muted">
+                The node <strong className="text-text">{privateToggleNode.node.name}</strong> will be marked as
+                {privateToggleNode.node.isPrivate ? "public" : "private/test"}.
+                {privateToggleNode.node.isPrivate
+                  ? " It will be included in the scheduler pool for automatic customer instance placement."
+                  : " It will be excluded from automatic provisioning but admins can still manually assign instances to it."}
+              </p>
+              <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
+                {privateToggleNode.node.isPrivate ? (
+                  <>
+                    <li>Node added to scheduler pool for customer instances</li>
+                    <li>Available for automatic capacity allocation</li>
+                  </>
+                ) : (
+                  <>
+                    <li>Node excluded from automatic customer provisioning</li>
+                    <li>Admins can still manually assign instances via move action</li>
+                    <li>Useful for test clusters, reserved hardware, or staging</li>
+                  </>
+                )}
+              </ul>
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                Private Admin Notes (required, min 5 chars)
+              </label>
+              <textarea
+                value={privateToggleNode.notes}
+                onChange={(e) => setPrivateToggleNode({ ...privateToggleNode, notes: e.target.value })}
+                placeholder="Reason for change, test cluster purpose, ticket reference..."
+                rows={3}
+                className="w-full rounded-lg border border-border/80 bg-surface/70 px-3 py-2.5 text-sm text-text placeholder:text-text-muted/40 focus:border-accent focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/50 transition-all font-mono"
+              />
+              <p className="mt-1 font-mono text-[10px] text-text-muted">
+                {privateToggleNode.notes.length}/5 minimum
+              </p>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* SSH Onboard Modal */}
       <OnboardModal

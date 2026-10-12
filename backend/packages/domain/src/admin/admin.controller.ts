@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Logger,
   Param,
   Patch,
   Post,
@@ -126,6 +127,12 @@ class UnboardNodeDto {
   notes?: string;
 }
 
+class TogglePrivateNodeDto {
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
 class PlanPatchDto {
   @IsOptional() cpu?: number;
   @IsOptional() ramMb?: number;
@@ -158,6 +165,8 @@ class CreateCsAgentKeyDto {
 @MfaRequired()
 @Controller('admin')
 export class AdminController {
+  private readonly logger = new Logger(AdminController.name);
+
   constructor(
     @injectRedis() private readonly redis: Redis,
     private readonly nodes: NodesService,
@@ -499,6 +508,21 @@ export class AdminController {
       if (err instanceof AppError) throw err;
       throw new AppError('CONFLICT', err instanceof Error ? err.message : 'Failed to unboard node', 409);
     }
+  }
+
+  @Post('nodes/:id/toggle-private')
+  @Audit({ action: 'node.toggle_private', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Toggle a node as private/test cluster. Private nodes are excluded from automatic customer provisioning but can still be manually assigned by admins.',
+  })
+  async togglePrivateNode(@Param('id') id: string, @Body() dto: TogglePrivateNodeDto) {
+    const node = await NodeModel.findOne({ _id: id });
+    if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
+    const nextIsPrivate = !node.isPrivate;
+    await NodeModel.updateOne({ _id: id }, { $set: { isPrivate: nextIsPrivate } });
+    this.logger.warn(`Node ${node.name} (${id}) set to ${nextIsPrivate ? 'private' : 'public'}${dto.notes ? `: ${dto.notes}` : ''}`);
+    return { id, name: node.name, isPrivate: nextIsPrivate };
   }
 
   @Get('instances')

@@ -15,9 +15,10 @@ export class SchedulerService {
   /**
    * Best-fit: ONLINE nodes with enough free capacity, pick the one with the
    * most remaining RAM after allocation (reduces fragmentation).
+   * Excludes private nodes (reserved for admin/manual assignment).
    */
   async selectNode(ask: ResourceAsk): Promise<ScheduleResult> {
-    const nodes = await NodeModel.find({ status: NodeStatus.ONLINE });
+    const nodes = await NodeModel.find({ status: NodeStatus.ONLINE, isPrivate: false });
     const fitting = nodes.filter((n) => this.fits(n, ask));
     if (fitting.length === 0) {
       this.logger.warn(`NO_CAPACITY cpu=${ask.cpu} ram=${ask.ramMb} disk=${ask.storageGb}`);

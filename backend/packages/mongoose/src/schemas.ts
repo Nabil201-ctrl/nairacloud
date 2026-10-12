@@ -214,6 +214,7 @@ const nodeSchema = new Schema(
     allocatedStorageGb: { type: Number, default: 0 },
     commandLog: mixed,
     status: { type: String, enum: Object.values(NodeStatus), default: NodeStatus.ONLINE },
+    isPrivate: { type: Boolean, default: false },
     lastHeartbeatAt: { type: Date },
     lastHeartbeatMeta: mixed,
     createdAt: { type: Date, default: Date.now },
