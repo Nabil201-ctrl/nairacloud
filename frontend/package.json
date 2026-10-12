@@ -2,7 +2,10 @@
   "name": "nairacloud-frontend",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev:web": "npm run dev --workspace=@nairacloud/web",
     "dev:admin": "npm run dev --workspace=@nairacloud/admin",
@@ -18,6 +21,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.47.0",
-    "@types/node": "^22.7.4"
+    "@types/node": "^22.7.4",
+    "tailwindcss-animate": "^1.0.7"
   }
 }
