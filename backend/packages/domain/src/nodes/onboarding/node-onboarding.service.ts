@@ -318,7 +318,13 @@ export class NodeOnboardingService {
       let containers: ProbeResult['containers'] = [];
       try {
         const ver = await record('docker --version');
-        dockerInstalled = ver.length > 0 && !ver.toLowerCase().includes('not found');
+        // The wrapped command prints __NC_DONE__:<exit_code>; parse it from output
+        const exitCodeMatch = ver.match(/__NC_DONE__:(\d+)/);
+        const exitCode = exitCodeMatch ? Number(exitCodeMatch[1]) : -1;
+        dockerInstalled =
+          ver.length > 0 &&
+          !ver.toLowerCase().includes('not found') &&
+          exitCode !== 127; // command not found = not installed
         publish({ step: 'docker-detected', out: ver.slice(0, 200) });
       } catch {
         dockerInstalled = false;
