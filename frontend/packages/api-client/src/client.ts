@@ -12,14 +12,14 @@ export class ApiError extends Error {
   }
 }
 
+/** In-memory CSRF fallback when the cookie Domain is not readable on this origin. */
+let csrfToken: string | null = null;
+
 function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
   const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
   return m?.[1] ? decodeURIComponent(m[1] as string) : null;
 }
-
-/** In-memory CSRF fallback when the cookie Domain is not readable on this origin. */
-let csrfToken: string | null = null;
 
 function rememberCsrf(res: Response): void {
   const header = res.headers.get("X-CSRF-Token");
@@ -27,7 +27,9 @@ function rememberCsrf(res: Response): void {
 }
 
 function currentCsrf(): string | null {
-  return readCookie("nc_csrf") ?? csrfToken;
+  const cookie = readCookie("nc_csrf");
+  if (cookie) return cookie;
+  return csrfToken;
 }
 
 const MUTATING = new Set(["POST", "PATCH", "PUT", "DELETE"]);
