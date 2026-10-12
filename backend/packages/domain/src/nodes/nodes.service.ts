@@ -542,10 +542,45 @@ export class NodesService {
     return { nodeId, containers: containers.length, cpu, ramMb: ram, storageGb: storage };
   }
 
-  private toSafe(node: { id: string; [k: string]: unknown }) {
+private toSafe(node: { id: string; [k: string]: unknown }) {
     const out: Record<string, unknown> = {};
     for (const key of this.safeSelect) out[key] = node[key];
     return out;
+  }
+
+  /**
+   * Delete (unboard) a node and all its associated data.
+   * Optionally accepts private admin notes for the audit log.
+   */
+  async unboard(id: string, notes?: string) {
+    const node = await NodeModel.findOne({ _id: id });
+    if (!node) return null;
+
+    // Check if node has running instances
+    const instanceCount = await InstanceModel.countDocuments({
+      nodeId: id,
+      deletedAt: null,
+      status: { $nin: [InstanceStatus.DELETED, InstanceStatus.WAITLISTED] },
+    });
+
+    if (instanceCount > 0) {
+      throw new Error(`Node has ${instanceCount} active instance(s). Drain or migrate them first.`);
+    }
+
+    // Export node data for backup before deletion
+    try {
+      await this.exportService.exportNodeForSupport(id);
+    } catch (err) {
+      this.logger.warn(`Node export backup failed for ${node.name}: ${(err as Error).message}`);
+    }
+
+    // Delete the node
+    await NodeModel.deleteOne({ _id: id });
+
+    // Log the unboard action with notes
+    this.logger.warn(`Node ${node.name} (${id}) unboarded by admin${notes ? `: ${notes}` : ''}`);
+
+    return { deleted: true, id, name: node.name };
   }
 
   /**

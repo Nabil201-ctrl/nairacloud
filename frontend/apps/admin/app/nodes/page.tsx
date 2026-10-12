@@ -15,6 +15,8 @@ import {
   XCircle,
   Clock,
   ArrowRight,
+  Trash,
+  Note,
 } from "@phosphor-icons/react";
 import { PageHead, Pill, Meter, CopyBadge, LivePulse, TableSkeleton, EmptyState, btnPrimary, btnGhost } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -99,6 +101,7 @@ export default function NodesPage() {
 
   // Dialog actions
   const [actionNode, setActionNode] = useState<{ node: Node; type: "drain" | "maintenance" | "reconcile" } | null>(null);
+  const [unboardNode, setUnboardNode] = useState<{ node: Node; notes: string } | null>(null);
 
   const { isConnected, probeProgress, error: socketError, clearProbeProgress } = useRealtime();
 
@@ -210,6 +213,19 @@ export default function NodesPage() {
       toast.error("Failed to trigger reconciliation");
     }
     setActionNode(null);
+  };
+
+  const handleUnboard = async (node: Node, notes: string) => {
+    try {
+      await api().del(`/v1/admin/nodes/${node.id}`, { notes });
+      toast.success(`${node.name} unboarded`, {
+        description: "Node removed from cluster and backup snapshot created.",
+      });
+      await loadNodes();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to unboard node");
+    }
+    setUnboardNode(null);
   };
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? nodes[0] ?? null;
@@ -447,6 +463,16 @@ export default function NodesPage() {
                     >
                       Retry Onboard
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setUnboardNode({ node, notes: "" })}
+                      disabled={statusUpper === "PROVISIONING" || statusUpper === "DRAINING" || statusUpper === "MAINTENANCE"}
+                      title="Permanently remove this node from the cluster (requires zero active instances)"
+                      className="press rounded-md border border-danger/50 bg-danger/10 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-danger hover:bg-danger/20 disabled:opacity-40"
+                    >
+                      <Trash size={10} weight="bold" />
+                      <span className="ml-1">Unboard</span>
+                    </button>
                   </div>
 
                   <Link
@@ -611,6 +637,65 @@ export default function NodesPage() {
         liveConnected={isConnected}
         liveError={socketError}
       />
+
+      {/* Unboard Node Confirmation Modal */}
+      {unboardNode && (
+        <Modal
+          open={!!unboardNode}
+          title={`Unboard ${unboardNode.node.name}?`}
+          onClose={() => setUnboardNode(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setUnboardNode(null)} className={btnGhost}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!unboardNode.notes.trim() || unboardNode.notes.length < 5}
+                onClick={() => unboardNode && void handleUnboard(unboardNode.node, unboardNode.notes)}
+                className={btnPrimary}
+              >
+                Unboard Node
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+              <p className="text-sm font-semibold text-warning flex items-center gap-2">
+                <Warning size={16} weight="bold" />
+                This action is irreversible
+              </p>
+              <p className="mt-2 text-sm text-text-muted">
+                The node <strong className="text-text">{unboardNode.node.name}</strong> will be permanently
+                removed from the control plane. A backup snapshot of its metadata and instances will be
+                created and stored in S3 before deletion.
+              </p>
+              <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
+                <li>All node capacity records will be deleted</li>
+                <li>Agent SSH credentials will be purged</li>
+                <li>Node will no longer appear in scheduling</li>
+                <li>Requires zero active instances on the node</li>
+              </ul>
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                Private Admin Notes (required, min 5 chars)
+              </label>
+              <textarea
+                value={unboardNode.notes}
+                onChange={(e) => setUnboardNode({ ...unboardNode, notes: e.target.value })}
+                placeholder="Reason for unboarding, migration details, ticket reference..."
+                rows={3}
+                className="w-full rounded-lg border border-border/80 bg-surface/70 px-3 py-2.5 text-sm text-text placeholder:text-text-muted/40 focus:border-accent focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/50 transition-all font-mono"
+              />
+              <p className="mt-1 font-mono text-[10px] text-text-muted">
+                {unboardNode.notes.length}/5 minimum
+              </p>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

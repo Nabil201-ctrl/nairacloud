@@ -85,7 +85,7 @@ export function createClient(base: string) {
     get: <T>(p: string) => request<T>(p),
     post: <T>(p: string, json?: unknown) => request<T>(p, { method: "POST", body: JSON.stringify(json ?? {}) }),
     patch: <T>(p: string, json?: unknown) => request<T>(p, { method: "PATCH", body: JSON.stringify(json ?? {}) }),
-    del: <T>(p: string) => request<T>(p, { method: "DELETE" }),
+    del: <T>(p: string, json?: unknown) => request<T>(p, { method: "DELETE", body: JSON.stringify(json ?? {}) }),
     upload: <T>(p: string, form: FormData) => request<T>(p, { method: "POST", body: form }),
   };
 }

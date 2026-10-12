@@ -120,6 +120,12 @@ class AbuseResolveDto {
   action?: 'none' | 'suspendInstance' | 'suspendAccount' | 'terminateAccount';
 }
 
+class UnboardNodeDto {
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
 class PlanPatchDto {
   @IsOptional() cpu?: number;
   @IsOptional() ramMb?: number;
@@ -476,6 +482,23 @@ export class AdminController {
     });
     const containers = await adapter.listContainers();
     return this.nodes.reconcileContainers(String(node._id), containers);
+  }
+
+  @Delete('nodes/:id')
+  @Audit({ action: 'node.unboard', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Permanently remove a node from the control plane. Requires the node to have zero active instances. Creates a backup snapshot before deletion.',
+  })
+  async unboardNode(@Param('id') id: string, @Body() dto: UnboardNodeDto) {
+    try {
+      const result = await this.nodes.unboard(id, dto.notes);
+      if (!result) throw new AppError('NOT_FOUND', 'Node not found', 404);
+      return result;
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      throw new AppError('CONFLICT', err instanceof Error ? err.message : 'Failed to unboard node', 409);
+    }
   }
 
   @Get('instances')
