@@ -30,20 +30,31 @@ async function bootstrap() {
   app.use(compression());
   app.use(cookieParser());
 
-  const origins = corsOrigins(config.get('CORS_ORIGINS', config.get('FRONTEND_URL', '')));
-  // CORS configuration
-  const allowedOrigins = [
-    'https://www.nairacloud.xyz',
-    'https://nairacloud.xyz',
-    'https://admin.nairacloud.xyz',
-    'https://app.nairacloud.xyz',
-  ];
+  const allowedOrigins = corsOrigins(config.get('CORS_ORIGINS', ''));
+  const apiUrl = config.get('APP_URL', '');
+  if (apiUrl && !allowedOrigins.includes(apiUrl)) {
+    allowedOrigins.push(apiUrl);
+  }
+
   app.use((req: any, res: any, next: any) => {
     const origin = req.headers.origin;
-    if (allowedOrigins.includes(origin)) {
+    if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email');
+      res.setHeader('Access-Control-Max-Age', '86400');
     }
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    if (req.method === 'OPTIONS') {
+      if (origin && allowedOrigins.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email');
+        res.setHeader('Access-Control-Max-Age', '86400');
+      }
+      return res.status(204).end();
+    }
     next();
   });
 
@@ -117,8 +128,6 @@ async function bootstrap() {
 
   const document = SwaggerModule.createDocument(app, swagger, { deepScanRoutes: true });
 
-  // Interactive Swagger UI is opt-in (SWAGGER_UI=true). The raw
-  // openapi.json (and docs-json) document is always served for codegen/consumers.
   if (config.get('SWAGGER_UI', 'true') === 'true') {
     SwaggerModule.setup('docs', app, document, {
       jsonDocumentUrl: 'openapi.json',

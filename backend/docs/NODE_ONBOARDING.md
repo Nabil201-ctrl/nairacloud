@@ -290,3 +290,47 @@ Confirmed working on 2026-10-11: valid → 201 with the event resolved to
 Node snapshot taken before any of this work:
 `/root/node-snap-1791735491` (iptables, agent unit, DNAT scripts, Falco stack,
 `docker ps`). Restore individual files from `falco-before/` if needed.
+### Instance PID namespace (`pid=host`) breaks Falco container attribution
+
+**Symptom:** A customer instance running with `--pid=host` (required for legacy
+Docker-in-Docker) appears in Falco events as `container.id=host` /
+`container.name=host`. The NairaCloud rules (`nairacloud_instance` macro) match
+on `container.name startswith "nc-"` or `container.image.repository contains
+"nairacloud"`, so **breakout rules never fire for that instance**.
+
+**Root cause:** Falco's container enrichment (userspace, via Docker socket)
+relies on PID namespace isolation. When a container shares the host PID
+namespace, all its processes are enriched as `host`. The kernel eBPF probe sees
+the syscalls, but the userspace layer cannot map them back to the container.
+
+**Fix for future instances:** Do **not** use `--pid=host`. Modern Docker
+(20.10+) runs nested DinD without it if the cgroup v2 hierarchy is prepared
+correctly (the instance entrypoint already does this: remounts cgroup rw,
+moves init procs, enables subtree_control). Provision instances with their own
+PID namespace (the default):
+
+```bash
+# Instead of:
+docker run -d --pid=host ... nairacloud/instance-image
+
+# Use:
+docker run -d ... nairacloud/instance-image
+# (default PID namespace = isolated)
+```
+
+If the workload absolutely requires host PID visibility, run dockerd in a
+**separate sidecar container** and share only that PID namespace:
+
+```bash
+# Sidecar: runs dockerd
+docker run -d --name dind-sidecar --privileged --pid=host \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  docker:dind
+
+# Instance: shares ONLY the sidecar's PID namespace
+docker run -d --pid=container:dind-sidecar ... nairacloud/instance-image
+```
+
+**Current `metys-ai` instance:** `nc-cdab309cbcf76157a6e7153dd` runs with
+`pid=host` and will not be fully monitored by Falco. This is a one-time legacy
+deployment; all future instances must avoid `--pid=host`.
