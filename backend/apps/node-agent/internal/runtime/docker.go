@@ -1373,7 +1373,7 @@ func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 
 func (d *DockerRuntime) Metrics(id string) (Metrics, error) {
 	name := d.Name(id)
-	out, err := exec.Command("docker", "stats", name, "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}").Output()
+	out, err := exec.Command("docker", "stats", name, "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}|{{.BlockIO}}|{{.PIDs}}").Output()
 	if err != nil {
 		return Metrics{}, err
 	}
@@ -1402,15 +1402,56 @@ func (d *DockerRuntime) Metrics(id string) (Metrics, error) {
 		}
 	}
 	networkMb := 0.0
+	networkInMb := 0.0
+	networkOutMb := 0.0
 	if len(fields) > 2 {
-		// NetIO looks like "1.2kB / 850B". Take the received figure in MB.
-		recv := strings.TrimSpace(strings.Split(fields[2], "/")[0])
-		if f, ok := parseBytesToMb(recv); ok {
-			networkMb = f
+		parts := strings.Split(fields[2], "/")
+		if len(parts) > 0 {
+			if f, ok := parseBytesToMb(strings.TrimSpace(parts[0])); ok {
+				networkInMb = f
+			}
+		}
+		if len(parts) > 1 {
+			if f, ok := parseBytesToMb(strings.TrimSpace(parts[1])); ok {
+				networkOutMb = f
+			}
+		}
+		networkMb = networkInMb + networkOutMb
+	}
+	diskIoMb := 0.0
+	if len(fields) > 3 {
+		parts := strings.Split(fields[3], "/")
+		readMb := 0.0
+		writeMb := 0.0
+		if len(parts) > 0 {
+			if f, ok := parseBytesToMb(strings.TrimSpace(parts[0])); ok {
+				readMb = f
+			}
+		}
+		if len(parts) > 1 {
+			if f, ok := parseBytesToMb(strings.TrimSpace(parts[1])); ok {
+				writeMb = f
+			}
+		}
+		diskIoMb = readMb + writeMb
+	}
+	pids := 0
+	if len(fields) > 4 {
+		if p, err := strconv.Atoi(strings.TrimSpace(fields[4])); err == nil {
+			pids = p
 		}
 	}
 	diskGb := d.instanceDiskUsedGb(id)
-	return Metrics{CPUPct: cpuPct, RAMMb: ramMb, DiskGb: diskGb, NetworkMb: networkMb}, nil
+	return Metrics{
+		CPUPct:       cpuPct,
+		RAMMb:        ramMb,
+		DiskGb:       diskGb,
+		NetworkMb:    networkMb,
+		NetworkInMb:  networkInMb,
+		NetworkOutMb: networkOutMb,
+		DiskIoMb:     diskIoMb,
+		PIDs:         pids,
+	}, nil
 }
 
 // instanceCPU returns the container's allocated vCPU count from NanoCpus
