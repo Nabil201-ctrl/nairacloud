@@ -6,19 +6,20 @@
  */
 
 export type InstanceSshSource = {
-  ip?: string | null;
-  sshPort?: number | string | null;
-  portMappings?: Array<{ hostPort?: number | string | null }> | null;
+  ip?: string | null | undefined;
+  sshPort?: number | string | null | undefined;
+  portMappings?: Array<{ hostPort?: number | string | null | undefined }> | null | undefined;
   node?:
     | string
     | {
-        ip?: string | null;
-        name?: string | null;
-        region?: string | null;
+        ip?: string | null | undefined;
+        name?: string | null | undefined;
+        region?: string | null | undefined;
         /** Node admin SSH — ignore for instance connection. */
-        sshPort?: number | string | null;
+        sshPort?: number | string | null | undefined;
       }
-    | null;
+    | null
+    | undefined;
 };
 
 function isPrivateIp(ip: string): boolean {

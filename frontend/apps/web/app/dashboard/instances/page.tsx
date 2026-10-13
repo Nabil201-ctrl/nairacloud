@@ -15,25 +15,54 @@ import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader, LinkButton, SecondaryButton, DashCard, PrimaryButton } from "@/components/dashboard";
 
-type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; sshHost: string; sshPort: number; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Instance = {
+  id: string;
+  hostname: string;
+  status: string;
+  plan: string;
+  ip: string;
+  sshHost: string;
+  sshPort: number;
+  node: string;
+  region: string;
+  os: string;
+  createdAt: string;
+  expiresAt: string;
+  usage: { cpu: number; ram: number; disk: number };
+};
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
 const STATUS_FILTERS = ["All", "Running", "Stopped", "Error", "Suspended"] as const;
 
-type ApiInstance = Instance & {
-  node?: { ip?: string; name?: string; sshPort?: number } | null;
+type ApiInstance = {
+  id?: string;
+  hostname?: string;
+  status?: string;
   plan?: string | { name?: string } | null;
+  ip?: string;
+  sshPort?: number;
+  region?: string;
+  os?: string;
+  createdAt?: string;
+  expiresAt?: string;
+  usage?: { cpu: number; ram: number; disk: number };
+  node?: string | { ip?: string; name?: string; sshPort?: number } | null;
   portMappings?: Array<{ hostPort?: number }> | null;
 };
 
 function normalizeInstance(i: ApiInstance): Instance {
-  const src = i as InstanceSshSource;
+  const src: InstanceSshSource = {
+    ip: i.ip,
+    sshPort: i.sshPort,
+    portMappings: i.portMappings,
+    node: typeof i.node === "string" ? { name: i.node } : i.node,
+  };
   const nodeObj = typeof i.node === "object" && i.node ? i.node : null;
   return {
     id: String(i.id ?? ""),
     hostname: String(i.hostname ?? ""),
     status: String(i.status ?? ""),
-    plan: typeof i.plan === "string" ? i.plan : String((i.plan as { name?: string } | null | undefined)?.name ?? ""),
+    plan: typeof i.plan === "string" ? i.plan : String(i.plan?.name ?? ""),
     ip: String(i.ip ?? ""),
     sshHost: resolveInstanceSshHost(src),
     sshPort: resolveInstanceSshPort(src),
