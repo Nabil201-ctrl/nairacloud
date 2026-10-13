@@ -1,11 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono } from "next/font/google";
-import { IBM_Plex_Sans } from "next/font/google";
 import { Providers } from "@/components/providers";
 import "./globals.css";
-
-const mono = IBM_Plex_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap", preload: false, weight: ["400", "500", "600", "700"] });
-const sans = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap", preload: false, weight: ["400", "500", "600", "700"] });
 
 export const metadata: Metadata = {
   title: { default: "NairaCloud — Your cloud.", template: "%s · NairaCloud" },
@@ -31,7 +26,7 @@ export const viewport: Viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en">
       <body className="font-sans antialiased selection:bg-accent selection:text-accent-fg">
         <a href="#main" className="sr-only">Skip to content</a>
         <Providers>

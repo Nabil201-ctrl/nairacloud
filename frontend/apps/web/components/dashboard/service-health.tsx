@@ -85,12 +85,7 @@ export function ServiceHealthPanel({
   }
 
   if (!health || health.instances.length === 0) {
-    return (
-      <div className={cn("flex h-40 flex-col items-center justify-center gap-1 text-center", className)}>
-        <p className="text-[13px] font-medium text-white">No instances</p>
-        <p className="text-[12px] text-text-muted">Deploy an instance to see service health.</p>
-      </div>
-    );
+    return null;
   }
 
   const { summary } = health;

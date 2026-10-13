@@ -5,6 +5,11 @@ const PUBLIC = ["/", "/pricing", "/status", "/docs", "/terms", "/privacy", "/aup
 const AUTH = ["/login", "/signup"];
 const AUTHORIZED = ["/dashboard", "/onboarding", "/billing"];
 
+/** Dev-only UI preview bypass. Enable with NC_DEV_BYPASS=1 or DEV_BYPASS=1 (never in production). */
+const DEV_BYPASS =
+  process.env.NODE_ENV !== "production" &&
+  (process.env.NC_DEV_BYPASS ?? process.env.DEV_BYPASS) === "1";
+
 /**
  * Docs are served at the root of their own domain. On the docs subdomain the
  * middleware maps:
@@ -41,7 +46,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.rewrite(new URL(`/docs${pathname}`, req.url));
   }
 
-  const authed = Boolean(req.cookies.get("nc_access"));
+  const authed = DEV_BYPASS || Boolean(req.cookies.get("nc_access"));
 
   if (AUTH.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     if (authed) return NextResponse.redirect(new URL("/dashboard", req.url));

@@ -52,6 +52,10 @@ class MetricsPushDto {
   @IsNumber() ramMb!: number;
   @IsNumber() diskGb!: number;
   @IsNumber() networkMb!: number;
+  @IsOptional() @IsNumber() networkInMb?: number;
+  @IsOptional() @IsNumber() networkOutMb?: number;
+  @IsOptional() @IsNumber() diskIoMb?: number;
+  @IsOptional() @IsNumber() pids?: number;
 }
 
 @ApiExcludeController()

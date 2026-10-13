@@ -25,7 +25,7 @@ declare global {
 
 /**
  * Floating Typebot chat bubble for the customer dashboard.
- * Sits bottom-right; SupportFab shifts left when this is mounted.
+ * Sits bottom-right.
  */
 export function TypebotBubble({ email, name }: TypebotBubbleProps) {
   useEffect(() => {

@@ -286,6 +286,10 @@ export interface UsageMetric {
   ramMb: number;
   diskGb: number;
   networkMb: number;
+  networkInMb?: number;
+  networkOutMb?: number;
+  diskIoMb?: number;
+  pids?: number;
   timestamp: Date;
 }
 
@@ -298,6 +302,10 @@ export interface UsageRollup {
   avgRamMb: number;
   avgDiskGb: number;
   avgNetworkMb: number;
+  avgNetworkInMb?: number;
+  avgNetworkOutMb?: number;
+  avgDiskIoMb?: number;
+  avgPids?: number;
   samples: number;
 }
 

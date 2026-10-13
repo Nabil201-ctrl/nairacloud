@@ -25,6 +25,11 @@ function redirectTo(path: string, req: NextRequest) {
   return NextResponse.redirect(new URL(path, publicOrigin(req)));
 }
 
+/** Dev-only UI preview bypass. Enable with NC_DEV_BYPASS=1 or DEV_BYPASS=1 (never in production). */
+const DEV_BYPASS =
+  process.env.NODE_ENV !== "production" &&
+  (process.env.NC_DEV_BYPASS ?? process.env.DEV_BYPASS) === "1";
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -33,7 +38,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const hasAccessCookie = Boolean(req.cookies.get("nc_access"));
+  const hasAccessCookie = DEV_BYPASS || Boolean(req.cookies.get("nc_access"));
 
   // Standalone Admin Login route
   if (pathname === "/login") {

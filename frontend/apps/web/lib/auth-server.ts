@@ -10,8 +10,28 @@ export type SessionUser = {
   twoFactorEnabled?: boolean;
 };
 
+/**
+ * Dev-only auth bypass for previewing the dashboard UI without a backend.
+ * Enabled with NC_DEV_BYPASS=1 (or DEV_BYPASS=1) and never active in production builds.
+ */
+const BYPASS_FLAG = process.env.NC_DEV_BYPASS ?? process.env.DEV_BYPASS;
+export const DEV_BYPASS = process.env.NODE_ENV !== "production" && BYPASS_FLAG === "1";
+
+export function isDevBypass(): boolean {
+  return DEV_BYPASS;
+}
+
+export const DEV_USER: SessionUser = {
+  id: "dev-bypass",
+  email: "dev@nairacloud.test",
+  name: "Dev Preview",
+  role: "CUSTOMER",
+  status: "ACTIVE",
+};
+
 /** Server-only: forward httpOnly session cookies to GET /v1/auth/me. */
 export async function getSessionUser(): Promise<SessionUser | null> {
+  if (DEV_BYPASS) return DEV_USER;
   const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
   const jar = cookies().toString();
   try {
