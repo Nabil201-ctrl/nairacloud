@@ -6,6 +6,11 @@ import { StatusDot, EmptyState, TableSkeleton, Skeleton, GridSkeleton } from "@n
 import { Plus, MagnifyingGlass, HardDrives, List, GridFour } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import {
+  resolveInstanceSshHost,
+  resolveInstanceSshPort,
+  type InstanceSshSource,
+} from "@/lib/instance-ssh";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader, LinkButton, SecondaryButton, DashCard, PrimaryButton } from "@/components/dashboard";
@@ -15,14 +20,29 @@ type Plan = { id: string; slug: string; name: string; description: string; cpu: 
 
 const STATUS_FILTERS = ["All", "Running", "Stopped", "Error", "Suspended"] as const;
 
-type ApiInstance = Instance & { node?: { ip?: string } | null; plan?: string | { name?: string } | null };
+type ApiInstance = Instance & {
+  node?: { ip?: string; name?: string; sshPort?: number } | null;
+  plan?: string | { name?: string } | null;
+  portMappings?: Array<{ hostPort?: number }> | null;
+};
 
 function normalizeInstance(i: ApiInstance): Instance {
+  const src = i as InstanceSshSource;
+  const nodeObj = typeof i.node === "object" && i.node ? i.node : null;
   return {
-    ...i,
+    id: String(i.id ?? ""),
+    hostname: String(i.hostname ?? ""),
+    status: String(i.status ?? ""),
     plan: typeof i.plan === "string" ? i.plan : String((i.plan as { name?: string } | null | undefined)?.name ?? ""),
-    sshHost: i.node?.ip || i.ip,
-    sshPort: Number(i.sshPort ?? 22) || 22,
+    ip: String(i.ip ?? ""),
+    sshHost: resolveInstanceSshHost(src),
+    sshPort: resolveInstanceSshPort(src),
+    node: typeof i.node === "string" ? i.node : String(nodeObj?.name ?? ""),
+    region: String(i.region ?? ""),
+    os: String(i.os ?? ""),
+    createdAt: String(i.createdAt ?? ""),
+    expiresAt: String(i.expiresAt ?? ""),
+    usage: i.usage ?? { cpu: 0, ram: 0, disk: 0 },
   };
 }
 

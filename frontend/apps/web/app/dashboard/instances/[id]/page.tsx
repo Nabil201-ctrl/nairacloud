@@ -7,6 +7,13 @@ import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, Shiel
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
+import {
+  resolveInstanceSshHost,
+  resolveInstanceSshPort,
+  sshCommand,
+  sshCopyIdCommand,
+  type InstanceSshSource,
+} from "@/lib/instance-ssh";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   PrimaryButton,
@@ -60,9 +67,9 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
   const node = raw.node as { name?: string; region?: string; ip?: string } | null | undefined;
   const subscription = raw.subscription as { nextBillingDate?: string } | null | undefined;
   const usage = raw.usage as Instance["usage"] | undefined;
-  const sshPort = Number(raw.sshPort ?? 22) || 22;
   const privateIp = String(raw.ip ?? "");
-  const sshHost = node?.ip || privateIp || "";
+  const sshHost = resolveInstanceSshHost(raw as InstanceSshSource);
+  const sshPort = resolveInstanceSshPort(raw as InstanceSshSource);
   return {
     id: String(raw.id ?? ""),
     hostname: String(raw.hostname ?? ""),
@@ -85,18 +92,6 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
 
 function isRunningStatus(status: string): boolean {
   return status === "Running" || status === "RUNNING";
-}
-
-function sshCommand(host: string, port: number): string | null {
-  if (!host) return null;
-  const base = `ssh root@${host}`;
-  return port && port !== 22 ? `${base} -p ${port}` : base;
-}
-
-function sshCopyIdCommand(host: string, port: number): string | null {
-  if (!host) return null;
-  const base = `ssh-copy-id -i ~/.ssh/id_ed25519.pub root@${host}`;
-  return port && port !== 22 ? `${base} -p ${port}` : base;
 }
 
 export default function InstanceDetailPage() {
