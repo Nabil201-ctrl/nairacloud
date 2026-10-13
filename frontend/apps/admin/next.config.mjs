@@ -3,6 +3,8 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   output: 'standalone',
+  // Workspace installs may omit eslint; don't fail production builds on that.
+  eslint: { ignoreDuringBuilds: true },
   // Required for instrumentation.ts on Next.js 14.x
   experimental: { instrumentationHook: true },
   async rewrites() {
