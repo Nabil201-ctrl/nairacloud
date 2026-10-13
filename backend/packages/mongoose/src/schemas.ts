@@ -215,6 +215,8 @@ const nodeSchema = new Schema(
     commandLog: mixed,
     status: { type: String, enum: Object.values(NodeStatus), default: NodeStatus.ONLINE },
     isPrivate: { type: Boolean, default: false },
+    /** When isPrivate, only these user IDs may be auto-scheduled onto the node. */
+    privateAllowUserIds: { type: [String], default: [] },
     lastHeartbeatAt: { type: Date },
     lastHeartbeatMeta: mixed,
     createdAt: { type: Date, default: Date.now },

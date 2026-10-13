@@ -15,16 +15,36 @@ export class SchedulerService {
   /**
    * Best-fit: ONLINE nodes with enough free capacity, pick the one with the
    * most remaining RAM after allocation (reduces fragmentation).
-   * Excludes private nodes (reserved for admin/manual assignment).
+   *
+   * Public nodes (isPrivate=false) are always eligible.
+   * Private nodes are eligible only when `userId` is in `privateAllowUserIds`.
    */
-  async selectNode(ask: ResourceAsk): Promise<ScheduleResult> {
-    const nodes = await NodeModel.find({ status: NodeStatus.ONLINE, isPrivate: false });
-    const fitting = nodes.filter((n) => this.fits(n, ask));
+  async selectNode(
+    ask: ResourceAsk,
+    opts?: { userId?: string },
+  ): Promise<ScheduleResult> {
+    const userId = opts?.userId?.trim() || '';
+    const nodes = await NodeModel.find({ status: NodeStatus.ONLINE });
+    const eligible = nodes.filter((n) => {
+      if (!(n as any).isPrivate) return true;
+      if (!userId) return false;
+      const allow = ((n as any).privateAllowUserIds as string[] | undefined) ?? [];
+      return allow.includes(userId);
+    });
+    const fitting = eligible.filter((n) => this.fits(n, ask));
     if (fitting.length === 0) {
-      this.logger.warn(`NO_CAPACITY cpu=${ask.cpu} ram=${ask.ramMb} disk=${ask.storageGb}`);
+      this.logger.warn(
+        `NO_CAPACITY cpu=${ask.cpu} ram=${ask.ramMb} disk=${ask.storageGb} user=${userId || '-'}`,
+      );
       return { ok: false, reason: 'NO_CAPACITY' };
     }
-    fitting.sort((a, b) => this.freeRam(b, ask) - this.freeRam(a, ask));
+    // Prefer a private node the user is allowlisted on, then best-fit by free RAM.
+    fitting.sort((a, b) => {
+      const aPriv = !!(a as any).isPrivate;
+      const bPriv = !!(b as any).isPrivate;
+      if (aPriv !== bPriv) return aPriv ? -1 : 1;
+      return this.freeRam(b, ask) - this.freeRam(a, ask);
+    });
     return { ok: true, node: fitting[0] };
   }
 
@@ -112,8 +132,8 @@ export class SchedulerService {
     });
   }
 
-  async assertFitsOrThrow(ask: ResourceAsk): Promise<Node> {
-    const result = await this.selectNode(ask);
+  async assertFitsOrThrow(ask: ResourceAsk, opts?: { userId?: string }): Promise<Node> {
+    const result = await this.selectNode(ask, opts);
     if (!result.ok) {
       throw new AppError(
         'NO_CAPACITY',

@@ -56,7 +56,7 @@ export class ProvisioningService {
       ramMb: plan.ramMb,
       storageGb: plan.storageGb,
     };
-    const selected = await this.scheduler.selectNode(ask);
+    const selected = await this.scheduler.selectNode(ask, { userId: instance.userId });
     if (!selected.ok) {
       await InstanceModel.updateOne(
         { _id: instance.id },

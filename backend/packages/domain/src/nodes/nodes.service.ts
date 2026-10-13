@@ -481,6 +481,7 @@ export class NodesService {
     'sellPlan',
     'status',
     'isPrivate',
+    'privateAllowUserIds',
     'lastHeartbeatAt',
     'lastHeartbeatMeta',
     'commandLog',

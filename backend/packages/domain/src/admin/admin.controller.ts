@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsArray, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -128,6 +128,17 @@ class UnboardNodeDto {
 }
 
 class TogglePrivateNodeDto {
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+class SetPrivateAllowlistDto {
+  /** User emails allowed to auto-schedule onto this private node. */
+  @IsArray()
+  @IsString({ each: true })
+  emails!: string[];
+
   @IsOptional()
   @IsString()
   notes?: string;
@@ -523,6 +534,48 @@ export class AdminController {
     await NodeModel.updateOne({ _id: id }, { $set: { isPrivate: nextIsPrivate } });
     this.logger.warn(`Node ${node.name} (${id}) set to ${nextIsPrivate ? 'private' : 'public'}${dto.notes ? `: ${dto.notes}` : ''}`);
     return { id, name: node.name, isPrivate: nextIsPrivate };
+  }
+
+  @Post('nodes/:id/private-allowlist')
+  @Audit({ action: 'node.set_private_allowlist', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Set which user emails may be auto-scheduled onto a private node. Public nodes ignore this list.',
+  })
+  async setPrivateAllowlist(@Param('id') id: string, @Body() dto: SetPrivateAllowlistDto) {
+    const node = await NodeModel.findOne({ _id: id });
+    if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
+
+    const emails = [...new Set((dto.emails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    const users = emails.length
+      ? ((await UserModel.find({ email: { $in: emails } })
+          .select({ email: 1 })
+          .lean()) as any[])
+      : [];
+    const foundByEmail = new Map(users.map((u) => [String(u.email).toLowerCase(), String(u._id)]));
+    const missing = emails.filter((e) => !foundByEmail.has(e));
+    if (missing.length) {
+      throw new AppError(
+        'USER_NOT_FOUND',
+        `No account for: ${missing.join(', ')}. Those users must sign up first.`,
+        404,
+      );
+    }
+    const privateAllowUserIds = emails.map((e) => foundByEmail.get(e)!);
+    await NodeModel.updateOne(
+      { _id: id },
+      { $set: { privateAllowUserIds, isPrivate: true, updatedAt: new Date() } },
+    );
+    this.logger.warn(
+      `Node ${node.name} (${id}) private allowlist → ${emails.join(', ') || '(empty)'}${dto.notes ? `: ${dto.notes}` : ''}`,
+    );
+    return {
+      id,
+      name: node.name,
+      isPrivate: true,
+      emails,
+      privateAllowUserIds,
+    };
   }
 
   @Get('instances')

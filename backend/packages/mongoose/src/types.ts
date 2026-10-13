@@ -124,6 +124,9 @@ export interface Node {
   allocatedStorageGb: number;
   commandLog?: any;
   status: NodeStatus;
+  isPrivate?: boolean;
+  /** When isPrivate, only these user IDs may be auto-scheduled onto the node. */
+  privateAllowUserIds?: string[];
   lastHeartbeatAt?: Date | null;
   lastHeartbeatMeta?: any;
   createdAt: Date;
