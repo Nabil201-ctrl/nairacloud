@@ -61,14 +61,28 @@ export class UsageService {
       return {
         range,
         granularity,
-        averages: { cpuPct: 0, ramMb: 0, diskGb: 0, networkMb: 0 },
+        averages: {
+          cpuPct: 0,
+          ramMb: 0,
+          diskGb: 0,
+          networkMb: 0,
+          networkInMb: 0,
+          networkOutMb: 0,
+          diskIoMb: 0,
+          pids: 0,
+        },
         points: [] as Array<{
           label: string;
           periodStart: string;
+          instanceId: string;
           cpuPct: number;
           ramMb: number;
           diskGb: number;
           networkMb: number;
+          networkInMb?: number;
+          networkOutMb?: number;
+          diskIoMb?: number;
+          pids?: number;
           samples: number;
         }>,
       };
@@ -84,6 +98,10 @@ export class UsageService {
       ramMb: number;
       diskGb: number;
       networkMb: number;
+      networkInMb?: number;
+      networkOutMb?: number;
+      diskIoMb?: number;
+      pids?: number;
       samples: number;
     }>([
       { $match: { instanceId: { $in: ids }, timestamp: { $gte: since } } },
@@ -94,6 +112,10 @@ export class UsageService {
           ramMb: { $avg: '$ramMb' },
           diskGb: { $avg: '$diskGb' },
           networkMb: { $avg: '$networkMb' },
+          networkInMb: { $avg: '$networkInMb' },
+          networkOutMb: { $avg: '$networkOutMb' },
+          diskIoMb: { $avg: '$diskIoMb' },
+          pids: { $avg: '$pids' },
           samples: { $sum: 1 },
         },
       },
@@ -120,6 +142,10 @@ export class UsageService {
       ramMb: number;
       diskGb: number;
       networkMb: number;
+      networkInMb?: number;
+      networkOutMb?: number;
+      diskIoMb?: number;
+      pids?: number;
       samples: number;
     }> = [];
     const stepMs =
@@ -155,6 +181,10 @@ export class UsageService {
           ramMb: Math.round(b?.ramMb ?? 0),
           diskGb: Math.round((b?.diskGb ?? 0) * 100) / 100,
           networkMb: Math.round((b?.networkMb ?? 0) * 100) / 100,
+          networkInMb: Math.round((b?.networkInMb ?? 0) * 100) / 100,
+          networkOutMb: Math.round((b?.networkOutMb ?? 0) * 100) / 100,
+          diskIoMb: Math.round((b?.diskIoMb ?? 0) * 100) / 100,
+          pids: Math.round(b?.pids ?? 0),
           samples: b?.samples ?? 0,
         });
       }
@@ -175,6 +205,10 @@ export class UsageService {
         ramMb: Math.round(avgOf((p) => p.ramMb)),
         diskGb: Math.round(avgOf((p) => p.diskGb) * 1000) / 1000,
         networkMb: Math.round(avgOf((p) => p.networkMb) * 100) / 100,
+        networkInMb: Math.round(avgOf((p) => p.networkInMb ?? 0) * 100) / 100,
+        networkOutMb: Math.round(avgOf((p) => p.networkOutMb ?? 0) * 100) / 100,
+        diskIoMb: Math.round(avgOf((p) => p.diskIoMb ?? 0) * 100) / 100,
+        pids: Math.round(avgOf((p) => p.pids ?? 0)),
       },
       points,
     };
@@ -186,9 +220,14 @@ export class UsageService {
       deletedAt: null,
       status: { $ne: 'DELETED' },
     });
-    const planIds = [...new Set(instances.map((i) => i.planId))];
-    const plans = await PlanModel.find({ _id: { $in: planIds } });
-    const planById = new Map<string, string>(plans.map((p) => [p.id, p.name]));
+    const planIds = [...new Set(instances.map((i) => i.planId).filter(Boolean))];
+    const plans = planIds.length ? await PlanModel.find({ _id: { $in: planIds } }) : [];
+    const planById = new Map<string, any>(plans.map((p) => [p.id, p]));
+
+    const nodeIds = [...new Set(instances.map((i) => i.nodeId).filter(Boolean))];
+    const nodes = nodeIds.length ? await NodeModel.find({ _id: { $in: nodeIds } }) : [];
+    const nodeById = new Map<string, any>(nodes.map((n) => [n.id, n]));
+
     const since = new Date(Date.now() - 24 * 3600 * 1000);
     const avgRows = await UsageMetricModel.aggregate([
       { $match: { instanceId: { $in: instances.map((i) => i.id) }, timestamp: { $gte: since } } },
@@ -199,22 +238,53 @@ export class UsageService {
           ramMb: { $avg: '$ramMb' },
           diskGb: { $avg: '$diskGb' },
           networkMb: { $avg: '$networkMb' },
+          networkInMb: { $avg: '$networkInMb' },
+          networkOutMb: { $avg: '$networkOutMb' },
+          diskIoMb: { $avg: '$diskIoMb' },
+          pids: { $avg: '$pids' },
         },
       },
     ]);
     const rollup = avgRows.map((r) => ({
       instanceId: r._id,
-      _avg: { cpuPct: r.cpuPct, ramMb: r.ramMb, diskGb: r.diskGb, networkMb: r.networkMb },
+      _avg: {
+        cpuPct: r.cpuPct,
+        ramMb: r.ramMb,
+        diskGb: r.diskGb,
+        networkMb: r.networkMb,
+        networkInMb: r.networkInMb,
+        networkOutMb: r.networkOutMb,
+        diskIoMb: r.diskIoMb,
+        pids: r.pids,
+      },
     }));
     return {
       instanceCount: instances.length,
       last24h: rollup,
-      instances: instances.map((i) => ({
-        id: i.id,
-        hostname: i.hostname,
-        plan: planById.get(i.planId),
-        status: i.status,
-      })),
+      instances: instances.map((i) => {
+        const p = planById.get(i.planId);
+        const node = i.nodeId ? nodeById.get(i.nodeId) : null;
+        return {
+          id: i.id,
+          hostname: i.hostname,
+          plan: p?.name ?? '',
+          planDetails: p
+            ? {
+                cpu: p.cpu,
+                ramMb: p.ramMb,
+                storageGb: p.storageGb,
+                priceNgn: p.priceNgn,
+              }
+            : null,
+          status: i.status,
+          ip: i.ip ?? '',
+          sshPort: i.sshPort ?? 22,
+          image: i.image ?? '',
+          region: node?.region || 'Lagos (LOS-1)',
+          createdAt: i.createdAt,
+          updatedAt: i.updatedAt,
+        };
+      }),
     };
   }
 
@@ -364,7 +434,16 @@ export class UsageService {
 
   async ingest(
     instanceId: string,
-    sample: { cpuPct: number; ramMb: number; diskGb: number; networkMb: number },
+    sample: {
+      cpuPct: number;
+      ramMb: number;
+      diskGb: number;
+      networkMb: number;
+      networkInMb?: number;
+      networkOutMb?: number;
+      diskIoMb?: number;
+      pids?: number;
+    },
   ) {
     await UsageMetricModel.create({ instanceId, ...sample });
     void this.checkUsageThresholds();

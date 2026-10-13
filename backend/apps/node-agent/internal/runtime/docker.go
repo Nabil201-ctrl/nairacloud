@@ -82,11 +82,15 @@ type Ref struct {
 }
 
 type Metrics struct {
-	CPUPct    float64 `json:"cpuPct"`
-	RAMMb     int     `json:"ramMb"`
-	DiskGb    float64 `json:"diskGb"`
-	NetworkMb float64 `json:"networkMb"`
-	Timestamp int64   `json:"timestamp"`
+	CPUPct       float64 `json:"cpuPct"`
+	RAMMb        int     `json:"ramMb"`
+	DiskGb       float64 `json:"diskGb"`
+	NetworkMb    float64 `json:"networkMb"`
+	NetworkInMb  float64 `json:"networkInMb,omitempty"`
+	NetworkOutMb float64 `json:"networkOutMb,omitempty"`
+	DiskIoMb     float64 `json:"diskIoMb,omitempty"`
+	PIDs         int     `json:"pids,omitempty"`
+	Timestamp    int64   `json:"timestamp"`
 }
 
 // ServiceInfo is one container running inside an instance (nested DinD).
