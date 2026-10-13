@@ -183,16 +183,36 @@ export class NodeOnboardingService {
       );
     }
     await this.realtime.nodeStatus(node.id, NodeStatus.PROVISIONING);
-    await this.queue.add(
-      JOBS.NODE_ONBOARD,
-      { nodeId: node.id },
-      {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 15_000 },
-        removeOnComplete: { age: 24 * 3600 },
-        removeOnFail: { age: 7 * 24 * 3600 },
-      },
-    );
+    try {
+      await this.queue.add(
+        JOBS.NODE_ONBOARD,
+        { nodeId: node.id },
+        {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 15_000 },
+          removeOnComplete: { age: 24 * 3600 },
+          removeOnFail: { age: 7 * 24 * 3600 },
+        },
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`onboard queue add failed for ${node.name}: ${msg}`);
+      await NodeModel.updateOne(
+        { _id: node.id },
+        {
+          $set: {
+            status: NodeStatus.FAILED,
+            onboardError: `Failed to queue onboard job: ${msg.slice(0, 400)}`,
+          },
+        },
+      );
+      await this.realtime.nodeStatus(node.id, NodeStatus.FAILED);
+      throw new AppError(
+        'ONBOARD_QUEUE_FAILED',
+        `Node saved but job was not queued: ${msg.slice(0, 300)}`,
+        500,
+      );
+    }
     this.logger.log(`node ${dto.name} (${dto.ip}) queued`);
     return node;
   }
@@ -221,16 +241,36 @@ export class NodeOnboardingService {
     );
     if (!updated) throw new AppError('NOT_FOUND', 'Node not found', 404);
     await this.realtime.nodeStatus(updated.id, NodeStatus.PROVISIONING);
-    await this.queue.add(
-      JOBS.NODE_ONBOARD,
-      { nodeId: updated.id },
-      {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 15_000 },
-        removeOnComplete: { age: 24 * 3600 },
-        removeOnFail: { age: 7 * 24 * 3600 },
-      },
-    );
+    try {
+      await this.queue.add(
+        JOBS.NODE_ONBOARD,
+        { nodeId: updated.id },
+        {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 15_000 },
+          removeOnComplete: { age: 24 * 3600 },
+          removeOnFail: { age: 7 * 24 * 3600 },
+        },
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`retry-onboard queue add failed for ${updated.name}: ${msg}`);
+      await NodeModel.updateOne(
+        { _id: updated.id },
+        {
+          $set: {
+            status: NodeStatus.FAILED,
+            onboardError: `Failed to queue onboard job: ${msg.slice(0, 400)}`,
+          },
+        },
+      );
+      await this.realtime.nodeStatus(updated.id, NodeStatus.FAILED);
+      throw new AppError(
+        'ONBOARD_QUEUE_FAILED',
+        `Retry saved but job was not queued: ${msg.slice(0, 300)}`,
+        500,
+      );
+    }
     this.logger.log(`node ${updated.name} (${updated.ip}) re-queued for onboard`);
     return updated;
   }

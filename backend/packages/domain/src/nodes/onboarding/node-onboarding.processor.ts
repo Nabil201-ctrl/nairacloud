@@ -26,6 +26,10 @@ type BootstrapImage = {
    *  package sets under download.docker.com/linux/<distro>, so this cannot be
    *  shared across apt images. */
   dockerRepo?: 'ubuntu' | 'debian';
+  /** Pin the Docker apt suite (jammy/noble/bookworm). Do not use the image's
+   *  VERSION_CODENAME at build time for newer host distros — and pin here so a
+   *  broken $(. /etc/os-release) expansion cannot brick the bootstrap build. */
+  dockerSuite?: string;
 };
 
 const BOOTSTRAP_IMAGES: BootstrapImage[] = [
@@ -35,6 +39,7 @@ const BOOTSTRAP_IMAGES: BootstrapImage[] = [
     tag: 'nairacloud/bootstrap:ubuntu-22.04',
     install: 'apt-get',
     dockerRepo: 'ubuntu',
+    dockerSuite: 'jammy',
   },
   {
     logical: 'ubuntu-24.04',
@@ -42,6 +47,7 @@ const BOOTSTRAP_IMAGES: BootstrapImage[] = [
     tag: 'nairacloud/bootstrap:ubuntu-24.04',
     install: 'apt-get',
     dockerRepo: 'ubuntu',
+    dockerSuite: 'noble',
   },
   {
     logical: 'debian-12',
@@ -49,6 +55,7 @@ const BOOTSTRAP_IMAGES: BootstrapImage[] = [
     tag: 'nairacloud/bootstrap:debian-12',
     install: 'apt-get',
     dockerRepo: 'debian',
+    dockerSuite: 'bookworm',
   },
   {
     logical: 'almalinux-9',
@@ -266,7 +273,7 @@ function bootstrapDockerfile(img: BootstrapImage): string {
   const dockerInstall =
     img.install === 'dnf'
       ? 'RUN dnf -y install dnf-plugins-core && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo && dnf -y install docker-ce docker-ce-cli containerd.io && dnf clean all'
-      : `RUN install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'}/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'} $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io && rm -rf /var/lib/apt/lists/*`;
+      : `RUN install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'}/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'} ${img.dockerSuite ?? 'noble'} stable" > /etc/apt/sources.list.d/docker.list && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io && rm -rf /var/lib/apt/lists/*`;
   return [
     `FROM ${img.base}`,
     pkg,
@@ -768,7 +775,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
       this.config.get<string>('NAIRACLOUD_MFA_SECRET') ??
       this.config.get<string>('MFA_SECRET') ??
       'JBSWY3DPEHPK3PXP';
-    const falcoVersion = this.config.get<string>('FALCO_VERSION') ?? '0.38.0';
+    const falcoVersion = this.config.get<string>('FALCO_VERSION') ?? '0.45.0';
     const env = [
       `NODE_ID=${shellQuote(node.id)}`,
       `NAIRACLOUD_API_URL=${shellQuote(opts.controlPlaneUrl)}`,
@@ -808,6 +815,58 @@ export class NodeOnboardingProcessor extends WorkerHost {
     return info.out.trim().split('\n').pop() === '0';
   }
 
+  /**
+   * Map host VERSION_ID / VERSION_CODENAME to a Docker apt suite that actually
+   * publishes packages. Ubuntu 25/26 and brand-new codenames are unsupported on
+   * download.docker.com yet — pin them to the newest LTS suite (noble).
+   */
+  private dockerAptSuite(osRelease: string): { repo: 'ubuntu' | 'debian'; suite: string } {
+    const id = (osRelease.match(/^ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
+    const versionId = (osRelease.match(/^VERSION_ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
+    const codename = (osRelease.match(/^VERSION_CODENAME=(.*)$/m)?.[1] || '')
+      .replace(/"/g, '')
+      .trim();
+    const major = Number.parseInt(versionId.split('.')[0] || '0', 10);
+
+    if (id === 'debian') {
+      if (major >= 13) return { repo: 'debian', suite: 'bookworm' };
+      if (codename === 'bookworm' || versionId.startsWith('12'))
+        return { repo: 'debian', suite: 'bookworm' };
+      if (codename === 'bullseye' || versionId.startsWith('11'))
+        return { repo: 'debian', suite: 'bullseye' };
+      return { repo: 'debian', suite: codename || 'bookworm' };
+    }
+
+    // Ubuntu and Ubuntu derivatives (linuxmint, pop, etc.)
+    if (major >= 25) return { repo: 'ubuntu', suite: 'noble' }; // 25.x / 26.x → 24.04 packages
+    if (major >= 24 || codename === 'noble') return { repo: 'ubuntu', suite: 'noble' };
+    if (major >= 22 || codename === 'jammy') return { repo: 'ubuntu', suite: 'jammy' };
+    if (codename === 'focal' || major >= 20) return { repo: 'ubuntu', suite: 'focal' };
+    return { repo: 'ubuntu', suite: codename || 'noble' };
+  }
+
+  private async installDockerViaApt(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+    osRelease: string,
+  ): Promise<void> {
+    const { repo, suite } = this.dockerAptSuite(osRelease);
+    this.logger.log(`docker apt fallback: repo=${repo} suite=${suite}`);
+    await mustExec(
+      [
+        'apt-get update',
+        'DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gnupg',
+        'install -m 0755 -d /etc/apt/keyrings',
+        `curl -fsSL https://download.docker.com/linux/${repo}/gpg -o /etc/apt/keyrings/docker.asc`,
+        'chmod a+r /etc/apt/keyrings/docker.asc',
+        `echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${repo} ${suite} stable" > /etc/apt/sources.list.d/docker.list`,
+        'apt-get update',
+        'DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io',
+      ].join(' && '),
+      600_000,
+    );
+  }
+
   private async installPrereqs(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
@@ -818,20 +877,51 @@ export class NodeOnboardingProcessor extends WorkerHost {
       return;
     }
 
+    const osRelease = (await exec('cat /etc/os-release 2>/dev/null || true')).out;
+    const id = (osRelease.match(/^ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
+    const isDnf =
+      id === 'centos' || id === 'rhel' || id === 'rocky' || id === 'almalinux' || id === 'fedora';
+
     const curlCheck = await exec('curl --version');
     if (curlCheck.code !== 0) {
-      await mustExec('apt-get update && apt-get install -y curl', 300_000);
+      if (isDnf) {
+        await mustExec('dnf -y install curl', 300_000);
+      } else {
+        await mustExec(
+          'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates',
+          300_000,
+        );
+      }
     }
+
     const dockerCheck = await exec('docker --version');
     if (dockerCheck.code !== 0) {
+      // Convenience script. On Ubuntu 25/26 and other brand-new releases it
+      // often exits non-zero ("Unsupported distribution").
       this.logger.log('docker missing — installing via get.docker.com');
-      await exec('curl -fsSL https://get.docker.com | sh', 600_000);
-      if ((await exec('docker --version')).code !== 0) {
-        await exec(
-          'dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo',
-          60_000,
+      const convenience = await exec('curl -fsSL https://get.docker.com | sh', 600_000);
+      if (convenience.code !== 0) {
+        this.logger.warn(
+          `get.docker.com failed (${convenience.code}): ${convenience.out.slice(-400)}`,
         );
-        await mustExec('dnf -y install docker-ce docker-ce-cli containerd.io', 600_000);
+      }
+
+      if ((await exec('docker --version')).code !== 0) {
+        if (isDnf) {
+          await exec(
+            'dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo',
+            60_000,
+          );
+          await mustExec('dnf -y install docker-ce docker-ce-cli containerd.io', 600_000);
+        } else {
+          await this.installDockerViaApt(exec, mustExec, osRelease);
+        }
+      }
+
+      if ((await exec('docker --version')).code !== 0) {
+        throw new Error(
+          `Docker install failed on this host (ID=${id || 'unknown'}). get.docker.com and the apt/dnf fallback both left docker missing. Last get.docker.com output: ${convenience.out.slice(-800)}`,
+        );
       }
     }
 

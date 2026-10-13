@@ -6,7 +6,8 @@ Requires=falco.service
 [Service]
 Type=simple
 ExecStart=/opt/nairacloud/falco/watchdog.sh
-ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh nairacloud-watchdog
+# systemd has no ExecStopPre; MFA gate runs as ExecStop= before SIGTERM.
+ExecStop=/opt/nairacloud/falco/mfa-gate.sh nairacloud-watchdog
 Restart=always
 RestartSec=5
 StandardOutput=journal

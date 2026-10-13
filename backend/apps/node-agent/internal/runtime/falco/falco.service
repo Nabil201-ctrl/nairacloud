@@ -1,37 +1,36 @@
 [Unit]
-Description=Falco Container Security Monitor
+Description=Falco Container Security Monitor (NairaCloud)
 Documentation=https://falco.org/docs/
 After=network.target docker.service
-Requires=docker.service
+Wants=docker.service
 
 [Service]
 Type=simple
+User=root
 ExecStart=/usr/bin/falco \
-    -c /etc/falco/falco.yaml \
+    -c /opt/nairacloud/falco/falco.yaml \
+    -o engine.kind=modern_ebpf \
     --pidfile=/run/falco/falco.pid
-ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh falco
+# systemd has no ExecStopPre; run MFA gate as the first ExecStop=, then let
+# systemd send SIGTERM to the main process after it succeeds.
+ExecStop=/opt/nairacloud/falco/mfa-gate.sh falco
 Restart=always
 RestartSec=10
 StandardOutput=journal
 StandardError=journal
 LimitNOFILE=1048576
 LimitMEMLOCK=infinity
+UMask=0077
 
-# Driver: legacy eBPF probe (built by install.sh; see falco.yaml engine.kind).
-# NOTE: this falco build hardcodes the probe path to $HOME/.falco/falco-bpf.o
-# (ignores driver.ebpf.path + FALCO_BPF_PROBE), so HOME must point at a dir
-# that is READABLE under ProtectHome=yes. install.sh seeds
-# $HOME/.falco/falco-bpf.o accordingly.
-Environment=HOME=/opt/nairacloud/falco
-# MFA secret for mfa-gate.sh (ExecStopPre); injected at install time.
+# MFA + watchdog env (NODE_ID, HMAC, MFA secret)
 EnvironmentFile=-/var/lib/nairacloud/watchdog.env
 
-# Security hardening
+# Security hardening (aligned with falco-modern-bpf.service)
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=yes
-ReadWritePaths=/run/falco /var/log/falco
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/run/falco /var/log/falco /opt/nairacloud/falco
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_NET_ADMIN CAP_IPC_LOCK CAP_IPC_OWNER
 
 [Install]

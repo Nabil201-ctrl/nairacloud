@@ -1,54 +1,51 @@
-# NairaCloud Falco Configuration
-# Uses the falco 0.38 flat config schema (no `falco:` nesting).
+# NairaCloud Falco Configuration (Falco >= 0.44 / modern_ebpf)
 #
-# DRIVER: a legacy eBPF probe is REQUIRED at the path below. The node-agent/falco
-# onboarding script builds it from falcosecurity/libs when no prebuilt probe is
-# available (see install.sh -> ensure_legacy_probe). Modern-eBPF cannot be relied
-# on here: it silently fails scap_init on some VPS kernels.
+# Legacy eBPF was removed in Falco 0.44. On Ubuntu 26.04+ (and any host with
+# BTF + BPF JIT) we run engine.kind=modern_ebpf. install.sh may still fall
+# back to Falco 0.38 + a clang-14-built legacy probe on older kernels only.
 #
-# EVENTS: emitted as one JSON document per line to /var/log/falco/falco.log
-# (keep_alive) and to stdout. The watchdog tails the file; falco gRPC is OFF.
+# EVENTS: JSON lines to /var/log/falco/falco.log (keep_alive). The watchdog
+# tails that file; gRPC stays off.
 
 rules_files:
   - /etc/falco/falco_rules.yaml
   - /opt/nairacloud/falco/nairacloud-rules.yaml
 
-# Explicit path to the legacy eBPF probe object. Overrides the default
-# "$HOME/.falco/falco-bpf.o" lookup, which is invisible under ProtectHome.
-driver:
-  ebpf:
-    path: /opt/nairacloud/falco/falco-bpf.o
+# Container metadata plugin (required by Falco >= 0.41 for container.* fields).
+plugins:
+  - name: container
+    library_path: libcontainer.so
+    init_config:
+      label_max_len: 100
+      with_size: false
+
+load_plugins: [container]
 
 engine:
-  kind: ebpf
+  kind: modern_ebpf
 
-# Only syscalls from containers we manage. Drops host-level noise so the
-# ring-buffer stays cold and the rules file keeps decisions per-instance.
-filter: container.id != host
+# Activate the full syscall set so nairacloud rules that match high-volume
+# events (e.g. write/mount) are not silently skipped on Falco >= 0.45.
+base_syscalls:
+  all: true
 
-# Output every rule priority; rules already carry meaningful priorities.
+# Rules already scope to nairacloud instances; no global filter key (removed in 0.45 schema).
 priority: warning
 
-# Structured JSON output with the fields the watchdog needs (rule, priority,
-# tags, output, output_fields incl. container.label.*, container.name).
 json_output: true
 json_include_output_property: true
 json_include_tags_property: true
 json_include_message_property: true
-json_include_falco_output_property: true
 json_include_output_fields: true
 
-# stdout -> journald (operator debugging)
 stdout_output:
   enabled: true
 
-# file -> /var/log/falco/falco.log (watchdog tail -F source)
 file_output:
   enabled: true
   keep_alive: true
   filename: /var/log/falco/falco.log
 
-# The watchdog does NOT use gRPC; keep both off to mirror the file-only design.
 grpc_output:
   enabled: false
 grpc:
