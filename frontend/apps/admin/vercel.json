@@ -1,6 +1,6 @@
 {
   "buildCommand": "npm run build --workspace=@nairacloud/admin",
-  "outputDirectory": ".next",
+  "outputDirectory": "apps/admin/.next",
   "installCommand": "npm install",
   "framework": "nextjs",
   "rewrites": [],
