@@ -79,11 +79,15 @@ func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string
 			continue
 		}
 		body, _ := json.Marshal(map[string]any{
-			"instanceId": instanceID,
-			"cpuPct":     m.CPUPct,
-			"ramMb":      m.RAMMb,
-			"diskGb":     m.DiskGb,
-			"networkMb":  m.NetworkMb,
+			"instanceId":   instanceID,
+			"cpuPct":       m.CPUPct,
+			"ramMb":        m.RAMMb,
+			"diskGb":       m.DiskGb,
+			"networkMb":    m.NetworkMb,
+			"networkInMb":  m.NetworkInMb,
+			"networkOutMb": m.NetworkOutMb,
+			"diskIoMb":     m.DiskIoMb,
+			"pids":         m.PIDs,
 		})
 		resp, err := signedWithRetry(client, cfg, http.MethodPost, "/internal/nodes/"+nodeID+"/metrics", body, 3)
 		if err != nil {
