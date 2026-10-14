@@ -1100,6 +1100,16 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	cid := strings.TrimSpace(string(out))
 	ip := inspectIP(name)
 	d.blockSmtp(ip)
+	// Self-heal guest sshd for Alpine/custom snapshots that skip the bootstrap
+	// entrypoint. Only touches the container; never DNATs or binds host :22.
+	// Instance SSH is published as -p <high>:22 above. Runs after a short wait
+	// so bootstrap images can exec sshd -D without racing a second daemon.
+	go func(containerName string) {
+		time.Sleep(5 * time.Second)
+		if err := ensureGuestSshd(containerName); err != nil {
+			log.Printf("ensureGuestSshd %s: %v", containerName, err)
+		}
+	}(name)
 	sshPort := 0
 	for _, pm := range mappings {
 		if pm.ContainerPort == 22 {
@@ -1116,6 +1126,76 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		SSHPort:      sshPort,
 		PortMappings: mappings,
 	}, nil
+}
+
+// ensureGuestSshd installs and starts openssh inside the instance container when
+// missing (common on Alpine snapshots). Guest listens on container :22 only;
+// host port 22 is never modified — the agent already published a high host port.
+func ensureGuestSshd(container string) error {
+	// Raw string: backslashes are literal. Shell sees \n as intended.
+	script := `
+set +e
+# Bootstrap entrypoint already brought sshd up — nothing to do.
+if pgrep -x sshd >/dev/null 2>&1; then exit 0; fi
+if command -v ss >/dev/null 2>&1 && ss -lnt 2>/dev/null | grep -qE ':22([^0-9]|$)'; then exit 0; fi
+
+# If our bootstrap entrypoint is still running, wait for it to exec sshd -D
+# instead of starting a competing daemon (would break Address-already-in-use).
+if pgrep -f '/entrypoint.sh' >/dev/null 2>&1; then
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if pgrep -x sshd >/dev/null 2>&1; then exit 0; fi
+    sleep 1
+  done
+  # Entrypoint still running with no sshd — fall through and heal.
+fi
+
+if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ] && [ ! -x /usr/bin/sshd ]; then
+  echo "sshd missing — installing openssh-server inside the instance"
+  if command -v apk >/dev/null 2>&1; then
+    apk add --no-cache openssh openssh-server openssh-keygen || apk add --no-cache openssh
+  elif command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssh-server
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf -y install openssh-server
+  elif command -v yum >/dev/null 2>&1; then
+    yum -y install openssh-server
+  else
+    echo "no package manager to install openssh-server" >&2
+    exit 1
+  fi
+fi
+mkdir -p /run/sshd /var/run/sshd /etc/ssh/sshd_config.d
+if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ ! -f /etc/ssh/ssh_host_rsa_key ]; then
+  ssh-keygen -A 2>/dev/null || true
+fi
+# Guest-only Port 22. Do not touch the host node's SSH.
+if [ -d /etc/ssh/sshd_config.d ]; then
+  printf 'Port 22\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_config.d/10-nairacloud-port.conf
+fi
+if [ -f /etc/ssh/sshd_config ] && ! grep -qE '^Include .*/sshd_config\.d' /etc/ssh/sshd_config 2>/dev/null; then
+  if ! grep -qE '^Port[[:space:]]+22' /etc/ssh/sshd_config 2>/dev/null; then
+    printf '\nPort 22\n' >> /etc/ssh/sshd_config
+  fi
+fi
+if pgrep -x sshd >/dev/null 2>&1; then exit 0; fi
+SSHD=/usr/sbin/sshd
+[ -x "$SSHD" ] || SSHD=/usr/bin/sshd
+[ -x "$SSHD" ] || SSHD=$(command -v sshd 2>/dev/null)
+if [ -z "$SSHD" ] || [ ! -x "$SSHD" ]; then
+  echo "sshd binary still missing" >&2
+  exit 1
+fi
+# Daemonize (no -D) so docker exec returns; bootstrap images use exec sshd -D.
+"$SSHD"
+sleep 1
+pgrep -x sshd >/dev/null 2>&1
+`
+	cmd := exec.Command("docker", "exec", container, "sh", "-c", script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // prepareDiskImage creates a fixed-size ext4 image on the host for the instance's

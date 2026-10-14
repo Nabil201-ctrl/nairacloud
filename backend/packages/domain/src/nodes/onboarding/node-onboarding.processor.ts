@@ -207,14 +207,48 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
 fi
 NAIRACLOUD_MOTD
 chmod 644 /etc/profile.d/nairacloud-motd.sh
-mkdir -p /etc/ssh/sshd_config.d
+# Ensure openssh-server is present. Snapshots (especially Alpine) and custom
+# images may lack sshd even when the bootstrap Dockerfile installed it.
+# Guest sshd listens on container :22 only. The node agent publishes a high
+# host port (22000+) mapped to container 22. Never DNAT, bind, or rewrite the
+# host node's own SSH port 22 from inside this script.
+ensure_sshd() {
+  if [ -x /usr/sbin/sshd ] || [ -x /usr/bin/sshd ] || command -v sshd >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "sshd missing — installing openssh-server inside the instance"
+  if command -v apk >/dev/null 2>&1; then
+    apk add --no-cache openssh openssh-server openssh-keygen || apk add --no-cache openssh
+  elif command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssh-server
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf -y install openssh-server
+  elif command -v yum >/dev/null 2>&1; then
+    yum -y install openssh-server
+  else
+    echo "ERROR: no package manager found to install openssh-server" >&2
+    return 1
+  fi
+}
+ensure_sshd || true
+mkdir -p /run/sshd /var/run/sshd /etc/ssh/sshd_config.d
+# Host keys are required after a fresh openssh install (Alpine snapshots).
+if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ ! -f /etc/ssh/ssh_host_rsa_key ]; then
+  ssh-keygen -A 2>/dev/null || true
+fi
 if [ -n "$ROOT_PASSWORD" ]; then
   printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
-  printf 'PermitRootLogin yes\\nPasswordAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
+  printf 'Port 22\\nPermitRootLogin yes\\nPasswordAuthentication yes\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 else
-  printf 'PermitRootLogin prohibit-password\\nPasswordAuthentication no\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
+  printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 fi
 printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 3\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
+# Alpine may lack sshd_config.d Include; append Port 22 to the main config too.
+if [ -f /etc/ssh/sshd_config ] && ! grep -qE '^Include.*/sshd_config\\.d' /etc/ssh/sshd_config 2>/dev/null; then
+  if ! grep -qE '^Port[[:space:]]+22' /etc/ssh/sshd_config 2>/dev/null; then
+    printf '\\nPort 22\\n' >> /etc/ssh/sshd_config
+  fi
+fi
 # Start dockerd if the daemon is installed (shared docker / full DinD profiles).
 # iptables=false prevents the inner daemon from clobbering the host's iptables;
 # bridge=none avoids nested bridge conflicts. Data lives on the instance's
@@ -252,7 +286,17 @@ if [ -x /usr/bin/dockerd ] || [ -x /usr/local/bin/dockerd ]; then
   fi
   echo "dockerd started (pid $!)"
 fi
-exec /usr/sbin/sshd -D
+SSHD=""
+if [ -x /usr/sbin/sshd ]; then SSHD=/usr/sbin/sshd
+elif [ -x /usr/bin/sshd ]; then SSHD=/usr/bin/sshd
+elif command -v sshd >/dev/null 2>&1; then SSHD=$(command -v sshd)
+fi
+if [ -z "$SSHD" ]; then
+  echo "ERROR: sshd not found after install attempt — instance SSH will not work" >&2
+  exit 1
+fi
+# Guest-only: listen inside the container on :22. Host :22 is never touched.
+exec "$SSHD" -D
 `;
 
 function bootstrapDockerfile(img: BootstrapImage): string {
