@@ -77,12 +77,14 @@
 }
 
 /*
- * Marketing site (apps/web (marketing) layout). Same cool-slate hue as :root,
- * lifted so surfaces separate by tone alone (no shadows):
+ * Flat palette — marketing site (apps/web (marketing) layout) and the customer
+ * dashboard (.dashboard shell). Same cool-slate hue as :root, lifted so surfaces
+ * separate by tone alone (no shadows):
  *   inset wells < page < card < panel < raised
- * Dashboard and admin keep :root.
+ * Admin keeps :root.
  */
-.marketing {
+.marketing,
+.dashboard {
   --sidebar: #121418;      /* inset wells, footer, darker bands */
   --topnav: #121418;
   --bg: #17191d;           /* page */

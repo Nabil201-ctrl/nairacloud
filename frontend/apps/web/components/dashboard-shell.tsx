@@ -170,7 +170,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
   );
 
   return (
-    <div className="min-h-[100dvh] bg-bg lg:flex">
+    <div className="dashboard min-h-[100dvh] bg-bg lg:flex">
       {/* Desktop sidebar */}
       <aside
         ref={sidebarRef}

@@ -5,8 +5,14 @@ const nextConfig = {
   output: 'standalone',
   // Workspace installs may omit eslint; don't fail production builds on that.
   eslint: { ignoreDuringBuilds: true },
+  // Shared workspace packages ship TypeScript source.
+  transpilePackages: ["@nairacloud/ui", "@nairacloud/api-client"],
   // Required for instrumentation.ts on Next.js 14.x
-  experimental: { instrumentationHook: true },
+  experimental: {
+    instrumentationHook: true,
+    // Phosphor ships one barrel of ~9k modules; without this every page compiles all of them.
+    optimizePackageImports: ["@phosphor-icons/react", "@phosphor-icons/react/dist/ssr"],
+  },
   async rewrites() {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://api:3000';
     return [{ source: "/v1/:path*", destination: `${apiUrl}/v1/:path*` }];

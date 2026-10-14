@@ -11,8 +11,6 @@ import {
   TerminalWindow,
 } from "@phosphor-icons/react/dist/ssr";
 import { TerminalPreview } from "@nairacloud/ui";
-import { SiteNav } from "@/components/site-nav";
-import { SiteFooter } from "@/components/site-footer";
 import { Reveal } from "@/components/reveal";
 import { HeroBackground } from "@/components/hero-background";
 import { HoverCard } from "@/components/hover-card";
@@ -50,11 +48,10 @@ const OPS = [
 
 export default function FirstVpsPage() {
   return (
-    <div className="bg-bg min-h-screen text-text overflow-x-hidden font-sans selection:bg-accent/30 selection:text-text">
-      <SiteNav />
+    <div className="min-h-[100dvh] overflow-x-clip bg-bg font-sans text-text selection:bg-accent/30 selection:text-text">
 
       {/* Hero */}
-      <section className="relative mx-auto max-w-7xl px-4 pb-20 pt-28 sm:px-6 md:pb-28 md:pt-36 lg:pt-44">
+      <section className="relative isolate mx-auto max-w-7xl px-4 pb-20 pt-16 sm:px-6 sm:pt-20 md:pb-28 lg:pt-28">
         <HeroBackground />
         <div className="mx-auto max-w-3xl text-center">
           <Reveal>
@@ -187,16 +184,17 @@ export default function FirstVpsPage() {
               "$ apt update && apt upgrade -y",
               "$ apt install -y nginx",
               "$ systemctl enable --now nginx",
-              "$ curl -s http://$(hostname -I | awk '{print $1}') | head -5",
+              "$ curl -s http://127.0.0.1 | head -5",
               "<!DOCTYPE html> · Welcome to nginx! · _",
             ]} />
           </Reveal>
           <Reveal delay={150}>
             <p className="mt-6 text-base leading-relaxed text-text-muted">
-              nginx is up and the IP answered. Public web-port mapping isn't available yet, so to look at it in your
-              browser now, forward the port with SSH tunnel — then add a domain later (point an A record at your
-              server), drop your app in <span className="font-mono text-text">/var/www</span>, or swap nginx for Node,
-              Python, Go — whatever you build in.
+              nginx is up on the instance. To open it in your browser now, forward the port with an SSH tunnel. When
+              you are ready for a public domain, point an A record at your node IP and open a support ticket to publish
+              ports <span className="font-mono text-text">80</span>/<span className="font-mono text-text">443</span> —
+              then drop your app in <span className="font-mono text-text">/var/www</span>, or swap nginx for Node,
+              Python, Go, or Docker Compose with Caddy.
             </p>
           </Reveal>
         </div>
@@ -239,8 +237,6 @@ export default function FirstVpsPage() {
           </Reveal>
         </div>
       </section>
-
-      <SiteFooter />
     </div>
   );
 }
