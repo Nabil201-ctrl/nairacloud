@@ -10,3 +10,6 @@ node_modules
 backend/create-admin.js
 backend/fix-password.js
 AGENTS.md
+
+# graphify output (generated, ~12MB) — rebuild with `graphify update .`
+graphify-out/
