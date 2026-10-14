@@ -1,6 +1,8 @@
 # HTTP/HTTPS vhost for the NairaCloud control-plane API.
-# Point api.nairacloud.xyz A → 169.58.248.177, then:
-#   certbot --nginx -d api.nairacloud.xyz
+# NOTE: For local docker-compose development, ensure Nginx is on the same host
+# as the Docker API container, or update proxy_pass to reach the API via the
+# correct host/container IP. The API is published at 127.0.0.1:3000 via docker-compose.
+# For production: point api.nairacloud.xyz A → your-server-IP, then run certbot --nginx -d api.nairacloud.xyz
 server {
     server_name api.nairacloud.xyz;
 
