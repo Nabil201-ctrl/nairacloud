@@ -25,6 +25,8 @@ type Node = {
   hostname?: string | null;
   ip?: string | null;
   agentVersion?: string | null;
+  /** docker (default) or incus (secure controlled). */
+  runtime?: "docker" | "incus" | null;
   totalCpu: number;
   totalRamMb: number;
   totalStorageGb: number;
@@ -128,7 +130,14 @@ export default function NodeDetailPage() {
       <PageHead
         title={node.name}
         sub={`${node.hostname ?? node.region} · agent ${node.agentVersion ?? "—"} · heartbeat ${heartbeat}`}
-        actions={<Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>}
+        actions={
+          <div className="flex items-center gap-2">
+            <Pill tone={node.runtime === "incus" ? "info" : "muted"}>
+              {node.runtime === "incus" ? "Incus (secure)" : "Docker"}
+            </Pill>
+            <Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>
+          </div>
+        }
       />
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">

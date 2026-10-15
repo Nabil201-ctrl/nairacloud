@@ -144,6 +144,7 @@ export class NodeOnboardingService {
         : {}),
       agentHmacSecret: aes256GcmEncrypt(agentHmac, encKey),
       sellPlan: dto.sellPlan ?? null,
+      runtime: dto.runtime === 'incus' ? 'incus' : 'docker',
       totalCpu: dto.cpu ?? DEFAULT_CAPACITY.totalCpu,
       totalRamMb: dto.ramMb ?? DEFAULT_CAPACITY.totalRamMb,
       totalStorageGb: dto.storageGb ?? DEFAULT_CAPACITY.totalStorageGb,

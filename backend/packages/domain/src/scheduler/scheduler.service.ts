@@ -4,7 +4,17 @@ import { MongooseService, NodeModel, NodeStatus, type Node } from '@nairacloud/m
 
 export type ResourceAsk = { cpu: number; ramMb: number; storageGb: number };
 
+export type ScheduleOpts = {
+  userId?: string;
+  /** Guest image (e.g. ubuntu-22.04). Required for Incus compatibility filter. */
+  image?: string;
+  /** Plan capability profile. DinD/full stay on Docker nodes. */
+  capSet?: string;
+};
+
 export type ScheduleResult = { ok: true; node: Node } | { ok: false; reason: 'NO_CAPACITY' };
+
+const INCUS_IMAGES = new Set(['ubuntu-22.04', 'ubuntu-24.04']);
 
 @Injectable()
 export class SchedulerService {
@@ -18,23 +28,27 @@ export class SchedulerService {
    *
    * Public nodes (isPrivate=false) are always eligible.
    * Private nodes are eligible only when `userId` is in `privateAllowUserIds`.
+   * Incus nodes only accept Ubuntu LTS images and non-DinD/non-full capSets.
    */
   async selectNode(
     ask: ResourceAsk,
-    opts?: { userId?: string },
+    opts?: ScheduleOpts,
   ): Promise<ScheduleResult> {
     const userId = opts?.userId?.trim() || '';
     const nodes = await NodeModel.find({ status: NodeStatus.ONLINE });
     const eligible = nodes.filter((n) => {
-      if (!(n as any).isPrivate) return true;
+      if (!(n as any).isPrivate) {
+        return this.runtimeCompatible(n, opts);
+      }
       if (!userId) return false;
       const allow = ((n as any).privateAllowUserIds as string[] | undefined) ?? [];
-      return allow.includes(userId);
+      if (!allow.includes(userId)) return false;
+      return this.runtimeCompatible(n, opts);
     });
     const fitting = eligible.filter((n) => this.fits(n, ask));
     if (fitting.length === 0) {
       this.logger.warn(
-        `NO_CAPACITY cpu=${ask.cpu} ram=${ask.ramMb} disk=${ask.storageGb} user=${userId || '-'}`,
+        `NO_CAPACITY cpu=${ask.cpu} ram=${ask.ramMb} disk=${ask.storageGb} user=${userId || '-'} image=${opts?.image || '-'} capSet=${opts?.capSet || '-'}`,
       );
       return { ok: false, reason: 'NO_CAPACITY' };
     }
@@ -132,7 +146,7 @@ export class SchedulerService {
     });
   }
 
-  async assertFitsOrThrow(ask: ResourceAsk, opts?: { userId?: string }): Promise<Node> {
+  async assertFitsOrThrow(ask: ResourceAsk, opts?: ScheduleOpts): Promise<Node> {
     const result = await this.selectNode(ask, opts);
     if (!result.ok) {
       throw new AppError(
@@ -142,6 +156,20 @@ export class SchedulerService {
       );
     }
     return result.node;
+  }
+
+  /**
+   * Docker nodes accept every current image/capSet.
+   * Incus nodes accept only Ubuntu LTS guests and non-DinD / non-full profiles.
+   */
+  private runtimeCompatible(n: Node, opts?: ScheduleOpts): boolean {
+    const runtime = ((n as { runtime?: string }).runtime || 'docker').toLowerCase();
+    if (runtime !== 'incus') return true;
+    const capSet = (opts?.capSet || 'minimal').toLowerCase();
+    if (capSet === 'docker' || capSet === 'full') return false;
+    const image = (opts?.image || '').toLowerCase();
+    if (image && !INCUS_IMAGES.has(image)) return false;
+    return true;
   }
 
   private fits(n: Node, ask: ResourceAsk): boolean {

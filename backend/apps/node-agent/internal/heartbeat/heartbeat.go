@@ -16,7 +16,7 @@ import (
 	"github.com/nairacloud/node-agent/internal/updater"
 )
 
-func Loop(cfg config.Config, nodeID string, rt *runtime.DockerRuntime, breakoutStop chan struct{}) {
+func Loop(cfg config.Config, nodeID string, rt runtime.Runtime, breakoutStop chan struct{}) {
 	client := newClient()
 	for {
 		if nodeID == "" {
@@ -67,7 +67,7 @@ func newClient() *http.Client {
 // reportInstanceMetrics pushes a usage sample per running managed container.
 // The control plane stores these as UsageMetric rows, which feed the hourly
 // rollup and the automated sustained-high-CPU abuse scan.
-func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string, rt *runtime.DockerRuntime) {
+func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string, rt runtime.Runtime) {
 	if rt == nil {
 		return
 	}
@@ -101,7 +101,7 @@ func reportInstanceMetrics(client *http.Client, cfg config.Config, nodeID string
 	}
 }
 
-func register(client *http.Client, cfg config.Config, rt *runtime.DockerRuntime) (string, error) {
+func register(client *http.Client, cfg config.Config, rt runtime.Runtime) (string, error) {
 	// Report observed usage at registration time so the control plane's
 	// sellable pool reflects what is actually running on a newly-added server
 	// (including pre-existing containers), instead of assuming zero.
@@ -138,7 +138,7 @@ func register(client *http.Client, cfg config.Config, rt *runtime.DockerRuntime)
 	return out.ID, nil
 }
 
-func beat(client *http.Client, cfg config.Config, id string, rt *runtime.DockerRuntime) error {
+func beat(client *http.Client, cfg config.Config, id string, rt runtime.Runtime) error {
 	// Report real, observed usage so the control plane reconciles its
 	// sellable pool against what is actually running on the host (including
 	// pre-existing containers). Falls back to zeros if Docker isn't reachable.

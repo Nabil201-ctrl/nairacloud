@@ -1,6 +1,6 @@
 # NairaCloud Architecture — Control Plane & Runtime
 
-> **TL;DR** — The platform is split into a **control plane** (NestJS, MongoDB, BullMQ) and **compute nodes** (Go node-agent + Docker). Instances are the customer-facing abstraction; containers are an implementation detail.
+> **TL;DR** — The platform is split into a **control plane** (NestJS, MongoDB, BullMQ) and **compute nodes** (Go node-agent + Docker or Incus). Instances are the customer-facing abstraction; containers are an implementation detail. Opt-in `Node.runtime=incus` enables the secure controlled host stack — see [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 ---
 
@@ -20,16 +20,18 @@ CONTROL PLANE (api.nairacloud.com)
         │
         ▼  (HMAC-authenticated HTTP)
 COMPUTE NODE (node-agent on the port recorded in `Node.agentUrl`)
-  ├── Docker runtime (per-instance disk image)
+  ├── Runtime: Docker (default) or Incus (secure controlled, Ubuntu LTS)
+  ├── Storage: Docker disk images OR Incus ZFS/dir volume size
   ├── Network RPCs (route/unroute/firewall)
-  └── Health / Capacity / Rebuild
+  ├── Host hardening (Incus): UFW + Fail2Ban + unattended-upgrades
+  └── Falco + watchdog (both runtimes)
         │
         ▼
 INSTANCE (isolated container)
   ├── Private IP (10.20.0.x)
   ├── Public IP (routed) or host port (shared)
-  ├── Disk image (ext4, sized to plan)
-  ├── Capability profile (minimal/docker/full)
+  ├── Disk quota sized to plan
+  ├── Capability profile (minimal/docker/full) — DinD/full on Docker nodes only
   └── Customer workloads
 ```
 

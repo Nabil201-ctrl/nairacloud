@@ -5,6 +5,9 @@ watchdog security stack it installs.
 
 Verified end-to-end against node `Main-node-1` (`62.171.155.107`) on 2026-10-11.
 
+For the **Incus secure controlled** path (`runtime: "incus"`), see
+[`SECURE_HOST.md`](./SECURE_HOST.md).
+
 ---
 
 ## How onboarding works
@@ -14,8 +17,13 @@ POST /v1/admin/nodes/onboard
   └─ NodeOnboardingService.onboard()   persists the Node row (status PROVISIONING),
                                        queues JOBS.NODE_ONBOARD
   └─ NodeOnboardingProcessor           (worker) SSHes in and runs:
-       probe → prereqs (docker) → falco bundle + install.sh
-       → bootstrap image builds → pickAgentPort → start agent → health check
+       runtime=docker (default):
+         probe → prereqs (docker) → falco bundle + install.sh
+         → bootstrap image builds → pickAgentPort → start agent → health check
+       runtime=incus:
+         assert Ubuntu 22.04|24.04 → harden.sh (UFW/Fail2Ban/unattended-upgrades)
+         → Incus install.sh (ZFS|dir + ubuntu/22.04|24.04) → falco + watchdog
+         → agent with NAIRACLOUD_RUNTIME=incus → health check
 ```
 
 **Capacity is never inferred.** The DTO defaults to `DEFAULT_CAPACITY`

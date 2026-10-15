@@ -20,6 +20,8 @@ COPY --from=build /app/apps/node-agent/bin/node-agent /usr/local/bin/nairacloud-
 # Falco installer bundle consumed by node onboarding (resolveFalcoBundleDir).
 # Without this the runner stage ships no bundle and every onboard skips Falco.
 COPY --from=build /app/apps/node-agent/internal/runtime/falco ./apps/node-agent/internal/runtime/falco
+# Incus + host-hardening bundle for secure controlled nodes (runtime=incus).
+COPY --from=build /app/apps/node-agent/internal/runtime/incus ./apps/node-agent/internal/runtime/incus
 COPY package.json ./
 ARG APP=api
 ENV APP=${APP}

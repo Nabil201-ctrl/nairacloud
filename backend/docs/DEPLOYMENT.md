@@ -60,6 +60,28 @@ mongodump --uri="$DATABASE_URL" --archive | aws s3 cp - s3://nairacloud-backups/
 
 Prefer Atlas automated backups in production. Keep copies off both NODE-01 and NODE-02.
 
+## Production Host Infrastructure
+
+The control-plane VPS runs the NairaCloud infrastructure stack (no Docker):
+
+| Layer | Tool | Config |
+|-------|------|--------|
+| OS | Ubuntu 24.04 LTS | `cat /etc/os-release` |
+| Virtualization | Incus 6.0.0 | `deploy/incus/preseed.yaml` (ZFS pool, incusbr0) |
+| Storage | ZFS | 20GB refquota per container root disk |
+| Firewall | UFW + Fail2Ban | 22/80/443 only (`deploy/ufw/ufw-rules`) |
+| IDS / Breakout Detection | Falco 0.45.0 + eBPF | `deploy/falco/falco.yaml`, modern_ebpf |
+| Watchdog | Custom bash + systemd | Auto-stops Incus container on CRITICAL (`deploy/systemd/nairacloud-host-watchdog.sh`) |
+| Kernel Hardening | AppArmor + unattended-upgrades | Auto security patches |
+
+One-shot host provisioning:
+
+```bash
+sudo ./scripts/host-setup.sh
+```
+
+See `docs/INFRASTRUCTURE.md` for the full architecture and verification steps.
+
 ## Env
 
 See `.env.example`. Production must set `COOKIE_SECURE=true`, `COOKIE_SAMESITE=none` or `lax` depending on apex/www split, `COOKIE_DOMAIN`, `CORS_ORIGINS`, Paystack **live** keys, `EMAIL_PROVIDER=resend`, `SENTRY_DSN`.

@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,10 +16,10 @@ import (
 
 type Server struct {
 	cfg config.Config
-	rt  *runtime.DockerRuntime
+	rt  runtime.Runtime
 }
 
-func New(cfg config.Config, rt *runtime.DockerRuntime) *Server {
+func New(cfg config.Config, rt runtime.Runtime) *Server {
 	return &Server{cfg: cfg, rt: rt}
 }
 
@@ -116,50 +115,21 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 			PortMappings []runtime.PortMapping `json:"portMappings"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		// Preserve the existing instance's cap set from its container label
-		// so a rebuild keeps the same privilege level (full/minimal/docker).
-		capSet := ""
-		if cmd := exec.Command("docker", "inspect", "-f", `{{index .Config.Labels "nairacloud.cap-set"}}`, s.rt.Name(id)); cmd != nil {
-			if out, e := cmd.Output(); e == nil {
-				capSet = strings.TrimSpace(string(out))
-			}
-		}
-		// Prefer live container limits and identity so a rebuild keeps the
-		// same plan shape and hostname instead of resetting them to defaults.
-		cpu := 1.0
-		ramMb := 512
-		storageGb := 10
-		hostname := id
-		if out, e := exec.Command("docker", "inspect", "-f",
-			`{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.Config.Hostname}} {{index .Config.Labels "nairacloud.disk-image"}}`,
-			s.rt.Name(id)).Output(); e == nil {
-			fields := strings.Fields(string(out))
-			if len(fields) >= 2 {
-				if nano, err := strconv.ParseFloat(fields[0], 64); err == nil && nano > 0 {
-					cpu = nano / 1e9
-				}
-				if mem, err := strconv.ParseInt(fields[1], 10, 64); err == nil && mem > 0 {
-					ramMb = int(mem / 1024 / 1024)
-				}
-			}
-			if len(fields) >= 3 && fields[2] != "" && fields[2] != "0" {
-				hostname = fields[2]
-			}
-		}
-		// Preserve existing port mappings if the caller doesn't supply new ones.
+		// Preserve identity + limits via the runtime (Docker inspect or Incus meta).
+		st := s.rt.InspectRebuildState(id)
 		portMappings := body.PortMappings
 		if len(portMappings) == 0 {
 			portMappings = s.rt.GetPortMappings(id)
 		}
 		rebuildRef, err = s.rt.Rebuild(id, body.Image, runtime.Spec{
-			InstanceID:    id,
-			Image:         body.Image,
-			Hostname:      hostname,
-			CPU:           cpu,
-			RAMMb:         ramMb,
-			StorageGb:     storageGb,
-			CapSet:        capSet,
-			PortMappings:  portMappings,
+			InstanceID:   id,
+			Image:        body.Image,
+			Hostname:     st.Hostname,
+			CPU:          st.CPU,
+			RAMMb:        st.RAMMb,
+			StorageGb:    st.StorageGb,
+			CapSet:       st.CapSet,
+			PortMappings: portMappings,
 		})
 	case action == "password" && r.Method == http.MethodPost:
 		var body struct {
@@ -278,8 +248,8 @@ iptables -D INPUT -p tcp -m multiport --dports 80,443,3000,8000,3001 -j ACCEPT 2
 iptables -A INPUT -p tcp --dport 22 -j ACCEPT
 for port in 80 443 3000 8000 3001; do
   # Scope OUTPUT DNAT to locally-destined traffic (the node's own IP/loopback).
-  # An unscoped `-A OUTPUT --dport <port> -j DNAT` also hijacks the node's
-  # outbound traffic to those ports (breaking host TLS to the control plane).
+  # An unscoped OUTPUT DNAT also hijacks the node's outbound traffic to those
+  # ports (breaking host TLS to the control plane).
   iptables -C OUTPUT -m addrtype --dst-type LOCAL -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port" 2>/dev/null || \
   iptables -t nat -A OUTPUT -m addrtype --dst-type LOCAL -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port"
 done

@@ -330,15 +330,18 @@ function bootstrapDockerfile(img: BootstrapImage): string {
   ].join('\n');
 }
 
-function systemdUnit(cfg: Record<string, string>): string {
+function systemdUnit(cfg: Record<string, string>, runtime: 'docker' | 'incus' = 'docker'): string {
   const env = Object.entries(cfg)
     .map(([k, v]) => `Environment=${k}=${v}`)
     .join('\n');
+  const after =
+    runtime === 'incus'
+      ? 'After=incus.service network-online.target\nWants=incus.service'
+      : 'After=docker.service network-online.target\nWants=docker.service';
   return [
     '[Unit]',
     'Description=NairaCloud node agent',
-    'After=docker.service network-online.target',
-    'Wants=docker.service',
+    after,
     '',
     '[Service]',
     'Type=simple',
@@ -373,6 +376,24 @@ const FALCO_BUNDLE_FILES = [
   'falco.service',
   'nairacloud-watchdog.service',
 ] as const;
+
+/** Locate a runtime installer bundle (falco or incus) on the control plane. */
+function resolveRuntimeBundleDir(kind: 'falco' | 'incus'): string {
+  const envKey = kind === 'falco' ? 'NODE_FALCO_BUNDLE_PATH' : 'NODE_INCUS_BUNDLE_PATH';
+  const fromEnv = process.env[envKey]?.trim();
+  const candidates = [
+    fromEnv || '',
+    join(process.cwd(), `apps/node-agent/internal/runtime/${kind}`),
+    join(process.cwd(), `backend/apps/node-agent/internal/runtime/${kind}`),
+  ].filter(Boolean);
+  for (const dir of candidates) {
+    if (existsSync(join(dir, 'install.sh'))) return dir;
+  }
+  throw new Error(
+    `${kind} bundle not found (tried: ${candidates.join(', ')}). ` +
+      `Set ${envKey} or ship apps/node-agent/internal/runtime/${kind} with the backend.`,
+  );
+}
 
 /** Locate the falco installer bundle on the control-plane filesystem. */
 function resolveFalcoBundleDir(): string {
@@ -505,7 +526,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const agentHmacSecret = this.config.getOrThrow<string>('AGENT_HMAC_SECRET');
 
       const host = node.ip as string;
-      this.logger.log(`onboarding node=${node.name} host=${host}`);
+      const runtime: 'docker' | 'incus' = (node as { runtime?: string }).runtime === 'incus' ? 'incus' : 'docker';
+      this.logger.log(`onboarding node=${node.name} host=${host} runtime=${runtime}`);
       this.publish(node, host, { step: 'connecting' });
 
       await session.connect({
@@ -524,13 +546,34 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const online = await this.ensureInternet(exec, 5);
       if (!online) {
         this.logger.warn(
-          `node ${node.name} (${host}) has no internet — skipping Docker install and bootstrap image build. Agent will still be installed.`,
+          `node ${node.name} (${host}) has no internet — skipping runtime install and bootstrap image build. Agent will still be installed.`,
         );
       }
 
-      await this.installPrereqs(exec, mustExec);
+      if (runtime === 'incus') {
+        // Secure controlled path: Ubuntu LTS only, UFW+Fail2Ban+unattended-upgrades, Incus+ZFS.
+        await this.assertUbuntuLts(exec);
+        if (online) {
+          await this.installHostHardening(session, exec, mustExec);
+          await this.installIncusStack(session, exec, mustExec);
+          log.push({
+            at: new Date().toISOString(),
+            stage: 'incus',
+            cmd: 'install.sh + harden.sh',
+            out: 'incus + host hardening installed',
+            code: 0,
+          });
+        } else {
+          throw new Error(
+            'Incus onboarding requires internet to install packages (incus, zfs, ufw, fail2ban).',
+          );
+        }
+      } else {
+        await this.installPrereqs(exec, mustExec);
+      }
       const binary = this.resolveAgentBinary();
-      await mustExec('mkdir -p /opt/nairacloud');
+      await mustExec('mkdir -p /opt/nairacloud /var/lib/nairacloud');
+      await mustExec(`printf '%s\n' '${runtime}' > /var/lib/nairacloud/runtime`);
       await session.writeFile('/opt/nairacloud/node-agent', binary);
       await mustExec(
         'install -m 0755 /opt/nairacloud/node-agent /usr/local/bin/nairacloud-node-agent',
@@ -556,16 +599,21 @@ export class NodeOnboardingProcessor extends WorkerHost {
         RESERVED_CPU: String(node.reservedCpu),
         RESERVED_RAM_MB: String(node.reservedRamMb),
         RESERVED_STORAGE_GB: String(node.reservedStorageGb),
-        IMAGE_UBUNTU_2204: 'nairacloud/bootstrap:ubuntu-22.04',
-        IMAGE_UBUNTU_2404: 'nairacloud/bootstrap:ubuntu-24.04',
+        IMAGE_UBUNTU_2204:
+          runtime === 'incus' ? 'images:ubuntu/22.04' : 'nairacloud/bootstrap:ubuntu-22.04',
+        IMAGE_UBUNTU_2404:
+          runtime === 'incus' ? 'images:ubuntu/24.04' : 'nairacloud/bootstrap:ubuntu-24.04',
         IMAGE_DEBIAN_12: 'nairacloud/bootstrap:debian-12',
         IMAGE_ALMALINUX_9: 'nairacloud/bootstrap:almalinux-9',
         SSH_PORT_START: '22000',
         HEARTBEAT_SECONDS: '15',
+        NAIRACLOUD_RUNTIME: runtime,
+        // Incus secure nodes default to minimal; DinD stays on Docker nodes.
+        NAIRACLOUD_INSTANCE_CAP_SET: runtime === 'incus' ? 'minimal' : 'minimal',
       };
       await session.writeFile(
         '/etc/systemd/system/nairacloud-agent.service',
-        systemdUnit(agentEnv),
+        systemdUnit(agentEnv, runtime),
       );
       await session.writeFile(
         '/opt/nairacloud/agent.env',
@@ -576,7 +624,11 @@ export class NodeOnboardingProcessor extends WorkerHost {
 
       this.openAgentPort(exec, agentPort);
 
-      if (this.config.get<boolean>('NODE_ONBOARD_BUILD_IMAGES', true) !== false) {
+      // Docker bootstrap images only apply to the Docker runtime path.
+      if (
+        runtime === 'docker' &&
+        this.config.get<boolean>('NODE_ONBOARD_BUILD_IMAGES', true) !== false
+      ) {
         // Bootstrap images are provisioning stock, not a prerequisite for
         // enrolling the node. A build failure must not fail onboarding —
         // otherwise a transient registry error leaves the node FAILED and the
@@ -909,6 +961,62 @@ export class NodeOnboardingProcessor extends WorkerHost {
       ].join(' && '),
       600_000,
     );
+  }
+
+  /**
+   * Incus secure nodes only run on Ubuntu 22.04 / 24.04 LTS. Reject 25.x and
+   * non-Ubuntu hosts early with a clear onboard error.
+   */
+  private async assertUbuntuLts(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+  ): Promise<void> {
+    const osRelease = (await exec('cat /etc/os-release 2>/dev/null || true')).out;
+    const id = (osRelease.match(/^ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
+    const versionId = (osRelease.match(/^VERSION_ID=(.*)$/m)?.[1] || '')
+      .replace(/"/g, '')
+      .trim();
+    if (id !== 'ubuntu' || (versionId !== '22.04' && versionId !== '24.04')) {
+      throw new Error(
+        `Incus secure nodes require Ubuntu 22.04 or 24.04 LTS (got ID=${id || 'unknown'} VERSION_ID=${versionId || 'unknown'}). Do not use 25.x beta for public nodes.`,
+      );
+    }
+    this.logger.log(`host OS OK for Incus: Ubuntu ${versionId}`);
+  }
+
+  /** Upload + run harden.sh (UFW 22/80/443, Fail2Ban, unattended-upgrades). */
+  private async installHostHardening(
+    session: SshSession,
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    const bundleDir = resolveRuntimeBundleDir('incus');
+    const remoteDir = '/opt/nairacloud/incus-install';
+    await exec(`mkdir -p ${remoteDir}`, 30_000);
+    await session.writeFile(
+      `${remoteDir}/harden.sh`,
+      readFileSync(join(bundleDir, 'harden.sh')),
+    );
+    await mustExec(`chmod +x ${remoteDir}/harden.sh`, 15_000);
+    this.logger.log('running host hardening (UFW + Fail2Ban + unattended-upgrades)');
+    await mustExec(`bash ${remoteDir}/harden.sh`, 600_000);
+  }
+
+  /** Upload + run Incus install.sh (Incus + ZFS|dir pool + Ubuntu LTS images). */
+  private async installIncusStack(
+    session: SshSession,
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    const bundleDir = resolveRuntimeBundleDir('incus');
+    const remoteDir = '/opt/nairacloud/incus-install';
+    await exec(`mkdir -p ${remoteDir}`, 30_000);
+    await session.writeFile(
+      `${remoteDir}/install.sh`,
+      readFileSync(join(bundleDir, 'install.sh')),
+    );
+    await mustExec(`chmod +x ${remoteDir}/install.sh`, 15_000);
+    this.logger.log('installing Incus stack');
+    await mustExec(`bash ${remoteDir}/install.sh`, 900_000);
   }
 
   private async installPrereqs(

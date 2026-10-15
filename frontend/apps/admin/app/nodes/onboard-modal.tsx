@@ -74,6 +74,7 @@ export function OnboardModal({
   const [onboardError, setOnboardError] = useState<string | null>(null);
   const [floor, setFloor] = useState<CapacitySlice>({ cpu: 0.25, ramMb: 512, storageGb: 5 });
   const [ceiling, setCeiling] = useState<CapacitySlice>({ cpu: 1, ramMb: 1024, storageGb: 20 });
+  const [runtime, setRuntime] = useState<"docker" | "incus">("docker");
 
   const field = "w-full rounded-sm border border-border bg-surface px-3 py-2 text-sm font-mono focus:border-accent focus:outline-none";
 
@@ -175,6 +176,7 @@ export function OnboardModal({
         sshPort: port,
         sshUser: user,
         sshPassword: password || undefined,
+        runtime,
         cpu: probe.cpu,
         ramMb: probe.ramMb,
         storageGb: probe.storageGb,
@@ -240,6 +242,23 @@ export function OnboardModal({
           <input placeholder="SSH user · root" value={user} onChange={(e) => setUser(e.target.value)} className={field} />
           <input type="password" placeholder="SSH password (or leave blank for key)" value={password} onChange={(e) => setPassword(e.target.value)} className={field} />
         </div>
+        <label className="block text-[11px] text-text-muted">
+          Runtime
+          <select
+            value={runtime}
+            onChange={(e) => setRuntime(e.target.value === "incus" ? "incus" : "docker")}
+            className={`${field} mt-1`}
+          >
+            <option value="docker">Docker (DinD / existing path)</option>
+            <option value="incus">Incus — secure controlled (Ubuntu 22.04/24.04 LTS only)</option>
+          </select>
+        </label>
+        {runtime === "incus" && (
+          <p className="text-[11px] leading-relaxed text-text-muted">
+            Installs Incus + ZFS/dir storage, UFW (22/80/443), Fail2Ban, unattended-upgrades, and Falco/watchdog.
+            Guest images: Ubuntu 22.04/24.04 only. DinD plans stay on Docker nodes.
+          </p>
+        )}
         <button type="button" onClick={doProbe} disabled={busy} className="press rounded-sm border border-border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors">
           {busy ? "Probing…" : "Probe box (detect specs)"}
         </button>

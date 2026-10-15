@@ -8,9 +8,13 @@
 
 | Profile | Plans | Isolation | Use Case |
 |---------|-------|-----------|----------|
-| **minimal** | Basic / shared | Maximum: read-only rootfs, AppArmor, no-new-privileges, baseline caps only | Untrusted workloads, CI runners, shared hosting |
-| **docker** | Docker / DinD (default) | High: custom seccomp, systempaths=unconfined, cgroupns=host, nested Docker support | Apps needing Docker-in-Docker, build pipelines |
-| **full** | Dedicated / single-tenant | Privileged: `--privileged`, all caps | KVM/libvirt, kernel modules, full hardware access |
+| **minimal** | Basic / shared | Maximum: read-only rootfs, AppArmor, no-new-privileges, baseline caps only | Untrusted workloads, CI runners, shared hosting; **default on Incus secure nodes** |
+| **docker** | Docker / DinD (default) | High: custom seccomp, systempaths=unconfined, cgroupns=host, nested Docker support | Apps needing Docker-in-Docker, build pipelines (**Docker nodes only**) |
+| **full** | Dedicated / single-tenant | Privileged: `--privileged`, all caps | KVM/libvirt, kernel modules, full hardware access (**Docker nodes only**) |
+
+Secure controlled hosts (`Node.runtime=incus`) use Incus system containers with
+ZFS/dir disk quotas, UFW+Fail2Ban, unattended-upgrades, and the shared
+Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 ---
 

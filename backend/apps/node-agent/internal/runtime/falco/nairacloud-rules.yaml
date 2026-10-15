@@ -7,9 +7,10 @@
 #
 # This falco build has NO `container.label.*` field support (its validated
 # against the debian/stable falco), so instance containers are identified by
-# their image (`nairacloud/*`) and their docker name (`nc-<instanceId>`).
-# The instance id is recovered from `container.name` (strip the `nc-` prefix),
-# which the watchdog does; this avoids depending on label fields entirely.
+# their image (`nairacloud/*`) and their name (`nc-<instanceId>`).
+# Works for both Docker (bootstrap images) and Incus (ubuntu/22.04|24.04 with
+# name nc-*). The instance id is recovered from `container.name` (strip the
+# `nc-` prefix), which the watchdog does; this avoids depending on label fields.
 # ---------------------------------------------------------------------------
 - macro: nairacloud_instance
   condition: container.image.repository contains "nairacloud" or container.name startswith "nc-"

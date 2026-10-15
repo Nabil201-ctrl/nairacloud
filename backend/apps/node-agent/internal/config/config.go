@@ -37,6 +37,9 @@ type Config struct {
 	//   "docker"   = baseline + Docker-in-Docker caps (DinD nodes only).
 	//   "full"     = --privileged instances (unrestricted, like a normal VPS).
 	InstanceCapSet string
+	// Runtime selects the compute backend: "docker" (default) or "incus"
+	// (secure controlled system containers on Ubuntu LTS hosts).
+	Runtime string
 	// EgressDeny is a list of destination IPs/CIDRs that managed instances
 	// must not reach (in addition to SMTP/25 and link-local metadata).
 	// Populated from NAIRACLOUD_EGRESS_DENY and the CONTROL_PLANE_URL host.
@@ -72,6 +75,7 @@ func Load() Config {
 		AgentVersion:      agentVersion(),
 		// Shared clusters default to minimal; DinD nodes set NAIRACLOUD_INSTANCE_CAP_SET=docker.
 		InstanceCapSet: env("NAIRACLOUD_INSTANCE_CAP_SET", "minimal"),
+		Runtime:        env("NAIRACLOUD_RUNTIME", "docker"),
 		// The breakout webhook defaults to the control plane's own
 		// HMAC-gated /internal endpoint, signed with the same secret the
 		// control plane already trusts — no separate webhook infrastructure.

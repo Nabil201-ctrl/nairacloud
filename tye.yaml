@@ -1,0 +1,168 @@
+# Microsoft Tye configuration for NairaCloud
+# Prerequisites: dotnet SDK + `dotnet tool install -g Microsoft.Tye`
+#   Run: tye run
+#
+# Notes:
+# - Backend services use the pre-built Docker images (from docker-compose.yml).
+# - Redis runs as a Docker container (matches compose).
+# - MongoDB is external (MongoDB Atlas) per your .env DATABASE_URL.
+# - Environment is loaded from backend/.env via Tye `env` bindings.
+
+name: nairacloud
+extensions: []
+
+repositories:
+  - name: backend
+    path: ./backend
+
+services:
+
+  # ── Infrastructure ────────────────────────────────────────────────────────
+
+  - name: redis
+    type: docker
+    image: redis:7-alpine
+    args: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    bindings:
+      - port: 6379
+        connectionString: redis://:${REDIS_PASSWORD}@localhost:6379
+
+  # ── Backend (NestJS) ──────────────────────────────────────────────────────
+
+  - name: api
+    project: ./backend
+    args: ["sh", "-c", "node dist/apps/api/main.js"]
+    bindings:
+      - port: 3000
+        protocol: http
+    env:
+      - name: NODE_ENV
+        value: development
+      - name: DATABASE_URL
+        value: ${DATABASE_URL}
+      - name: REDIS_URL
+        value: redis://:${REDIS_PASSWORD}@redis:6379
+      - name: REDIS_HOST
+        value: redis
+      - name: REDIS_PORT
+        value: "6379"
+      - name: REDIS_PASSWORD
+        value: ${REDIS_PASSWORD}
+      - name: JWT_ACCESS_SECRET
+        value: ${JWT_ACCESS_SECRET}
+      - name: JWT_REFRESH_SECRET
+        value: ${JWT_REFRESH_SECRET}
+      - name: API_PORT
+        value: "3000"
+      - name: WS_PORT
+        value: "3002"
+    dependencies:
+      - name: redis
+        input: redis
+
+  - name: worker
+    project: ./backend
+    args: ["sh", "-c", "node dist/apps/worker/main.js"]
+    env:
+      - name: NODE_ENV
+        value: development
+      - name: DATABASE_URL
+        value: ${DATABASE_URL}
+      - name: REDIS_URL
+        value: redis://:${REDIS_PASSWORD}@redis:6379
+      - name: REDIS_HOST
+        value: redis
+      - name: REDIS_PORT
+        value: "6379"
+      - name: JWT_ACCESS_SECRET
+        value: ${JWT_ACCESS_SECRET}
+      - name: JWT_REFRESH_SECRET
+        value: ${JWT_REFRESH_SECRET}
+    dependencies:
+      - name: redis
+        input: redis
+
+  - name: ws-gateway
+    project: ./backend
+    args: ["sh", "-c", "node dist/apps/ws-gateway/main.js"]
+    bindings:
+      - port: 3002
+        protocol: http
+    env:
+      - name: NODE_ENV
+        value: development
+      - name: DATABASE_URL
+        value: ${DATABASE_URL}
+      - name: REDIS_URL
+        value: redis://:${REDIS_PASSWORD}@redis:6379
+      - name: REDIS_HOST
+        value: redis
+      - name: REDIS_PORT
+        value: "6379"
+      - name: WS_PORT
+        value: "3002"
+    dependencies:
+      - name: redis
+        input: redis
+
+  # ── Frontends (Next.js) ───────────────────────────────────────────────────
+
+  - name: web
+    project: ./frontend/apps/web
+    args: ["npm", "run", "dev", "--", "-p", "3001"]
+    bindings:
+      - port: 3001
+        protocol: http
+    env:
+      - name: NEXT_PUBLIC_API_URL
+        value: http://localhost:3000
+      - name: NEXT_PUBLIC_WS_URL
+        value: http://localhost:3002
+      - name: NEXT_PUBLIC_WEB_URL
+        value: http://localhost:3001
+      - name: NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY
+        value: ${PAYSTACK_PUBLIC_KEY}
+    dependencies:
+      - name: api
+        input: api
+      - name: ws-gateway
+        input: ws-gateway
+
+  - name: admin
+    project: ./frontend/apps/admin
+    args: ["npm", "run", "dev", "--", "-p", "3003"]
+    bindings:
+      - port: 3003
+        protocol: http
+    env:
+      - name: NEXT_PUBLIC_API_URL
+        value: http://localhost:3000
+      - name: NEXT_PUBLIC_WS_URL
+        value: http://localhost:3002
+      - name: NEXT_PUBLIC_ADMIN_URL
+        value: http://localhost:3003
+      - name: NEXT_PUBLIC_WEB_URL
+        value: http://localhost:3001
+    dependencies:
+      - name: api
+        input: api
+      - name: ws-gateway
+        input: ws-gateway
+
+  - name: waitlist
+    project: ./waitlist
+    args: ["npm", "run", "dev", "--", "-p", "3010"]
+    bindings:
+      - port: 3010
+        protocol: http
+    env:
+      - name: DATABASE_URL
+        value: ${DATABASE_URL}
+      - name: WAITLIST_ADMIN_KEY
+        value: ${WAITLIST_ADMIN_KEY}
+      - name: NEXT_PUBLIC_SITE_URL
+        value: http://localhost:3010
+      - name: RESEND_API_KEY
+        value: ${RESEND_API_KEY}
+      - name: EMAIL_FROM
+        value: ${EMAIL_FROM}

@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, Matches } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches } from 'class-validator';
 
 export class OnboardNodeDto {
   @Matches(/^[A-Za-z0-9._-]{2,64}$/, { message: 'name must be 2-64 chars of letters/numbers/._-' })
@@ -9,6 +9,15 @@ export class OnboardNodeDto {
 
   @IsString()
   region!: string;
+
+  /**
+   * Compute runtime for this node. Default docker.
+   * "incus" enables the secure controlled stack (Ubuntu 22.04/24.04 LTS host,
+   * ZFS/dir storage, UFW+Fail2Ban, unattended-upgrades) beside Falco/watchdog.
+   */
+  @IsOptional()
+  @IsIn(['docker', 'incus'])
+  runtime?: 'docker' | 'incus';
 
   /** Public IPv4/IPv6 or hostname the control plane can SSH into. */
   @Matches(/^[A-Za-z0-9_.:\-\[\]]+$/, { message: 'ip must be an IP address or hostname' })

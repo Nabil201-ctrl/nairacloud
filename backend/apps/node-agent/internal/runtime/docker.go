@@ -115,6 +115,9 @@ type InstanceHealth struct {
 	Message         string        `json:"message,omitempty"`
 }
 
+// Ensure DockerRuntime satisfies Runtime at compile time.
+var _ Runtime = (*DockerRuntime)(nil)
+
 type DockerRuntime struct {
 	cfg   config.Config
 	mu    sync.Mutex
@@ -1781,6 +1784,40 @@ func inspectIP(name string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// InspectRebuildState reads cap-set, CPU/RAM, hostname from the live container
+// so rebuild keeps the same plan shape without the HTTP layer knowing Docker.
+func (d *DockerRuntime) InspectRebuildState(id string) RebuildState {
+	st := RebuildState{CPU: 1.0, RAMMb: 512, StorageGb: 10, Hostname: id}
+	name := d.Name(id)
+	if out, err := exec.Command("docker", "inspect", "-f",
+		`{{index .Config.Labels "nairacloud.cap-set"}}`, name).Output(); err == nil {
+		st.CapSet = strings.TrimSpace(string(out))
+	}
+	if out, err := exec.Command("docker", "inspect", "-f",
+		`{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.Config.Hostname}}`,
+		name).Output(); err == nil {
+		fields := strings.Fields(string(out))
+		if len(fields) >= 2 {
+			if nano, err := strconv.ParseFloat(fields[0], 64); err == nil && nano > 0 {
+				st.CPU = nano / 1e9
+			}
+			if mem, err := strconv.ParseInt(fields[1], 10, 64); err == nil && mem > 0 {
+				st.RAMMb = int(mem / 1024 / 1024)
+			}
+		}
+		if len(fields) >= 3 && fields[2] != "" && fields[2] != "0" {
+			st.Hostname = fields[2]
+		}
+	}
+	if out, err := exec.Command("docker", "inspect", "-f",
+		`{{index .Config.Labels "nairacloud.storage-gb"}}`, name).Output(); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && n > 0 {
+			st.StorageGb = n
+		}
+	}
+	return st
 }
 
 // GetPortMappings introspects a running container's port bindings and returns

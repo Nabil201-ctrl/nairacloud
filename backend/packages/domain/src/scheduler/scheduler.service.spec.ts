@@ -69,4 +69,41 @@ describe('SchedulerService', () => {
     expect(draining.status).toBe(NodeStatus.DRAINING);
     find.mockRestore();
   });
+
+  it('skips Incus nodes for DinD (capSet=docker) plans', async () => {
+    const incus = { ...node({ id: 'incus-1' }), runtime: 'incus' };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([incus] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask, {
+      image: 'ubuntu-22.04',
+      capSet: 'docker',
+    });
+    expect(result).toEqual({ ok: false, reason: 'NO_CAPACITY' });
+    find.mockRestore();
+  });
+
+  it('places Ubuntu LTS minimal plans on Incus nodes', async () => {
+    const incus = { ...node({ id: 'incus-1' }), runtime: 'incus' };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([incus] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask, {
+      image: 'ubuntu-24.04',
+      capSet: 'minimal',
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.node.id).toBe('incus-1');
+    find.mockRestore();
+  });
+
+  it('skips Incus nodes for debian guest images', async () => {
+    const incus = { ...node({ id: 'incus-1' }), runtime: 'incus' };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([incus] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask, {
+      image: 'debian-12',
+      capSet: 'minimal',
+    });
+    expect(result).toEqual({ ok: false, reason: 'NO_CAPACITY' });
+    find.mockRestore();
+  });
 });

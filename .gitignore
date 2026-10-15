@@ -13,3 +13,6 @@ AGENTS.md
 
 # graphify output (generated, ~12MB) — rebuild with `graphify update .`
 graphify-out/
+
+# Engram / graphify local cache
+.engram/

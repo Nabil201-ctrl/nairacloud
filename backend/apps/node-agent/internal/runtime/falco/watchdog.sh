@@ -50,31 +50,72 @@ alert_control_plane() {
 }
 
 # ---------------------------------------------------------------------------
+# Runtime detection (docker | incus)
+# ---------------------------------------------------------------------------
+detect_runtime() {
+    if [ -n "${NAIRACLOUD_RUNTIME:-}" ]; then
+        printf '%s' "$NAIRACLOUD_RUNTIME"
+        return
+    fi
+    if [ -f /var/lib/nairacloud/runtime ]; then
+        tr -d '[:space:]' </var/lib/nairacloud/runtime
+        return
+    fi
+    if command -v incus >/dev/null 2>&1 && incus list >/dev/null 2>&1; then
+        # Prefer Incus when an nc-* instance exists there.
+        if incus list --format csv -c n 2>/dev/null | grep -q '^nc-'; then
+            printf 'incus'
+            return
+        fi
+    fi
+    printf 'docker'
+}
+
+# ---------------------------------------------------------------------------
 # Instance resolution + quarantine
 # ---------------------------------------------------------------------------
 resolve_container() {
-    # instance_id -> container id via the nairacloud.instance label
+    # instance_id -> container id via the nairacloud.instance label (Docker)
+    # or Incus instance name nc-<id>.
     local instance_id="$1"
+    local rt
+    rt=$(detect_runtime)
+    if [ "$rt" = "incus" ]; then
+        local name="nc-${instance_id}"
+        if incus list "$name" --format csv -c n 2>/dev/null | grep -q .; then
+            printf '%s' "$name"
+            return
+        fi
+    fi
     docker ps -a -q --filter "label=nairacloud.instance=${instance_id}" 2>/dev/null | head -1
 }
 
 quarantine_instance() {
     local instance_id="$1" reason="$2" container_id="$3"
-    log "QUARANTINE: instance=$instance_id container=${container_id:-?} reason=$reason"
+    local rt
+    rt=$(detect_runtime)
+    log "QUARANTINE: runtime=$rt instance=$instance_id container=${container_id:-?} reason=$reason"
 
     local cname=""
-    if [ -n "$container_id" ]; then
-        cname=$(docker inspect "$container_id" --format '{{.Name}}' 2>/dev/null | tr -d '/')
-    fi
-
-    # Capture the container IP BEFORE killing it (docker clears it once stopped).
     local container_ip=""
-    if [ -n "$container_id" ]; then
-        container_ip=$(docker inspect "$container_id" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' 2>/dev/null | tr -d ' ' || echo "")
-        [ -z "$container_ip" ] && container_ip=$(docker inspect "$container_id" --format '{{.NetworkSettings.IPAddress}}' 2>/dev/null || echo "")
-    fi
 
-    docker kill "${cname:-${container_id:-$instance_id}}" 2>/dev/null || true
+    if [ "$rt" = "incus" ]; then
+        cname="nc-${instance_id}"
+        [ -n "$container_id" ] && cname="$container_id"
+        # Incus list column 4 = IPv4
+        container_ip=$(incus list "$cname" --format csv -c 4 2>/dev/null | awk '{print $1}' | tr -d ',' | head -1)
+        incus stop -f "$cname" 2>/dev/null || true
+    else
+        if [ -n "$container_id" ]; then
+            cname=$(docker inspect "$container_id" --format '{{.Name}}' 2>/dev/null | tr -d '/')
+        fi
+        # Capture the container IP BEFORE killing it (docker clears it once stopped).
+        if [ -n "$container_id" ]; then
+            container_ip=$(docker inspect "$container_id" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' 2>/dev/null | tr -d ' ' || echo "")
+            [ -z "$container_ip" ] && container_ip=$(docker inspect "$container_id" --format '{{.NetworkSettings.IPAddress}}' 2>/dev/null || echo "")
+        fi
+        docker kill "${cname:-${container_id:-$instance_id}}" 2>/dev/null || true
+    fi
 
     # Block remaining traffic at FORWARD/INPUT for the container network
     if [ -n "$container_ip" ]; then
@@ -94,11 +135,14 @@ quarantine_instance() {
     if [ -d "$instance_dir" ]; then
         mv "$instance_dir" "$qdir/instance" 2>/dev/null || true
     fi
+    # Snapshot Incus meta + credentials when present.
+    [ -f "/var/lib/nairacloud/incus-meta/${instance_id}.json" ] && \
+        cp "/var/lib/nairacloud/incus-meta/${instance_id}.json" "$qdir/" 2>/dev/null || true
 
-    printf '{"instanceId":"%s","reason":"%s","containerId":"%s","containerName":"%s","containerIp":"%s","timestamp":"%s"}\n' \
-        "$instance_id" "$reason" "${container_id:-}" "$cname" "$container_ip" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    printf '{"instanceId":"%s","reason":"%s","containerId":"%s","containerName":"%s","containerIp":"%s","runtime":"%s","timestamp":"%s"}\n' \
+        "$instance_id" "$reason" "${container_id:-}" "$cname" "$container_ip" "$rt" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         > "$qdir/quarantine.json"
-    log "Instance $instance_id quarantined to $qdir (container=${cname:-$container_id})"
+    log "Instance $instance_id quarantined to $qdir (container=${cname:-$container_id} runtime=$rt)"
 }
 
 # ---------------------------------------------------------------------------

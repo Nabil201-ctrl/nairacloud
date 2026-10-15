@@ -202,6 +202,12 @@ const nodeSchema = new Schema(
     sshKeyPrivateEnc: { type: String },
     onboardError: { type: String },
     onboardedAt: { type: Date },
+    /**
+     * Compute runtime on this node.
+     * "docker" — existing DinD / Docker path (default).
+     * "incus"  — secure controlled system containers (Ubuntu LTS host only).
+     */
+    runtime: { type: String, enum: ['docker', 'incus'], default: 'docker' },
     totalCpu: { type: Number },
     totalRamMb: { type: Number },
     totalStorageGb: { type: Number },
