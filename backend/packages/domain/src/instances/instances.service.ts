@@ -26,6 +26,7 @@ import {
   InvoiceStatus,
   MongooseService,
   NodeModel,
+  NodeStatus,
   PaymentModel,
   PlanModel,
   PlanStatus,
@@ -67,6 +68,49 @@ async function latestUsage(
     disk: Math.round((m.diskGb ?? 0) * 100) / 100,
     bandwidth: Math.round((m.networkMb ?? 0) * 100) / 100,
   };
+}
+
+const HEARTBEAT_STALE_MS = 2 * 60_000;
+const HEARTBEAT_DEAD_MS = 5 * 60_000;
+
+type NodeHealth = {
+  status?: string | null;
+  lastHeartbeatAt?: Date | string | null;
+} | null;
+
+/**
+ * DB lifecycle status alone is not enough: a guest can stay RUNNING while its
+ * node agent is offline. Map that to a customer-visible status for list/get.
+ */
+function effectiveInstanceStatus(
+  lifecycleStatus: string,
+  node: NodeHealth,
+): InstanceStatus | string {
+  const s = (lifecycleStatus || '').toUpperCase();
+  if (s !== InstanceStatus.RUNNING && s !== InstanceStatus.RESTARTING) return lifecycleStatus;
+
+  if (!node) return InstanceStatus.ERROR;
+
+  const nodeStatus = String(node.status ?? '').toUpperCase();
+  const hb = node.lastHeartbeatAt ? new Date(node.lastHeartbeatAt).getTime() : NaN;
+  const age = Number.isFinite(hb) ? Date.now() - hb : Number.POSITIVE_INFINITY;
+
+  if (
+    nodeStatus === NodeStatus.OFFLINE ||
+    nodeStatus === NodeStatus.FAILED ||
+    age >= HEARTBEAT_DEAD_MS
+  ) {
+    return InstanceStatus.ERROR;
+  }
+  if (
+    nodeStatus === NodeStatus.DEGRADED ||
+    nodeStatus === NodeStatus.MAINTENANCE ||
+    age >= HEARTBEAT_STALE_MS
+  ) {
+    return InstanceStatus.DEGRADED;
+  }
+  if (nodeStatus === NodeStatus.PROVISIONING) return InstanceStatus.BOOTING;
+  return lifecycleStatus;
 }
 
 @Injectable()
@@ -414,17 +458,30 @@ export class InstancesService {
                 region: 1,
                 provider: 1,
                 ip: 1,
+                status: 1,
+                lastHeartbeatAt: 1,
               })
             : null,
           latestUsage(i.id),
         ]);
         const row = i.toJSON() as any;
         delete row.rootPasswordEnc;
+        const lifecycleStatus = row.status as string;
+        const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
         return {
           ...row,
+          status: displayStatus,
+          lifecycleStatus,
           plan: plan?.toJSON() ?? null,
           node: node
-            ? { name: node.name, region: node.region, provider: node.provider, ip: node.ip }
+            ? {
+                name: node.name,
+                region: node.region,
+                provider: node.provider,
+                ip: node.ip,
+                status: node.status,
+                lastHeartbeatAt: node.lastHeartbeatAt,
+              }
             : null,
           usage,
         };
@@ -460,8 +517,10 @@ export class InstancesService {
       }
     }
     delete json.rootPasswordEnc;
+    const lifecycleStatus = instance.status as string;
+    const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
     const uptimeSeconds =
-      instance.status === InstanceStatus.RUNNING && instance.updatedAt
+      displayStatus === InstanceStatus.RUNNING && instance.updatedAt
         ? Math.max(0, Math.floor((Date.now() - new Date(instance.updatedAt).getTime()) / 1000))
         : null;
     // Slim node for the customer UI: public IP for SSH, never node.sshPort
@@ -473,10 +532,14 @@ export class InstancesService {
           region: node.region,
           provider: node.provider,
           ip: node.ip,
+          status: node.status,
+          lastHeartbeatAt: node.lastHeartbeatAt,
         }
       : null;
     return {
       ...json,
+      status: displayStatus,
+      lifecycleStatus,
       rootPassword,
       uptimeSeconds,
       plan: plan?.toJSON() ?? null,

@@ -32,7 +32,20 @@ type Instance = {
 };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
-const STATUS_FILTERS = ["All", "Running", "Stopped", "Error", "Suspended"] as const;
+const STATUS_FILTERS = ["All", "Running", "Creating", "Degraded", "Stopped", "Error", "Suspended"] as const;
+
+function statusBucket(status: string): (typeof STATUS_FILTERS)[number] | "Other" {
+  const key = status.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (key === "RUNNING" || key === "ACTIVE") return "Running";
+  if (["CREATING", "BOOTING", "REBUILDING", "RESTARTING", "WAITLISTED", "PROVISIONING", "DELETING", "PENDING"].includes(key)) {
+    return "Creating";
+  }
+  if (key === "DEGRADED" || key === "MAINTENANCE") return "Degraded";
+  if (key === "STOPPED" || key === "STOPPING") return "Stopped";
+  if (["ERROR", "FAILED", "OFFLINE", "DOWN"].includes(key)) return "Error";
+  if (key === "SUSPENDED" || key === "PAUSED") return "Suspended";
+  return "Other";
+}
 
 type ApiInstance = {
   id?: string;
@@ -112,7 +125,7 @@ export default function InstancesPage() {
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return instances
-      .filter((i) => (status === "All" ? true : i.status === status))
+      .filter((i) => (status === "All" ? true : statusBucket(i.status) === status))
       .filter((i) => !needle || i.hostname.toLowerCase().includes(needle) || i.ip.includes(needle))
       .sort((a, b) => (sort === "name" ? a.hostname.localeCompare(b.hostname) : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
   }, [instances, status, q, sort]);

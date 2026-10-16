@@ -1,6 +1,13 @@
 import { cn } from "../lib/utils";
 
-export type InstanceStatus = "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused";
+export type InstanceStatus =
+  | "Running"
+  | "Stopped"
+  | "Error"
+  | "Suspended"
+  | "Creating"
+  | "Paused"
+  | "Degraded";
 
 const DOT: Record<InstanceStatus, string> = {
   Running: "bg-accent",
@@ -9,6 +16,7 @@ const DOT: Record<InstanceStatus, string> = {
   Suspended: "bg-warning",
   Creating: "bg-info",
   Paused: "bg-warning",
+  Degraded: "bg-warning",
 };
 
 function normalizeStatus(status: string): InstanceStatus {
@@ -16,13 +24,19 @@ function normalizeStatus(status: string): InstanceStatus {
   switch (key) {
     case "RUNNING":
     case "ACTIVE":
+    case "RUNNING_UI":
       return "Running";
     case "STOPPED":
     case "STOPPING":
       return "Stopped";
     case "ERROR":
     case "FAILED":
+    case "OFFLINE":
+    case "DOWN":
       return "Error";
+    case "DEGRADED":
+    case "MAINTENANCE":
+      return "Degraded";
     case "SUSPENDED":
       return "Suspended";
     case "PAUSED":
@@ -30,9 +44,12 @@ function normalizeStatus(status: string): InstanceStatus {
     case "CREATING":
     case "PROVISIONING":
     case "PENDING":
+    case "BOOTING":
+    case "REBUILDING":
+    case "RESTARTING":
+    case "WAITLISTED":
+    case "DELETING":
       return "Creating";
-    case "RUNNING_UI":
-      return "Running";
     default: {
       const titled = status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
       if (titled in DOT) return titled as InstanceStatus;

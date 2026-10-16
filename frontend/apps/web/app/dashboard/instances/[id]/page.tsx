@@ -40,6 +40,7 @@ type Instance = {
   autoRenew: boolean;
   authMethod: "ssh-key" | "password";
   rootPassword?: string;
+  uptimeSeconds?: number | null;
   usage: { cpu: number; ram: number; disk: number };
 };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
@@ -86,12 +87,14 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     autoRenew: Boolean(raw.autoRenew ?? true),
     authMethod: raw.authMethod === "password" ? "password" : "ssh-key",
     rootPassword: String(raw.rootPassword ?? ""),
+    uptimeSeconds: typeof raw.uptimeSeconds === "number" ? raw.uptimeSeconds : null,
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
   };
 }
 
 function isRunningStatus(status: string): boolean {
-  return status === "Running" || status === "RUNNING";
+  const key = status.trim().toUpperCase();
+  return key === "RUNNING" || key === "ACTIVE";
 }
 
 export default function InstanceDetailPage() {
@@ -306,7 +309,9 @@ function InstanceDetailInner() {
 }
 
 function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; plan: Plan | null; setShowRecovery: React.Dispatch<React.SetStateAction<boolean>> }) {
-  const uptime = isRunningStatus(instance.status) ? hoursSince(instance.createdAt) : null;
+  const uptime = isRunningStatus(instance.status)
+    ? formatUptime(instance.uptimeSeconds) ?? hoursSince(instance.createdAt)
+    : null;
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <div className="space-y-6 lg:col-span-2">
@@ -371,6 +376,14 @@ function SpecRow({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
 
 function hoursSince(iso: string): string {
   const h = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 3_600_000));
+  if (h < 1) return "<1h";
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+function formatUptime(seconds?: number | null): string | null {
+  if (seconds == null || seconds < 0) return null;
+  const h = Math.floor(seconds / 3600);
   if (h < 1) return "<1h";
   if (h < 24) return `${h}h`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;

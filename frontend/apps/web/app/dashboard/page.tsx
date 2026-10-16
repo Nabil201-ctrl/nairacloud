@@ -70,7 +70,8 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
 }
 
 function isActiveStatus(status: string): boolean {
-  return ["Running", "RUNNING", "Creating", "CREATING", "BOOTING", "RESTARTING", "REBUILDING"].includes(status);
+  const key = status.trim().toUpperCase();
+  return ["RUNNING", "CREATING", "BOOTING", "RESTARTING", "REBUILDING", "WAITLISTED"].includes(key);
 }
 
 export default function OverviewPage() {
