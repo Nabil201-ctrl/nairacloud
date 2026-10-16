@@ -14,7 +14,7 @@ const APPS = [
     name: "Chatwoot",
     slug: "chatwoot",
     category: "support" as const,
-    icon: "https://cdn.nairacloud.ng/icons/chatwoot.svg",
+    icon: "https://cdn.simpleicons.org/chatwoot/16A34A",
     description:
       "Open-source customer engagement platform. Live chat, email, Facebook, WhatsApp, Instagram — all in one inbox.",
     dockerCompose: `version: '3.8'\nservices:\n  chatwoot:\n    image: chatwoot/chatwoot:latest\n    ports:\n      - "3000:3000"\n    environment:\n      - RAILS_ENV=production\n      - POSTGRES_USER=chatwoot\n      - POSTGRES_PASSWORD=chatwoot\n      - REDIS_URL=redis://redis:6379\n    depends_on:\n      - postgres\n      - redis\n  postgres:\n    image: postgres:15\n    environment:\n      - POSTGRES_USER=chatwoot\n      - POSTGRES_PASSWORD=chatwoot\n      - POSTGRES_DB=chatwoot_production\n    volumes:\n      - chatwoot_db:/var/lib/postgresql/data\n  redis:\n    image: redis:7-alpine\nvolumes:\n  chatwoot_db:`,
@@ -31,7 +31,7 @@ const APPS = [
     name: "n8n",
     slug: "n8n",
     category: "dev-tool" as const,
-    icon: "https://cdn.nairacloud.ng/icons/n8n.svg",
+    icon: "https://cdn.simpleicons.org/n8n/E03A3E",
     description:
       "Fair-code workflow automation. Connect APIs, build automations, self-hosted Zapier alternative.",
     dockerCompose: `version: '3.8'\nservices:\n  n8n:\n    image: n8nio/n8n:latest\n    ports:\n      - "5678:5678"\n    environment:\n      - N8N_BASIC_AUTH_ACTIVE=true\n      - N8N_USER=admin\n      - N8N_PASSWORD=changeme\n    volumes:\n      - n8n_data:/home/node/.n8n\nvolumes:\n  n8n_data:`,
@@ -48,7 +48,7 @@ const APPS = [
     name: "WordPress",
     slug: "wordpress",
     category: "website" as const,
-    icon: "https://cdn.nairacloud.ng/icons/wordpress.svg",
+    icon: "https://cdn.simpleicons.org/wordpress/21759B",
     description:
       "The world\u2019s most popular website builder. Blogs, business sites, e-commerce \u2014 one click.",
     dockerCompose: `version: '3.8'\nservices:\n  wordpress:\n    image: wordpress:latest\n    ports:\n      - "80:80"\n    environment:\n      - WORDPRESS_DB_HOST=db\n      - WORDPRESS_DB_USER=wordpress\n      - WORDPRESS_DB_PASSWORD=wordpress\n      - WORDPRESS_DB_NAME=wordpress\n    depends_on:\n      - db\n  db:\n    image: mysql:8\n    environment:\n      - MYSQL_ROOT_PASSWORD=wordpress\n      - MYSQL_DATABASE=wordpress\n      - MYSQL_USER=wordpress\n      - MYSQL_PASSWORD=wordpress\n    volumes:\n      - wp_db:/var/lib/mysql\nvolumes:\n  wp_db:`,
@@ -64,7 +64,7 @@ const APPS = [
     name: "Supabase",
     slug: "supabase",
     category: "dev-tool" as const,
-    icon: "https://cdn.nairacloud.ng/icons/supabase.svg",
+    icon: "https://cdn.simpleicons.org/supabase/3ECF8E",
     description:
       "Open source Firebase alternative. Database, auth, instant APIs, edge functions, realtime.",
     minRam: 4096,
@@ -80,7 +80,7 @@ const APPS = [
     name: "Gitea",
     slug: "gitea",
     category: "dev-tool" as const,
-    icon: "https://cdn.nairacloud.ng/icons/gitea.svg",
+    icon: "https://cdn.simpleicons.org/gitea/65CD34",
     description:
       "Painless self-hosted Git service. GitHub-like experience on your own infrastructure.",
     minRam: 1024,
@@ -96,7 +96,7 @@ const APPS = [
     name: "Jenkins",
     slug: "jenkins",
     category: "dev-tool" as const,
-    icon: "https://cdn.nairacloud.ng/icons/jenkins.svg",
+    icon: "https://cdn.simpleicons.org/jenkins/D24939",
     description:
       "Leading open-source automation server. CI/CD for any language, any platform.",
     minRam: 2048,
@@ -111,7 +111,7 @@ const APPS = [
     name: "Appwrite",
     slug: "appwrite",
     category: "dev-tool" as const,
-    icon: "https://cdn.nairacloud.ng/icons/appwrite.svg",
+    icon: "https://cdn.simpleicons.org/appwrite/F02E65",
     description:
       "Self-hosted backend server for web, mobile, Flutter, and Flutter developers.",
     minRam: 2048,
@@ -127,7 +127,7 @@ const APPS = [
     name: "Plane",
     slug: "plane",
     category: "dev-tool" as const,
-    icon: "https://cdn.nairacloud.ng/icons/plane.svg",
+    icon: "https://cdn.simpleicons.org/plane/2563EB",
     description:
       "Open-source project management. Jira, Linear, and Monday alternative for software teams.",
     minRam: 2048,

@@ -163,7 +163,15 @@ export default function MarketplacePage() {
             >
               <div className="flex items-start justify-between mb-4">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface border border-border/80 shadow-inner">
-                  {categoryIcon(app.category)}
+                  {app.icon ? (
+                    <img
+                      src={app.icon}
+                      alt={`${app.name} logo`}
+                      className="h-8 w-8 object-contain"
+                    />
+                  ) : (
+                    categoryIcon(app.category)
+                  )}
                 </div>
                 <Pill
                   tone={

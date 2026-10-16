@@ -148,7 +148,15 @@ export default function NewClusterPage() {
           <section className="rounded-xl border border-border-faint bg-main p-6 elev-1">
             <div className="flex items-center gap-3 mb-4">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-main/30 border border-border-faint">
-                {categoryIcon(app?.category ?? "")}
+                {app?.icon ? (
+                  <img
+                    src={app.icon}
+                    alt={`${app.name} logo`}
+                    className="h-6 w-6 object-contain"
+                  />
+                ) : (
+                  categoryIcon(app?.category ?? "")
+                )}
               </div>
               <div>
                 <Pill tone="muted">{app?.category}</Pill>

@@ -186,7 +186,15 @@ export default function AppDetailPage() {
           <section className="rounded-xl border border-border/80 bg-surface p-6 shadow-sm">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface border border-border/80 shadow-inner">
-                {categoryIcon(app.category)}
+                {app.icon ? (
+                  <img
+                    src={app.icon}
+                    alt={`${app.name} logo`}
+                    className="h-8 w-8 object-contain"
+                  />
+                ) : (
+                  categoryIcon(app.category)
+                )}
               </div>
               <div className="flex flex-col">
                 <Pill tone="muted">{app.category}</Pill>

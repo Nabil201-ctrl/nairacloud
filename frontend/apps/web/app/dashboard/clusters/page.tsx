@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Package, Terminal, Globe, ArrowRight, Clock } from "@phosphor-icons/react";
+import { Package, Terminal, Globe, ArrowRight, Clock, HardDrives } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
 import { EmptyState } from "@nairacloud/ui";
@@ -139,7 +139,7 @@ export default function ClustersPage() {
                   <tr key={c.id} className="hover:bg-main/30 transition-colors">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        {categoryIcon(c.appId)}
+                        {appIcon(c.appId)}
                         <span className="font-mono text-text">{c.appId}</span>
                       </div>
                     </td>
@@ -186,4 +186,30 @@ export default function ClustersPage() {
       )}
     </div>
   );
+}
+
+function appIcon(appId: string) {
+  const icons: Record<string, string> = {
+    chatwoot: "https://cdn.simpleicons.org/chatwoot/16A34A",
+    n8n: "https://cdn.simpleicons.org/n8n/E03A3E",
+    wordpress: "https://cdn.simpleicons.org/wordpress/21759B",
+    supabase: "https://cdn.simpleicons.org/supabase/3ECF8E",
+    gitea: "https://cdn.simpleicons.org/gitea/65CD34",
+    jenkins: "https://cdn.simpleicons.org/jenkins/D24939",
+    appwrite: "https://cdn.simpleicons.org/appwrite/F02E65",
+    plane: "https://cdn.simpleicons.org/plane/2563EB",
+  };
+  const src = icons[appId];
+  if (!src) return <Package size={16} weight="bold" />;
+  return <img src={src} alt={`${appId} logo`} className="h-5 w-5 object-contain" />;
+}
+
+function categoryIcon(cat: string) {
+  switch (cat) {
+    case "support": return <Package size={18} weight="bold" />;
+    case "dev-tool": return <Terminal size={18} weight="bold" />;
+    case "ai": return <Package size={18} weight="bold" />;
+    case "website": return <HardDrives size={18} weight="bold" />;
+    default: return <Package size={18} weight="bold" />;
+  }
 }
