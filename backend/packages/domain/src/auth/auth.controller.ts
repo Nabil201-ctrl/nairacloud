@@ -95,7 +95,11 @@ export class AuthController {
       refresh: result.refresh,
       csrf: result.csrf,
     });
-    return { user: result.user, mfaRequired: result.mfaRequired };
+    return {
+      user: result.user,
+      mfaRequired: result.mfaRequired,
+      onboardingComplete: result.onboardingComplete === true,
+    };
   }
 
   @SkipCsrf()
