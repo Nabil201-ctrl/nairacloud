@@ -1,6 +1,7 @@
 import {
   AbuseStatus,
   AgentJobStatus,
+  ClusterStatus,
   InstanceStatus,
   InvoiceStatus,
   NodeStatus,
@@ -398,6 +399,38 @@ export interface IdentityVerificationSession {
   userId?: string | null;
   verifiedAt?: Date | null;
   expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface App {
+  id: string;
+  name: string;
+  slug: string;
+  category: 'support' | 'dev-tool' | 'ai' | 'website';
+  icon?: string | null;
+  description?: string | null;
+  dockerCompose?: string | null;
+  minRam: number;
+  recommendedRam: number;
+  minDisk: number;
+  defaultPort: number;
+  envVars: Array<{ key: string; required: boolean }>;
+  status: 'ACTIVE' | 'DISABLED';
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Cluster {
+  id: string;
+  userId: string;
+  appId: string;
+  planId: string;
+  status: ClusterStatus;
+  incusName?: string | null;
+  domain?: string | null;
+  ipv4?: string | null;
+  port?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -38,6 +38,7 @@ export const QUEUES = {
   ABUSE: 'abuse',
   SUPPORT: 'support',
   BUILDS: 'builds',
+  CLUSTERS: 'clusters',
 } as const;
 
 export const JOBS = {
@@ -61,6 +62,7 @@ export const JOBS = {
   AUTO_ASSIGN_TICKET: 'auto-assign-ticket',
   BUILD_RUN: 'build-run',
   PAYMENT_RECONCILE: 'payment-reconcile',
+  CLUSTER_PROVISION: 'cluster-provision',
 } as const;
 
 /** Pending wallet funding older than this is marked FAILED (expired). */

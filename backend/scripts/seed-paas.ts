@@ -1,0 +1,217 @@
+/**
+ * Seed script for PRD v2 PaaS marketplace.
+ * Populates App and Plan models with the MVP catalog (Chatwoot, n8n, WordPress first).
+ *
+ * Usage:
+ *   cd backend && DATABASE_URL=... npx ts-node scripts/seed-paas.ts
+ */
+
+import mongoose from "mongoose";
+import { AppModel, PlanModel, PlanStatus } from "@nairacloud/mongoose";
+
+const APPS = [
+  {
+    name: "Chatwoot",
+    slug: "chatwoot",
+    category: "support" as const,
+    icon: "https://cdn.nairacloud.ng/icons/chatwoot.svg",
+    description:
+      "Open-source customer engagement platform. Live chat, email, Facebook, WhatsApp, Instagram — all in one inbox.",
+    dockerCompose: `version: '3.8'\nservices:\n  chatwoot:\n    image: chatwoot/chatwoot:latest\n    ports:\n      - "3000:3000"\n    environment:\n      - RAILS_ENV=production\n      - POSTGRES_USER=chatwoot\n      - POSTGRES_PASSWORD=chatwoot\n      - REDIS_URL=redis://redis:6379\n    depends_on:\n      - postgres\n      - redis\n  postgres:\n    image: postgres:15\n    environment:\n      - POSTGRES_USER=chatwoot\n      - POSTGRES_PASSWORD=chatwoot\n      - POSTGRES_DB=chatwoot_production\n    volumes:\n      - chatwoot_db:/var/lib/postgresql/data\n  redis:\n    image: redis:7-alpine\nvolumes:\n  chatwoot_db:`,
+    minRam: 1024,
+    recommendedRam: 2048,
+    minDisk: 20,
+    defaultPort: 3000,
+    envVars: [
+      { key: "POSTGRES_PASSWORD", required: true },
+      { key: "RAILS_ENV", required: false },
+    ],
+  },
+  {
+    name: "n8n",
+    slug: "n8n",
+    category: "dev-tool" as const,
+    icon: "https://cdn.nairacloud.ng/icons/n8n.svg",
+    description:
+      "Fair-code workflow automation. Connect APIs, build automations, self-hosted Zapier alternative.",
+    dockerCompose: `version: '3.8'\nservices:\n  n8n:\n    image: n8nio/n8n:latest\n    ports:\n      - "5678:5678"\n    environment:\n      - N8N_BASIC_AUTH_ACTIVE=true\n      - N8N_USER=admin\n      - N8N_PASSWORD=changeme\n    volumes:\n      - n8n_data:/home/node/.n8n\nvolumes:\n  n8n_data:`,
+    minRam: 512,
+    recommendedRam: 1024,
+    minDisk: 10,
+    defaultPort: 5678,
+    envVars: [
+      { key: "N8N_USER", required: true },
+      { key: "N8N_PASSWORD", required: true },
+    ],
+  },
+  {
+    name: "WordPress",
+    slug: "wordpress",
+    category: "website" as const,
+    icon: "https://cdn.nairacloud.ng/icons/wordpress.svg",
+    description:
+      "The world\u2019s most popular website builder. Blogs, business sites, e-commerce \u2014 one click.",
+    dockerCompose: `version: '3.8'\nservices:\n  wordpress:\n    image: wordpress:latest\n    ports:\n      - "80:80"\n    environment:\n      - WORDPRESS_DB_HOST=db\n      - WORDPRESS_DB_USER=wordpress\n      - WORDPRESS_DB_PASSWORD=wordpress\n      - WORDPRESS_DB_NAME=wordpress\n    depends_on:\n      - db\n  db:\n    image: mysql:8\n    environment:\n      - MYSQL_ROOT_PASSWORD=wordpress\n      - MYSQL_DATABASE=wordpress\n      - MYSQL_USER=wordpress\n      - MYSQL_PASSWORD=wordpress\n    volumes:\n      - wp_db:/var/lib/mysql\nvolumes:\n  wp_db:`,
+    minRam: 512,
+    recommendedRam: 1024,
+    minDisk: 10,
+    defaultPort: 80,
+    envVars: [
+      { key: "WORDPRESS_DB_PASSWORD", required: true },
+    ],
+  },
+  {
+    name: "Supabase",
+    slug: "supabase",
+    category: "dev-tool" as const,
+    icon: "https://cdn.nairacloud.ng/icons/supabase.svg",
+    description:
+      "Open source Firebase alternative. Database, auth, instant APIs, edge functions, realtime.",
+    minRam: 4096,
+    recommendedRam: 8192,
+    minDisk: 50,
+    defaultPort: 80,
+    envVars: [
+      { key: "POSTGRES_PASSWORD", required: true },
+      { key: "SUPABASE_SERVICE_KEY", required: true },
+    ],
+  },
+  {
+    name: "Gitea",
+    slug: "gitea",
+    category: "dev-tool" as const,
+    icon: "https://cdn.nairacloud.ng/icons/gitea.svg",
+    description:
+      "Painless self-hosted Git service. GitHub-like experience on your own infrastructure.",
+    minRam: 1024,
+    recommendedRam: 2048,
+    minDisk: 10,
+    defaultPort: 3000,
+    envVars: [
+      { key: "GITEA__database__DB_TYPE", required: false },
+      { key: "GITEA__server__DOMAIN", required: false },
+    ],
+  },
+  {
+    name: "Jenkins",
+    slug: "jenkins",
+    category: "dev-tool" as const,
+    icon: "https://cdn.nairacloud.ng/icons/jenkins.svg",
+    description:
+      "Leading open-source automation server. CI/CD for any language, any platform.",
+    minRam: 2048,
+    recommendedRam: 4096,
+    minDisk: 20,
+    defaultPort: 8080,
+    envVars: [
+      { key: "JENKINS_ADMIN_PASSWORD", required: true },
+    ],
+  },
+  {
+    name: "Appwrite",
+    slug: "appwrite",
+    category: "dev-tool" as const,
+    icon: "https://cdn.nairacloud.ng/icons/appwrite.svg",
+    description:
+      "Self-hosted backend server for web, mobile, Flutter, and Flutter developers.",
+    minRam: 2048,
+    recommendedRam: 4096,
+    minDisk: 20,
+    defaultPort: 80,
+    envVars: [
+      { key: "APPWRITE_CONSOLE_EMAIL", required: true },
+      { key: "APPWRITE_CONSOLE_PASSWORD", required: true },
+    ],
+  },
+  {
+    name: "Plane",
+    slug: "plane",
+    category: "dev-tool" as const,
+    icon: "https://cdn.nairacloud.ng/icons/plane.svg",
+    description:
+      "Open-source project management. Jira, Linear, and Monday alternative for software teams.",
+    minRam: 2048,
+    recommendedRam: 4096,
+    minDisk: 20,
+    defaultPort: 8080,
+    envVars: [
+      { key: "PLANE_SECRET_KEY", required: true },
+    ],
+  },
+];
+
+const PLANS = [
+  {
+    name: "Starter",
+    slug: "starter",
+    description: "1 GB RAM · 1 vCPU · 20 GB disk",
+    cpu: 1,
+    ramMb: 1024,
+    storageGb: 20,
+    priceNgn: 3500,
+  },
+  {
+    name: "Pro",
+    slug: "pro",
+    description: "2 GB RAM · 2 vCPU · 40 GB disk",
+    cpu: 2,
+    ramMb: 2048,
+    storageGb: 40,
+    priceNgn: 7000,
+  },
+  {
+    name: "Scale",
+    slug: "scale",
+    description: "4 GB RAM · 4 vCPU · 80 GB disk",
+    cpu: 4,
+    ramMb: 4096,
+    storageGb: 80,
+    priceNgn: 14000,
+  },
+];
+
+async function main() {
+  const uri = process.env.DATABASE_URL;
+  if (!uri) {
+    throw new Error("DATABASE_URL env var is required");
+  }
+
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 15_000 });
+
+  try {
+    // Seed apps
+    for (const app of APPS) {
+      await AppModel.findOneAndUpdate(
+        { slug: app.slug },
+        { $set: { ...app, updatedAt: new Date() } },
+        { upsert: true, new: true },
+      );
+      console.log(`Seeded app: ${app.name} (${app.slug})`);
+    }
+
+    // Seed plans
+    for (const plan of PLANS) {
+      await PlanModel.findOneAndUpdate(
+        { slug: plan.slug },
+        {
+          $set: {
+            ...plan,
+            status: PlanStatus.ACTIVE,
+            updatedAt: new Date(),
+          },
+        },
+        { upsert: true, new: true },
+      );
+      console.log(`Seeded plan: ${plan.name} (${plan.slug}) — ₦${plan.priceNgn}`);
+    }
+
+    console.log("\nPaaS seed complete.");
+  } finally {
+    await mongoose.disconnect();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -16,6 +16,7 @@ import { NotificationsProcessor } from './processors/notifications.processor';
 import { ProvisioningProcessor } from './processors/provisioning.processor';
 import { SubscriptionCronProcessor } from './processors/subscription.processor';
 import { SupportProcessor } from './processors/support.processor';
+import { ClusterProcessor } from './processors/cluster.processor';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { SupportProcessor } from './processors/support.processor';
     HeartbeatWatchdogProcessor,
     AbuseProcessor,
     SupportProcessor,
+    ClusterProcessor,
   ],
 })
 export class ProcessorsModule {}

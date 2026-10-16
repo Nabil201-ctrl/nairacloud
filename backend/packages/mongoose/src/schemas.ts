@@ -3,6 +3,7 @@ import { genCuid } from './cuid';
 import {
   AbuseStatus,
   AgentJobStatus,
+  ClusterStatus,
   InstanceStatus,
   InvoiceStatus,
   NodeStatus,
@@ -1180,12 +1181,72 @@ const IdentityVerificationSessionModel = getModel(
   identityVerificationSessionSchema,
 );
 
+// ── App Marketplace (PRD v2) ─────────────────────────────────────────────
+
+const appSchema = new Schema(
+  {
+    _id: stringId,
+    name: { type: String, required: true },
+    slug: { type: String, required: true, unique: true, index: true },
+    category: {
+      type: String,
+      enum: ['support', 'dev-tool', 'ai', 'website'],
+      required: true,
+    },
+    icon: { type: String },
+    description: { type: String },
+    dockerCompose: { type: String },
+    minRam: { type: Number, required: true },
+    recommendedRam: { type: Number, required: true },
+    minDisk: { type: Number, required: true },
+    defaultPort: { type: Number, required: true },
+    envVars: { type: mixed, default: [] },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'DISABLED'],
+      default: 'ACTIVE',
+    },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+// ── Cluster (PRD v2) ─────────────────────────────────────────────────────
+
+const clusterSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, required: true, index: true },
+    appId: { type: String, required: true, index: true },
+    planId: { type: String, required: true },
+    status: {
+      type: String,
+      enum: Object.values(ClusterStatus),
+      default: ClusterStatus.PROVISIONING,
+      index: true,
+    },
+    incusName: { type: String },
+    domain: { type: String },
+    ipv4: { type: String },
+    port: { type: Number },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const AppModel = getModel('App', appSchema);
+const ClusterModel = getModel('Cluster', clusterSchema);
+
 export {
   AbuseCaseModel,
   AgentJobModel,
   AgentReleaseModel,
   AlertEmailCooldownModel,
   ApiKeyModel,
+  AppModel,
+  ClusterModel,
   ServiceAgentKeyModel,
   AuditLogModel,
   BreachNotificationModel,

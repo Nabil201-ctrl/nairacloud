@@ -114,6 +114,16 @@ export const ReferralStatus = {
 } as const;
 export type ReferralStatus = (typeof ReferralStatus)[keyof typeof ReferralStatus];
 
+export const ClusterStatus = {
+  PROVISIONING: 'PROVISIONING',
+  RUNNING: 'RUNNING',
+  STOPPED: 'STOPPED',
+  FAILED: 'FAILED',
+  DELETING: 'DELETING',
+  DELETED: 'DELETED',
+} as const;
+export type ClusterStatus = (typeof ClusterStatus)[keyof typeof ClusterStatus];
+
 export const LegalDocumentType = {
   TERMS: 'terms',
   PRIVACY: 'privacy',

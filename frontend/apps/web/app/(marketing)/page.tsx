@@ -11,6 +11,7 @@ import {
   Key,
   Lifebuoy,
   LinuxLogo,
+  Package,
   Receipt,
   RocketLaunch,
   TerminalWindow,
@@ -85,7 +86,7 @@ export default async function Home() {
   const showPricing = Boolean(plans && plans.length > 0);
 
   // Section numbers follow what actually renders.
-  const order = ["how", "platform", "dashboard", "billing", ...(showPricing ? ["pricing"] : []), "developers", "faq"];
+  const order = ["how", "platform", "dashboard", "billing", ...(showPricing ? ["pricing"] : []), "developers", "marketplace", "faq"];
   const label = (key: string, text: string) => (
     <SectionLabel n={order.indexOf(key) + 1} total={order.length}>
       {text}
@@ -320,7 +321,37 @@ export default async function Home() {
         </FadeIn>
       </FrameSection>
 
-      {/* ── 07 FAQ ─────────────────────────────────────────────────────── */}
+      {/* ── 07 App Marketplace ─────────────────────────────────────────── */}
+      <FrameSection label={label("marketplace", "One-click apps")}>
+        <FadeIn>
+          <SectionHeading
+            title="Deploy open-source apps in one click."
+            description="Chatwoot, n8n, WordPress and more — pre-installed with SSL, priced in naira."
+          />
+        </FadeIn>
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <a
+              key={i}
+              href="/dashboard/clusters"
+              className="group rounded-xl border border-border bg-card p-6 hover:border-accent/50 hover:shadow-[0_8px_24px_rgba(0,217,160,0.15)] transition-all"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface mb-4 group-hover:bg-accent group-hover:text-accent-fg transition-colors">
+                <Package size={18} weight="bold" />
+              </div>
+              <h4 className="font-mono text-sm font-bold text-text group-hover:text-accent">App {i}</h4>
+              <p className="mt-2 text-[13px] text-text-secondary line-clamp-2">
+                Pre-installed cluster with SSL and managed backups.
+              </p>
+              <span className="mt-4 inline-block text-[12px] font-mono text-accent">
+                From ₦3,500/mo <ArrowRight className="inline h-3 w-3 ml-1 transition-transform group-hover:translate-x-1" />
+              </span>
+            </a>
+          ))}
+        </div>
+      </FrameSection>
+
+      {/* ── 08 FAQ ─────────────────────────────────────────────────────── */}
       <FrameSection label={label("faq", "FAQ")}>
         <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20">
           <FadeIn className="lg:sticky lg:top-28 lg:self-start">

@@ -48,6 +48,7 @@ import { LegalAuditLogModule } from './legal-audit/legal-audit.module';
 import { PartnersModule } from './partners/partners.module';
 import { LogsModule } from './logs/logs.module';
 import { BuildsModule } from './builds/builds.module';
+import { ClustersModule } from './clusters/clusters.module';
 import { CsAgentModule } from './cs-agent/cs-agent.module';
 import { AgentMutationGuard } from './cs-agent/agent-mutation.guard';
 import { IdentityVerificationModule } from './identity/identity.module';
@@ -106,6 +107,7 @@ import { SecurityModule } from './security/security.module';
     PartnersModule,
     LogsModule,
     BuildsModule,
+    ClustersModule,
     CsAgentModule,
     IdentityVerificationModule,
   ],
