@@ -26,6 +26,7 @@ import {
   OrganizationModel,
   RefreshTokenModel,
   Role,
+  SshKeyModel,
   UserModel,
   UserStatus,
 } from '@nairacloud/mongoose';
@@ -123,10 +124,14 @@ export class AuthService {
 
     await this.legalAcceptance.acceptMultiple(userId, legalAcceptances as any, 'signup', ip);
 
-    await this.issueAndSendOtp(user.email, user.name);
+    // Store OTP then send mail in the background so signup returns quickly.
+    await this.issueAndSendOtp(user.email, user.name, { waitForMail: false });
 
     if (dto.referralCode) {
-      await this.referrals.processReferralSignup(user.id, dto.referralCode);
+      void this.referrals.processReferralSignup(user.id, dto.referralCode).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`referral signup side-effect failed: ${msg}`);
+      });
     }
 
     return { message: 'Check your email for a verification code.' };
@@ -231,18 +236,21 @@ export class AuthService {
     }
 
     await this.clearLoginAttempts(email, ip);
-    await UserModel.updateOne(
-      { _id: user.id },
-      { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
-    );
 
-    await this.cookieConsent.mergeSessionToUser(email, user.id);
-
-    const pendingLegal = await this.legalAcceptance.getPendingAcceptances(user.id);
-    const hasPendingLegal = pendingLegal.length > 0;
-
-    const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
     const requiresMfa = user.twoFactorEnabled === true;
+    const [, , pendingLegal, org] = await Promise.all([
+      UserModel.updateOne(
+        { _id: user.id },
+        { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
+      ),
+      this.cookieConsent.mergeSessionToUser(email, user.id).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`cookie consent merge failed: ${msg}`);
+      }),
+      this.legalAcceptance.getPendingAcceptances(user.id),
+      OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 }),
+    ]);
+
     const tokens = await this.issueTokens(
       {
         id: user.id,
@@ -258,7 +266,7 @@ export class AuthService {
     return {
       user: this.safeUser(user, org?.organizationId ?? ''),
       pendingLegalAcceptances: pendingLegal,
-      hasPendingLegal,
+      hasPendingLegal: pendingLegal.length > 0,
       mfaRequired: requiresMfa,
       ...tokens,
     };
@@ -354,7 +362,10 @@ export class AuthService {
   async me(userId: string) {
     const user = await UserModel.findOne({ _id: userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
-    const members = await OrganizationMemberModel.find({ userId }).sort({ createdAt: 1 });
+    const [members, sshKeyCount] = await Promise.all([
+      OrganizationMemberModel.find({ userId }).sort({ createdAt: 1 }),
+      SshKeyModel.countDocuments({ userId }),
+    ]);
     const orgIds = members.map((m) => m.organizationId);
     const orgs = await OrganizationModel.find({ _id: { $in: orgIds } });
     const orgById = new Map(orgs.map((o) => [o.id, o]));
@@ -363,7 +374,10 @@ export class AuthService {
       organization: orgById.get(m.organizationId),
     }));
     const orgId = organizations[0]?.organizationId ?? '';
-    return this.safeUser(user, orgId);
+    // Customers with an SSH key (or non-customers) skip the post-login wizard
+    // even when the browser lost the nc_onboarded cookie.
+    const onboardingComplete = user.role !== Role.CUSTOMER || sshKeyCount > 0;
+    return { ...this.safeUser(user, orgId), onboardingComplete };
   }
 
   async changePassword(userId: string, current: string, next: string) {
@@ -506,12 +520,24 @@ export class AuthService {
     };
   }
 
-  private async issueAndSendOtp(email: string, name: string | null) {
+  private async issueAndSendOtp(
+    email: string,
+    name: string | null,
+    opts: { waitForMail?: boolean } = {},
+  ) {
     const otp = randomOtp(6);
     await this.redis.set(REDIS_KEYS.emailOtp(email), otp, 'EX', OTP_TTL_SECONDS);
     await this.redis.del(REDIS_KEYS.emailOtpAttempts(email));
     const tpl = otpEmail(name, otp);
-    await this.mail.send({ to: email, ...tpl });
+    const send = this.mail.send({ to: email, ...tpl });
+    if (opts.waitForMail === false) {
+      void send.catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(`OTP email failed for ${email}: ${msg}`);
+      });
+      return;
+    }
+    await send;
   }
 
   private async assertNotLocked(email: string, ip: string) {
