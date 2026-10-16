@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsArray, IsIn, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -138,6 +138,16 @@ class SetPrivateAllowlistDto {
   @IsArray()
   @IsString({ each: true })
   emails!: string[];
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+class SetNodePurposeDto {
+  /** Administrative purpose label for the node. */
+  @IsIn(['public', 'partner', 'private', 'dedicated'])
+  purpose!: 'public' | 'partner' | 'private' | 'dedicated';
 
   @IsOptional()
   @IsString()
@@ -576,6 +586,27 @@ export class AdminController {
       emails,
       privateAllowUserIds,
     };
+  }
+
+  @Patch('nodes/:id/purpose')
+  @Audit({ action: 'node.set_purpose', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Set the administrative purpose of a node (public/partner/private/dedicated). Partner, private and dedicated nodes become private so only allowlisted users can be scheduled onto them.',
+  })
+  async setNodePurpose(@Param('id') id: string, @Body() dto: SetNodePurposeDto) {
+    const node = await NodeModel.findOne({ _id: id });
+    if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
+
+    const isPrivate = dto.purpose !== 'public';
+    await NodeModel.updateOne(
+      { _id: id },
+      { $set: { purpose: dto.purpose, isPrivate, updatedAt: new Date() } },
+    );
+    this.logger.warn(
+      `Node ${node.name} (${id}) purpose set to ${dto.purpose}${dto.notes ? `: ${dto.notes}` : ''}`,
+    );
+    return { id, name: node.name, purpose: dto.purpose, isPrivate };
   }
 
   @Get('instances')

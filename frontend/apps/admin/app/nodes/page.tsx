@@ -19,6 +19,7 @@ import {
   Note,
   LockSimple,
   LockSimpleOpen,
+  Users,
 } from "@phosphor-icons/react";
 import { PageHead, Pill, Meter, CopyBadge, LivePulse, TableSkeleton, EmptyState, btnPrimary, btnGhost } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -58,7 +59,25 @@ type Node = {
   commandLog?: CommandLogEntry[] | null;
   onboardError?: string | null;
   isPrivate?: boolean;
+  purpose?: string;
+  privateAllowUserIds?: string[];
   _count?: { instances?: number };
+};
+
+type PurposeTone = Record<string, "accent" | "warn" | "info" | "muted" | "danger" | "purple">;
+
+const PURPOSE_TONE: PurposeTone = {
+  public: "accent",
+  partner: "purple",
+  private: "muted",
+  dedicated: "info",
+};
+
+const PURPOSE_LABEL: Record<string, string> = {
+  public: "Public",
+  partner: "Partner",
+  private: "Private",
+  dedicated: "Dedicated",
 };
 
 type AgentRelease = {
@@ -106,6 +125,8 @@ export default function NodesPage() {
   const [actionNode, setActionNode] = useState<{ node: Node; type: "drain" | "maintenance" | "reconcile" } | null>(null);
   const [unboardNode, setUnboardNode] = useState<{ node: Node; notes: string } | null>(null);
   const [privateToggleNode, setPrivateToggleNode] = useState<{ node: Node; notes: string } | null>(null);
+  const [purposeNode, setPurposeNode] = useState<{ node: Node; notes: string } | null>(null);
+  const [allowlistNode, setAllowlistNode] = useState<{ node: Node; emails: string; notes: string } | null>(null);
 
   const { isConnected, probeProgress, error: socketError, clearProbeProgress } = useRealtime();
 
@@ -247,6 +268,38 @@ export default function NodesPage() {
     setPrivateToggleNode(null);
   };
 
+  const handleSetPurpose = async (node: Node, purpose: string, notes: string) => {
+    try {
+      await api().patch<{ purpose: string; isPrivate: boolean }>(
+        `/v1/admin/nodes/${node.id}/purpose`,
+        { purpose, notes },
+      );
+      toast.success(`${node.name} purpose set to ${PURPOSE_LABEL[purpose] ?? purpose}`);
+      await loadNodes();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to set node purpose");
+    }
+    setPurposeNode(null);
+  };
+
+  const handleSetAllowlist = async (node: Node, emails: string, notes: string) => {
+    const emailList = emails
+      .split(/[,\n]+/)
+      .map((e) => e.trim())
+      .filter(Boolean);
+    try {
+      await api().post<{ emails: string[]; privateAllowUserIds: string[]; isPrivate: boolean }>(
+        `/v1/admin/nodes/${node.id}/private-allowlist`,
+        { emails: emailList, notes },
+      );
+      toast.success(`${node.name} allowlist updated (${emailList.length} user(s))`);
+      await loadNodes();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update allowlist");
+    }
+    setAllowlistNode(null);
+  };
+
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? nodes[0] ?? null;
 
   return (
@@ -384,6 +437,12 @@ export default function NodesPage() {
                       <Pill tone={tone} dot>
                         {node.status}
                       </Pill>
+                      <Pill
+                        tone={PURPOSE_TONE[node.purpose ?? "public"]}
+                        className="bg-surface border-border/60"
+                      >
+                        {PURPOSE_LABEL[node.purpose ?? "public"]}
+                      </Pill>
                     </div>
                   </div>
 
@@ -505,6 +564,41 @@ export default function NodesPage() {
                     >
                       {node.isPrivate ? <LockSimpleOpen size={10} weight="bold" /> : <LockSimple size={10} weight="bold" />}
                       <span className="ml-1">{node.isPrivate ? "Public" : "Private"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPurposeNode({ node, notes: "" })}
+                      disabled={statusUpper === "PROVISIONING" || statusUpper === "DRAINING" || statusUpper === "MAINTENANCE"}
+                      title="Change administrative purpose of this node"
+                      className="press rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted hover:border-border-hover hover:text-text disabled:opacity-40"
+                    >
+                      <Note size={10} weight="bold" />
+                      <span className="ml-1">Purpose</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAllowlistNode({
+                          node,
+                          emails: (node.privateAllowUserIds ?? []).join("\n"),
+                          notes: "",
+                        })
+                      }
+                      disabled={
+                        statusUpper === "PROVISIONING" ||
+                        statusUpper === "DRAINING" ||
+                        statusUpper === "MAINTENANCE" ||
+                        node.purpose === "public"
+                      }
+                      title={
+                        node.purpose === "public"
+                          ? "Set a purpose (partner/private/dedicated) first to manage the allowlist"
+                          : "Manage which users can be auto-scheduled onto this node"
+                      }
+                      className="press rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted hover:border-border-hover hover:text-text disabled:opacity-40"
+                    >
+                      <Users size={10} weight="bold" />
+                      <span className="ml-1">Allowlist</span>
                     </button>
                   </div>
 
@@ -726,6 +820,186 @@ export default function NodesPage() {
               />
               <p className="mt-1 font-mono text-[10px] text-text-muted">
                 {privateToggleNode.notes.length}/5 minimum
+              </p>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Purpose Change Confirmation Modal */}
+      {purposeNode && (
+        <Modal
+          open={!!purposeNode}
+          title={`Set purpose for ${purposeNode.node.name}`}
+          onClose={() => setPurposeNode(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setPurposeNode(null)} className={btnGhost}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!purposeNode.notes.trim() || purposeNode.notes.length < 5}
+                onClick={() =>
+                  purposeNode &&
+                  void handleSetPurpose(
+                    purposeNode.node,
+                    purposeNode.node.purpose ?? "public",
+                    purposeNode.notes,
+                  )
+                }
+                className={btnPrimary}
+              >
+                Save Purpose
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded-lg border border-info/40 bg-info/10 p-4">
+              <p className="text-sm font-semibold text-info flex items-center gap-2">
+                <Note size={16} weight="bold" />
+                Administrative purpose
+              </p>
+              <p className="mt-2 text-sm text-text-muted">
+                The node <strong className="text-text">{purposeNode.node.name}</strong> is currently{" "}
+                <span className="font-mono">{PURPOSE_LABEL[purposeNode.node.purpose ?? "public"] ?? "public"}</span>.
+                Choose what this host is used for:
+              </p>
+              <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
+                <li>
+                  <strong className="text-text">Public</strong> — general pool; any customer instance may be scheduled here.
+                </li>
+                <li>
+                  <strong className="text-text">Partner</strong> — reserved for partner users; instances tagged with partnerId for billing.
+                </li>
+                <li>
+                  <strong className="text-text">Private</strong> — reserved for your platform's own users (allowlisted).
+                </li>
+                <li>
+                  <strong className="text-text">Dedicated</strong> — single customer; privileged plans allowed (requires
+                  <code className="font-mono text-xs">NAIRACLOUD_ALLOW_PRIVILEGED=true</code> on the control plane).
+                </li>
+              </ul>
+            </div>
+            <div className="space-y-2">
+              <label className="block font-mono text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                Purpose
+              </label>
+              <select
+                value={purposeNode.node.purpose ?? "public"}
+                onChange={(e) =>
+                  setPurposeNode({
+                    ...purposeNode,
+                    node: { ...purposeNode.node, purpose: e.target.value as string },
+                  })
+                }
+                className="w-full rounded-sm border border-border bg-surface px-3 py-2 text-sm font-mono focus:border-accent focus:outline-none"
+              >
+                <option value="public">Public — general customer pool</option>
+                <option value="partner">Partner — reserved for partner users</option>
+                <option value="private">Private — platform internal use</option>
+                <option value="dedicated">Dedicated — single customer, privileged allowed</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                Private Admin Notes (required, min 5 chars)
+              </label>
+              <textarea
+                value={purposeNode.notes}
+                onChange={(e) => setPurposeNode({ ...purposeNode, notes: e.target.value })}
+                placeholder="Reason for purpose change, partner name, ticket reference..."
+                rows={3}
+                className="w-full rounded-lg border border-border/80 bg-surface/70 px-3 py-2.5 text-sm text-text placeholder:text-text-muted/40 focus:border-accent focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/50 transition-all font-mono"
+              />
+              <p className="mt-1 font-mono text-[10px] text-text-muted">
+                {purposeNode.notes.length}/5 minimum
+              </p>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Allowlist Management Modal */}
+      {allowlistNode && (
+        <Modal
+          open={!!allowlistNode}
+          title={`Manage allowlist for ${allowlistNode.node.name}`}
+          onClose={() => setAllowlistNode(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setAllowlistNode(null)} className={btnGhost}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !allowlistNode.emails.trim() ||
+                  !allowlistNode.notes.trim() ||
+                  allowlistNode.notes.length < 5
+                }
+                onClick={() =>
+                  allowlistNode &&
+                  void handleSetAllowlist(allowlistNode.node, allowlistNode.emails, allowlistNode.notes)
+                }
+                className={btnPrimary}
+              >
+                Save Allowlist
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+              <p className="text-sm font-semibold text-warning flex items-center gap-2">
+                <Users size={16} weight="bold" />
+                User allowlist
+              </p>
+              <p className="mt-2 text-sm text-text-muted">
+                Only users in this list can be auto-scheduled onto{" "}
+                <strong className="text-text">{allowlistNode.node.name}</strong>.
+                Enter one email address per line or comma-separated.
+              </p>
+              <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
+                <li>Users must already have a NairaCloud account</li>
+                <li>Empty list = no users can be auto-scheduled (admins can still manually assign)</li>
+                <li>
+                  Setting an allowlist automatically marks the node as <strong className="text-text">private</strong>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <label className="block font-mono text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                Allowed user emails
+              </label>
+              <textarea
+                value={allowlistNode.emails}
+                onChange={(e) => setAllowlistNode({ ...allowlistNode, emails: e.target.value })}
+                placeholder="partner@example.com\ncustomer@example.com"
+                rows={6}
+                className="w-full rounded-lg border border-border/80 bg-surface/70 px-3 py-2.5 text-sm text-text placeholder:text-text-muted/40 focus:border-accent focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/50 transition-all font-mono"
+              />
+              <p className="mt-1 font-mono text-[10px] text-text-muted">
+                {(() => {
+                  const list = allowlistNode.emails.split(/[,\n]+/).map((e) => e.trim()).filter(Boolean);
+                  return list.length === 0 ? "0 users" : `${list.length} user(s)`;
+                })()}
+              </p>
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                Private Admin Notes (required, min 5 chars)
+              </label>
+              <textarea
+                value={allowlistNode.notes}
+                onChange={(e) => setAllowlistNode({ ...allowlistNode, notes: e.target.value })}
+                placeholder="Partner name, allowed customers, ticket reference..."
+                rows={3}
+                className="w-full rounded-lg border border-border/80 bg-surface/70 px-3 py-2.5 text-sm text-text placeholder:text-text-muted/40 focus:border-accent focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/50 transition-all font-mono"
+              />
+              <p className="mt-1 font-mono text-[10px] text-text-muted">
+                {allowlistNode.notes.length}/5 minimum
               </p>
             </div>
           </div>

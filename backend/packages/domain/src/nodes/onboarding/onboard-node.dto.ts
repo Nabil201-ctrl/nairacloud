@@ -69,6 +69,15 @@ export class OnboardNodeDto {
   @IsOptional()
   sellPlan?: unknown;
 
+  /**
+   * Administrative purpose label for the node.
+   * "public" — general pool (default). "partner"/"private"/"dedicated" make
+   * the node private so only allowlisted users can be scheduled onto it.
+   */
+  @IsOptional()
+  @IsIn(['public', 'partner', 'private', 'dedicated'])
+  purpose?: 'public' | 'partner' | 'private' | 'dedicated';
+
   /** Probe transcript (cmd/out/code) captured before onboarding, persisted
    *  on the node so the admin can audit exactly what ran. */
   @IsOptional()

@@ -75,6 +75,7 @@ export function OnboardModal({
   const [floor, setFloor] = useState<CapacitySlice>({ cpu: 0.25, ramMb: 512, storageGb: 5 });
   const [ceiling, setCeiling] = useState<CapacitySlice>({ cpu: 1, ramMb: 1024, storageGb: 20 });
   const [runtime, setRuntime] = useState<"docker" | "incus">("docker");
+  const [purpose, setPurpose] = useState<"public" | "partner" | "private" | "dedicated">("public");
 
   const field = "w-full rounded-sm border border-border bg-surface px-3 py-2 text-sm font-mono focus:border-accent focus:outline-none";
 
@@ -177,6 +178,7 @@ export function OnboardModal({
         sshUser: user,
         sshPassword: password || undefined,
         runtime,
+        purpose,
         cpu: probe.cpu,
         ramMb: probe.ramMb,
         storageGb: probe.storageGb,
@@ -259,6 +261,23 @@ export function OnboardModal({
             Guest images: Ubuntu 22.04/24.04 only. DinD plans stay on Docker nodes.
           </p>
         )}
+        <label className="block text-[11px] text-text-muted">
+          Node Purpose
+          <select
+            value={purpose}
+            onChange={(e) => setPurpose(e.target.value as "public" | "partner" | "private" | "dedicated")}
+            className={`${field} mt-1`}
+          >
+            <option value="public">Public — general customer pool</option>
+            <option value="partner">Partner — reserved for partner users</option>
+            <option value="private">Private — platform internal use</option>
+            <option value="dedicated">Dedicated — single customer, privileged allowed</option>
+          </select>
+          <p className="text-[10px] text-text-muted/70 mt-1">
+            "public" lets any customer be scheduled here. "partner"/"private"/"dedicated" make the node
+            private so only allowlisted users can be auto-scheduled onto it.
+          </p>
+        </label>
         <button type="button" onClick={doProbe} disabled={busy} className="press rounded-sm border border-border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors">
           {busy ? "Probing…" : "Probe box (detect specs)"}
         </button>

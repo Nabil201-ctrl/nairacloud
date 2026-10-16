@@ -482,6 +482,7 @@ export class NodesService {
     'status',
     'isPrivate',
     'privateAllowUserIds',
+    'purpose',
     'lastHeartbeatAt',
     'lastHeartbeatMeta',
     'commandLog',

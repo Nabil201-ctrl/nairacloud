@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { PageHead, Pill, Meter, RTable } from "@/components/ui";
+import { toast } from "sonner";
+import { PageHead, Pill, Meter, RTable, btnGhost, btnPrimary } from "@/components/ui";
+import { Modal } from "@/components/modal";
 import { NodeTerminal } from "@/components/node-terminal";
 import { ProbeAgentConsole } from "@/components/probe-agent-console";
 import { api } from "@/lib/api";
 import { eventMatchesNode, useRealtime } from "@/hooks/use-realtime";
+import { Users, Note } from "@phosphor-icons/react";
 
 type HeartbeatMeta = {
   cpuPct?: number;
@@ -37,6 +40,9 @@ type Node = {
   lastHeartbeatMeta?: HeartbeatMeta | null;
   commandLog?: { at?: string; stage?: string; cmd: string; out: string; code: number }[] | null;
   onboardError?: string | null;
+  isPrivate?: boolean;
+  purpose?: string;
+  privateAllowUserIds?: string[];
 };
 
 type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
@@ -59,6 +65,9 @@ export default function NodeDetailPage() {
   const [node, setNode] = useState<Node | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [onNode, setOnNode] = useState<Instance[]>([]);
+  const [allowlistOpen, setAllowlistOpen] = useState(false);
+  const [allowlistEmails, setAllowlistEmails] = useState("");
+  const [allowlistNotes, setAllowlistNotes] = useState("");
   const { isConnected, probeProgress, error: socketError } = useRealtime();
   const liveEvents = node ? probeProgress.filter((e) => eventMatchesNode(e, node)) : [];
   const completes = liveEvents.filter((e) => e.step === "complete").length;
@@ -86,6 +95,26 @@ export default function NodeDetailPage() {
     }, 4000);
     return () => clearInterval(timer);
   }, [node?.status, params.id]);
+
+  const handleSetAllowlist = async () => {
+    const emailList = allowlistEmails
+      .split(/[,\n]+/)
+      .map((e) => e.trim())
+      .filter(Boolean);
+    try {
+      await api().post<{ emails: string[]; privateAllowUserIds: string[]; isPrivate: boolean }>(
+        `/v1/admin/nodes/${params.id}/private-allowlist`,
+        { emails: emailList, notes: allowlistNotes },
+      );
+      toast.success(`Allowlist updated (${emailList.length} user(s))`);
+      setAllowlistOpen(false);
+      setAllowlistEmails("");
+      setAllowlistNotes("");
+      void api().get(`/v1/admin/nodes/${params.id}`).then((n) => setNode(n as Node)).catch(() => undefined);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update allowlist");
+    }
+  };
 
   if (!loaded) {
     return (
@@ -136,6 +165,20 @@ export default function NodeDetailPage() {
               {node.runtime === "incus" ? "Incus (secure)" : "Docker"}
             </Pill>
             <Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>
+            <Pill
+              tone={
+                node.purpose === "partner"
+                  ? "purple"
+                  : node.purpose === "dedicated"
+                  ? "info"
+                  : node.purpose === "private"
+                  ? "muted"
+                  : "accent"
+              }
+              className="bg-surface border-border/60"
+            >
+              {node.purpose === "partner" ? "Partner" : node.purpose === "dedicated" ? "Dedicated" : node.purpose === "private" ? "Private" : "Public"}
+            </Pill>
           </div>
         }
       />
@@ -179,6 +222,36 @@ export default function NodeDetailPage() {
               ])}
             />
           </section>
+
+          {node.purpose !== "public" && (
+            <section aria-label="User allowlist">
+              <h2 className="mb-3 font-semibold">User Allowlist</h2>
+              <div className="rounded-lg border border-border/70 bg-surface/40 p-4">
+                {(node.privateAllowUserIds ?? []).length === 0 ? (
+                  <p className="text-sm text-text-muted">No users are allowlisted on this node.</p>
+                ) : (
+                  <ul className="space-y-1 text-sm text-text-muted font-mono">
+                    {(node.privateAllowUserIds ?? []).map((uid) => (
+                      <li key={uid} className="flex items-center gap-2">
+                        <Users size={12} className="text-text-muted" />
+                        <span className="truncate">{uid}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllowlistEmails((node.privateAllowUserIds ?? []).join("\n"));
+                    setAllowlistOpen(true);
+                  }}
+                  className="mt-3 press rounded-sm border border-border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider hover:bg-surface hover:text-info transition-colors"
+                >
+                  Manage Allowlist
+                </button>
+              </div>
+            </section>
+          )}
         </div>
 
         <aside aria-label="Groq probe agent" className="space-y-4 lg:sticky lg:top-6">
@@ -192,6 +265,80 @@ export default function NodeDetailPage() {
           <NodeTerminal name={node.name} log={node.commandLog ?? null} />
         </aside>
       </div>
+
+      {/* Allowlist Management Modal */}
+      {allowlistOpen && (
+        <Modal
+          open={allowlistOpen}
+          title={`Manage allowlist for ${node?.name}`}
+          onClose={() => setAllowlistOpen(false)}
+          footer={
+            <>
+              <button type="button" onClick={() => setAllowlistOpen(false)} className={btnGhost}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !allowlistEmails.trim() ||
+                  !allowlistNotes.trim() ||
+                  allowlistNotes.length < 5
+                }
+                onClick={handleSetAllowlist}
+                className={btnPrimary}
+              >
+                Save Allowlist
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+              <p className="text-sm font-semibold text-warning flex items-center gap-2">
+                <Users size={16} weight="bold" />
+                User allowlist
+              </p>
+              <p className="mt-2 text-sm text-text-muted">
+                Only users in this list can be auto-scheduled onto{" "}
+                <strong className="text-text">{node?.name}</strong>. Enter one email per line or comma-separated.
+              </p>
+            </div>
+            <div>
+              <label className="block font-mono text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                Allowed user emails
+              </label>
+              <textarea
+                value={allowlistEmails}
+                onChange={(e) => setAllowlistEmails(e.target.value)}
+                placeholder="partner@example.com\ncustomer@example.com"
+                rows={6}
+                className="w-full rounded-lg border border-border/80 bg-surface/70 px-3 py-2.5 text-sm text-text placeholder:text-text-muted/40 focus:border-accent focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/50 transition-all font-mono"
+              />
+              <p className="mt-1 font-mono text-[10px] text-text-muted">
+                {(() => {
+                  const list = allowlistEmails.split(/[,\n]+/).map((e) => e.trim()).filter(Boolean);
+                  return list.length === 0 ? "0 users" : `${list.length} user(s)`;
+                })()}
+              </p>
+            </div>
+            <div>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                Private Admin Notes (required, min 5 chars)
+              </label>
+              <textarea
+                value={allowlistNotes}
+                onChange={(e) => setAllowlistNotes(e.target.value)}
+                placeholder="Partner name, allowed customers, ticket reference..."
+                rows={3}
+                className="w-full rounded-lg border border-border/80 bg-surface/70 px-3 py-2.5 text-sm text-text placeholder:text-text-muted/40 focus:border-accent focus:bg-surface focus:outline-none focus:ring-1 focus:ring-accent/50 transition-all font-mono"
+              />
+              <p className="mt-1 font-mono text-[10px] text-text-muted">
+                {allowlistNotes.length}/5 minimum
+              </p>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

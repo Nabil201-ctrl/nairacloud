@@ -223,6 +223,18 @@ const nodeSchema = new Schema(
     isPrivate: { type: Boolean, default: false },
     /** When isPrivate, only these user IDs may be auto-scheduled onto the node. */
     privateAllowUserIds: { type: [String], default: [] },
+    /**
+     * Administrative purpose label for the node.
+     * "public"     — general pool; any customer may be scheduled here (default)
+     * "partner"    — reserved for partner users; instances tagged with partnerId
+     * "private"    — reserved for platform's own users (allowlisted)
+     * "dedicated"  — single customer; privileged plans allowed
+     */
+    purpose: {
+      type: String,
+      enum: ['public', 'partner', 'private', 'dedicated'],
+      default: 'public',
+    },
     lastHeartbeatAt: { type: Date },
     lastHeartbeatMeta: mixed,
     createdAt: { type: Date, default: Date.now },

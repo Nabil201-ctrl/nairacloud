@@ -127,6 +127,8 @@ export interface Node {
   isPrivate?: boolean;
   /** When isPrivate, only these user IDs may be auto-scheduled onto the node. */
   privateAllowUserIds?: string[];
+  /** Administrative purpose label for the node. */
+  purpose?: 'public' | 'partner' | 'private' | 'dedicated';
   lastHeartbeatAt?: Date | null;
   lastHeartbeatMeta?: any;
   createdAt: Date;
