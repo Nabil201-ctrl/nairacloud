@@ -209,7 +209,7 @@ export class AuthService {
     if (!user || user.emailVerifiedAt) {
       return { message: 'If the account exists and is unverified, a code was sent.' };
     }
-    await this.issueAndSendOtp(user.email, user.name);
+    await this.issueAndSendOtp(user.email, user.name, { waitForMail: false });
     return { message: 'If the account exists and is unverified, a code was sent.' };
   }
 
@@ -238,7 +238,7 @@ export class AuthService {
     await this.clearLoginAttempts(email, ip);
 
     const requiresMfa = user.twoFactorEnabled === true;
-    const [, , pendingLegal, org] = await Promise.all([
+    const [, , pendingLegal, org, sshKeyCount] = await Promise.all([
       UserModel.updateOne(
         { _id: user.id },
         { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
@@ -249,6 +249,7 @@ export class AuthService {
       }),
       this.legalAcceptance.getPendingAcceptances(user.id),
       OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 }),
+      SshKeyModel.countDocuments({ userId: user.id }),
     ]);
 
     const tokens = await this.issueTokens(
@@ -263,11 +264,13 @@ export class AuthService {
       { mfa: !requiresMfa },
     );
 
+    const onboardingComplete = user.role !== Role.CUSTOMER || sshKeyCount > 0;
     return {
-      user: this.safeUser(user, org?.organizationId ?? ''),
+      user: { ...this.safeUser(user, org?.organizationId ?? ''), onboardingComplete },
       pendingLegalAcceptances: pendingLegal,
       hasPendingLegal: pendingLegal.length > 0,
       mfaRequired: requiresMfa,
+      onboardingComplete,
       ...tokens,
     };
   }

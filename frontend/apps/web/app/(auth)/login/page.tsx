@@ -25,10 +25,18 @@ export default function LoginPage() {
     setError("");
 
     try {
-      await api().post("/v1/auth/login", { email, password });
+      const result = await api().post<{
+        user?: { onboardingComplete?: boolean };
+        onboardingComplete?: boolean;
+        mfaRequired?: boolean;
+      }>("/v1/auth/login", { email, password });
       toast.success("Welcome back to NairaCloud");
       // Full navigation so middleware sees the new httpOnly cookies immediately.
-      window.location.assign("/dashboard");
+      // Skip the dashboard→onboarding bounce when the wizard is still required.
+      const onboarded =
+        result?.onboardingComplete === true ||
+        result?.user?.onboardingComplete === true;
+      window.location.assign(onboarded ? "/dashboard" : "/onboarding");
       return;
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_UNVERIFIED") {
