@@ -237,11 +237,13 @@ export default function InstancesPage() {
               {filtered.map((i) => {
                 const plan = planById(`pl_${i.plan.toLowerCase()}`);
                 return (
-                  <div
-                    key={i.id}
-                    className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30 cursor-pointer"
-                    onClick={() => router.push(`/dashboard/instances/${i.id}`)}
-                  >
+                  <>
+                    <button
+                      type="button"
+                      key={i.id}
+                      className="elev-1 flex w-full cursor-pointer text-left transition-colors hover:border-border hover:bg-surface-hover/30"
+                      onClick={() => router.push(`/dashboard/instances/${i.id}`)}
+                    >
                     <DashCard className="p-4">
                       <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                         <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -256,10 +258,7 @@ export default function InstancesPage() {
                             </div>
                           </div>
                         </div>
-                        <div className="shrink-0">
-                          <InstanceMenu instance={i} />
-                        </div>
-                      </div>
+                    </div>
                       <div className="mt-3 min-w-0 space-y-1.5 border-t border-border-faint pt-3 text-[12px] text-text-muted">
                         <p className="truncate font-mono text-text-secondary" title={i.plan}>{i.plan}</p>
                         <p className="flex min-w-0 items-center gap-1">
@@ -273,7 +272,9 @@ export default function InstancesPage() {
                         <p>{new Date(i.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</p>
                       </div>
                     </DashCard>
-                  </div>
+                  </button>
+                  <InstanceMenu instance={i} />
+                </>
                 );
               })}
             </div>

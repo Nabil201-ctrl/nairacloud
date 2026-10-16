@@ -3,6 +3,16 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Copy, DownloadSimple, Sparkle, WarningCircle } from "@phosphor-icons/react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@nairacloud/ui";
 import { downloadTextFile, generateEd25519SshKey, type GeneratedSshKey } from "@/lib/ssh-keygen";
 import { PrimaryButton, SecondaryButton, SegmentedControl } from "@/components/dashboard";
 
@@ -24,15 +34,7 @@ export function AddSshKeyDialog({
   const [downloaded, setDownloaded] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
+  // Reset the form whenever the dialog is dismissed so the next open starts clean.
   useEffect(() => {
     if (!open) {
       setMode("generate");
@@ -129,18 +131,14 @@ export function AddSshKeyDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="presentation">
-      <button type="button" aria-label="Close dialog" onClick={onClose} className="absolute inset-0 bg-black/60" />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Add SSH key"
-        className="relative w-full max-w-lg rounded-md border border-border-faint bg-card p-5"
-      >
-        <h2 className="text-[15px] font-medium text-white">Add SSH key</h2>
-        <p className="mt-1 text-[12px] text-text-muted">
-          Generate a key in your browser, or paste an existing public key. We only store the public half.
-        </p>
+    <AlertDialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <AlertDialogContent className="max-w-lg">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Add SSH key</AlertDialogTitle>
+          <AlertDialogDescription>
+            Generate a key in your browser, or paste an existing public key. We only store the public half.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
 
         <div className="mt-4">
           <SegmentedControl
@@ -230,7 +228,7 @@ export function AddSshKeyDialog({
                   />
                   <span>I saved the private key file and understand NairaCloud only keeps the public key.</span>
                 </label>
-                <button type="button" onClick={resetGenerated} className="text-[12px] text-text-muted hover:text-white">
+                <button type="button" onClick={() => resetGenerated} className="text-[12px] text-text-muted hover:text-white">
                   Generate a different key
                 </button>
               </>
@@ -238,16 +236,13 @@ export function AddSshKeyDialog({
           </div>
         )}
 
-        <div className="mt-6 flex justify-end gap-2">
-          <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
-          <PrimaryButton
-            disabled={busy || (mode === "generate" && (!generated || !downloaded))}
-            onClick={() => void save()}
-          >
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={onClose}>Cancel</AlertDialogCancel>
+          <AlertDialogAction disabled={busy || (mode === "generate" && (!generated || !downloaded))} onClick={() => void save()}>
             Save key
-          </PrimaryButton>
-        </div>
-      </div>
-    </div>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

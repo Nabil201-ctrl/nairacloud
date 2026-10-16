@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   BookOpen,
@@ -140,7 +141,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
               const active = isActivePath(pathname, it.href);
               return (
                 <li key={it.label}>
-                  <a
+                  <Link
                     href={it.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
@@ -159,7 +160,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                       aria-hidden
                     />
                     {!collapsed && <span className="truncate font-medium">{it.label}</span>}
-                  </a>
+                  </Link>
                 </li>
               );
             })}
@@ -177,17 +178,17 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         onMouseEnter={() => setSidebarCollapsed(false)}
         onMouseLeave={() => setSidebarCollapsed(true)}
         className={cn(
-          "hidden shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex transition-all duration-200 ease-in-out",
+          "hidden shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex transition-colors duration-200 ease-in-out",
           sidebarCollapsed ? "w-16" : "w-[200px]"
         )}
       >
-        <div className={cn("flex h-12 items-center transition-all duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
+        <div className={cn("flex h-12 items-center transition-colors duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
           <Logo size="sm" showText={!sidebarCollapsed} />
         </div>
         <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-2 py-3">
           <NavLinks collapsed={sidebarCollapsed} />
         </nav>
-        <div className={cn("space-y-2 border-t border-border-subtle transition-all duration-200", sidebarCollapsed ? "p-2" : "p-3")}>
+        <div className={cn("space-y-2 border-t border-border-subtle transition-colors duration-200", sidebarCollapsed ? "p-2" : "p-3")}>
           <LinkButton
             href="/dashboard/instances/new"
             className={cn("flex items-center justify-center gap-2", sidebarCollapsed ? "w-full px-0" : "w-full")}
@@ -308,7 +309,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         {MOBILE_PRIMARY.map((it) => {
           const active = isActivePath(pathname, it.href);
           return (
-            <a
+            <Link
               key={it.href}
               href={it.href}
               className={cn(
@@ -318,7 +319,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
             >
               <it.icon size={18} weight={active ? "fill" : "regular"} />
               <span>{it.label}</span>
-            </a>
+            </Link>
           );
         })}
         <button

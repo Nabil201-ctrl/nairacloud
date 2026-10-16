@@ -17,10 +17,10 @@ export function LiveAudience({
   return (
     <div className={cn("flex flex-col items-center justify-center gap-4 py-4", className)}>
       <div className="relative flex h-40 w-40 items-center justify-center">
-        <span className="absolute inset-0 rounded-full border border-[#BDBDBD]/40" />
-        <span className="absolute inset-4 rounded-full border border-[#6F6F6F]/50" />
-        <span className="absolute inset-8 rounded-full border border-[#343434]" />
-        <span className="absolute inset-12 rounded-full bg-[#151515]" />
+        <span className="absolute inset-0 rounded-full border border-border" />
+        <span className="absolute inset-4 rounded-full border border-border-subtle" />
+        <span className="absolute inset-8 rounded-full border border-border" />
+        <span className="absolute inset-12 bg-surface" />
         <span
           className={cn(
             "relative z-10 h-2.5 w-2.5 rounded-full",

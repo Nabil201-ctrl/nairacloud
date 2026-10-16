@@ -3,6 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@nairacloud/ui";
 import { Plus, ArrowSquareOut } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -120,57 +130,57 @@ export default function SupportPage() {
         </div>
       )}
 
-      {showNew && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
-          <button type="button" aria-label="Close" onClick={() => setShowNew(false)} className="absolute inset-0 bg-black/60" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="New support ticket"
-            className="relative w-full max-w-md rounded-md border border-border-faint bg-card p-5"
-          >
-            <h2 className="text-[15px] font-medium text-white">New ticket</h2>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Category</span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Subject</span>
-              <input
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="What's going on?"
-                autoFocus
-                className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
-              />
-            </label>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Description</span>
-              <textarea
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                rows={4}
-                placeholder="Include the hostname and what you tried."
-                className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
-              />
-            </label>
-            <div className="mt-6 flex justify-end gap-2">
-              <SecondaryButton onClick={() => setShowNew(false)}>Cancel</SecondaryButton>
-              <PrimaryButton onClick={() => void openNew()}>Open ticket</PrimaryButton>
-            </div>
-          </div>
-        </div>
-      )}
+      <AlertDialog
+        open={showNew}
+        onOpenChange={(next) => {
+          if (!next) setShowNew(false);
+        }}
+      >
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>New ticket</AlertDialogTitle>
+            <AlertDialogDescription>Open a support request. We reply within the day.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-[13px] font-medium text-white">Category</span>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-[13px] font-medium text-white">Subject</span>
+            <input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="What's going on?"
+              autoFocus
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+            />
+          </label>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-[13px] font-medium text-white">Description</span>
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={4}
+              placeholder="Include the hostname and what you tried."
+              className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+            />
+          </label>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setShowNew(false)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void openNew()}>Open ticket</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -14,7 +14,10 @@ export function ResourceGauge({ label, pct }: { label: string; pct: number }) {
         aria-label={label}
         className="h-1.5 overflow-hidden rounded-sm bg-ring-track"
       >
-        <div className="h-full bg-accent transition-all duration-500 ease-out" style={{ width: `${safe}%` }} />
+        <div
+          className="h-full w-full flex-1 origin-left overflow-hidden rounded-sm bg-accent transition-transform duration-150 ease-out"
+          style={{ transform: `scaleX(${safe / 100})` }}
+        />
       </div>
     </div>
   );

@@ -137,7 +137,7 @@ export default function WalletPage() {
                       onClick={() => setAmount(amt)}
                   className={`rounded-sm border py-2 text-[12px] font-medium transition-colors ${
                     amount === amt
-                      ? "border-white bg-white/5 text-white"
+                      ? "border-accent bg-accent/10 text-white"
                       : "border-border-faint bg-surface text-text-secondary hover:border-border hover:text-white"
                   }`}
                 >

@@ -1,6 +1,7 @@
 "use client";
 
 import { forwardRef, type ButtonHTMLAttributes, type AnchorHTMLAttributes } from "react";
+import Link from "next/link";
 import { cn } from "@nairacloud/ui";
 
 const primaryClass =
@@ -25,8 +26,12 @@ export const SecondaryButton = forwardRef<HTMLButtonElement, ButtonProps>(functi
   return <button ref={ref} type={type} className={cn(secondaryClass, className)} {...props} />;
 });
 
-type LinkButtonProps = AnchorHTMLAttributes<HTMLAnchorElement> & { variant?: "primary" | "secondary" };
+type LinkButtonProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
+  href: string;
+  variant?: "primary" | "secondary";
+};
 
 export function LinkButton({ className, variant = "primary", ...props }: LinkButtonProps) {
-  return <a className={cn(variant === "primary" ? primaryClass : secondaryClass, className)} {...props} />;
+  const linkProps = props as React.ComponentProps<typeof Link>;
+  return <Link className={cn(variant === "primary" ? primaryClass : secondaryClass, className)} {...linkProps} />;
 }

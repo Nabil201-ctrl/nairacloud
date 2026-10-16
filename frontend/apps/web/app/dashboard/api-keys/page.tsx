@@ -3,7 +3,21 @@
 import { useEffect, useState } from "react";
 import { Plus, Copy, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { PriceTag, cn, GridSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  PriceTag,
+  cn,
+  GridSkeleton,
+  Skeleton,
+  CardSkeleton,
+} from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
@@ -147,36 +161,38 @@ export default function ApiKeysPage() {
             </div>
           </DashCard>
 
-      {showGenerate && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
-          <button type="button" aria-label="Close" onClick={() => setShowGenerate(false)} className="absolute inset-0 bg-black/60" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Generate API key"
-            className="relative w-full max-w-md rounded-md border border-border-faint bg-card p-5"
-          >
-            <h2 className="text-[15px] font-medium text-white">Generate API key</h2>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Key name</span>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="deploy-script"
-                autoFocus
-                className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-white focus:border-border-hover focus:outline-none"
-              />
-            </label>
-            <p className="mt-4 rounded-sm border border-border-faint bg-surface px-3 py-2 text-[12px] text-text-muted">
-              Scope is <span className="font-mono text-white">&quot;maintain&quot;</span> for now — full deploy/start/stop/rebuild/delete reach, same as the console. Fine-grained scopes arrive with the API.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <SecondaryButton onClick={() => setShowGenerate(false)}>Cancel</SecondaryButton>
-              <PrimaryButton onClick={() => void generate()}>Generate</PrimaryButton>
-            </div>
-          </div>
-        </div>
-      )}
+      <AlertDialog
+        open={showGenerate}
+        onOpenChange={(next) => {
+          if (!next) setShowGenerate(false);
+        }}
+      >
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Generate API key</AlertDialogTitle>
+            <AlertDialogDescription>
+              Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-[13px] font-medium text-white">Key name</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="deploy-script"
+              autoFocus
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-white focus:border-border-hover focus:outline-none"
+            />
+          </label>
+          <p className="mt-4 rounded-sm border border-border-faint bg-surface px-3 py-2 text-[12px] text-text-muted">
+            Scope is <span className="font-mono text-white">&quot;maintain&quot;</span> for now — full deploy/start/stop/rebuild/delete reach, same as the console. Fine-grained scopes arrive with the API.
+          </p>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setShowGenerate(false)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void generate()}>Generate</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <DashCard padding={false}>
         <div className="border-b border-border-faint px-4 py-3.5">

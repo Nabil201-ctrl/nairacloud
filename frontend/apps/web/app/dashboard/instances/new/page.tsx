@@ -706,14 +706,13 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 function Provisioning({ progress, hostname }: { progress: number; hostname: string }) {
   return (
     <div className="mx-auto max-w-2xl py-4">
-      {/* Resend-style Top Header */}
+      {/* Top header */}
       <div className="mb-10 flex items-center gap-4">
-        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-b from-[#1c1c1c] to-[#0d0d0d] shadow-2xl shadow-black/60">
-          <div className="absolute inset-0 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:8px_8px] opacity-10" />
+        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-border bg-surface">
           <Globe size={32} className="relative z-10 text-white/90" weight="duotone" />
         </div>
         <div>
-          <h1 className="text-[24px] font-semibold tracking-tight text-white sm:text-[28px]">
+          <h1 className="text-[24px] font-medium tracking-tight text-white sm:text-[28px]">
             Provision server
           </h1>
           <p className="mt-0.5 text-[13px] text-text-muted">
@@ -722,7 +721,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
         </div>
       </div>
 
-      {/* Resend-style Stepper Timeline */}
+      {/* Stepper timeline */}
       <div className="space-y-1">
         {PROVISION_STEPS.map((step, i) => {
           const isCompleted = i < progress || progress >= PROVISION_STEPS.length;
@@ -735,26 +734,26 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                 {/* Node Circle */}
                 <div className="relative z-10 mt-1 flex items-center justify-center">
                   {isCompleted ? (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-emerald-500/80 bg-[#0d1c15] text-emerald-400 shadow-sm shadow-emerald-950">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-accent/60 bg-accent/10 text-accent">
                       <Check size={11} weight="bold" />
                     </span>
                   ) : isActive ? (
                     <span className="relative flex h-5 w-5 items-center justify-center">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/40 opacity-75" />
-                      <span className="relative flex h-5 w-5 items-center justify-center rounded-full border-2 border-emerald-400 bg-emerald-950 text-emerald-400">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent/40 opacity-75" />
+                      <span className="relative flex h-5 w-5 items-center justify-center rounded-full border-2 border-accent bg-accent text-black">
+                        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                       </span>
                     </span>
                   ) : (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900/80" />
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface" />
                   )}
                 </div>
 
                 {/* Vertical Line to Next Step */}
                 {i < PROVISION_STEPS.length - 1 && (
                   <div
-                    className={`w-[1.5px] flex-1 my-1 transition-colors duration-300 ${
-                      i < progress ? "bg-emerald-500/40" : "bg-neutral-800"
+                    className={`w-[1.5px] flex-1 my-1 transition-colors duration-200 ${
+                      i < progress ? "bg-accent/40" : "bg-border"
                     }`}
                   />
                 )}
@@ -763,31 +762,31 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
               {/* Step Content Card / Row */}
               <div className="flex-1 pb-8">
                 {isActive ? (
-                  /* Active Step Card - Sleek dark green tinted card with border glow */
-                  <div className="rounded-2xl border border-emerald-500/40 bg-[#0c1a14] p-5 shadow-xl shadow-emerald-950/20 ring-1 ring-emerald-500/10">
+                  /* Active Step Card - Accent tinted card */
+                  <div className="rounded-2xl border border-accent/40 bg-accent/10 p-5 ring-1 ring-accent/10">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-semibold text-white">{step.title}</h3>
-                      <CircleNotch size={15} className="animate-spin text-emerald-400" />
+                      <h3 className="text-[15px] font-medium text-white">{step.title}</h3>
+                      <CircleNotch size={15} className="animate-spin text-accent" />
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-emerald-200/70">
+                    <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
                       {step.description}
                     </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-[#12241c] px-3.5 py-2 font-mono text-[13px] text-emerald-300">
-                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2 font-mono text-[13px] text-accent">
+                      <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
                       <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
                     </div>
                   </div>
                 ) : isCompleted ? (
-                  /* Completed Step Card - Clean emerald dark card matching Resend reference */
-                  <div className="rounded-2xl border border-emerald-500/25 bg-[#091510] p-5">
+                  /* Completed Step Card */
+                  <div className="rounded-2xl border border-border bg-surface p-5">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-semibold text-white">{step.title}</h3>
-                      <Check size={15} weight="bold" className="text-emerald-400" />
+                      <h3 className="text-[15px] font-medium text-white">{step.title}</h3>
+                      <Check size={15} weight="bold" className="text-success" />
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-neutral-400">
+                    <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
                       {step.description}
                     </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-neutral-800 bg-[#141414] px-3.5 py-2 font-mono text-[13px] text-neutral-200">
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 py-2 font-mono text-[13px] text-text-secondary">
                       <span className="text-[14px]">🇳🇬</span>
                       <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
                     </div>
@@ -795,8 +794,8 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                 ) : (
                   /* Upcoming Step - Subtle unexpanded style */
                   <div className="pt-0.5">
-                    <h3 className="text-[15px] font-semibold text-neutral-400">{step.title}</h3>
-                    <p className="mt-1 text-[13px] leading-relaxed text-neutral-500">
+                    <h3 className="text-[15px] font-medium text-text-muted">{step.title}</h3>
+                    <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
                       {step.description}
                     </p>
                     {step.showActions && (
@@ -811,7 +810,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                         <button
                           type="button"
                           disabled
-                          className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-[#161616] px-4 py-1.5 text-[12px] font-medium text-neutral-300 opacity-80"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-border-secondary bg-surface px-4 py-1.5 text-[12px] font-medium text-text-secondary opacity-80"
                         >
                           Manual setup
                         </button>

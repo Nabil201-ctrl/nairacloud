@@ -33,18 +33,18 @@ function highlightCommand(text: string): React.ReactNode {
     if (/^\s+$/.test(token)) return <span key={i}>{token}</span>;
     if (/^(&&|\|\||;)$/.test(token)) return <span key={i} className="text-accent">{token}</span>;
     if (/^[<>|]$/.test(token)) return <span key={i} className="text-accent">{token}</span>;
-    if (/^`|^\$\(|^\$\{/.test(token)) return <span key={i} className="text-yellow-400">{token}</span>;
-    if (/^\$\w+|^\$\d+/.test(token)) return <span key={i} className="text-yellow-400">{token}</span>;
-    if (/^\-{1,2}[\w-]+/.test(token)) return <span key={i} className="text-cyan-400">{token}</span>;
-    if (/^[~\/].*\.[\w]+|^[~\/][\w\-\/\.]*/.test(token) && !/^\s/.test(token)) {
+    if (/^`|^\$\(|^\$\{/.test(token)) return <span key={i} className="text-accent">{token}</span>;
+    if (/^\$\w+|^\$\d+/.test(token)) return <span key={i} className="text-accent">{token}</span>;
+    if (/^\-{1,2}[\w-]+/.test(token)) return <span key={i} className="text-info">{token}</span>;
+    if (/^[~\/].*[\w]+|^[~\/][\w\-\/\.]*/.test(token) && !/^\s/.test(token)) {
       return (
-        <span key={i} className="text-green-400">
+        <span key={i} className="text-success">
           {token}
         </span>
       );
     }
-    if (/^[\w-]+=/.test(token)) return <span key={i} className="text-orange-400">{token}</span>;
-    if (/^\d+$/.test(token)) return <span key={i} className="text-purple-400">{token}</span>;
+    if (/^[\w-]+=/.test(token)) return <span key={i} className="text-warning">{token}</span>;
+    if (/^\d+$/.test(token)) return <span key={i} className="text-text">{token}</span>;
     return (
       <span key={i} className="text-text">
         {token}
@@ -62,27 +62,27 @@ function highlightOutput(text: string): React.ReactNode {
 
   return tokens.map((token, i) => {
     if (/^\s+$/.test(token)) return <span key={i}>{token}</span>;
-    if (/https?:\/\/[^\s]+/.test(token)) return <span key={i} className="text-blue-400 underline">{token}</span>;
-    if (/[\w.-]+@[\w.-]+\.\w+/.test(token)) return <span key={i} className="text-cyan-400">{token}</span>;
-    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(token)) return <span key={i} className="text-green-400">{token}</span>;
-    if (/^\d+\.\d+\.\d+$/.test(token)) return <span key={i} className="text-purple-400">{token}</span>;
+    if (/https?:\/\/[^\s]+/.test(token)) return <span key={i} className="text-info underline">{token}</span>;
+    if (/[\w.-]+@[\w.-]+\.\w+/.test(token)) return <span key={i} className="text-info">{token}</span>;
+    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(token)) return <span key={i} className="text-success">{token}</span>;
+    if (/^\d+\.\d+\.\d+$/.test(token)) return <span key={i} className="text-text">{token}</span>;
     if (/^(error|Error|ERROR|FAIL|fail|Fail)$/i.test(token)) {
       return (
-        <span key={i} className="font-medium text-red-400">
+        <span key={i} className="font-medium text-danger">
           {token}
         </span>
       );
     }
     if (/^(warning|Warning|WARN)$/i.test(token)) {
       return (
-        <span key={i} className="font-medium text-yellow-400">
+        <span key={i} className="font-medium text-warning">
           {token}
         </span>
       );
     }
     if (/^(success|Success|OK)$/i.test(token)) {
       return (
-        <span key={i} className="font-medium text-green-400">
+        <span key={i} className="font-medium text-success">
           {token}
         </span>
       );
@@ -126,7 +126,7 @@ export function TerminalPreview({
   };
 
   return (
-    <div className="nc-code-block group relative my-4 overflow-hidden rounded-lg border border-border bg-[#0a0a0a]">
+    <div className="nc-code-block group relative my-4 overflow-hidden rounded-lg border border-border bg-surface">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-surface/50 px-3 py-2">
         <span className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-text-muted">
           {label}

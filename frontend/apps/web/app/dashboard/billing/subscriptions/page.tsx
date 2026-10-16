@@ -1,7 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PriceTag, EmptyState, TableSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  PriceTag,
+  EmptyState,
+  TableSkeleton,
+  Skeleton,
+  CardSkeleton,
+} from "@nairacloud/ui";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -179,19 +193,18 @@ export default function SubscriptionsPage() {
         </DashCard>
       )}
 
-      {manage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0" role="presentation">
-          <button type="button" aria-label="Close" onClick={() => setManageId(null)} className="absolute inset-0 bg-black/60" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Manage ${manage.instance.hostname}`}
-            className="relative w-full max-w-lg overflow-hidden rounded-md border border-border-faint bg-card"
-          >
-            <div className="border-b border-border-faint px-5 py-4">
-              <h2 className="text-[15px] font-medium text-white">Manage {manage.instance.hostname}</h2>
-              <p className="mt-1 text-[12px] text-text-muted">Upgrade or downgrade instance compute.</p>
-            </div>
+      {manage ? (
+        <AlertDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setManageId(null);
+          }}
+        >
+          <AlertDialogContent className="max-w-lg">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Manage {manage.instance.hostname}</AlertDialogTitle>
+              <AlertDialogDescription>Upgrade or downgrade instance compute.</AlertDialogDescription>
+            </AlertDialogHeader>
 
             <div className="p-5">
               <div className="space-y-2">
@@ -202,7 +215,7 @@ export default function SubscriptionsPage() {
                     <label
                       key={p.id}
                       className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface px-4 py-3 transition-colors ${
-                        selected ? "border-white/40" : "border-border-faint hover:border-border"
+                        selected ? "border-accent" : "border-border-faint hover:border-border"
                       } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
                     >
                       <input
@@ -261,9 +274,9 @@ export default function SubscriptionsPage() {
                 </PrimaryButton>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
 
       <ConfirmDialog
         open={cancelId !== null}

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { StatusDot, PriceTag, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
@@ -189,12 +190,12 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                 <Wallet size={20} weight="bold" />
               </div>
             </div>
-            <a
+            <Link
               href="/dashboard/billing/wallet"
               className="mt-2 inline-flex items-center gap-1 text-[12px] text-text-secondary transition-colors hover:text-white"
             >
               Top up <ArrowRight size={12} weight="bold" />
-            </a>
+            </Link>
           </DashCard>
 
           <DashCard className="elev-1">
@@ -218,9 +219,9 @@ const statSkeleton = <StatGridSkeleton items={4} />;
           <div className="flex items-center justify-between">
             <h2 className="text-[14px] font-medium text-white">Recent instances</h2>
             {!loading && instances.length > 0 ? (
-              <a href="/dashboard/instances" className="text-[12px] text-text-muted transition-colors hover:text-text-secondary">
+              <Link href="/dashboard/instances" className="text-[12px] text-text-muted transition-colors hover:text-text-secondary">
                 View all →
-              </a>
+              </Link>
             ) : null}
           </div>
 
@@ -233,12 +234,14 @@ const statSkeleton = <StatGridSkeleton items={4} />;
               {instances.slice(0, 6).map((i) => {
                 const plan = matchPlan(i.plan);
                 return (
-                  <div
-                    key={i.id}
-                    className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30 cursor-pointer"
-                    onClick={() => router.push(`/dashboard/instances/${i.id}`)}
-                  >
-                    <DashCard className="p-4">
+                  <>
+                    <button
+                      type="button"
+                      key={i.id}
+                      className="elev-1 flex w-full cursor-pointer text-left transition-colors hover:border-border hover:bg-surface-hover/30"
+                      onClick={() => router.push(`/dashboard/instances/${i.id}`)}
+                    >
+                      <DashCard className="p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
@@ -270,14 +273,15 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                             ) : null}
                           </p>
                         </div>
-                      </div>
-                      <InstanceMenu instance={i} />
+                    </div>
                     </div>
                     <div className="mt-3 min-w-0 border-t border-border-faint pt-3 font-mono text-[11px] text-text-muted">
                       <span className="block truncate text-text-secondary" title={i.ip || undefined}>{i.ip || "—"}</span>
                     </div>
                     </DashCard>
-                  </div>
+                  </button>
+                  <InstanceMenu instance={i} />
+                </>
                 );
               })}
             </div>

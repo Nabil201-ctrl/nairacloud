@@ -219,10 +219,6 @@ export function SmoothAreaChart({
   showAxes?: boolean;
 }) {
   const empty = data.length === 0;
-  const gradId = useMemo(
-    () => `area-${color.replace(/[^a-zA-Z0-9]/g, "")}-${Math.round(height)}`,
-    [color, height],
-  );
 
   if (empty) {
     return (
@@ -238,12 +234,6 @@ export function SmoothAreaChart({
           data={data}
           margin={showAxes ? { top: 8, right: 4, left: -18, bottom: 0 } : { top: 4, right: 0, left: 0, bottom: 0 }}
         >
-          <defs>
-            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.35} />
-              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
           {showAxes ? <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} /> : null}
           {showAxes ? (
             <XAxis
@@ -281,7 +271,8 @@ export function SmoothAreaChart({
             type="monotone"
             dataKey="value"
             stroke={color}
-            fill={`url(#${gradId})`}
+            fill={color}
+            fillOpacity={0.15}
             strokeWidth={2}
             isAnimationActive={false}
             dot={false}

@@ -2,11 +2,23 @@
 
 import { useEffect, useState } from "react";
 import { Plus, Trash, CreditCard, Info } from "@phosphor-icons/react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  ListSkeleton,
+  Skeleton,
+  CardSkeleton,
+} from "@nairacloud/ui";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { DashCard, LinkButton, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
-import { ListSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import { DashCard, LinkButton, PageHeader, PrimaryButton } from "@/components/dashboard";
 
 type PaymentMethod = {
   id: string;
@@ -132,36 +144,35 @@ export default function PaymentMethodsPage() {
       </DashCard>
       )}
 
-      {showAdd && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0" role="presentation">
-          <button type="button" aria-label="Close" onClick={() => setShowAdd(false)} className="absolute inset-0 bg-black/60" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Add payment method"
-            className="relative w-full max-w-md overflow-hidden rounded-md border border-border-faint bg-card"
-          >
-            <div className="border-b border-border-faint px-5 py-4">
-              <h2 className="text-[15px] font-medium text-white">Add Payment Method</h2>
-              <p className="mt-1 text-[12px] text-text-muted">Cards are tokenized by Paystack during checkout</p>
-            </div>
+      <AlertDialog
+        open={showAdd}
+        onOpenChange={(next) => {
+          if (!next) setShowAdd(false);
+        }}
+      >
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Add Payment Method</AlertDialogTitle>
+            <AlertDialogDescription>
+              Cards are tokenized by Paystack during checkout.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
 
-            <div className="space-y-4 p-5">
-              <div className="flex items-start gap-3 rounded-md border border-border-faint bg-surface p-4">
-                <Info size={18} className="mt-0.5 shrink-0 text-accent" />
-                <p className="text-[13px] leading-relaxed text-text-muted">
-                  We cannot capture card numbers in the dashboard. Pay a new instance invoice or fund your wallet — Paystack stores a reusable authorization on success, and the card appears here automatically.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col-reverse gap-2 border-t border-border-faint px-5 py-4 sm:flex-row sm:justify-end">
-              <SecondaryButton onClick={() => setShowAdd(false)}>Close</SecondaryButton>
-              <LinkButton href="/dashboard/billing/wallet">Fund wallet</LinkButton>
+          <div className="space-y-4 p-5">
+            <div className="flex items-start gap-3 rounded-md border border-border-faint bg-surface p-4">
+              <Info size={18} className="mt-0.5 shrink-0 text-accent" />
+              <p className="text-[13px] leading-relaxed text-text-muted">
+                We cannot capture card numbers in the dashboard. Pay a new instance invoice or fund your wallet — Paystack stores a reusable authorization on success, and the card appears here automatically.
+              </p>
             </div>
           </div>
-        </div>
-      )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setShowAdd(false)}>Close</AlertDialogCancel>
+            <LinkButton href="/dashboard/billing/wallet">Fund wallet</LinkButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <ConfirmDialog
         open={confirmId !== null}
