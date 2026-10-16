@@ -50,13 +50,13 @@ type Instance = {
   hostname: string;
   ownerId?: string;
   userId?: string;
-  plan: string;
+  plan?: string | { id?: string; name?: string; slug?: string } | null;
   status: string;
-  ip: string;
-  nodeId: string;
-  os: string;
-  createdAt: string;
-  usage: { cpu: number; ram: number; disk: number };
+  ip?: string;
+  nodeId?: string;
+  os?: string;
+  createdAt?: string;
+  usage?: { cpu: number; ram: number; disk: number };
 };
 
 const STATUS_TONE: Record<string, "accent" | "warn" | "danger" | "info" | "muted"> = {
@@ -226,11 +226,15 @@ export default function NodeDetailPage() {
               head={["Hostname", "Owner", "Plan", "Status", "IP", "Created"]}
               rows={onNode.map((i) => {
                 const owner = i.ownerId ?? i.userId;
+                const planLabel =
+                  typeof i.plan === "string"
+                    ? i.plan
+                    : i.plan?.name ?? i.plan?.slug ?? i.plan?.id ?? "—";
                 return [
                   { v: <Link href={`/instances/${i.id}`} className="font-mono text-sm hover:text-accent">{i.hostname}</Link> },
-                  { v: <span className="text-sm">{owner ? owner.replace(/^c_/, "") : "—"}</span> },
-                  { v: <span className="font-mono text-sm">{i.plan}</span> },
-                  { v: <Pill tone={STATUS_TONE[i.status] ?? "muted"}>{(i.status as string).toLowerCase()}</Pill> },
+                  { v: <span className="text-sm">{owner ? String(owner).replace(/^c_/, "") : "—"}</span> },
+                  { v: <span className="font-mono text-sm">{planLabel}</span> },
+                  { v: <Pill tone={STATUS_TONE[i.status] ?? "muted"}>{String(i.status ?? "unknown").toLowerCase()}</Pill> },
                   { v: <span className="font-mono text-sm">{i.ip || "—"}</span> },
                   { v: <span className="text-sm text-text-muted">{i.createdAt ? new Date(i.createdAt).toLocaleDateString("en-NG") : "—"}</span> },
                 ];
