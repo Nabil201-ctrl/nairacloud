@@ -527,7 +527,11 @@ export class AdminController {
       return result;
     } catch (err) {
       if (err instanceof AppError) throw err;
-      throw new AppError('CONFLICT', err instanceof Error ? err.message : 'Failed to unboard node', 409);
+      throw new AppError(
+        'CONFLICT',
+        err instanceof Error ? err.message : 'Failed to unboard node',
+        409,
+      );
     }
   }
 
@@ -542,7 +546,9 @@ export class AdminController {
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
     const nextIsPrivate = !node.isPrivate;
     await NodeModel.updateOne({ _id: id }, { $set: { isPrivate: nextIsPrivate } });
-    this.logger.warn(`Node ${node.name} (${id}) set to ${nextIsPrivate ? 'private' : 'public'}${dto.notes ? `: ${dto.notes}` : ''}`);
+    this.logger.warn(
+      `Node ${node.name} (${id}) set to ${nextIsPrivate ? 'private' : 'public'}${dto.notes ? `: ${dto.notes}` : ''}`,
+    );
     return { id, name: node.name, isPrivate: nextIsPrivate };
   }
 
@@ -556,7 +562,9 @@ export class AdminController {
     const node = await NodeModel.findOne({ _id: id });
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
 
-    const emails = [...new Set((dto.emails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    const emails = [
+      ...new Set((dto.emails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean)),
+    ];
     const users = emails.length
       ? ((await UserModel.find({ email: { $in: emails } })
           .select({ email: 1 })

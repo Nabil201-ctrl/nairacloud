@@ -526,7 +526,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const agentHmacSecret = this.config.getOrThrow<string>('AGENT_HMAC_SECRET');
 
       const host = node.ip as string;
-      const runtime: 'docker' | 'incus' = (node as { runtime?: string }).runtime === 'incus' ? 'incus' : 'docker';
+      const runtime: 'docker' | 'incus' =
+        (node as { runtime?: string }).runtime === 'incus' ? 'incus' : 'docker';
       this.logger.log(`onboarding node=${node.name} host=${host} runtime=${runtime}`);
       this.publish(node, host, { step: 'connecting' });
 
@@ -972,9 +973,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
   ): Promise<void> {
     const osRelease = (await exec('cat /etc/os-release 2>/dev/null || true')).out;
     const id = (osRelease.match(/^ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
-    const versionId = (osRelease.match(/^VERSION_ID=(.*)$/m)?.[1] || '')
-      .replace(/"/g, '')
-      .trim();
+    const versionId = (osRelease.match(/^VERSION_ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
     if (id !== 'ubuntu' || (versionId !== '22.04' && versionId !== '24.04')) {
       throw new Error(
         `Incus secure nodes require Ubuntu 22.04 or 24.04 LTS (got ID=${id || 'unknown'} VERSION_ID=${versionId || 'unknown'}). Do not use 25.x beta for public nodes.`,
@@ -992,10 +991,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
     const bundleDir = resolveRuntimeBundleDir('incus');
     const remoteDir = '/opt/nairacloud/incus-install';
     await exec(`mkdir -p ${remoteDir}`, 30_000);
-    await session.writeFile(
-      `${remoteDir}/harden.sh`,
-      readFileSync(join(bundleDir, 'harden.sh')),
-    );
+    await session.writeFile(`${remoteDir}/harden.sh`, readFileSync(join(bundleDir, 'harden.sh')));
     await mustExec(`chmod +x ${remoteDir}/harden.sh`, 15_000);
     this.logger.log('running host hardening (UFW + Fail2Ban + unattended-upgrades)');
     await mustExec(`bash ${remoteDir}/harden.sh`, 600_000);
@@ -1010,10 +1006,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
     const bundleDir = resolveRuntimeBundleDir('incus');
     const remoteDir = '/opt/nairacloud/incus-install';
     await exec(`mkdir -p ${remoteDir}`, 30_000);
-    await session.writeFile(
-      `${remoteDir}/install.sh`,
-      readFileSync(join(bundleDir, 'install.sh')),
-    );
+    await session.writeFile(`${remoteDir}/install.sh`, readFileSync(join(bundleDir, 'install.sh')));
     await mustExec(`chmod +x ${remoteDir}/install.sh`, 15_000);
     this.logger.log('installing Incus stack');
     await mustExec(`bash ${remoteDir}/install.sh`, 900_000);

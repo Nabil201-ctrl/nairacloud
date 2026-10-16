@@ -364,9 +364,7 @@ export class NodeOnboardingService {
         const exitCodeMatch = ver.match(/__NC_DONE__:(\d+)/);
         const exitCode = exitCodeMatch ? Number(exitCodeMatch[1]) : -1;
         dockerInstalled =
-          ver.length > 0 &&
-          !ver.toLowerCase().includes('not found') &&
-          exitCode !== 127; // command not found = not installed
+          ver.length > 0 && !ver.toLowerCase().includes('not found') && exitCode !== 127; // command not found = not installed
         publish({ step: 'docker-detected', out: ver.slice(0, 200) });
       } catch {
         dockerInstalled = false;

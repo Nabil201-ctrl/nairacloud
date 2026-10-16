@@ -30,10 +30,7 @@ export class SchedulerService {
    * Private nodes are eligible only when `userId` is in `privateAllowUserIds`.
    * Incus nodes only accept Ubuntu LTS images and non-DinD/non-full capSets.
    */
-  async selectNode(
-    ask: ResourceAsk,
-    opts?: ScheduleOpts,
-  ): Promise<ScheduleResult> {
+  async selectNode(ask: ResourceAsk, opts?: ScheduleOpts): Promise<ScheduleResult> {
     const userId = opts?.userId?.trim() || '';
     const nodes = await NodeModel.find({ status: NodeStatus.ONLINE });
     const eligible = nodes.filter((n) => {

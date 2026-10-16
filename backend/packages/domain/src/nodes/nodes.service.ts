@@ -545,7 +545,7 @@ export class NodesService {
     return { nodeId, containers: containers.length, cpu, ramMb: ram, storageGb: storage };
   }
 
-private toSafe(node: { id: string; [k: string]: unknown }) {
+  private toSafe(node: { id: string; [k: string]: unknown }) {
     const out: Record<string, unknown> = {};
     for (const key of this.safeSelect) out[key] = node[key];
     return out;
