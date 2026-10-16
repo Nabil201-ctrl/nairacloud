@@ -45,7 +45,19 @@ type Node = {
   privateAllowUserIds?: string[];
 };
 
-type Instance = { id: string; hostname: string; ownerId: string; plan: string; status: string; ip: string; nodeId: string; os: string; createdAt: string; usage: { cpu: number; ram: number; disk: number } };
+type Instance = {
+  id: string;
+  hostname: string;
+  ownerId?: string;
+  userId?: string;
+  plan: string;
+  status: string;
+  ip: string;
+  nodeId: string;
+  os: string;
+  createdAt: string;
+  usage: { cpu: number; ram: number; disk: number };
+};
 
 const STATUS_TONE: Record<string, "accent" | "warn" | "danger" | "info" | "muted"> = {
   Running: "accent",
@@ -212,14 +224,17 @@ export default function NodeDetailPage() {
             <h2 className="mb-3 font-semibold">Instances on node ({onNode.length})</h2>
             <RTable
               head={["Hostname", "Owner", "Plan", "Status", "IP", "Created"]}
-              rows={onNode.map((i) => [
-                { v: <Link href={`/instances/${i.id}`} className="font-mono text-sm hover:text-accent">{i.hostname}</Link> },
-                { v: <span className="text-sm">{i.ownerId.replace("c_", "")}</span> },
-                { v: <span className="font-mono text-sm">{i.plan}</span> },
-                { v: <Pill tone={STATUS_TONE[i.status]}>{(i.status as string).toLowerCase()}</Pill> },
-                { v: <span className="font-mono text-sm">{i.ip}</span> },
-                { v: <span className="text-sm text-text-muted">{new Date(i.createdAt).toLocaleDateString("en-NG")}</span> },
-              ])}
+              rows={onNode.map((i) => {
+                const owner = i.ownerId ?? i.userId;
+                return [
+                  { v: <Link href={`/instances/${i.id}`} className="font-mono text-sm hover:text-accent">{i.hostname}</Link> },
+                  { v: <span className="text-sm">{owner ? owner.replace(/^c_/, "") : "—"}</span> },
+                  { v: <span className="font-mono text-sm">{i.plan}</span> },
+                  { v: <Pill tone={STATUS_TONE[i.status] ?? "muted"}>{(i.status as string).toLowerCase()}</Pill> },
+                  { v: <span className="font-mono text-sm">{i.ip || "—"}</span> },
+                  { v: <span className="text-sm text-text-muted">{i.createdAt ? new Date(i.createdAt).toLocaleDateString("en-NG") : "—"}</span> },
+                ];
+              })}
             />
           </section>
 
