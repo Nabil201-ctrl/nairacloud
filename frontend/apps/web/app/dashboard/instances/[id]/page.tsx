@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
 import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
@@ -14,6 +14,7 @@ import {
   sshCopyIdCommand,
   type InstanceSshSource,
 } from "@/lib/instance-ssh";
+import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   PrimaryButton,
@@ -32,6 +33,8 @@ type Instance = {
   ip: string;
   sshHost: string;
   sshPort: number;
+  /** Ports this instance publishes: `{ hostPort, containerPort }`. First entry is the SSH mapping. */
+  portMappings?: Array<{ hostPort: number; containerPort: number }> | undefined;
   node: string;
   region: string;
   os: string;
@@ -79,6 +82,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     ip: privateIp,
     sshHost,
     sshPort,
+    portMappings: normalizePortMappings(raw.portMappings),
     node: typeof node === "string" ? node : String(node?.name ?? ""),
     region: String(raw.region ?? node?.region ?? ""),
     os: String(raw.os ?? raw.image ?? ""),
@@ -90,6 +94,21 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     uptimeSeconds: typeof raw.uptimeSeconds === "number" ? raw.uptimeSeconds : null,
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
   };
+}
+
+/** Keep only well-formed `{hostPort, containerPort}` entries the agent assigned. */
+function normalizePortMappings(raw: unknown): Instance["portMappings"] {
+  const out: NonNullable<Instance["portMappings"]> = [];
+  if (!Array.isArray(raw)) return out;
+  for (const entry of raw) {
+    const candidate = entry as { hostPort?: unknown; containerPort?: unknown };
+    const hostPort = Number(candidate?.hostPort);
+    const containerPort = Number(candidate?.containerPort);
+    if (!Number.isFinite(hostPort) || hostPort < 1 || hostPort > 65535) continue;
+    if (!Number.isFinite(containerPort) || containerPort < 1 || containerPort > 65535) continue;
+    out.push({ hostPort, containerPort });
+  }
+  return out;
 }
 
 function isRunningStatus(status: string): boolean {
@@ -117,6 +136,21 @@ function InstanceDetailInner() {
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
   const [showRecovery, setShowRecovery] = useState(false);
 
+  /** Guards against an out-of-order response after switching instances. */
+  const instanceSeq = useRef(0);
+
+  /** Re-fetch the instance so status, uptime and published ports stay current. */
+  const refreshInstance = useCallback(async () => {
+    const seq = ++instanceSeq.current;
+    try {
+      const raw = (await api().get(`/v1/instances/${params.id}`)) as Record<string, unknown>;
+      if (seq !== instanceSeq.current) return;
+      setInstance(raw ? normalizeInstance(raw) : null);
+    } catch (err) {
+      console.error("Failed to load instance", err);
+    }
+  }, [params.id]);
+
   useEffect(() => {
     const t = searchParams.get("tab") as Tab | null;
     if (t && TABS.some((x) => x.id === t)) setTab(t);
@@ -124,23 +158,49 @@ function InstanceDetailInner() {
 
   useEffect(() => {
     const load = async () => {
+      const seq = ++instanceSeq.current;
       setLoading(true);
       try {
         const [inst, pl] = await Promise.all([
           api().get(`/v1/instances/${params.id}`) as Promise<Record<string, unknown>>,
           api().get("/v1/plans") as Promise<Plan[]>,
         ]);
+        if (seq !== instanceSeq.current) return;
         setInstance(inst ? normalizeInstance(inst) : null);
         setPlans(pl ?? []);
       } catch (err) {
         console.error("Failed to load instance", err);
-        setInstance(null);
+        if (seq === instanceSeq.current) setInstance(null);
       } finally {
         setLoading(false);
       }
     };
     void load();
   }, [params.id]);
+
+  /** Live lifecycle events from the control plane (SOURCE_OF_TRUTH §6). */
+  const handleInstanceStatus = useCallback(
+    (instanceId: string, status: string) => {
+      if (instanceId !== params.id) return;
+      void refreshInstance();
+    },
+    [params.id, refreshInstance],
+  );
+  const handleInstanceProgress = useCallback(
+    (instanceId: string, step: string) => {
+      if (instanceId !== params.id) return;
+      void refreshInstance();
+    },
+    [params.id, refreshInstance],
+  );
+  const realtimeConnected = useInstanceRealtime(handleInstanceStatus, handleInstanceProgress);
+
+  // Fallback polling while the realtime socket is unavailable (SOURCE_OF_TRUTH §6).
+  useEffect(() => {
+    if (realtimeConnected) return;
+    const timer = window.setInterval(() => void refreshInstance(), 5000);
+    return () => window.clearInterval(timer);
+  }, [realtimeConnected, refreshInstance]);
 
   const plan = instance
     ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase() || p.name.toLowerCase() === instance.plan.toLowerCase())
@@ -315,6 +375,33 @@ function InstanceDetailInner() {
   );
 }
 
+/** Ports customers can actually connect to: the SSH mapping plus any service
+ *  ports the instance publishes. Rendered from the latest instance payload,
+ *  so it also reflects host ports a rebuild assigned. */
+function PublishedPorts({ instance }: { instance: Instance }) {
+  const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
+  return (
+    <div className="flex-1 sm:col-span-2">
+      <div className="mb-1.5 text-[12px] font-medium uppercase tracking-wider text-text-muted">Published ports</div>
+      {servicePorts.length === 0 ? (
+        <p className="text-[13px] text-text-muted">Only SSH is published. Expose services with a rebuild.</p>
+      ) : (
+        <ul className="overflow-hidden rounded-md border border-border-faint">
+          {servicePorts.map((m) => (
+            <li
+              key={`${m.hostPort}:${m.containerPort}`}
+              className="flex items-center justify-between gap-3 border-b border-border-faint px-3 py-2 font-mono text-[12px] last:border-b-0"
+            >
+              <span className="text-text">{m.hostPort}</span>
+              <span className="text-text-muted">→ {m.containerPort}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; plan: Plan | null; setShowRecovery: React.Dispatch<React.SetStateAction<boolean>> }) {
   const uptime = isRunningStatus(instance.status)
     ? formatUptime(instance.uptimeSeconds) ?? hoursSince(instance.createdAt)
@@ -329,6 +416,7 @@ function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; 
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
+            <PublishedPorts instance={instance} />
             {instance.authMethod === "password" && instance.rootPassword ? (
               <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
             ) : null}
@@ -531,22 +619,33 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
 
   useEffect(() => {
     let cancelled = false;
-    const load = async () => {
-      setLoading(true);
+    const load = async (quiet: boolean) => {
+      if (!quiet) setLoading(true);
       try {
         const data = await api().get(`/v1/instances/${id}/metrics?range=${range}`) as { range: string; points: MetricPoint[] };
-        if (!cancelled) setPoints(Array.isArray(data.points) ? data.points : []);
-      } catch {
         if (!cancelled) {
+          setPoints(Array.isArray(data.points) ? data.points : []);
+          if (!quiet) setLoading(false);
+        }
+      } catch {
+        if (!cancelled && !quiet) {
           setPoints([]);
           toast.error("Failed to load metrics");
+          setLoading(false);
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && quiet) setLoading(false);
       }
     };
-    void load();
-    return () => { cancelled = true; };
+    void load(false);
+    // The agent pushes a fresh sample every 15s; poll so the charts stay live
+    // without waiting for the user to change the selected range.
+    const pollMs = 15_000;
+    const timer = window.setInterval(() => void load(true), pollMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
   }, [id, range]);
 
   const sampled = useMemo(() => downsamplePoints(points), [points]);
@@ -578,7 +677,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
           <h2 className="text-[14px] font-medium text-white">Live metrics</h2>
           <p className="mt-1 text-[13px] text-text-muted">
             Resource usage on your {planName || "instance"} plan
-            {plan ? ` (${plan.cpu}c / ${plan.ramMb / 1024}g)` : ""}.
+            {plan ? ` (${plan.cpu}c / ${plan.ramMb / 1024}g)` : ""}. Updates automatically every 15 seconds.
           </p>
         </div>
         <SegmentedControl
