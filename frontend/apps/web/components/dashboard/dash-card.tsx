@@ -15,7 +15,7 @@ export function DashCard({
   return (
     <div
       className={cn(
-        "rounded-md border border-border-faint transition-colors duration-150 hover:border-border",
+        "min-w-0 max-w-full overflow-hidden rounded-md border border-border-faint transition-colors duration-150 hover:border-border",
         variant === "card" ? "bg-card" : "bg-surface",
         padding && "p-4",
         className,

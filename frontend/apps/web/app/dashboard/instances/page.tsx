@@ -244,25 +244,30 @@ export default function InstancesPage() {
                   >
                     <DashCard className="p-4">
                       <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
-                            <StatusDot status={i.status} />
+                            <StatusDot status={i.status} label={false} />
                           </div>
-                          <div className="min-w-0">
-                            <p className="truncate font-mono text-[13px] font-medium text-white">{i.hostname}</p>
-                            <p className="text-[11px] text-text-muted">{i.os}</p>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-mono text-[13px] font-medium text-white" title={i.hostname}>{i.hostname}</p>
+                            <div className="mt-0.5 flex min-w-0 items-center gap-2">
+                              <StatusDot status={i.status} className="min-w-0" />
+                              <span className="min-w-0 truncate text-[11px] text-text-muted" title={i.os}>{i.os}</span>
+                            </div>
                           </div>
                         </div>
-                        <InstanceMenu instance={i} />
+                        <div className="shrink-0">
+                          <InstanceMenu instance={i} />
+                        </div>
                       </div>
-                      <div className="mt-3 space-y-1.5 text-[12px] text-text-muted border-t border-border-faint pt-3">
-                        <p className="font-mono text-text-secondary">{i.plan}</p>
-                        <p className="flex items-center gap-1">
-                          <span className="font-mono">{i.sshHost || i.ip}</span>
-                          <span aria-hidden>·</span>
-                          <span>{i.region}</span>
+                      <div className="mt-3 min-w-0 space-y-1.5 border-t border-border-faint pt-3 text-[12px] text-text-muted">
+                        <p className="truncate font-mono text-text-secondary" title={i.plan}>{i.plan}</p>
+                        <p className="flex min-w-0 items-center gap-1">
+                          <span className="min-w-0 truncate font-mono" title={i.sshHost || i.ip}>{i.sshHost || i.ip}</span>
+                          <span className="shrink-0" aria-hidden>·</span>
+                          <span className="shrink-0 truncate">{i.region}</span>
                         </p>
-                        <p className="font-mono">
+                        <p className="truncate font-mono">
                           {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}GB / ${plan.storageGb}GB` : "—"}
                         </p>
                         <p>{new Date(i.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</p>

@@ -187,18 +187,25 @@ function InstanceDetailInner() {
           <ArrowLeft size={14} /> Back to Instances
         </button>
 
-        <div className="flex flex-col gap-4 border-b border-border-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="font-mono text-[20px] font-medium tracking-tight text-white sm:text-[22px]">{instance.hostname}</h1>
-              <StatusDot status={instance.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
+        <div className="flex min-w-0 flex-col gap-4 border-b border-border-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
+              <h1 className="min-w-0 max-w-full truncate font-mono text-[20px] font-medium tracking-tight text-white sm:text-[22px]" title={instance.hostname}>
+                {instance.hostname}
+              </h1>
+              <StatusDot
+                className="shrink-0"
+                status={instance.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
+              />
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-text-muted">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">{instance.plan}</span>
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[13px] text-text-muted">
+              <span className="max-w-full truncate font-mono text-[11px] uppercase tracking-wider text-text-secondary" title={instance.plan}>
+                {instance.plan}
+              </span>
               <span aria-hidden>·</span>
-              <span>{instance.os}</span>
+              <span className="truncate">{instance.os}</span>
               <span aria-hidden>·</span>
-              <span>{instance.region}</span>
+              <span className="truncate">{instance.region}</span>
             </div>
           </div>
 
@@ -367,9 +374,9 @@ function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; 
 
 function SpecRow({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
-    <div className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
+    <div className="flex min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
       <dt className="w-40 shrink-0 text-[13px] text-text-muted">{k}</dt>
-      <dd className={`text-[13px] text-white ${mono ? "font-mono text-[12px]" : ""}`}>{v}</dd>
+      <dd className={`min-w-0 break-all text-[13px] text-white ${mono ? "font-mono text-[12px]" : ""}`}>{v}</dd>
     </div>
   );
 }

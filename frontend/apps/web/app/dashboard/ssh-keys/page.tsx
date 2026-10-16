@@ -99,8 +99,8 @@ export default function SshKeysPage() {
             <tbody className="divide-y divide-border-faint">
               {keys.map((k) => (
                 <tr key={k.id} className="group transition-colors hover:bg-surface-hover/50">
-                  <td className="px-4 py-3.5 font-medium text-white">{k.name}</td>
-                  <td className="px-4 py-3.5 font-mono text-[12px] text-text-muted">{k.fingerprint}</td>
+                  <td className="max-w-[12rem] truncate px-4 py-3.5 font-medium text-white" title={k.name}>{k.name}</td>
+                  <td className="max-w-[20rem] truncate px-4 py-3.5 font-mono text-[12px] text-text-muted" title={k.fingerprint}>{k.fingerprint}</td>
                   <td className="px-4 py-3.5 text-text-muted">
                     {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                   </td>

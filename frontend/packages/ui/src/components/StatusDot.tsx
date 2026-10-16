@@ -58,13 +58,30 @@ function normalizeStatus(status: string): InstanceStatus {
   }
 }
 
-export function StatusDot({ status, className }: { status: InstanceStatus | string; className?: string }) {
+export function StatusDot({
+  status,
+  className,
+  label = true,
+}: {
+  status: InstanceStatus | string;
+  className?: string;
+  /** When false, render only the colored dot (for tight icon slots). */
+  label?: boolean;
+}) {
   const normalized = normalizeStatus(status);
   const pulse = normalized === "Running" || normalized === "Creating" ? "dot-live" : "";
   return (
-    <span className={cn("inline-flex items-center gap-2", className)}>
-      <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", DOT[normalized], pulse)} />
-      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-text-muted">{normalized}</span>
+    <span
+      className={cn("inline-flex max-w-full min-w-0 items-center gap-2", className)}
+      title={normalized}
+      aria-label={normalized}
+    >
+      <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", DOT[normalized], pulse)} />
+      {label ? (
+        <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+          {normalized}
+        </span>
+      ) : null}
     </span>
   );
 }

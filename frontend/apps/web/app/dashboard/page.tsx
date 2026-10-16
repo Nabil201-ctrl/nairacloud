@@ -244,33 +244,37 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
                           <TerminalWindow size={16} weight="bold" />
                         </div>
-                        <div className="min-w-0">
-                          <div className="mb-1 flex items-center gap-2">
-                            <p className="truncate font-mono text-[13px] font-medium text-white">
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1 flex min-w-0 items-center gap-2">
+                            <p className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-white" title={i.hostname}>
                               {i.hostname}
                             </p>
                             <StatusDot
-                              status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"}
+                              className="shrink-0"
+                              status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
                             />
                           </div>
-                          <p className="flex flex-wrap gap-2 font-mono text-[11px] text-text-muted">
+                          <p className="truncate font-mono text-[11px] text-text-muted" title={[i.plan, i.os].filter(Boolean).join(" · ")}>
                             <span>{i.plan}</span>
-                            <span aria-hidden>·</span>
+                            <span aria-hidden> · </span>
                             <span>{i.os}</span>
-                            <span className="hidden sm:inline" aria-hidden>·</span>
-                            <span className="hidden sm:inline">{plan ? `${plan.cpu}vCPU` : "—"}</span>
-                            {plan && <span className="hidden sm:inline" aria-hidden>·</span>}
-                            {plan && <span className="hidden sm:inline">{plan.ramMb >= 1024 ? `${plan.ramMb / 1024}GB` : `${plan.ramMb}MB`} RAM</span>}
+                            {plan ? (
+                              <>
+                                <span className="hidden sm:inline" aria-hidden> · </span>
+                                <span className="hidden sm:inline">{`${plan.cpu}vCPU`}</span>
+                                <span className="hidden sm:inline" aria-hidden> · </span>
+                                <span className="hidden sm:inline">
+                                  {plan.ramMb >= 1024 ? `${plan.ramMb / 1024}GB` : `${plan.ramMb}MB`} RAM
+                                </span>
+                              </>
+                            ) : null}
                           </p>
                         </div>
                       </div>
                       <InstanceMenu instance={i} />
                     </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[11px] text-text-muted border-t border-border-faint pt-3">
-                      <span className="flex items-center gap-1">
-                        <span className="text-text-secondary">{i.ip || "—"}</span>
-                      </span>
-                      <span aria-hidden>·</span>
+                    <div className="mt-3 min-w-0 border-t border-border-faint pt-3 font-mono text-[11px] text-text-muted">
+                      <span className="block truncate text-text-secondary" title={i.ip || undefined}>{i.ip || "—"}</span>
                     </div>
                     </DashCard>
                   </div>
