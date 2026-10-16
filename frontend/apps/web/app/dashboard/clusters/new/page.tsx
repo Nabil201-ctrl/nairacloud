@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Package, ArrowRight, CheckCircle, Warning, Clock, HardDrives, Terminal } from "@phosphor-icons/react";
-import { formatNaira } from "@nairacloud/ui";
+import { formatUsd } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { PageHeader, PrimaryButton } from "@/components/dashboard";
 
@@ -193,7 +193,7 @@ export default function NewClusterPage() {
                       </p>
                     </div>
                     <span className="font-mono text-sm font-bold tabular-nums text-text">
-                      {formatNaira(p.priceNgn)}/mo
+                      {formatUsd(p.priceNgn)}/mo
                     </span>
                   </button>
                 );

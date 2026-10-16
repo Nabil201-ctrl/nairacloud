@@ -36,14 +36,14 @@ import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "NairaCloud — Your cloud.",
-  description: "Linux servers priced in naira and paid with Paystack. Deploy and SSH in minutes — no dollar card, no conversion fees.",
+  description: "Linux servers priced in USD and paid with Stripe. Deploy and SSH in minutes — no conversion fees.",
   alternates: { canonical: "/" },
 };
 
 type Feature = { icon: typeof CurrencyNgn; tag: string; title: string; body: string; visual: ReactNode; link?: { href: string; label: string } };
 
 const FEATURES: Feature[] = [
-  { icon: CurrencyNgn, tag: "Naira billing", title: "Priced in naira", body: "No dollar card, no conversion games. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
+  { icon: CurrencyNgn, tag: "USD billing", title: "Priced in USD", body: "Flat monthly pricing in dollars. No conversion games. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
   { icon: CreditCard, tag: "Paystack", title: "Paystack checkout", body: "Cards and bank transfers through a familiar, secure flow.", visual: <CheckoutVisual /> },
   { icon: RocketLaunch, tag: "Provisioning", title: "Online in minutes", body: "Pick a plan, pay, and get an IP. Provisioning runs itself.", visual: <ProvisionVisual />, link: { href: "/first-vps", label: "Your first VPS" } },
   { icon: TerminalWindow, tag: "Developer tools", title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control.", visual: <TerminalVisual />, link: { href: "/docs", label: "Read the docs" } },
@@ -62,7 +62,7 @@ const DASHBOARD_POINTS = [
   { icon: ChartLineUp, title: "Live metrics", body: "CPU, memory, disk and network for every instance." },
   { icon: Browser, title: "Web console", body: "A terminal in the browser when you're away from your laptop." },
   { icon: Key, title: "SSH & API keys", body: "Manage access without touching the server." },
-  { icon: Receipt, title: "Invoices", body: "Every charge in naira, ready whenever you need it." },
+  { icon: Receipt, title: "Invoices", body: "Every charge in USD, ready whenever you need it." },
 ];
 
 const DEV_POINTS = [
@@ -120,7 +120,7 @@ export default async function Home() {
 
           <FadeIn delay={0.16}>
             <p className="mx-auto mt-7 max-w-[38rem] text-lg leading-relaxed text-text-secondary">
-              Linux servers with root SSH, priced in naira and paid through Paystack. Choose a plan, pay, and SSH in minutes later — no dollar card, no conversion fees.
+              Linux servers with root SSH, priced in USD and paid through Stripe. Choose a plan, pay, and SSH in minutes later — no conversion fees.
             </p>
           </FadeIn>
 
@@ -270,8 +270,8 @@ export default async function Home() {
       <FrameSection label={label("billing", "Billing")}>
         <FadeIn>
           <SectionHeading
-            title="Stop paying in dollars for servers you use in naira."
-            description="A dollar-billed cloud charges you twice: once for the server, and again for the exchange rate."
+            title="Simple monthly pricing in USD."
+            description="No conversion fees. No dollar card needed. The price you see is the price you pay."
           />
         </FadeIn>
         <div className="mt-14">
@@ -285,7 +285,7 @@ export default async function Home() {
           <FadeIn>
             <SectionHeading
               title="Transparent compute."
-              description="Flat monthly prices in naira. The number on the card is the number on your invoice."
+              description="Flat monthly prices in USD. The number on the card is the number on your invoice."
               action={
                 <Button asChild variant="outline" className="group">
                   <a href="/pricing">
@@ -344,7 +344,7 @@ export default async function Home() {
                 Pre-installed cluster with SSL and managed backups.
               </p>
               <span className="mt-4 inline-block text-[12px] font-mono text-accent">
-                From ₦3,500/mo <ArrowRight className="inline h-3 w-3 ml-1 transition-transform group-hover:translate-x-1" />
+                From $5/mo <ArrowRight className="inline h-3 w-3 ml-1 transition-transform group-hover:translate-x-1" />
               </span>
             </a>
           ))}

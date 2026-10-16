@@ -14,7 +14,7 @@ import {
   Package,
   Globe,
 } from "@phosphor-icons/react";
-import { formatNaira } from "@nairacloud/ui";
+import { formatUsd } from "@nairacloud/ui";
 import { PageHead, Pill, inputCls, btnPrimary, btnGhost } from "@/components/ui";
 import { api } from "@/lib/api";
 
@@ -250,7 +250,7 @@ export default function AppDetailPage() {
                       </p>
                     </div>
                     <span className="font-mono text-sm font-bold tabular-nums text-text">
-                      {formatNaira(p.priceNgn)}/mo
+                      {formatUsd(p.priceNgn)}/mo
                     </span>
                   </button>
                 );

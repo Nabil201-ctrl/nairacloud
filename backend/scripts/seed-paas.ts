@@ -148,7 +148,7 @@ const PLANS = [
     cpu: 1,
     ramMb: 1024,
     storageGb: 20,
-    priceNgn: 3500,
+    priceNgn: 5, // USD/month (field name kept for DB compatibility)
   },
   {
     name: "Pro",
@@ -157,7 +157,7 @@ const PLANS = [
     cpu: 2,
     ramMb: 2048,
     storageGb: 40,
-    priceNgn: 7000,
+    priceNgn: 10, // USD/month (field name kept for DB compatibility)
   },
   {
     name: "Scale",
@@ -166,7 +166,7 @@ const PLANS = [
     cpu: 4,
     ramMb: 4096,
     storageGb: 80,
-    priceNgn: 14000,
+    priceNgn: 20, // USD/month (field name kept for DB compatibility)
   },
 ];
 
@@ -202,7 +202,7 @@ async function main() {
         },
         { upsert: true, new: true },
       );
-      console.log(`Seeded plan: ${plan.name} (${plan.slug}) — ₦${plan.priceNgn}`);
+      console.log(`Seeded plan: ${plan.name} (${plan.slug}) — $${plan.priceNgn}/mo`);
     }
 
     console.log("\nPaaS seed complete.");

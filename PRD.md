@@ -1,6 +1,6 @@
-# NairaCloud PRD - v2.0: Open Source PaaS for Africa
+# NairaCloud PRD - v2.0: Open Source PaaS (Global, USD)
 
-> **Deploy any open source app in 1 click. Pay in Naira.**
+> **Deploy any open source app in 1 click. Pay in USD.**
 
 ---
 
@@ -13,9 +13,9 @@ We are **NOT** selling raw VPS anymore. Raw VPS = abuse, crypto miners, low marg
 - User picks app: Chatwoot, n8n, Supabase, WordPress, etc.
 - User picks plan: Starter (1GB), Pro (2GB), Scale (4GB)
 - We provision an **Incus cluster** with that app running + recommend if plan is enough
-- Customer gets URL: `chatwoot-xxxx.nairacloud.ng` + Paystack billing
+- Customer gets URL: `chatwoot-xxxx.nairacloud.app` + Stripe billing in USD
 
-We are now **Coolify for Africa** with Naira + Recommendation Engine.
+We are now **Coolify for the world** with USD pricing + Recommendation Engine.
 
 ---
 
@@ -37,7 +37,7 @@ Blocks or warns. This stops cluster overload.
 
 **Before:** We gave empty Ubuntu. User had to install.
 
-**Now:** We give `nairacloud-cluster-01` that already has **Chatwoot + Postgres + Redis + Caddy + SSL running**. User just logs in.
+**Now:** We give `cluster-01` that already has **Chatwoot + Postgres + Redis + Caddy + SSL running**. User just logs in.
 
 ### Feature D: Expected Performance Card
 
@@ -59,12 +59,12 @@ Separate category: Gitea, Jenkins, Supabase, Appwrite, Plane. These need differe
 
 ```
 Frontend (Next.js) -> NestJS API -> BullMQ Queue -> Go Node Agent -> Incus
-                                      |-> Coolify API (optional, we wrap it)
-                                      |-> Postgres (apps, clusters, users)
-                                      |-> Redis (queue)
+                                       |-> Coolify API (optional, we wrap it)
+                                       |-> Postgres (apps, clusters, users)
+                                       |-> Redis (queue)
 ```
 
-Go Agent lives on Main Contabo Node. It has one job:
+Go Agent lives on the main node. It has one job:
 
 **Create Incus container from profile + inject docker-compose.yml for app**
 
@@ -91,8 +91,8 @@ model Plan {
   ram         Int    // 1024
   vcpu        Int    // 1
   disk        Int    // 20
-  priceNaira  Int    // 3500
-  paystackPlanId String
+  priceUsd    Int    // 5  (USD/month)
+  stripePriceId String
 }
 
 model Cluster {
@@ -102,7 +102,7 @@ model Cluster {
   planId      String
   status      String // "provisioning", "running", "stopped", "failed"
   incusName   String // "cluster-customer1-chatwoot"
-  domain      String // "chatwoot-xxxx.nairacloud.ng"
+  domain      String // "chatwoot-xxxx.nairacloud.app"
   ipv4        String
   port        Int    // 2221
   createdAt   DateTime
@@ -188,9 +188,9 @@ Report IP + status via WS to NestJS.
 
 **Security:** All clusters with `security.nesting=true` but `security.privileged=false`. Falco must monitor docker breakout.
 
-**Billing:** Paystack subscription per cluster. If payment fails, stop cluster after 3 days, delete after 7.
+**Billing:** Stripe subscription per cluster in USD. If payment fails, stop cluster after 3 days, delete after 7.
 
-**Domains:** Wildcard `*.nairacloud.ng` via Caddy. Auto SSL.
+**Domains:** Wildcard `*.nairacloud.app` via Caddy. Auto SSL.
 
 ### 3.8 MVP Milestones — For Vibecoders — Build in 7 Days
 
@@ -201,7 +201,7 @@ Report IP + status via WS to NestJS.
 | Day 4 | Update Go Agent to inject docker-compose.yml |
 | Day 5 | Frontend marketplace grid + App detail page with recommendation warning |
 | Day 6 | Provision flow end-to-end: Pick Chatwoot + Pro → See running cluster |
-| Day 7 | Paystack integration + domain + Caddy |
+| Day 7 | Stripe integration + domain + Caddy |
 
 **Ship Chatwoot + n8n + WordPress first.** That's your MVP.
 
@@ -219,6 +219,16 @@ Report IP + status via WS to NestJS.
 | Jenkins | dev-tool | 2048 | 4096 | 8080 |
 | Appwrite | dev-tool | 2048 | 4096 | 80 |
 | Plane | dev-tool | 2048 | 4096 | 8080 |
+
+---
+
+## Appendix: MVP Pricing (USD / month)
+
+| Plan | RAM | vCPU | Disk | Price |
+|------|-----|------|------|-------|
+| Starter | 1 GB | 1 | 20 GB | $5 |
+| Pro | 2 GB | 2 | 40 GB | $10 |
+| Scale | 4 GB | 4 | 80 GB | $20 |
 
 ---
 

@@ -177,7 +177,7 @@ export class ClustersService {
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
 
     const incusName = `cluster-${userId.slice(0, 8)}-${app.slug}`;
-    const domain = `${app.slug}-${userId.slice(0, 8)}.nairacloud.ng`;
+    const domain = `${app.slug}-${userId.slice(0, 8)}.nairacloud.app`;
 
     const cluster = await ClusterModel.create({
       userId,

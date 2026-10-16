@@ -12,7 +12,7 @@ import {
   HardDrives,
   ArrowsClockwise,
 } from "@phosphor-icons/react";
-import { formatNaira } from "@nairacloud/ui";
+import { formatUsd } from "@nairacloud/ui";
 import {
   PageHead,
   Pill,
