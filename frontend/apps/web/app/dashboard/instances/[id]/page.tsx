@@ -210,14 +210,14 @@ function InstanceDetailInner() {
     },
     [params.id, refreshInstance],
   );
-  const realtimeConnected = useInstanceRealtime(handleInstanceStatus, handleInstanceProgress);
+  const realtimeState = useInstanceRealtime(handleInstanceStatus, handleInstanceProgress);
 
   // Keep usage + effective health fresh. Faster poll when the socket is down.
   useEffect(() => {
-    const ms = realtimeConnected ? 15_000 : 5_000;
+    const ms = realtimeState === "connected" ? 15_000 : 5_000;
     const timer = window.setInterval(() => void refreshInstance(), ms);
     return () => window.clearInterval(timer);
-  }, [realtimeConnected, refreshInstance]);
+  }, [realtimeState, refreshInstance]);
 
   const plan = instance
     ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase() || p.name.toLowerCase() === instance.plan.toLowerCase())
@@ -287,9 +287,9 @@ function InstanceDetailInner() {
               <span aria-hidden>·</span>
               <span className="truncate">{instance.region}</span>
               <span className="ml-1 inline-flex items-center gap-1 text-xs">
-                <span className={`h-1.5 w-1.5 rounded-full ${realtimeConnected ? "bg-accent dot-live" : "bg-warning"}`} />
-                <span className={realtimeConnected ? "text-accent" : "text-warning"}>
-                  {realtimeConnected ? "Live" : "Polling"}
+                <span className={`h-1.5 w-1.5 rounded-full ${realtimeState === "connected" ? "bg-accent dot-live" : realtimeState === "reconnecting" ? "bg-warning" : "bg-text-muted"}`} />
+                <span className={realtimeState === "connected" ? "text-accent" : realtimeState === "reconnecting" ? "text-warning" : "text-text-muted"}>
+                  {realtimeState === "connected" ? "Live" : realtimeState === "reconnecting" ? "Reconnecting" : realtimeState === "connecting" ? "Connecting" : "Polling"}
                 </span>
               </span>
             </div>
