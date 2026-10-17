@@ -116,6 +116,17 @@ function isRunningStatus(status: string): boolean {
   return key === "RUNNING" || key === "ACTIVE";
 }
 
+/** Ticking clock for live uptime display. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [active]);
+  return now;
+}
+
 export default function InstanceDetailPage() {
   return (
     <Suspense fallback={<div className="pt-8"><p className="text-sm text-text-muted">Loading instance…</p></div>}>
@@ -139,12 +150,16 @@ function InstanceDetailInner() {
   /** Guards against an out-of-order response after switching instances. */
   const instanceSeq = useRef(0);
 
+  /** Timestamp of the last successful instance fetch — basis for live uptime. */
+  const lastFetchAt = useRef(0);
+
   /** Re-fetch the instance so status, uptime and published ports stay current. */
   const refreshInstance = useCallback(async () => {
     const seq = ++instanceSeq.current;
     try {
       const raw = (await api().get(`/v1/instances/${params.id}`)) as Record<string, unknown>;
       if (seq !== instanceSeq.current) return;
+      lastFetchAt.current = Date.now();
       setInstance(raw ? normalizeInstance(raw) : null);
     } catch (err) {
       console.error("Failed to load instance", err);
@@ -166,6 +181,7 @@ function InstanceDetailInner() {
           api().get("/v1/plans") as Promise<Plan[]>,
         ]);
         if (seq !== instanceSeq.current) return;
+        lastFetchAt.current = Date.now();
         setInstance(inst ? normalizeInstance(inst) : null);
         setPlans(pl ?? []);
       } catch (err) {
@@ -206,6 +222,9 @@ function InstanceDetailInner() {
   const plan = instance
     ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase() || p.name.toLowerCase() === instance.plan.toLowerCase())
     : undefined;
+
+  /** Live clock for uptime ticking while the instance is running. */
+  const now = useNow(isRunningStatus(instance?.status ?? ""));
 
   useEffect(() => {
     if (loading || instance) return;
@@ -267,6 +286,12 @@ function InstanceDetailInner() {
               <span className="truncate">{instance.os}</span>
               <span aria-hidden>·</span>
               <span className="truncate">{instance.region}</span>
+              <span className="ml-1 inline-flex items-center gap-1 text-xs">
+                <span className={`h-1.5 w-1.5 rounded-full ${realtimeConnected ? "bg-accent dot-live" : "bg-warning"}`} />
+                <span className={realtimeConnected ? "text-accent" : "text-warning"}>
+                  {realtimeConnected ? "Live" : "Polling"}
+                </span>
+              </span>
             </div>
           </div>
 
@@ -338,10 +363,10 @@ function InstanceDetailInner() {
       </div>
 
       <div className="pb-8">
-        {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} setShowRecovery={setShowRecovery} />}
+        {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} setShowRecovery={setShowRecovery} now={now} lastFetchAt={lastFetchAt.current} />}
         {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
         {tab === "Metrics" && <MetricsTab id={instance.id} planName={instance.plan} plan={plan ?? null} />}
-        {tab === "Networking" && <NetworkingTab ip={instance.sshHost} />}
+        {tab === "Networking" && <NetworkingTab instance={instance} />}
         {tab === "Backups" && <BackupsTab planName={instance.plan} />}
         {tab === "Settings" && (
           <SettingsTab
@@ -403,9 +428,9 @@ function PublishedPorts({ instance }: { instance: Instance }) {
   );
 }
 
-function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; plan: Plan | null; setShowRecovery: React.Dispatch<React.SetStateAction<boolean>> }) {
+function OverviewTab({ instance, plan, setShowRecovery, now, lastFetchAt }: { instance: Instance; plan: Plan | null; setShowRecovery: React.Dispatch<React.SetStateAction<boolean>>; now: number; lastFetchAt: number }) {
   const uptime = isRunningStatus(instance.status)
-    ? formatUptime(instance.uptimeSeconds) ?? hoursSince(instance.createdAt)
+    ? formatUptime((instance.uptimeSeconds ?? 0) + Math.floor((now - lastFetchAt) / 1000))
     : null;
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -772,11 +797,34 @@ function MetricChartCard({
   );
 }
 
-function NetworkingTab({ ip }: { ip: string }) {
+function NetworkingTab({ instance }: { instance: Instance }) {
+  const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
   return (
     <div className="max-w-4xl space-y-4">
       <div className="max-w-sm">
-        <CopyField value={ip || "—"} label="Public IP Address" />
+        <CopyField value={instance.sshHost || "—"} label="Public IP Address" />
+      </div>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Published ports</h2>
+        <p className="mt-1 text-sm text-text-muted">Live port mappings from the instance payload. SSH is shown in the Overview tab.</p>
+      </div>
+      <div className="max-w-sm">
+        {servicePorts.length === 0 ? (
+          <p className="text-sm text-text-muted">Only SSH is published. Expose services with a rebuild.</p>
+        ) : (
+          <ul className="overflow-hidden rounded-md border border-border-faint">
+            {servicePorts.map((m) => (
+              <li
+                key={`${m.hostPort}:${m.containerPort}`}
+                className="flex items-center justify-between gap-3 border-b border-border-faint px-3 py-2 font-mono text-xs last:border-b-0"
+              >
+                <span className="text-text">{m.hostPort}</span>
+                <span className="text-text-muted">→ {m.containerPort}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div>
