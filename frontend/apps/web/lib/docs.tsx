@@ -903,11 +903,34 @@ export const DOCS: DocSection[] = [
         <h2>Step 2 — Add an SSH key</h2>
         <p>Every instance is accessed over SSH. You need an SSH key pair: a public half (we store it) and a private half (never leaves your machine).</p>
         <p>Go to <strong>SSH Keys</strong> in the dashboard and choose <strong>Auto-generate</strong>. Download the private key immediately -- we never store it.</p>
-        <TerminalPreview showLineNumbers lines={[
-          "$ ssh-keygen -t ed25519 -C you@nairacloud",
-          "$ cat ~/.ssh/id_ed25519.pub",
-          "ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud",
-        ]} />
+
+        <p>If you prefer to generate your own key locally, use one of these:</p>
+
+        <details>
+          <summary><strong>macOS / Linux</strong> — built-in terminal</summary>
+          <TerminalPreview showLineNumbers lines={[
+            "# Generate a new key (press Enter for all defaults)",
+            "$ ssh-keygen -t ed25519 -C you@nairacloud",
+            "# Your public key:",
+            "$ cat ~/.ssh/id_ed25519.pub",
+            "ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud",
+          ]} />
+        </details>
+
+        <details>
+          <summary><strong>Windows</strong> — PowerShell</summary>
+          <TerminalPreview showLineNumbers lines={[
+            "# Generate a new key (press Enter for all defaults)",
+            "> ssh-keygen -t ed25519 -C you@nairacloud",
+            "# Your public key:",
+            "$ cat ~/.ssh/id_ed25519.pub",
+            "ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud",
+            "",
+            "# Private key lives at: %USERPROFILE%\\.ssh\\id_ed25519",
+          ]} />
+        </details>
+
+        <p>Upload your public key (<span className="font-mono">id_ed25519.pub</span>) under <strong>SSH Keys</strong> in the dashboard, or just click <strong>Auto-generate</strong> to create one in the browser.</p>
         <TryIt title="Add your first key">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Go to <strong>SSH Keys</strong> in the dashboard.</li>
@@ -934,7 +957,7 @@ export const DOCS: DocSection[] = [
         </TryIt>
 
         <h2>Step 4 -- Connect via SSH</h2>
-        <p>Open your instance's page. Copy the <strong>SSH Command</strong> shown there -- it already has the correct address and port. Run it from the machine holding your private key:</p>
+        <p>Open your instance's page. Copy the <strong>SSH Command</strong> shown there -- it already has the correct address and port.</p>
         <TerminalPreview showLineNumbers lines={[
           "$ ssh root@62.171.155.107 -p 22001",
           "  Host:             your-instance",
@@ -942,6 +965,27 @@ export const DOCS: DocSection[] = [
           "  Public IPv4:      62.171.155.107",
           "  Welcome to the NairaCloud cluster.",
         ]} />
+
+        <details>
+          <summary><strong>macOS / Linux</strong> — terminal</summary>
+          <TerminalPreview showLineNumbers lines={[
+            "$ ssh root@62.171.155.107 -p 22001",
+            "# Type 'yes' when asked to trust the host",
+            "  Welcome to the NairaCloud cluster.",
+          ]} />
+        </details>
+
+        <details>
+          <summary><strong>Windows</strong> — PowerShell</summary>
+          <TerminalPreview showLineNumbers lines={[
+            "> ssh root@62.171.155.107 -p 22001",
+            "# Type 'yes' when asked to trust the host",
+            "  Welcome to the NairaCloud cluster.",
+            "",
+            "# Or use PuTTY: Host = 62.171.155.107, Port = 22001",
+          ]} />
+        </details>
+
         <p>Type <code className="font-mono">yes</code> when asked to trust the host, and you're in.</p>
         <TryIt title="Connect to your instance">
           <ol className="list-decimal space-y-1 pl-1">
