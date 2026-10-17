@@ -91,7 +91,7 @@ export default function ReferralsPage() {
       <div className="max-w-4xl space-y-6">
         <PageHeader title="Referrals" description="Invite friends and earn cloud credits." />
         <DashCard className="border-danger/40">
-          <p className="text-[13px] text-danger">{error ?? "No referral data."}</p>
+          <p className="text-sm text-danger">{error ?? "No referral data."}</p>
           <SecondaryButton onClick={() => void load()} className="mt-4">
             Retry
           </SecondaryButton>
@@ -116,8 +116,8 @@ export default function ReferralsPage() {
               <Gift size={18} />
             </div>
             <div>
-              <p className="text-[13px] font-medium text-white">Your referral link</p>
-              <p className="mt-0.5 text-[12px] text-text-muted">Share this link — payouts credit your wallet automatically.</p>
+              <p className="text-sm font-medium text-white">Your referral link</p>
+              <p className="mt-0.5 text-xs text-text-muted">Share this link — payouts credit your wallet automatically.</p>
             </div>
           </div>
           <PrimaryButton onClick={copyLink} className="shrink-0">
@@ -126,7 +126,7 @@ export default function ReferralsPage() {
           </PrimaryButton>
         </div>
         <div className="mt-4 overflow-hidden rounded-sm border border-border-faint bg-bg px-3 py-2.5">
-          <span className="block truncate font-mono text-[13px] text-text-secondary">{referralLink}</span>
+          <span className="block truncate font-mono text-sm text-text-secondary">{referralLink}</span>
         </div>
       </DashCard>
 
@@ -134,32 +134,32 @@ export default function ReferralsPage() {
         <DashCard>
           <div className="mb-3 flex items-center gap-2">
             <Users size={14} className="text-text-muted" />
-            <p className="text-[13px] text-text-muted">Total Signups</p>
+            <p className="text-sm text-text-muted">Total Signups</p>
           </div>
-          <p className="font-mono text-[22px] font-medium tracking-tight text-white">{stats.totalSignups}</p>
+          <p className="font-mono text-2xl font-medium tracking-tight text-white">{stats.totalSignups}</p>
         </DashCard>
 
         <DashCard>
           <div className="mb-3 flex items-center gap-2">
             <ChartLineUp size={14} className="text-text-muted" />
-            <p className="text-[13px] text-text-muted">Conversion Rate</p>
+            <p className="text-sm text-text-muted">Conversion Rate</p>
           </div>
-          <p className="font-mono text-[22px] font-medium tracking-tight text-white">{stats.conversionRate}%</p>
+          <p className="font-mono text-2xl font-medium tracking-tight text-white">{stats.conversionRate}%</p>
         </DashCard>
 
         <DashCard>
           <div className="mb-3 flex items-center gap-2">
             <Gift size={14} className="text-accent" />
-            <p className="text-[13px] text-text-muted">Total Earned</p>
+            <p className="text-sm text-text-muted">Total Earned</p>
           </div>
-          <p className="font-mono text-[22px] font-medium tracking-tight text-white">
+          <p className="font-mono text-2xl font-medium tracking-tight text-white">
             <PriceTag amount={stats.totalEarned} />
           </p>
         </DashCard>
       </div>
 
       <div>
-        <h2 className="mb-3 text-[14px] font-medium text-white">Referral History</h2>
+        <h2 className="mb-3 text-sm font-medium text-white">Referral History</h2>
         {history.length === 0 ? (
           <EmptyState
             title="No referrals yet"
@@ -174,7 +174,7 @@ export default function ReferralsPage() {
                   <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-medium text-white">{ref.user}</p>
-                      <p className="mt-1 text-[11px] text-text-muted">Signed up on {formatSignedUp(ref.date)}</p>
+                      <p className="mt-1 text-xs text-text-muted">Signed up on {formatSignedUp(ref.date)}</p>
                     </div>
                     <div className="text-left sm:text-right">
                       <p className={`font-mono font-medium ${ref.amount > 0 ? "text-accent" : "text-text-muted"}`}>
@@ -186,7 +186,7 @@ export default function ReferralsPage() {
                           "—"
                         )}
                       </p>
-                      <p className="mt-1 text-[11px] text-text-muted">{ref.status}</p>
+                      <p className="mt-1 text-xs text-text-muted">{ref.status}</p>
                     </div>
                   </div>
                 </DashCard>

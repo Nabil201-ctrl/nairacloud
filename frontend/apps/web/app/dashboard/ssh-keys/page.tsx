@@ -87,9 +87,9 @@ export default function SshKeysPage() {
         />
       ) : (
         <DashCard padding={false} className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-[13px]">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border-faint text-[11px] font-medium uppercase tracking-wider text-text-muted">
+              <tr className="border-b border-border-faint text-xs font-medium uppercase tracking-wider text-text-muted">
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Fingerprint</th>
                 <th className="px-4 py-3">Added</th>
@@ -100,7 +100,7 @@ export default function SshKeysPage() {
               {keys.map((k) => (
                 <tr key={k.id} className="group transition-colors hover:bg-surface-hover/50">
                   <td className="max-w-[12rem] truncate px-4 py-3.5 font-medium text-white" title={k.name}>{k.name}</td>
-                  <td className="max-w-[20rem] truncate px-4 py-3.5 font-mono text-[12px] text-text-muted" title={k.fingerprint}>{k.fingerprint}</td>
+                  <td className="max-w-[20rem] truncate px-4 py-3.5 font-mono text-xs text-text-muted" title={k.fingerprint}>{k.fingerprint}</td>
                   <td className="px-4 py-3.5 text-text-muted">
                     {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                   </td>
@@ -122,7 +122,7 @@ export default function SshKeysPage() {
           </table>
         </DashCard>
       )}
-      <p className="text-[13px] text-text-muted">New instances automatically inject your SSH keys during bootstrap.</p>
+      <p className="text-sm text-text-muted">New instances automatically inject your SSH keys during bootstrap.</p>
 
       <AddSshKeyDialog
         open={showAdd}

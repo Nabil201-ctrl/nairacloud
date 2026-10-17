@@ -114,20 +114,20 @@ export default function WalletPage() {
                   <Wallet size={18} />
                 </div>
                 <div>
-                  <p className="text-[13px] font-medium text-white">Available Balance</p>
-                  <p className="text-[12px] text-text-muted">Prepaid funds ready to use</p>
+                  <p className="text-sm font-medium text-white">Available Balance</p>
+                  <p className="text-xs text-text-muted">Prepaid funds ready to use</p>
                 </div>
               </div>
               <div className="font-mono text-[28px] font-medium tracking-tight text-white">
                 <PriceTag amount={balance} />
               </div>
-              <p className="mt-2 text-[12px] leading-relaxed text-text-muted">
+              <p className="mt-2 text-xs leading-relaxed text-text-muted">
                 Your instances will pause automatically if this balance reaches ₦0.00.
               </p>
             </DashCard>
 
             <DashCard>
-              <h2 className="mb-4 text-[13px] font-medium text-white">Add Funds via Paystack</h2>
+              <h2 className="mb-4 text-sm font-medium text-white">Add Funds via Paystack</h2>
               <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void fund(); }}>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {suggestedAmounts.map((amt) => (
@@ -135,7 +135,7 @@ export default function WalletPage() {
                       key={amt}
                       type="button"
                       onClick={() => setAmount(amt)}
-                  className={`rounded-sm border py-2 text-[12px] font-medium transition-colors ${
+                  className={`rounded-sm border py-2 text-xs font-medium transition-colors ${
                     amount === amt
                       ? "border-accent bg-accent/10 text-white"
                       : "border-border-faint bg-surface text-text-secondary hover:border-border hover:text-white"
@@ -147,13 +147,13 @@ export default function WalletPage() {
             </div>
 
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-muted">₦</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-text-muted">₦</span>
               <input
                 type="number"
                 min="1000"
                 step="500"
                 placeholder="Other amount (min ₦1,000)"
-                className="w-full rounded-sm border border-border bg-bg py-2.5 pl-8 pr-3 text-[13px] text-white placeholder:text-text-muted focus:border-border-hover focus:outline-none"
+                className="w-full rounded-sm border border-border bg-bg py-2.5 pl-8 pr-3 text-sm text-white placeholder:text-text-muted focus:border-border-hover focus:outline-none"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value ? Number(e.target.value) : "")}
               />
@@ -167,7 +167,7 @@ export default function WalletPage() {
               <Plus size={14} weight="bold" />
               {funding ? "Redirecting…" : "Proceed to Checkout"}
             </PrimaryButton>
-            <p className="flex items-center justify-center gap-1 text-center text-[11px] text-text-muted">
+            <p className="flex items-center justify-center gap-1 text-center text-xs text-text-muted">
               <CheckCircle size={12} /> Secure one-time payment. No auto-charges.
             </p>
           </form>
@@ -175,7 +175,7 @@ export default function WalletPage() {
           </div>
 
         <div>
-          <h2 className="mb-3 text-[14px] font-medium text-white">Recent Top-ups</h2>
+          <h2 className="mb-3 text-sm font-medium text-white">Recent Top-ups</h2>
           <DashCard padding={false} className="overflow-hidden">
             <ul className="divide-y divide-border-faint">
               {topups.map((tx) => (
@@ -185,22 +185,22 @@ export default function WalletPage() {
                       <Receipt size={14} />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-white truncate">{tx.description ?? "Paystack Top-up"}</p>
-                      <p className="text-[11px] text-text-muted truncate">
+                      <p className="text-sm font-medium text-white truncate">{tx.description ?? "Paystack Top-up"}</p>
+                      <p className="text-xs text-text-muted truncate">
                         Ref: {tx.reference} · {new Date(tx.date).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                       </p>
                     </div>
                   </div>
                   <div className="text-right sm:text-right w-full sm:w-auto">
-                    <p className="font-mono text-[13px] font-medium text-accent">
+                    <p className="font-mono text-sm font-medium text-accent">
                       +<PriceTag amount={tx.amount} />
                     </p>
-                    <p className="text-[11px] text-text-muted">{tx.status}</p>
+                    <p className="text-xs text-text-muted">{tx.status}</p>
                   </div>
                 </li>
               ))}
               {topups.length === 0 && (
-                <li className="px-4 py-8 text-center text-[13px] text-text-muted">No transactions yet.</li>
+                <li className="px-4 py-8 text-center text-sm text-text-muted">No transactions yet.</li>
               )}
             </ul>
           </DashCard>

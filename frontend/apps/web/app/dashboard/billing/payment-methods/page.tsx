@@ -109,12 +109,12 @@ export default function PaymentMethodsPage() {
                   <CreditCard size={20} weight="regular" />
                 </div>
                 <div>
-                  <p className="text-[13px] font-medium text-white">
+                  <p className="text-sm font-medium text-white">
                     {brandLabel(card.cardType)} &bull;&bull;&bull;&bull; {card.last4}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] text-text-muted">Exp {formatExp(card.expMonth, card.expYear)}</span>
-                    {card.bank && <span className="text-[11px] text-text-muted">{card.bank}</span>}
+                    <span className="font-mono text-xs text-text-muted">Exp {formatExp(card.expMonth, card.expYear)}</span>
+                    {card.bank && <span className="text-xs text-text-muted">{card.bank}</span>}
                     {card.isDefault && (
                       <span className="inline-flex items-center rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
                         Default
@@ -136,7 +136,7 @@ export default function PaymentMethodsPage() {
             </li>
           ))}
           {cards.length === 0 && (
-            <li className="px-4 py-8 text-center text-[13px] text-text-muted">
+            <li className="px-4 py-8 text-center text-sm text-text-muted">
               No payment methods yet. Complete a Paystack checkout to save a card.
             </li>
           )}
@@ -161,7 +161,7 @@ export default function PaymentMethodsPage() {
           <div className="space-y-4 p-5">
             <div className="flex items-start gap-3 rounded-md border border-border-faint bg-surface p-4">
               <Info size={18} className="mt-0.5 shrink-0 text-accent" />
-              <p className="text-[13px] leading-relaxed text-text-muted">
+              <p className="text-sm leading-relaxed text-text-muted">
                 We cannot capture card numbers in the dashboard. Pay a new instance invoice or fund your wallet — Paystack stores a reusable authorization on success, and the card appears here automatically.
               </p>
             </div>

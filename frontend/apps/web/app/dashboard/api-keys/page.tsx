@@ -105,12 +105,12 @@ export default function ApiKeysPage() {
 <DashCard padding={false} className="overflow-hidden">
             {secret && (
               <div className="border-b border-border-faint bg-surface px-4 py-5">
-                <p className="text-[15px] font-medium text-white">Copy this now.</p>
-                <p className="mt-1 text-[13px] text-text-muted">
+                <p className="text-base font-medium text-white">Copy this now.</p>
+                <p className="mt-1 text-sm text-text-muted">
                   The full secret shows once — we do not store it. If you lose it, generate a fresh key.
                 </p>
                 <div className="mt-3 flex items-center gap-2">
-                  <code className="flex-1 break-all rounded-sm border border-border-faint bg-bg px-3 py-2 font-mono text-[12px] text-white">
+                  <code className="flex-1 break-all rounded-sm border border-border-faint bg-bg px-3 py-2 font-mono text-xs text-white">
                     {secret}
                   </code>
                   <SecondaryButton
@@ -132,16 +132,16 @@ export default function ApiKeysPage() {
                   <DashCard className="p-4">
                     <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="flex items-center gap-2 text-[13px] font-medium text-white">
+                        <p className="flex items-center gap-2 text-sm font-medium text-white">
                           <Key size={14} aria-hidden className="text-text-muted" />
                           {k.name}
                         </p>
-                        {k.revoked && <p className="mt-0.5 text-[12px] text-danger">Revoked</p>}
-                        <p className="mt-1 font-mono text-[12px] text-text-muted">{k.prefix}</p>
-                        <p className="mt-1 text-[12px] text-text-muted">
+                        {k.revoked && <p className="mt-0.5 text-xs text-danger">Revoked</p>}
+                        <p className="mt-1 font-mono text-xs text-text-muted">{k.prefix}</p>
+                        <p className="mt-1 text-xs text-text-muted">
                           Created {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                         </p>
-                        <p className="mt-1 text-[12px] text-text-muted">
+                        <p className="mt-1 text-xs text-text-muted">
                           Last used {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) : "—"}
                         </p>
                       </div>
@@ -149,7 +149,7 @@ export default function ApiKeysPage() {
                         <button
                           type="button"
                           onClick={() => setConfirmId(k.id)}
-                          className="press rounded-sm border border-border-faint px-3 py-1.5 text-[12px] text-text-muted transition-colors hover:border-danger hover:text-danger"
+                          className="press rounded-sm border border-border-faint px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-danger hover:text-danger"
                         >
                           Revoke
                         </button>
@@ -175,16 +175,16 @@ export default function ApiKeysPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <label className="mt-4 block">
-            <span className="mb-1 block text-[13px] font-medium text-white">Key name</span>
+            <span className="mb-1 block text-sm font-medium text-white">Key name</span>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="deploy-script"
               autoFocus
-              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-white focus:border-border-hover focus:outline-none"
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-sm text-white focus:border-border-hover focus:outline-none"
             />
           </label>
-          <p className="mt-4 rounded-sm border border-border-faint bg-surface px-3 py-2 text-[12px] text-text-muted">
+          <p className="mt-4 rounded-sm border border-border-faint bg-surface px-3 py-2 text-xs text-text-muted">
             Scope is <span className="font-mono text-white">&quot;maintain&quot;</span> for now — full deploy/start/stop/rebuild/delete reach, same as the console. Fine-grained scopes arrive with the API.
           </p>
           <AlertDialogFooter>
@@ -196,13 +196,13 @@ export default function ApiKeysPage() {
 
       <DashCard padding={false}>
         <div className="border-b border-border-faint px-4 py-3.5">
-          <h2 className="text-[13px] font-medium text-white">Costs by plan</h2>
+          <h2 className="text-sm font-medium text-white">Costs by plan</h2>
         </div>
         <ul className="divide-y divide-border-faint">
           {plans.map((p) => (
             <li key={p.id} className="flex items-center justify-between px-4 py-3">
-              <span className="font-mono text-[12px] text-text-secondary">{p.name}</span>
-              <span className="font-mono text-[13px] text-white">
+              <span className="font-mono text-xs text-text-secondary">{p.name}</span>
+              <span className="font-mono text-sm text-white">
                 <PriceTag amount={p.priceNgn ? 200 : 0} />
               </span>
             </li>

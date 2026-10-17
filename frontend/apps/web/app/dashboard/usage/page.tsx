@@ -422,7 +422,7 @@ export default function UsagePage() {
         actions={<TimeRangePicker value={range} onChange={setRange} />}
         meta={
           lastUpdated ? (
-            <span className="text-[11px] text-text-muted">Updated {lastUpdated}</span>
+            <span className="text-xs text-text-muted">Updated {lastUpdated}</span>
           ) : undefined
         }
       />
@@ -436,14 +436,14 @@ export default function UsagePage() {
             label={`${liveCount}`}
             sublabel={`Instances · ${rangeLabelShort}`}
           />
-          <p className="mt-1 text-[12px] text-text-muted">
+          <p className="mt-1 text-xs text-text-muted">
             {liveCount} of {instances.length || 0} running
           </p>
         </DashCard>
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
           <SegmentedRing value={rangeAvgs.cpu} max={100} label={`${Math.round(rangeAvgs.cpu)}%`} sublabel={`CPU · ${rangeLabelShort} avg`} />
-          <p className="mt-1 text-[12px] text-text-muted">{rangeLabelShort} average</p>
+          <p className="mt-1 text-xs text-text-muted">{rangeLabelShort} average</p>
         </DashCard>
 
         <DashCard variant="surface" className="flex flex-col items-center py-5">
@@ -457,7 +457,7 @@ export default function UsagePage() {
             }
             sublabel="Storage"
           />
-          <p className="mt-1 text-[12px] text-text-muted">
+          <p className="mt-1 text-xs text-text-muted">
             {totalStorageGb > 0
               ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} of ${totalStorageGb} GB used · ${rangeLabelShort}`
               : loading || seriesLoading
@@ -473,7 +473,7 @@ export default function UsagePage() {
             label={`${Math.round(rangeAvgs.network)}`}
             sublabel="Network"
           />
-          <p className="mt-1 text-[12px] text-text-muted">MB · {rangeLabelShort} average</p>
+          <p className="mt-1 text-xs text-text-muted">MB · {rangeLabelShort} average</p>
         </DashCard>
       </div>
 
@@ -492,8 +492,8 @@ export default function UsagePage() {
           metric={
             <>
               {chartMetric}
-              <span className="ml-1 text-[13px] font-normal text-text-muted">{chartUnit.trim()}</span>
-              <span className="ml-2 text-[12px] text-text-muted">· {rangeLabelShort}</span>
+              <span className="ml-1 text-sm font-normal text-text-muted">{chartUnit.trim()}</span>
+              <span className="ml-2 text-xs text-text-muted">· {rangeLabelShort}</span>
             </>
           }
           controls={
@@ -512,7 +512,7 @@ export default function UsagePage() {
           }
         >
           {seriesLoading ? (
-            <p className="py-10 text-center text-[12px] text-text-muted">Loading {range} series…</p>
+            <p className="py-10 text-center text-xs text-text-muted">Loading {range} series…</p>
           ) : (
             <SmoothBarChart
               key={`${range}-${chartTab}`}
@@ -538,14 +538,14 @@ export default function UsagePage() {
       <div className="grid gap-4 lg:grid-cols-5">
         <DashCard className="lg:col-span-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-[14px] font-medium text-text-secondary">Spend · last 6 months</h2>
-            <span className="text-[11px] text-text-muted">billing cadence</span>
+            <h2 className="text-sm font-medium text-text-secondary">Spend · last 6 months</h2>
+            <span className="text-xs text-text-muted">billing cadence</span>
           </div>
           <div className="mt-5 h-40">
             {loading ? (
-              <p className="text-[12px] text-text-muted">Loading spend history…</p>
+              <p className="text-xs text-text-muted">Loading spend history…</p>
             ) : !hasHistorySpend ? (
-              <p className="text-[12px] text-text-muted">No spend data yet.</p>
+              <p className="text-xs text-text-muted">No spend data yet.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={monthBars} margin={{ top: 8, right: 4, left: -18, bottom: 0 }}>
@@ -583,17 +583,17 @@ export default function UsagePage() {
               </ResponsiveContainer>
             )}
           </div>
-          <p className="mt-4 text-[12px] text-text-muted">
+          <p className="mt-4 text-xs text-text-muted">
             Total monthly cost <PriceTag amount={totalMonthly} />
           </p>
         </DashCard>
 
         <DashCard padding={false} className="overflow-hidden lg:col-span-3">
           <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
-            <h2 className="text-[14px] font-medium text-white">Per instance</h2>
+            <h2 className="text-sm font-medium text-white">Per instance</h2>
             <div className="flex items-center gap-2">
               {range === "realtime" && (
-                <span className="flex items-center gap-1.5 text-[11px] text-accent">
+                <span className="flex items-center gap-1.5 text-xs text-accent">
                   <span className="relative flex h-2 w-2">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
@@ -601,7 +601,7 @@ export default function UsagePage() {
                   LIVE
                 </span>
               )}
-              <span className="text-[11px] text-text-muted">{rangeLabelShort} averages</span>
+              <span className="text-xs text-text-muted">{rangeLabelShort} averages</span>
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 p-3">
@@ -610,13 +610,13 @@ export default function UsagePage() {
                 <DashCard className="p-4">
                   <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-mono text-[13px] text-white">{r.hostname}</p>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-text-muted">
+                      <p className="font-mono text-sm text-white">{r.hostname}</p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-text-muted">
                         <StatusDot status={r.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
                         {r.cpuNow}% CPU · {r.ramNow} / {r.ramMb} MB RAM
                       </p>
-                      <p className="mt-1 font-mono text-[12px] text-text-secondary">{r.plan}</p>
-                      <p className="mt-1 font-mono text-[12px] text-text-muted">
+                      <p className="mt-1 font-mono text-xs text-text-secondary">{r.plan}</p>
+                      <p className="mt-1 font-mono text-xs text-text-muted">
                         {r.cpu} vCore · disk {r.diskNow < 10 ? r.diskNow.toFixed(1) : Math.round(r.diskNow)}
                         {r.storageGb > 0 ? ` / ${r.storageGb}` : ""} GB
                         {r.networkNow > 0 ? ` · net ${r.networkNow} MB` : ""}
@@ -630,7 +630,7 @@ export default function UsagePage() {
               </div>
             ))}
             {rows.length === 0 && (
-              <div className="col-span-full text-center py-8 text-[13px] text-text-muted">
+              <div className="col-span-full text-center py-8 text-sm text-text-muted">
                 {loading ? "Loading…" : "No instances deployed."}
               </div>
             )}

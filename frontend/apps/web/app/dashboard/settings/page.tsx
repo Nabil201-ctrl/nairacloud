@@ -79,13 +79,13 @@ export default function SettingsPage() {
           </>
         ) : error ? (
           <DashCard className="max-w-lg border-danger/40">
-            <p className="text-[13px] text-danger">{error}</p>
+            <p className="text-sm text-danger">{error}</p>
             <SecondaryButton onClick={() => void loadUser()} className="mt-4">
               Retry
             </SecondaryButton>
           </DashCard>
         ) : !user ? (
-          <p className="text-[13px] text-text-muted">No profile found.</p>
+          <p className="text-sm text-text-muted">No profile found.</p>
         ) : tab === "Profile" ? (
           <ProfileTab user={user} onUpdated={setUser} />
         ) : tab === "Security" ? (
@@ -139,29 +139,29 @@ function ProfileTab({ user, onUpdated }: { user: UserMe; onUpdated: (u: UserMe) 
   return (
     <DashCard className="max-w-lg">
       <div className="flex items-center gap-4">
-        <span className="flex h-12 w-12 items-center justify-center rounded-md border border-border-subtle bg-surface font-mono text-[15px] font-medium text-white">
+        <span className="flex h-12 w-12 items-center justify-center rounded-md border border-border-subtle bg-surface font-mono text-base font-medium text-white">
           {initials}
         </span>
         <div>
-          <p className="text-[13px] font-medium text-white">Avatar</p>
-          <p className="text-[12px] text-text-muted">Generated from your name — uploads come with the profile API.</p>
+          <p className="text-sm font-medium text-white">Avatar</p>
+          <p className="text-xs text-text-muted">Generated from your name — uploads come with the profile API.</p>
         </div>
       </div>
       <label className="mt-5 block">
-        <span className="mb-1 block text-[13px] font-medium text-white">Full name</span>
+        <span className="mb-1 block text-sm font-medium text-white">Full name</span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+          className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
         />
       </label>
       <label className="mt-4 block">
-        <span className="mb-1 block text-[13px] font-medium text-white">Email</span>
+        <span className="mb-1 block text-sm font-medium text-white">Email</span>
         <input
           value={user.email}
           type="email"
           readOnly
-          className="w-full cursor-not-allowed rounded-sm border border-border bg-bg/60 px-3 py-2 text-[13px] text-text-muted focus:outline-none"
+          className="w-full cursor-not-allowed rounded-sm border border-border bg-bg/60 px-3 py-2 text-sm text-text-muted focus:outline-none"
         />
       </label>
       <div className="mt-5 flex justify-end">
@@ -210,36 +210,36 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
   return (
     <div className="grid max-w-3xl gap-3 md:grid-cols-2">
       <DashCard>
-        <h2 className="text-[13px] font-medium text-white">Change password</h2>
-        <p className="mt-1 text-[12px] text-text-muted">At least 8 characters with a letter, number and symbol.</p>
+        <h2 className="text-sm font-medium text-white">Change password</h2>
+        <p className="mt-1 text-xs text-text-muted">At least 8 characters with a letter, number and symbol.</p>
         <label className="mt-4 block">
-          <span className="mb-1 block text-[13px] font-medium text-white">Current password</span>
+          <span className="mb-1 block text-sm font-medium text-white">Current password</span>
           <input
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
             type="password"
             autoComplete="current-password"
-            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
           />
         </label>
         <label className="mt-4 block">
-          <span className="mb-1 block text-[13px] font-medium text-white">New password</span>
+          <span className="mb-1 block text-sm font-medium text-white">New password</span>
           <input
             value={next}
             onChange={(e) => setNext(e.target.value)}
             type="password"
             autoComplete="new-password"
-            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
           />
         </label>
         <label className="mt-4 block">
-          <span className="mb-1 block text-[13px] font-medium text-white">Confirm new password</span>
+          <span className="mb-1 block text-sm font-medium text-white">Confirm new password</span>
           <input
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             type="password"
             autoComplete="new-password"
-            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
           />
         </label>
         <div className="mt-5 flex justify-end">
@@ -249,8 +249,8 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
         </div>
       </DashCard>
       <DashCard>
-        <h2 className="text-[13px] font-medium text-white">Two-factor authentication</h2>
-        <p className="mt-1 text-[12px] text-text-muted">
+        <h2 className="text-sm font-medium text-white">Two-factor authentication</h2>
+        <p className="mt-1 text-xs text-text-muted">
           Six-digit codes from your authenticator app at login. MVP+1 — toggle previews the flow.
         </p>
         <button
@@ -270,7 +270,7 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
             )}
           />
         </button>
-        <p className="mt-4 text-[12px] text-text-muted">
+        <p className="mt-4 text-xs text-text-muted">
           {twoFactor ? "Enabled — codes from your authenticator app." : "Disabled — enable once the API ships."}
         </p>
       </DashCard>
@@ -334,13 +334,13 @@ function NotificationsTab() {
   };
 
   if (loading) {
-    return <p className="text-[13px] text-text-muted">Loading notification preferences…</p>;
+    return <p className="text-sm text-text-muted">Loading notification preferences…</p>;
   }
 
   if (error || !prefs) {
     return (
       <DashCard className="max-w-lg border-danger/40">
-        <p className="text-[13px] text-danger">{error ?? "No preferences found."}</p>
+        <p className="text-sm text-danger">{error ?? "No preferences found."}</p>
         <SecondaryButton onClick={() => void load()} className="mt-4">
           Retry
         </SecondaryButton>
@@ -354,8 +354,8 @@ function NotificationsTab() {
         {items.map((i) => (
           <li key={i.key} className="flex items-center justify-between px-4 py-3.5">
             <div>
-              <p className="text-[13px] font-medium text-white">{i.label}</p>
-              <p className="text-[12px] text-text-muted">{i.desc}</p>
+              <p className="text-sm font-medium text-white">{i.label}</p>
+              <p className="text-xs text-text-muted">{i.desc}</p>
             </div>
             <button
               type="button"
@@ -408,15 +408,15 @@ function DangerTab({ email }: { email: string }) {
 
   return (
     <DashCard className="max-w-lg border-danger/40">
-      <h2 className="text-[13px] font-medium text-danger">Delete account</h2>
-      <p className="mt-1 text-[12px] text-text-muted">
+      <h2 className="text-sm font-medium text-danger">Delete account</h2>
+      <p className="mt-1 text-xs text-text-muted">
         Removes every instance, key, ticket, and invoice. Invoices already issued stay on file for tax — your data does not. This cannot be undone.
       </p>
       <div className="mt-5 flex justify-end">
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="press rounded-sm border border-danger/50 px-4 py-2 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10"
+          className="press rounded-sm border border-danger/50 px-4 py-2 text-sm font-medium text-danger transition-colors hover:bg-danger/10"
         >
           Delete account
         </button>
