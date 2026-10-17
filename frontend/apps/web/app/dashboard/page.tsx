@@ -122,7 +122,7 @@ export default function OverviewPage() {
     [running, plans],
   );
 
-const statSkeleton = <StatGridSkeleton items={4} />;
+  const statSkeleton = <StatGridSkeleton items={4} />;
 
   const instanceSkeleton = <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />;
 
@@ -152,10 +152,10 @@ const statSkeleton = <StatGridSkeleton items={4} />;
           <DashCard className="elev-1">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[13px] text-text-muted">Active instances</p>
-                <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
+                <p className="text-sm text-text-muted">Active instances</p>
+                <p className="mt-2 text-2xl font-medium tracking-tight text-white tabular-nums">
                   {running.length}
-                  <span className="ml-1 text-[13px] font-normal text-text-muted">/ {instances.length}</span>
+                  <span className="ml-1 text-sm font-normal text-text-muted">/ {instances.length}</span>
                 </p>
               </div>
               <div className={STAT_ICON} aria-hidden>
@@ -167,8 +167,8 @@ const statSkeleton = <StatGridSkeleton items={4} />;
           <DashCard className="elev-1">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[13px] text-text-muted">Monthly run rate</p>
-                <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
+                <p className="text-sm text-text-muted">Monthly run rate</p>
+                <p className="mt-2 font-mono text-2xl font-medium tracking-tight text-white tabular-nums">
                   <PriceTag amount={monthlySpend} />
                 </p>
               </div>
@@ -181,8 +181,8 @@ const statSkeleton = <StatGridSkeleton items={4} />;
           <DashCard className="elev-1">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[13px] text-text-muted">Wallet balance</p>
-                <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
+                <p className="text-sm text-text-muted">Wallet balance</p>
+                <p className="mt-2 font-mono text-2xl font-medium tracking-tight text-white tabular-nums">
                   <PriceTag amount={balance} />
                 </p>
               </div>
@@ -192,7 +192,7 @@ const statSkeleton = <StatGridSkeleton items={4} />;
             </div>
             <Link
               href="/dashboard/billing/wallet"
-              className="mt-2 inline-flex items-center gap-1 text-[12px] text-text-secondary transition-colors hover:text-white"
+              className="mt-2 inline-flex items-center gap-1 text-sm text-text-secondary transition-colors hover:text-white"
             >
               Top up <ArrowRight size={12} weight="bold" />
             </Link>
@@ -201,8 +201,8 @@ const statSkeleton = <StatGridSkeleton items={4} />;
           <DashCard className="elev-1">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[13px] text-text-muted">Allocated storage</p>
-                <p className="mt-2 text-[22px] font-medium tracking-tight text-white">
+                <p className="text-sm text-text-muted">Allocated storage</p>
+                <p className="mt-2 text-2xl font-medium tracking-tight text-white tabular-nums">
                   {totalStorage} GB
                 </p>
               </div>
@@ -217,9 +217,9 @@ const statSkeleton = <StatGridSkeleton items={4} />;
       <div className="space-y-4">
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-[14px] font-medium text-white">Recent instances</h2>
+            <h2 className="text-sm font-medium text-white">Recent instances</h2>
             {!loading && instances.length > 0 ? (
-              <Link href="/dashboard/instances" className="text-[12px] text-text-muted transition-colors hover:text-text-secondary">
+              <Link href="/dashboard/instances" className="text-sm text-text-muted transition-colors hover:text-text-secondary">
                 View all →
               </Link>
             ) : null}
@@ -249,7 +249,7 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="mb-1 flex min-w-0 items-center gap-2">
-                            <p className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-white" title={i.hostname}>
+                            <p className="min-w-0 flex-1 truncate font-mono text-sm font-medium text-white" title={i.hostname}>
                               {i.hostname}
                             </p>
                             <StatusDot
@@ -257,7 +257,7 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                               status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
                             />
                           </div>
-                          <p className="truncate font-mono text-[11px] text-text-muted" title={[i.plan, i.os].filter(Boolean).join(" · ")}>
+                          <p className="truncate font-mono text-xs text-text-muted" title={[i.plan, i.os].filter(Boolean).join(" · ")}>
                             <span>{i.plan}</span>
                             <span aria-hidden> · </span>
                             <span>{i.os}</span>
@@ -275,7 +275,7 @@ const statSkeleton = <StatGridSkeleton items={4} />;
                         </div>
                     </div>
                     </div>
-                    <div className="mt-3 min-w-0 border-t border-border-faint pt-3 font-mono text-[11px] text-text-muted">
+                    <div className="mt-3 min-w-0 border-t border-border-faint pt-3 font-mono text-xs text-text-muted">
                       <span className="block truncate text-text-secondary" title={i.ip || undefined}>{i.ip || "—"}</span>
                     </div>
                     </DashCard>
@@ -290,15 +290,15 @@ const statSkeleton = <StatGridSkeleton items={4} />;
 
         {loading ? runRateSkeleton : (
           <DashCard className="elev-1">
-            <h3 className="text-[13px] font-medium text-white">Monthly run rate</h3>
-            <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
+            <h3 className="text-sm font-medium text-white">Monthly run rate</h3>
+            <p className="mt-2 text-sm leading-relaxed text-text-muted">
               Active instances are billed at about{" "}
               <strong className="font-mono font-medium text-white">
                 <PriceTag amount={monthlySpend} />
               </strong>{" "}
               per month based on your current plans.
             </p>
-            <LinkButton href="/dashboard/usage" variant="secondary" className="mt-3 h-8 text-[12px]">
+            <LinkButton href="/dashboard/usage" variant="secondary" className="mt-3 h-8 text-sm">
               View usage <ArrowRight size={12} />
             </LinkButton>
           </DashCard>

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusDot, EmptyState, TableSkeleton, Skeleton, GridSkeleton } from "@nairacloud/ui";
-import { Plus, MagnifyingGlass, HardDrives, List, GridFour } from "@phosphor-icons/react";
+import { Plus, MagnifyingGlass, HardDrives, ArrowDown } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import {
@@ -177,6 +177,7 @@ export default function InstancesPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Skeleton className="h-9 w-48" />
             <Skeleton className="h-9 w-32" />
+            <Skeleton className="h-9 w-32" />
           </div>
           <GridSkeleton items={8} cols={{ base: 1, sm: 2, lg: 3 }} />
         </div>
@@ -189,7 +190,7 @@ export default function InstancesPage() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search hostname or IP"
-                className="w-full bg-transparent text-[13px] text-text placeholder-text-muted focus:outline-none"
+                className="w-full bg-transparent text-sm text-text placeholder-text-muted focus:outline-none"
               />
             </div>
 
@@ -197,11 +198,23 @@ export default function InstancesPage() {
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as (typeof STATUS_FILTERS)[number])}
-                className="appearance-none bg-transparent pr-4 text-[13px] text-text focus:outline-none cursor-pointer w-full"
+                className="appearance-none bg-transparent pr-4 text-sm text-text focus:outline-none cursor-pointer w-full"
               >
                 {STATUS_FILTERS.map((s) => (
                   <option key={s} value={s}>{s}</option>
                 ))}
+              </select>
+            </div>
+
+            <div className="flex h-9 items-center rounded-sm border border-border-secondary bg-control px-3 w-full sm:w-auto">
+              <ArrowDown size={14} aria-hidden className="shrink-0 text-text-muted mr-2" />
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as "created" | "name")}
+                className="appearance-none bg-transparent pr-4 text-sm text-text focus:outline-none cursor-pointer w-full"
+              >
+                <option value="created">Newest first</option>
+                <option value="name">Name A–Z</option>
               </select>
             </div>
 
@@ -213,7 +226,7 @@ export default function InstancesPage() {
                 <button
                   type="button"
                   onClick={() => setBulk("delete")}
-                  className="press inline-flex h-9 items-center justify-center rounded-sm border border-danger/40 bg-danger/5 px-3.5 text-[13px] font-medium text-danger transition-colors hover:bg-danger/10 w-full sm:w-auto"
+                  className="press inline-flex h-9 items-center justify-center rounded-sm border border-danger/40 bg-danger/5 px-3.5 text-sm font-medium text-danger transition-colors hover:bg-danger/10 w-full sm:w-auto"
                 >
                   Delete ({selected.size})
                 </button>
@@ -251,15 +264,15 @@ export default function InstancesPage() {
                             <StatusDot status={i.status} label={false} />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-mono text-[13px] font-medium text-white" title={i.hostname}>{i.hostname}</p>
+                            <p className="truncate font-mono text-sm font-medium text-white" title={i.hostname}>{i.hostname}</p>
                             <div className="mt-0.5 flex min-w-0 items-center gap-2">
                               <StatusDot status={i.status} className="min-w-0" />
-                              <span className="min-w-0 truncate text-[11px] text-text-muted" title={i.os}>{i.os}</span>
+                              <span className="min-w-0 truncate text-xs text-text-muted" title={i.os}>{i.os}</span>
                             </div>
                           </div>
                         </div>
                     </div>
-                      <div className="mt-3 min-w-0 space-y-1.5 border-t border-border-faint pt-3 text-[12px] text-text-muted">
+                      <div className="mt-3 min-w-0 space-y-1.5 border-t border-border-faint pt-3 text-sm text-text-muted">
                         <p className="truncate font-mono text-text-secondary" title={i.plan}>{i.plan}</p>
                         <p className="flex min-w-0 items-center gap-1">
                           <span className="min-w-0 truncate font-mono" title={i.sshHost || i.ip}>{i.sshHost || i.ip}</span>
