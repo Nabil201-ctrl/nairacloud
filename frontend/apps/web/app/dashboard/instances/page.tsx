@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusDot, EmptyState, TableSkeleton, Skeleton, GridSkeleton } from "@nairacloud/ui";
 import { Plus, MagnifyingGlass, HardDrives, ArrowDown } from "@phosphor-icons/react";
@@ -14,6 +14,7 @@ import {
 import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader, LinkButton, SecondaryButton, DashCard, PrimaryButton } from "@/components/dashboard";
+import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 
 type Instance = {
   id: string;
@@ -94,25 +95,43 @@ export default function InstancesPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const [insts, pl] = await Promise.all([
-          api().get("/v1/instances") as Promise<{ items: ApiInstance[];
-            meta: { page: number; limit: number; total: number };
-          }>,
-          api().get("/v1/plans") as Promise<Plan[]>,
-        ]);
-        setInstances((insts.items ?? []).map(normalizeInstance));
-        setPlans(pl ?? []);
-      } catch (err) {
-        console.error("Failed to load instances", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    void load();
+  const refreshInstances = useCallback(async (quiet = false) => {
+    try {
+      const [insts, pl] = await Promise.all([
+        api().get("/v1/instances") as Promise<{
+          items: ApiInstance[];
+          meta: { page: number; limit: number; total: number };
+        }>,
+        api().get("/v1/plans") as Promise<Plan[]>,
+      ]);
+      setInstances((insts.items ?? []).map(normalizeInstance));
+      setPlans(pl ?? []);
+    } catch (err) {
+      console.error("Failed to load instances", err);
+    } finally {
+      if (!quiet) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshInstances(false);
+  }, [refreshInstances]);
+
+  const onStatus = useCallback((instanceId: string, status: string) => {
+    setInstances((prev) =>
+      prev.map((i) => (i.id === instanceId ? { ...i, status } : i)),
+    );
+  }, []);
+  const onProgress = useCallback(() => {
+    void refreshInstances(true);
+  }, [refreshInstances]);
+  const realtimeConnected = useInstanceRealtime(onStatus, onProgress);
+
+  useEffect(() => {
+    const ms = realtimeConnected ? 15_000 : 5_000;
+    const timer = window.setInterval(() => void refreshInstances(true), ms);
+    return () => window.clearInterval(timer);
+  }, [realtimeConnected, refreshInstances]);
 
   const planById = (slug: string) => plans.find((p) => p.slug === slug.toLowerCase() || p.name.toLowerCase() === slug.toLowerCase());
 

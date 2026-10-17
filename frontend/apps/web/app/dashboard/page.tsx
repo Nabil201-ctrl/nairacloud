@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { StatusDot, PriceTag, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
@@ -8,6 +8,7 @@ import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
+import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 
 const STAT_ICON =
   "flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary";
@@ -83,28 +84,48 @@ export default function OverviewPage() {
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const [insts, wallet, pl, me] = await Promise.all([
-          api().get("/v1/instances") as Promise<{ items: Record<string, unknown>[]; meta: { page: number; limit: number; total: number } }>,
-          api().get("/v1/billing/wallet") as Promise<{ balance: number; transactions: unknown[] }>,
-          api().get("/v1/plans") as Promise<Plan[]>,
-          api().get("/v1/auth/me") as Promise<{ name: string | null; email: string }>,
-        ]);
-        setInstances((insts.items ?? []).map(normalizeInstance));
-        setPlans(pl ?? []);
-        setBalance(wallet?.balance ?? 0);
-        const name = me?.name?.trim() || me?.email?.split("@")[0] || null;
-        setDisplayName(name);
-      } catch (err) {
-        console.error("Failed to load dashboard", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    void load();
+  const refresh = useCallback(async (quiet = false) => {
+    try {
+      const [insts, wallet, pl, me] = await Promise.all([
+        api().get("/v1/instances") as Promise<{
+          items: Record<string, unknown>[];
+          meta: { page: number; limit: number; total: number };
+        }>,
+        api().get("/v1/billing/wallet") as Promise<{ balance: number; transactions: unknown[] }>,
+        api().get("/v1/plans") as Promise<Plan[]>,
+        api().get("/v1/auth/me") as Promise<{ name: string | null; email: string }>,
+      ]);
+      setInstances((insts.items ?? []).map(normalizeInstance));
+      setPlans(pl ?? []);
+      setBalance(wallet?.balance ?? 0);
+      const name = me?.name?.trim() || me?.email?.split("@")[0] || null;
+      setDisplayName(name);
+    } catch (err) {
+      console.error("Failed to load dashboard", err);
+    } finally {
+      if (!quiet) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void refresh(false);
+  }, [refresh]);
+
+  const onStatus = useCallback((instanceId: string, status: string) => {
+    setInstances((prev) =>
+      prev.map((i) => (i.id === instanceId ? { ...i, status } : i)),
+    );
+  }, []);
+  const onProgress = useCallback(() => {
+    void refresh(true);
+  }, [refresh]);
+  const realtimeConnected = useInstanceRealtime(onStatus, onProgress);
+
+  useEffect(() => {
+    const ms = realtimeConnected ? 15_000 : 5_000;
+    const timer = window.setInterval(() => void refresh(true), ms);
+    return () => window.clearInterval(timer);
+  }, [realtimeConnected, refresh]);
 
   const matchPlan = (name: string) =>
     plans.find((p) => p.name === name || p.slug === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase());

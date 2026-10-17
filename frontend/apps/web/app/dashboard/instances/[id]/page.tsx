@@ -182,12 +182,13 @@ function InstanceDetailInner() {
   const handleInstanceStatus = useCallback(
     (instanceId: string, status: string) => {
       if (instanceId !== params.id) return;
+      setInstance((prev) => (prev ? { ...prev, status } : prev));
       void refreshInstance();
     },
     [params.id, refreshInstance],
   );
   const handleInstanceProgress = useCallback(
-    (instanceId: string, step: string) => {
+    (instanceId: string, _step: string) => {
       if (instanceId !== params.id) return;
       void refreshInstance();
     },
@@ -195,10 +196,10 @@ function InstanceDetailInner() {
   );
   const realtimeConnected = useInstanceRealtime(handleInstanceStatus, handleInstanceProgress);
 
-  // Fallback polling while the realtime socket is unavailable (SOURCE_OF_TRUTH §6).
+  // Keep usage + effective health fresh. Faster poll when the socket is down.
   useEffect(() => {
-    if (realtimeConnected) return;
-    const timer = window.setInterval(() => void refreshInstance(), 5000);
+    const ms = realtimeConnected ? 15_000 : 5_000;
+    const timer = window.setInterval(() => void refreshInstance(), ms);
     return () => window.clearInterval(timer);
   }, [realtimeConnected, refreshInstance]);
 

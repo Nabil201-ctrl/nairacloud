@@ -72,6 +72,7 @@ async function bootstrap() {
       { path: 'docs', method: RequestMethod.GET },
       { path: 'docs-json', method: RequestMethod.GET },
       { path: 'openapi.json', method: RequestMethod.GET },
+      { path: '/', method: RequestMethod.GET },
       { path: 'internal/{*path}', method: RequestMethod.ALL },
     ],
   });

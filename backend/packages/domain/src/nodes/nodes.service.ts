@@ -149,6 +149,11 @@ export class NodesService {
     if (next === NodeStatus.ONLINE) {
       await this.alerts.resolved('node.offline', { nodeId: id });
       await this.alerts.resolved('node.degraded', { nodeId: id });
+      // Push lifecycle refresh so customer UIs drop ERROR/DEGRADED when the
+      // host recovers (display status is derived on the next GET).
+      if (node.status !== NodeStatus.ONLINE) {
+        await this.notifyNodeInstanceOwners(id, InstanceStatus.RUNNING);
+      }
     }
     // Reconcile allocated_* to observed usage so the scheduler never sells
     // capacity already consumed by live instances (incl. pre-existing ones).
@@ -394,6 +399,7 @@ export class NodesService {
       if (age > 5 * 60_000 && node.status !== NodeStatus.OFFLINE) {
         await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.OFFLINE });
         await this.realtime.nodeStatus(node.id, NodeStatus.OFFLINE);
+        await this.notifyNodeInstanceOwners(node.id, InstanceStatus.ERROR);
         // Snapshot the node: export its instances + tied users + node metadata,
         // zip it, and ship it to S3 so the admin has a triage backup even though
         // the agent itself is unreachable. Fired async so it cannot block the
@@ -413,6 +419,7 @@ export class NodesService {
       } else if (age > 60_000 && node.status === NodeStatus.ONLINE) {
         await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.DEGRADED });
         await this.realtime.nodeStatus(node.id, NodeStatus.DEGRADED);
+        await this.notifyNodeInstanceOwners(node.id, InstanceStatus.DEGRADED);
         await this.alerts.admin('node.degraded', `Node ${node.name} is DEGRADED`, {
           nodeId: node.id,
           ip: node.ip,
@@ -543,6 +550,28 @@ export class NodesService {
     const storage = containers.reduce((s, c) => s + (c.storageGb ?? 0), 0);
     await this.reconcileCapacity(nodeId, { usedCpu: cpu, usedRamMb: ram, usedStorageGb: storage });
     return { nodeId, containers: containers.length, cpu, ramMb: ram, storageGb: storage };
+  }
+
+  /** Fan out a status event to every customer with a live guest on this node. */
+  private async notifyNodeInstanceOwners(
+    nodeId: string,
+    status: string,
+  ): Promise<void> {
+    const rows = await InstanceModel.find({
+      nodeId,
+      deletedAt: null,
+      status: {
+        $in: [
+          InstanceStatus.RUNNING,
+          InstanceStatus.RESTARTING,
+          InstanceStatus.BOOTING,
+          InstanceStatus.CREATING,
+        ],
+      },
+    }).select({ _id: 1, userId: 1 });
+    await Promise.all(
+      rows.map((i) => this.realtime.instanceStatus(String(i._id), i.userId, status)),
+    );
   }
 
   private toSafe(node: { id: string; [k: string]: unknown }) {
