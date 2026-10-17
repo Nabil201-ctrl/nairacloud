@@ -188,12 +188,13 @@ Admin key management: `POST|GET /v1/admin/cs-agent-keys`, `DELETE /v1/admin/cs-a
 
 ---
 
-## Health (`/v1/health`)
+## Health (`/health`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/v1/health/health` | Health check |
-| `GET` | `/v1/health/ready` | Readiness check |
+| `GET` | `/` | Service info; entry point for uptime probes |
+| `GET` | `/health` | Health check (liveness probe) |
+| `GET` | `/ready` | Readiness check |
 
 ---
 

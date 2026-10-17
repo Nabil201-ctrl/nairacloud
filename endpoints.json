@@ -1658,17 +1658,30 @@
       }
     },
     "Health": {
-      "basePath": "/v1/health",
+      "basePath": "/health",
       "requiresAuth": false,
       "routes": {
-        "GET /v1/health/health": {
+        "GET /": {
+          "description": "Service info; entry point for uptime probes",
+          "response": {
+            "status": "ok",
+            "service": "nairacloud-api",
+            "endpoints": {
+              "health": "/health",
+              "ready": "/ready",
+              "metrics": "/metrics",
+              "docs": "/docs"
+            }
+          }
+        },
+        "GET /health": {
           "description": "Health check (liveness probe)",
           "response": {
             "status": "ok",
             "service": "nairacloud-api"
           }
         },
-        "GET /v1/health/ready": {
+        "GET /ready": {
           "description": "Readiness check (verifies DB and Redis connectivity)",
           "response": {
             "status": "ok",
