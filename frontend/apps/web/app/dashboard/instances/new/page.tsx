@@ -332,8 +332,8 @@ export default function DeployWizard() {
     return (
       <section className="mx-auto max-w-xl pt-8">
         <DashCard className="p-6">
-          <h2 className="text-[20px] font-medium tracking-tight text-white">Instance waitlisted</h2>
-          <p className="mt-3 text-[13px] leading-relaxed text-text-muted">
+          <h2 className="text-2xl font-medium tracking-tight text-white">Instance waitlisted</h2>
+          <p className="mt-3 text-sm leading-relaxed text-text-muted">
             Every server is at capacity right now, so <span className="font-mono text-accent">{hostname.trim()}</span> was added to the
             waitlist. It will be provisioned automatically the moment a server frees up — you&apos;ll get an email when it boots.
           </p>
@@ -350,7 +350,7 @@ export default function DeployWizard() {
       <section className="mx-auto max-w-xl pt-8">
         <Provisioning progress={progress} hostname={hostname.trim()} />
         {longWait && (
-          <p className="mt-4 text-center text-[13px] text-text-muted">
+          <p className="mt-4 text-center text-sm text-text-muted">
             This is taking a little longer than usual — your instance is still being created.
           </p>
         )}
@@ -364,7 +364,7 @@ export default function DeployWizard() {
         <button
           type="button"
           onClick={() => router.push("/dashboard/instances")}
-          className="mb-3 inline-flex items-center gap-1.5 text-[13px] text-text-muted transition-colors hover:text-white"
+          className="mb-3 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-white"
         >
           <ArrowLeft size={14} /> Back to Instances
         </button>
@@ -390,19 +390,19 @@ export default function DeployWizard() {
                       className={selectClass(selected, disabled)}
                     >
                       <div className="mb-2 flex items-center justify-between">
-                        <h3 className="text-[14px] font-medium text-white">{p.name}</h3>
+                        <h3 className="text-sm font-medium text-white">{p.name}</h3>
                         {p.name === "STARTER" && (
                           <span className="rounded-[4px] bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
                             Popular
                           </span>
                         )}
                       </div>
-                      <p className="mb-2 font-mono text-[12px] text-text-muted">
+                      <p className="mb-2 font-mono text-xs text-text-muted">
                         {p.cpu} vCPU · {p.ramMb / 1024}GB RAM · {p.storageGb}GB NVMe
                       </p>
                       <p>
                         <PriceTag amount={p.priceNgn} className="text-[18px] font-medium text-white" />
-                        <span className="text-[12px] text-text-muted"> / mo</span>
+                        <span className="text-xs text-text-muted"> / mo</span>
                       </p>
                     </button>
                     {limited && (
@@ -438,7 +438,7 @@ export default function DeployWizard() {
                       onClick={() => setOs(o)}
                       className={selectClass(os === o)}
                     >
-                      <span className="font-mono text-[13px] font-medium text-white">{o}</span>
+                      <span className="font-mono text-sm font-medium text-white">{o}</span>
                     </button>
                   ))
                 : APPS.map((a) => (
@@ -454,8 +454,8 @@ export default function DeployWizard() {
                         <a.icon size={16} />
                       </div>
                       <div>
-                        <span className="block text-[13px] font-medium text-white">{a.name}</span>
-                        <span className="mt-0.5 block text-[11px] text-text-muted">{a.desc}</span>
+                        <span className="block text-sm font-medium text-white">{a.name}</span>
+                        <span className="mt-0.5 block text-xs text-text-muted">{a.desc}</span>
                       </div>
                     </button>
                   ))}
@@ -477,13 +477,13 @@ export default function DeployWizard() {
             {authMethod === "password" ? (
               <div className="space-y-3">
                 <DashCard>
-                  <p className="mb-2 text-[12px] text-text-muted">Your root password</p>
+                  <p className="mb-2 text-xs text-text-muted">Your root password</p>
                   <div className="flex flex-wrap items-center gap-2">
-                    <code className="min-w-0 flex-1 truncate rounded-sm border border-border-subtle bg-bg px-3 py-2 font-mono text-[13px] text-accent">
+                    <code className="min-w-0 flex-1 truncate rounded-sm border border-border-subtle bg-bg px-3 py-2 font-mono text-sm text-accent">
                       {rootPassword || "…"}
                     </code>
                     <SecondaryButton
-                      className="h-8 text-[12px]"
+                      className="h-8 text-xs"
                       onClick={() => {
                         if (!rootPassword) return;
                         void navigator.clipboard.writeText(rootPassword).then(() => {
@@ -495,7 +495,7 @@ export default function DeployWizard() {
                       <Copy size={13} /> {passwordCopied ? "Copied" : "Copy"}
                     </SecondaryButton>
                     <SecondaryButton
-                      className="h-8 text-[12px]"
+                      className="h-8 text-xs"
                       onClick={() => {
                         setRootPassword(generateRootPassword());
                         setCustomPassword("");
@@ -506,7 +506,7 @@ export default function DeployWizard() {
                     </SecondaryButton>
                   </div>
                   <div className="mt-3">
-                    <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                    <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-text-muted">
                       Or set your own password
                     </label>
                     <input
@@ -520,13 +520,13 @@ export default function DeployWizard() {
                       }}
                       placeholder="Min 8 characters (letter, number + symbol)"
                       spellCheck={false}
-                      className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-[13px] text-text focus:border-accent focus:outline-none"
+                      className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
                     />
                     {customPassword.length > 0 && customPassword.length < 8 && (
-                      <p className="mt-1 text-[11px] text-danger">Password must be at least 8 characters with a letter, number and symbol.</p>
+                      <p className="mt-1 text-xs text-danger">Password must be at least 8 characters with a letter, number and symbol.</p>
                     )}
                   </div>
-                  <p className="mt-3 text-[12px] leading-relaxed text-text-muted">
+                  <p className="mt-3 text-xs leading-relaxed text-text-muted">
                     Save this password somewhere safe — it will be shown on the instance page after boot so you can copy it again. You&apos;ll connect with{" "}
                     <code className="font-mono text-text-secondary">ssh root@&lt;public-ip&gt; -p &lt;port&gt;</code>.
                   </p>
@@ -534,7 +534,7 @@ export default function DeployWizard() {
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-[12px] text-text-muted">
+                <p className="text-xs text-text-muted">
                   Add a public key and we never store the private half, or switch to a root password above.
                 </p>
 
@@ -553,8 +553,8 @@ export default function DeployWizard() {
                       className="h-3.5 w-3.5 cursor-pointer accent-accent"
                     />
                     <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:justify-between">
-                      <span className="block text-[13px] font-medium text-white">{k.name}</span>
-                      <span className="mt-1 block truncate font-mono text-[11px] text-text-muted sm:mt-0">{k.fingerprint}</span>
+                      <span className="block text-sm font-medium text-white">{k.name}</span>
+                      <span className="mt-1 block truncate font-mono text-xs text-text-muted sm:mt-0">{k.fingerprint}</span>
                     </span>
                   </label>
                 ))}
@@ -576,15 +576,15 @@ export default function DeployWizard() {
                   spellCheck={false}
                   autoComplete="off"
                   placeholder="production-api"
-                  className="w-full bg-transparent py-2 font-mono text-[13px] text-text focus:outline-none sm:w-64"
+                  className="w-full bg-transparent py-2 font-mono text-sm text-text focus:outline-none sm:w-64"
                 />
               </div>
-              <span className="rounded-sm border border-border-faint bg-card px-3 py-2 font-mono text-[13px] text-text-muted">
+              <span className="rounded-sm border border-border-faint bg-card px-3 py-2 font-mono text-sm text-text-muted">
                 .nairacloud.app
               </span>
             </div>
             {hostname && hostnameInvalid && (
-              <p role="alert" className="mt-2 flex items-center gap-1.5 text-[13px] text-danger">
+              <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-danger">
                 <span className="h-1.5 w-1.5 rounded-full bg-danger" />
                 Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.
               </p>
@@ -594,9 +594,9 @@ export default function DeployWizard() {
 
         <div className="shrink-0 lg:w-80">
           <DashCard className="sticky top-24 space-y-0">
-            <h2 className="mb-4 text-[12px] font-medium uppercase tracking-wider text-text-muted">Configuration summary</h2>
+            <h2 className="mb-4 text-xs font-medium uppercase tracking-wider text-text-muted">Configuration summary</h2>
 
-            <dl className="space-y-0 divide-y divide-border-faint text-[13px]">
+            <dl className="space-y-0 divide-y divide-border-faint text-sm">
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
               <SummaryRow label="OS" value={os ?? "Not selected"} />
               <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
@@ -614,17 +614,17 @@ export default function DeployWizard() {
 
             <div className="mt-6 border-t border-border-subtle pt-4">
               <div className="mb-4 flex items-end justify-between">
-                <span className="text-[13px] text-text-muted">Total</span>
-                <span className="font-mono text-[22px] font-medium tracking-tight text-white">
+                <span className="text-sm text-text-muted">Total</span>
+                <span className="font-mono text-2xl font-medium tracking-tight text-white">
                   {plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}
                 </span>
               </div>
 
               {plan && plan.priceNgn > 0 && (
                 <div className="mb-4 space-y-2">
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">Pay with</p>
+                  <p className="text-xs font-medium uppercase tracking-wider text-text-muted">Pay with</p>
                   <label
-                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-[13px] ${
+                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
                       payWith === "wallet" ? "border-border-hover bg-surface-hover" : "border-border-faint"
                     }`}
                   >
@@ -638,7 +638,7 @@ export default function DeployWizard() {
                     Wallet balance
                   </label>
                   <label
-                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-[13px] ${
+                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
                       payWith === "checkout" ? "border-border-hover bg-surface-hover" : "border-border-faint"
                     }`}
                   >
@@ -668,7 +668,7 @@ export default function DeployWizard() {
               >
                 {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={14} weight="bold" />
               </PrimaryButton>
-              <p className="mt-3 text-center text-[11px] text-text-muted">
+              <p className="mt-3 text-center text-xs text-text-muted">
                 {plan && plan.priceNgn === 0
                   ? "Free plan — no payment required."
                   : payWith === "wallet"
@@ -688,7 +688,7 @@ export default function DeployWizard() {
 function StepSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="mb-3 text-[14px] font-medium text-white">{title}</h2>
+      <h2 className="mb-3 text-sm font-medium text-white">{title}</h2>
       {children}
     </section>
   );
@@ -698,7 +698,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-4 py-2.5">
       <dt className="shrink-0 text-text-muted">{label}</dt>
-      <dd className="text-right font-mono text-[12px] text-white">{value}</dd>
+      <dd className="text-right font-mono text-xs text-white">{value}</dd>
     </div>
   );
 }
@@ -708,14 +708,14 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
     <div className="mx-auto max-w-2xl py-4">
       {/* Top header */}
       <div className="mb-10 flex items-center gap-4">
-        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-border bg-surface">
+        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-border bg-surface">
           <Globe size={32} className="relative z-10 text-white/90" weight="duotone" />
         </div>
         <div>
           <h1 className="text-[24px] font-medium tracking-tight text-white sm:text-[28px]">
             Provision server
           </h1>
-          <p className="mt-0.5 text-[13px] text-text-muted">
+          <p className="mt-0.5 text-sm text-text-muted">
             Setting up your virtual server on Nairacloud cloud network.
           </p>
         </div>
@@ -763,39 +763,39 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
               <div className="flex-1 pb-8">
                 {isActive ? (
                   /* Active Step Card - Accent tinted card */
-                  <div className="rounded-2xl border border-accent/40 bg-accent/10 p-5 ring-1 ring-accent/10">
+                  <div className="rounded-lg border border-accent/40 bg-accent/10 p-5 ring-1 ring-accent/10">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-medium text-white">{step.title}</h3>
+                      <h3 className="text-base font-medium text-white">{step.title}</h3>
                       <CircleNotch size={15} className="animate-spin text-accent" />
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
+                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
                       {step.description}
                     </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2 font-mono text-[13px] text-accent">
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2 font-mono text-sm text-accent">
                       <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
                       <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
                     </div>
                   </div>
                 ) : isCompleted ? (
                   /* Completed Step Card */
-                  <div className="rounded-2xl border border-border bg-surface p-5">
+                  <div className="rounded-lg border border-border bg-surface p-5">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-medium text-white">{step.title}</h3>
+                      <h3 className="text-base font-medium text-white">{step.title}</h3>
                       <Check size={15} weight="bold" className="text-success" />
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
+                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
                       {step.description}
                     </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 py-2 font-mono text-[13px] text-text-secondary">
-                      <span className="text-[14px]">🇳🇬</span>
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 py-2 font-mono text-sm text-text-secondary">
+                      <span className="text-sm">🇳🇬</span>
                       <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
                     </div>
                   </div>
                 ) : (
                   /* Upcoming Step - Subtle unexpanded style */
                   <div className="pt-0.5">
-                    <h3 className="text-[15px] font-medium text-text-muted">{step.title}</h3>
-                    <p className="mt-1 text-[13px] leading-relaxed text-text-muted">
+                    <h3 className="text-base font-medium text-text-muted">{step.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
                       {step.description}
                     </p>
                     {step.showActions && (
@@ -803,14 +803,14 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                         <button
                           type="button"
                           disabled
-                          className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-[12px] font-medium text-black opacity-80"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-black opacity-80"
                         >
                           <CaretRight size={12} weight="bold" /> Auto configure
                         </button>
                         <button
                           type="button"
                           disabled
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border-secondary bg-surface px-4 py-1.5 text-[12px] font-medium text-text-secondary opacity-80"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-border-secondary bg-surface px-4 py-1.5 text-xs font-medium text-text-secondary opacity-80"
                         >
                           Manual setup
                         </button>
