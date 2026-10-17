@@ -878,4 +878,104 @@ export const DOCS: DocSection[] = [
       </>
     ),
   },
+  {
+    slug: "get-set-up",
+    title: "Get set up",
+    description: "From login to running your first service -- login, SSH key, instance, connect, deploy.",
+    related: ["getting-started", "ssh-access", "creating-an-instance", "deploy-web-app", "deploy-api"],
+    illustration: "/illustrations/getting-started.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/getting-started.webp" alt="Get set up - from login to running services" />
+        <h2>What you'll do</h2>
+        <p>Log in, add an SSH key, deploy your first instance, connect to it, and run a service. Most of this takes under ten minutes.</p>
+
+        <h2>Step 1 — Log in</h2>
+        <p>Go to the dashboard and log in with your NairaCloud account. If you don't have an account yet, sign up first. Once logged in you'll see the dashboard with your instances, billing, and settings.</p>
+        <TryIt title="Log in now">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Open the dashboard.</li>
+            <li className="pl-2">Enter your email and password.</li>
+            <li className="pl-2">You land on the dashboard -- this is your control centre.</li>
+          </ol>
+        </TryIt>
+
+        <h2>Step 2 — Add an SSH key</h2>
+        <p>Every instance is accessed over SSH. You need an SSH key pair: a public half (we store it) and a private half (never leaves your machine).</p>
+        <p>Go to <strong>SSH Keys</strong> in the dashboard and choose <strong>Auto-generate</strong>. Download the private key immediately -- we never store it.</p>
+        <TerminalPreview showLineNumbers lines={[
+          "$ ssh-keygen -t ed25519 -C you@nairacloud",
+          "$ cat ~/.ssh/id_ed25519.pub",
+          "ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud",
+        ]} />
+        <TryIt title="Add your first key">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Go to <strong>SSH Keys</strong> in the dashboard.</li>
+            <li className="pl-2">Click <strong>Auto-generate</strong>.</li>
+            <li className="pl-2">Download the private key and keep it safe.</li>
+          </ol>
+        </TryIt>
+
+        <h2>Step 3 -- Deploy your first instance</h2>
+        <p>Go to the dashboard and click <strong>Deploy Instance</strong>. Choose:</p>
+        <ul>
+          <li><strong>Plan</strong> -- STARTER for websites and small apps, BASIC for bots, STANDARD for production.</li>
+          <li><strong>OS</strong> -- Ubuntu 22.04, Ubuntu 24.04, or Debian 12.</li>
+          <li><strong>SSH key</strong> -- pick the key you just added.</li>
+          <li><strong>Hostname</strong> -- lowercase letters, numbers, hyphens (e.g., <code className="font-mono">my-server</code>).</li>
+        </ul>
+        <p>Click <strong>Deploy</strong> and wait for the instance to move from <code className="font-mono">Creating</code> to <code className="font-mono">Running</code>. That takes a minute or two.</p>
+        <TryIt title="Deploy your first instance">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Dashboard → <strong>Deploy Instance</strong>.</li>
+            <li className="pl-2">Pick plan, OS, your SSH key, and a hostname.</li>
+            <li className="pl-2">Click <strong>Deploy</strong> and watch it become <code className="font-mono">Running</code>.</li>
+          </ol>
+        </TryIt>
+
+        <h2>Step 4 -- Connect via SSH</h2>
+        <p>Open your instance's page. Copy the <strong>SSH Command</strong> shown there -- it already has the correct address and port. Run it from the machine holding your private key:</p>
+        <TerminalPreview showLineNumbers lines={[
+          "$ ssh root@62.171.155.107 -p 22001",
+          "  Host:             your-instance",
+          "  Users on node:    2",
+          "  Public IPv4:      62.171.155.107",
+          "  Welcome to the NairaCloud cluster.",
+        ]} />
+        <p>Type <code className="font-mono">yes</code> when asked to trust the host, and you're in.</p>
+        <TryIt title="Connect to your instance">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Open your instance's page in the dashboard.</li>
+            <li className="pl-2">Copy the <strong>SSH Command</strong>.</li>
+            <li className="pl-2">Run it from your terminal:</li>
+          </ol>
+          <TerminalPreview showLineNumbers lines={["$ ssh root@<your-ip> -p <your-port>"]} />
+        </TryIt>
+
+        <h2>Step 5 -- Set up a service</h2>
+        <p>Your instance is running and reachable. Now run something on it. The fastest way is Docker Compose:</p>
+        <TerminalPreview showLineNumbers lines={[
+          "$ # On your instance:",
+          "$ docker run -d --name nginx --restart unless-stopped -p 8080:80 nginx:alpine",
+          "$ curl http://127.0.0.1:8080",
+        ]} />
+        <p>That's your first service. To make it reachable from the internet, check which port your plan exposes (see your instance's <strong>Published ports</strong>) and point your domain at the instance IP.</p>
+        <TryIt title="Run your first service">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">SSH into your instance.</li>
+            <li className="pl-2">Run: <code className="font-mono">docker run -d --name nginx -p 8080:80 nginx:alpine</code></li>
+            <li className="pl-2">Test it: <code className="font-mono">curl http://127.0.0.1:8080</code></li>
+          </ol>
+        </TryIt>
+
+        <h2>Next steps</h2>
+        <ul>
+          <li><a className="text-accent underline underline-offset-2" href="/docs/deploy-web-app">Deploy a web app</a> -- full frontend + backend with Caddy.</li>
+          <li><a className="text-accent underline underline-offset-2" href="/docs/deploy-api">Deploy an API</a> -- single container on a published port.</li>
+          <li><a className="text-accent underline underline-offset-2" href="/docs/ssh-access">SSH access deep dive</a> -- keys, fingerprints, troubleshooting.</li>
+          <li><a className="text-accent underline underline-offset-2" href="/docs/vps-monitoring">Monitor your server</a> -- htop, logs, Docker stats.</li>
+        </ul>
+      </>
+    ),
+  },
 ];
