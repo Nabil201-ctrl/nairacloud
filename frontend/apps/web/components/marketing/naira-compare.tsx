@@ -5,17 +5,17 @@ import { CheckCircle, XCircle } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
 import { EASE } from "./motion";
 
-const DOLLAR = [
-  "Hunt for a card that accepts dollar charges",
-  "Pay an FX markup on every renewal",
-  "Card declined at renewal, server at risk",
-  "Invoices in a currency you don't earn",
+const LEGACY = [
+  "Metered egress and per-request fees",
+  "Bills that change with traffic you can't predict",
+  "IAM and config sprawl before your first deploy",
+  "Paying for idle capacity you don't use",
 ];
-const NAIRA = [
-  "Pay with Nigerian cards or bank transfer",
-  "One price in naira, every month",
+const US = [
+  "One flat monthly price, in USD",
+  "Open-source apps pre-installed and running",
+  "Root SSH and your own API keys",
   "3-day grace period before anything is suspended",
-  "Invoices in naira, ready for your records",
 ];
 
 function Column({
@@ -105,15 +105,15 @@ export function NairaCompare() {
   return (
     <div className="relative grid gap-4 lg:grid-cols-2">
       <Column
-        tag="Dollar-billed cloud"
-        title="Two bills: the server and the exchange rate."
-        items={DOLLAR}
+        tag="Metered cloud"
+        title="The bill that grows while you sleep."
+        items={LEGACY}
         good={false}
       />
       <Column
         tag="NairaCloud"
-        title="One bill, in the currency you earn."
-        items={NAIRA}
+        title="One flat price, in the currency you're billed."
+        items={US}
         good
       />
       <span

@@ -8,7 +8,7 @@ import { EASE } from "./motion";
 
 const COMMAND = "nairacloud deploy --plan starter";
 const STEPS = [
-  "Payment verified · Paystack",
+  "Payment verified",
   "Server assigned · SRV-LAG-02",
   "Instance booting · Ubuntu 24.04",
   "Network ready · SSH port 2201",
@@ -156,9 +156,9 @@ export function HeroConsole() {
         <div className="flex items-center gap-2 text-[12px] text-text-secondary">
           <Receipt className="h-4 w-4 text-text-muted" /> Invoice NC-2041
         </div>
-        <p className="mt-3 font-mono text-xl text-text">₦5,000.00</p>
+        <p className="mt-3 font-mono text-xl text-text">$20.00</p>
         <p className="mt-1 flex items-center gap-1.5 text-[11px] text-accent">
-          <CheckCircle weight="fill" className="h-3.5 w-3.5" /> Paid via Paystack
+          <CheckCircle weight="fill" className="h-3.5 w-3.5" /> Paid by card
         </p>
       </motion.div>
 

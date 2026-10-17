@@ -70,7 +70,23 @@ export const WALLET_PENDING_EXPIRY_HOURS = 24;
 
 export const ALLOWED_IMAGES = ['ubuntu-22.04', 'ubuntu-24.04', 'debian-12', 'almalinux-9'] as const;
 
-export const ALLOWED_APP_IMAGES = ['wordpress'] as const;
+/**
+ * App images the instance API accepts. Each slug mirrors an `App.slug` in the
+ * marketplace catalog (see scripts/seed-paas.ts). Kept in lockstep with the
+ * seeded apps so an app can never be requested without a catalog entry.
+ */
+export const ALLOWED_APP_IMAGES = [
+  'chatwoot',
+  'n8n',
+  'wordpress',
+  'nextcloud',
+  'mattermost',
+  'gitea',
+  'appwrite',
+  'supabase',
+  'jenkins',
+  'plane',
+] as const;
 
 export const ALL_IMAGES = [...ALLOWED_IMAGES, ...ALLOWED_APP_IMAGES] as const;
 

@@ -3,7 +3,7 @@ import {
   ArrowRight,
   ChartLineUp,
   Clock,
-  CurrencyNgn,
+  CurrencyDollar,
   GlobeHemisphereWest,
   HardDrives,
   Key,
@@ -28,7 +28,7 @@ const INCLUDES = [
   { icon: GlobeHemisphereWest, title: "A public address", body: "Every instance is reachable on a public IPv4 through its own SSH port — and that port never changes, even across rebuilds." },
   { icon: Clock, title: "Always on", body: "Your server stays running and reachable around the clock. The status page shows real-time platform health." },
   { icon: HardDrives, title: "Your own OS", body: "Pick Ubuntu 22.04, Ubuntu 24.04, or Debian 12 when you deploy. Rebuild any time with the same connection details." },
-  { icon: CurrencyNgn, title: "Naira billing", body: "Paystack checkout in naira with an invoice for every charge. No dollar conversion games." },
+  { icon: CurrencyDollar, title: "USD billing", body: "Card checkout in USD with an invoice for every charge." },
   { icon: ChartLineUp, title: "Live metrics", body: "CPU, memory, and network charts on the instance page so you always know it's healthy." },
 ];
 
@@ -227,7 +227,7 @@ export default function FirstVpsPage() {
         <div className="relative mx-auto max-w-4xl px-6 py-24 text-center lg:py-32">
           <Reveal>
             <h2 className="text-4xl font-bold tracking-tighter text-balance sm:text-5xl">The first server is the hardest.<br /><span className="text-text-muted">We make it the easiest one.</span></h2>
-            <p className="mx-auto mt-8 max-w-2xl text-lg text-text-muted">Deploy now, pay in naira, and you'll be SSH-ing into your own box within minutes.</p>
+            <p className="mx-auto mt-8 max-w-2xl text-lg text-text-muted">Deploy now, pay in USD, and you'll be SSH-ing into your own box within minutes.</p>
             <div className="mt-10">
               <a href={WAITLIST_URL} className="press inline-flex items-center gap-2 rounded-lg bg-accent px-10 py-4 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
                 Join waitlist <ArrowRight size={16} weight="bold" />

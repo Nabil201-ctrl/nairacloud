@@ -39,6 +39,8 @@ type Recommendation = {
   reason?: string;
   recommendedPlanId?: string;
   warning?: string;
+  /** Groq-written one-line nudge; absent when the model is unavailable. */
+  advice?: string;
   expected?: Record<string, unknown>;
 };
 
@@ -56,16 +58,26 @@ export default function NewClusterPage() {
     try {
       const [a, p] = await Promise.all([
         api().get("/v1/clusters/apps"),
-        api().get("/v1/admin/plans"),
+        api().get("/v1/plans"),
       ]);
       const activeApps = (a as App[]).filter((app) => app.status === "ACTIVE");
       const activePlans = (p as Plan[]).filter((pl) => pl.status === "ACTIVE");
       setApps(activeApps);
       setPlans(activePlans);
       if (activeApps.length > 0 && activePlans.length > 0) {
-        setSelectedAppId(activeApps[0]!.id);
-        setSelectedPlanId(activePlans[0]!.id);
-        void checkRec(activeApps[0]!.id, activePlans[0]!.slug);
+        // Preselect from ?app=<slug> (and ?plan=<id>) when arriving from the deploy wizard.
+        const params =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search)
+            : new URLSearchParams();
+        const wantedSlug = params.get("app");
+        const wantedPlanId = params.get("plan");
+        const first = (wantedSlug && activeApps.find((app) => app.slug === wantedSlug)) || activeApps[0]!;
+        const plan =
+          (wantedPlanId && activePlans.find((pl) => pl.id === wantedPlanId)) || activePlans[0]!;
+        setSelectedAppId(first.id);
+        setSelectedPlanId(plan.id);
+        void checkRec(first.id, plan.id);
       }
     } catch (err) {
       toast.error("Failed to load marketplace");
@@ -91,14 +103,14 @@ export default function NewClusterPage() {
   const handleAppChange = (id: string) => {
     setSelectedAppId(id);
     const plan = plans.find((p) => p.id === selectedPlanId);
-    if (plan) void checkRec(id, plan.slug);
+    if (plan) void checkRec(id, plan.id);
   };
 
   const handlePlanChange = (id: string) => {
     setSelectedPlanId(id);
     const app = apps.find((a) => a.id === selectedAppId);
     const plan = plans.find((p) => p.id === id);
-    if (app && plan) void checkRec(app.id, plan.slug);
+    if (app && plan) void checkRec(app.id, plan.id);
   };
 
   const deploy = async () => {
@@ -138,10 +150,16 @@ export default function NewClusterPage() {
   const app = apps.find((a) => a.id === selectedAppId);
   const plan = plans.find((p) => p.id === selectedPlanId);
   const canDeploy = rec?.ok ?? false;
+  // When the app needs a bigger box, offer the smallest plan that keeps it fast.
+  const suggestedPlan =
+    rec?.recommendedPlanId && rec.recommendedPlanId !== selectedPlanId
+      ? plans.find((p) => p.id === rec.recommendedPlanId)
+      : undefined;
+  const tight = rec?.ok === true && !!rec.warning;
 
   return (
     <div className="py-10 md:px-6 lg:px-8 lg:py-12">
-      <PageHeader title="New Cluster" description="Deploy an open-source app in one click. Pay in naira." />
+      <PageHeader title="New Cluster" description="Deploy an open-source app in one click. Billed monthly in USD." />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px] lg:items-start">
         <div className="space-y-6">
@@ -211,23 +229,45 @@ export default function NewClusterPage() {
 
           {rec && (
             <section className={`rounded-xl border p-5 ${
-              rec.ok ? "border-accent/40 bg-accent/5" : "border-warning/40 bg-warning/5"
+              rec.ok
+                ? tight
+                  ? "border-warning/40 bg-warning/5"
+                  : "border-accent/40 bg-accent/5"
+                : "border-warning/40 bg-warning/5"
             }`}>
               <div className="flex items-start gap-3 mb-3">
-                {rec.ok ? (
+                {rec.ok && !tight ? (
                   <CheckCircle size={16} className="text-accent shrink-0" />
                 ) : (
                   <Warning size={16} className="text-warning shrink-0" />
                 )}
                 <div>
-                  <p className={rec.ok ? "font-semibold text-text" : "font-semibold text-warning"}>
-                    {rec.ok ? "Plan fits this app" : "Plan too small"}
+                  <p className={rec.ok && !tight ? "font-semibold text-text" : "font-semibold text-warning"}>
+                    {rec.ok ? (tight ? "Works — but may feel slow" : "Plan fits this app") : "Plan too small"}
                   </p>
                   <p className="mt-0.5 text-sm text-text-secondary">
-                    {rec.reason ?? rec.warning ?? "Your plan meets the requirements."}
+                    {rec.advice ?? rec.reason ?? rec.warning ?? "Your plan meets the requirements."}
                   </p>
+                  {rec.advice && (rec.reason || rec.warning) && (
+                    <p className="mt-1 text-[11px] text-text-muted">{rec.reason ?? rec.warning}</p>
+                  )}
                 </div>
               </div>
+              {suggestedPlan && (
+                <button
+                  type="button"
+                  onClick={() => handlePlanChange(suggestedPlan.id)}
+                  className="mt-1 flex w-full items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 text-left text-sm transition-colors hover:bg-warning/15"
+                >
+                  <span className="flex items-center gap-2 text-text">
+                    <ArrowRight size={14} weight="bold" className="text-warning shrink-0" />
+                    Switch to {suggestedPlan.name} · {suggestedPlan.ramMb / 1024} GB RAM
+                  </span>
+                  <span className="font-mono text-[12px] font-bold tabular-nums text-text">
+                    {formatUsd(suggestedPlan.priceNgn)}/mo
+                  </span>
+                </button>
+              )}
               {rec.expected && (
                 <div className="mt-4 pt-4 border-t border-border-faint">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">Expected Performance</p>

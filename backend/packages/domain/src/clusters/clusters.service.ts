@@ -10,6 +10,7 @@ import {
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { QUEUES, JOBS } from '@nairacloud/common';
+import { AiChatService } from '../support/ai-chat.service';
 
 /**
  * Recommendation engine — validates that a plan can run an app before any
@@ -20,6 +21,9 @@ export interface RecommendationResult {
   reason?: string;
   recommendedPlanId?: string;
   warning?: string;
+  /** One-line, Groq-written nudge ("size up or it will crawl"). Falls back to
+   *  `reason`/`warning` when the model is unavailable. */
+  advice?: string;
   expected?: Record<string, unknown>;
 }
 
@@ -87,14 +91,21 @@ const EXPECTED_PERFORMANCE: Record<string, Record<string, unknown>> = {
 @Injectable()
 export class ClustersService {
   private readonly logger = new Logger(ClustersService.name);
+  /** Advice is deterministic per app+plan pair, so cache it to avoid repeat model calls. */
+  private readonly adviceCache = new Map<string, string>();
 
   constructor(
     @InjectQueue(QUEUES.CLUSTERS) private readonly clustersQueue: Queue,
+    private readonly ai: AiChatService,
   ) {}
 
   /** List all active marketplace apps. */
   async listApps() {
-    return AppModel.find({ status: 'ACTIVE' }).sort({ createdAt: 1 }).lean().then((a) => a as any[]);
+    const apps = await AppModel.find({ status: 'ACTIVE' })
+      .sort({ createdAt: 1 })
+      .lean();
+    // Lean docs expose `_id` only; the dashboard addresses apps by `id`.
+    return (apps as any[]).map((a) => ({ ...a, id: String(a._id) }));
   }
 
   /** Get a single app by slug or id. */
@@ -102,9 +113,11 @@ export class ClustersService {
     const app = await AppModel.findOne({
       $or: [{ _id: id }, { slug: id }],
       status: 'ACTIVE',
-    }).lean().then((a) => a as any);
+    })
+      .lean()
+      .then((a) => a as any);
     if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
-    return app;
+    return { ...app, id: String(app._id) };
   }
 
   /** Recommendation engine — check app/plan fit BEFORE provisioning (PRD v2 §3.4). */
@@ -114,7 +127,11 @@ export class ClustersService {
 
   private async check(appId: string, planId: string): Promise<RecommendationResult> {
     const [app, plan] = await Promise.all([
-      AppModel.findById(appId).lean().then((a) => a as any),
+      // Accept either the App id or its slug so callers (e.g. the deploy wizard)
+      // can ask for advice with just the catalog slug.
+      AppModel.findOne({ $or: [{ _id: appId }, { slug: appId }] })
+        .lean()
+        .then((a) => a as any),
       PlanModel.findById(planId).lean().then((p) => p as any),
     ]);
     if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
@@ -127,22 +144,67 @@ export class ClustersService {
 
     if (plan.ramMb < app.minRam) {
       const recommended = await this.findPlanByRam(app.recommendedRam);
+      const reason = `This app needs at least ${app.minRam} MB RAM. The ${plan.name} plan only has ${plan.ramMb} MB.`;
+      const advice = await this.aiAdvice(app, plan, recommended);
       return {
         ok: false,
-        reason: `This app needs at least ${app.minRam} MB RAM. The ${plan.name} plan only has ${plan.ramMb} MB.`,
+        reason,
         recommendedPlanId: recommended?._id?.toString(),
+        ...(advice ? { advice } : {}),
       };
     }
 
     if (plan.ramMb < app.recommendedRam) {
+      const recommended = await this.findPlanByRam(app.recommendedRam);
+      const recName = recommended?.name ? ` We suggest the ${recommended.name} plan.` : '';
+      const warning = `${app.name} will run on ${plan.name}, but it runs best with at least ${Math.round(
+        app.recommendedRam / 1024,
+      )} GB RAM. Below that it may feel slow under load.${recName}`;
+      const advice = await this.aiAdvice(app, plan, recommended);
       return {
         ok: true,
-        warning: 'Your plan is below the recommended size. The app will run but may feel slow.',
+        warning,
+        recommendedPlanId: recommended?._id?.toString(),
+        ...(advice ? { advice } : {}),
         expected: expected ?? { note: 'Performance data not available yet.' },
       };
     }
 
     return { ok: true, expected: expected ?? { note: 'Performance data not available yet.' } };
+  }
+
+  /**
+   * Ask Groq for a one-line, friendly nudge explaining why a bigger plan keeps
+   * the app responsive. Returns null (never throws) when the model is offline,
+   * so the caller can fall back to the deterministic warning.
+   */
+  private async aiAdvice(
+    app: { name: string; minRam: number; recommendedRam: number },
+    plan: { name: string; ramMb: number },
+    recommended?: { name: string; ramMb: number } | null,
+  ): Promise<string | null> {
+    const cacheKey = `${app.name}|${plan.name}|${recommended?.name ?? '-'}`;
+    const cached = this.adviceCache.get(cacheKey);
+    if (cached) return cached;
+
+    const system = [
+      "You are NairaCloud's deployment advisor. NairaCloud runs open-source apps on flat-rate USD plans.",
+      'Given an app and the plan a customer picked, write ONE friendly sentence (max 170 characters)',
+      'explaining why sizing up keeps the app fast, and name the suggested plan.',
+      'Plain text only: no markdown, no greeting, no price, no bullet points.',
+    ].join(' ');
+
+    const userContent = [
+      `App: ${app.name} — minimum ${app.minRam} MB RAM, recommended ${app.recommendedRam} MB.`,
+      `Customer chose: ${plan.name} (${plan.ramMb} MB RAM).`,
+      recommended ? `Better fit: ${recommended.name} (${recommended.ramMb} MB RAM).` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const advice = await this.ai.explain(system, userContent, 120);
+    if (advice) this.adviceCache.set(cacheKey, advice);
+    return advice;
   }
 
   private async findPlanByRam(ramMb: number) {
@@ -206,7 +268,10 @@ export class ClustersService {
 
   /** List clusters for a user. */
   async listClusters(userId: string) {
-    return ClusterModel.find({ userId }).sort({ createdAt: -1 }).lean().then((c) => c as any[]);
+    const clusters = await ClusterModel.find({ userId })
+      .sort({ createdAt: -1 })
+      .lean();
+    return (clusters as any[]).map((c) => ({ ...c, id: String(c._id) }));
   }
 
   /** Get a cluster (owner only). */
@@ -215,7 +280,7 @@ export class ClustersService {
       .lean()
       .then((c) => c as any);
     if (!cluster) throw new AppError('NOT_FOUND', 'Cluster not found', 404);
-    return cluster;
+    return { ...cluster, id: String(cluster._id) };
   }
 
   /** Start a stopped cluster. */

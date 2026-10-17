@@ -1,5 +1,5 @@
 import { Check } from "@phosphor-icons/react/dist/ssr";
-import { Button, PriceTag, cn } from "@nairacloud/ui";
+import { Button, cn, formatUsd } from "@nairacloud/ui";
 import type { Plan } from "@/lib/public";
 import { WAITLIST_URL } from "@/lib/site";
 
@@ -45,7 +45,7 @@ export function PricingGrid({ plans }: { plans: Plan[] }) {
 
             <div className="border-b border-border p-6">
               <p className="flex items-baseline gap-1.5">
-                <PriceTag amount={p.priceNgn} className="text-4xl font-medium tracking-tight text-text" />
+                <span className="font-mono text-4xl font-medium tracking-tight text-text">{formatUsd(p.priceNgn)}</span>
                 <span className="text-sm text-text-muted">/month</span>
               </p>
               <Button asChild variant={featured && !limited ? "default" : "secondary"} className="mt-6 w-full">

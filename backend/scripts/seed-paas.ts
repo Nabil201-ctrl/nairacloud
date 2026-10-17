@@ -61,6 +61,38 @@ const APPS = [
     ],
   },
   {
+    name: "Nextcloud",
+    slug: "nextcloud",
+    category: "website" as const,
+    icon: "https://cdn.simpleicons.org/nextcloud/0082C9",
+    description:
+      "Self-hosted files, calendar and collaboration. Your own Google Drive alternative.",
+    dockerCompose: `version: '3.8'\nservices:\n  nextcloud:\n    image: nextcloud:apache\n    ports:\n      - "80:80"\n    environment:\n      - NEXTCLOUD_ADMIN_USER=admin\n      - NEXTCLOUD_ADMIN_PASSWORD=changeme\n      - NEXTCLOUD_TRUSTED_DOMAINS=*\n    volumes:\n      - nextcloud_data:/var/www/html\nvolumes:\n  nextcloud_data:`,
+    minRam: 1024,
+    recommendedRam: 2048,
+    minDisk: 20,
+    defaultPort: 80,
+    envVars: [
+      { key: "NEXTCLOUD_ADMIN_PASSWORD", required: true },
+    ],
+  },
+  {
+    name: "Mattermost",
+    slug: "mattermost",
+    category: "support" as const,
+    icon: "https://cdn.simpleicons.org/mattermost/0058CC",
+    description:
+      "Self-hosted team messaging. A secure, fully controlled Slack alternative.",
+    dockerCompose: `version: '3.8'\nservices:\n  mattermost:\n    image: mattermost/mattermost-team-edition:latest\n    ports:\n      - "8065:8065"\n    environment:\n      - MM_SQLSETTINGS_DRIVERNAME=postgres\n      - MM_SQLSETTINGS_DATASOURCE=postgres://mmuser:mostest@postgres:5432/mattermost?sslmode=disable\n    depends_on:\n      - postgres\n    volumes:\n      - mattermost_data:/mattermost/data\n  postgres:\n    image: postgres:15\n    environment:\n      - POSTGRES_USER=mmuser\n      - POSTGRES_PASSWORD=mostest\n      - POSTGRES_DB=mattermost\n    volumes:\n      - mattermost_db:/var/lib/postgresql/data\nvolumes:\n  mattermost_data:\n  mattermost_db:`,
+    minRam: 1024,
+    recommendedRam: 2048,
+    minDisk: 20,
+    defaultPort: 8065,
+    envVars: [
+      { key: "MM_SQLSETTINGS_DATASOURCE", required: true },
+    ],
+  },
+  {
     name: "Supabase",
     slug: "supabase",
     category: "dev-tool" as const,
@@ -83,6 +115,7 @@ const APPS = [
     icon: "https://cdn.simpleicons.org/gitea/65CD34",
     description:
       "Painless self-hosted Git service. GitHub-like experience on your own infrastructure.",
+    dockerCompose: `version: '3.8'\nservices:\n  gitea:\n    image: gitea/gitea:latest\n    ports:\n      - "3000:3000"\n      - "2222:22"\n    environment:\n      - GITEA__database__DB_TYPE=sqlite3\n    volumes:\n      - gitea_data:/data\nvolumes:\n  gitea_data:`,
     minRam: 1024,
     recommendedRam: 2048,
     minDisk: 10,
@@ -99,6 +132,7 @@ const APPS = [
     icon: "https://cdn.simpleicons.org/jenkins/D24939",
     description:
       "Leading open-source automation server. CI/CD for any language, any platform.",
+    dockerCompose: `version: '3.8'\nservices:\n  jenkins:\n    image: jenkins/jenkins:lts\n    ports:\n      - "8080:8080"\n    volumes:\n      - jenkins_home:/var/jenkins_home\nvolumes:\n  jenkins_home:`,
     minRam: 2048,
     recommendedRam: 4096,
     minDisk: 20,
@@ -189,20 +223,26 @@ async function main() {
       console.log(`Seeded app: ${app.name} (${app.slug})`);
     }
 
-    // Seed plans
-    for (const plan of PLANS) {
-      await PlanModel.findOneAndUpdate(
-        { slug: plan.slug },
-        {
-          $set: {
-            ...plan,
-            status: PlanStatus.ACTIVE,
-            updatedAt: new Date(),
+    // Seed plans — opt-in only. The live catalog already has plan documents
+    // (free/starter/basic/standard/pro); overwriting their prices is a billing
+    // decision, not a catalog sync. Set SEED_PLANS=1 to touch plans.
+    if (process.env.SEED_PLANS === "1") {
+      for (const plan of PLANS) {
+        await PlanModel.findOneAndUpdate(
+          { slug: plan.slug },
+          {
+            $set: {
+              ...plan,
+              status: PlanStatus.ACTIVE,
+              updatedAt: new Date(),
+            },
           },
-        },
-        { upsert: true, new: true },
-      );
-      console.log(`Seeded plan: ${plan.name} (${plan.slug}) — $${plan.priceNgn}/mo`);
+          { upsert: true, new: true },
+        );
+        console.log(`Seeded plan: ${plan.name} (${plan.slug}) — $${plan.priceNgn}/mo`);
+      }
+    } else {
+      console.log("Skipping plans (set SEED_PLANS=1 to update plan documents).");
     }
 
     console.log("\nPaaS seed complete.");

@@ -75,7 +75,7 @@ export default function ClustersPage() {
     <div className="space-y-6">
       <PageHeader
         title="Clusters"
-        description="One-click open-source apps, pre-installed and running. Pay in naira."
+        description="One-click open-source apps, pre-installed and running. Billed monthly in USD."
         actions={
           <LinkButton href="/dashboard/clusters/new">
             <ArrowRight size={14} weight="bold" />

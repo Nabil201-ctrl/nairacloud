@@ -43,20 +43,20 @@ function Stage({
   );
 }
 
-const ngn = (n: number) =>
-  `₦${n.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const usd = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/* 1 ── Priced in naira: invoice totals up, FX line stays at zero */
+/* 1 ── Flat USD price: invoice totals up, no metered line items */
 export function NairaInvoiceVisual() {
   const { ref, step } = useLoopStep(2, 4200);
   const total = useMotionValue(0);
-  const label = useTransform(total, (v) => ngn(Math.round(v)));
-  const [text, setText] = useState(ngn(0));
+  const label = useTransform(total, (v) => usd(Math.round(v)));
+  const [text, setText] = useState(usd(0));
 
   useEffect(() => label.on("change", setText), [label]);
   useEffect(() => {
     total.set(0);
-    const controls = animate(total, 5000, {
+    const controls = animate(total, 20, {
       duration: 1.2,
       ease: EASE,
       delay: 0.5,
@@ -65,9 +65,9 @@ export function NairaInvoiceVisual() {
   }, [step, total]);
 
   const rows: [string, string][] = [
-    ["STARTER · 1 month", ngn(5000)],
-    ["FX conversion", ngn(0)],
-    ["Card currency", "NGN"],
+    ["STARTER · 1 month", usd(20)],
+    ["Egress fees", usd(0)],
+    ["Billing currency", "USD"],
   ];
 
   return (
@@ -112,7 +112,7 @@ export function NairaInvoiceVisual() {
   );
 }
 
-/* 2 ── Paystack checkout: method switches, then payment verifies */
+/* 2 ── Card checkout: method switches, then payment verifies */
 export function CheckoutVisual() {
   const { ref, step } = useLoopStep(4, 1400);
   const method = step % 2 === 0 ? "card" : "transfer";
@@ -122,7 +122,7 @@ export function CheckoutVisual() {
     <Stage stageRef={ref}>
       <div className="bg-card w-[min(280px,86%)] rounded-xl p-4">
         <p className="text-[12px] text-text-muted">Pay NairaCloud</p>
-        <p className="mt-1 font-mono text-lg text-text">₦5,000.00</p>
+        <p className="mt-1 font-mono text-lg text-text">$20.00</p>
         <div className="relative mt-4 grid grid-cols-2 rounded-lg border border-border bg-bg/60 p-1 text-[12px]">
           {(["card", "transfer"] as const).map((m) => (
             <span
@@ -162,7 +162,7 @@ export function CheckoutVisual() {
               <CheckCircle weight="fill" className="h-4 w-4" /> Payment verified
             </>
           ) : (
-            "Pay ₦5,000"
+            "Pay $20.00"
           )}
         </motion.div>
       </div>

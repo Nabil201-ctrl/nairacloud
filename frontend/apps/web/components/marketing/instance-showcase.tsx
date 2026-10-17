@@ -25,7 +25,7 @@ const NAV = [
 
 const ACTIVITY = [
   { icon: ArrowClockwise, text: "Instance restarted", at: "2m ago" },
-  { icon: CreditCard, text: "Payment received · ₦9,500", at: "3d ago" },
+  { icon: CreditCard, text: "Payment received · $20.00", at: "3d ago" },
   { icon: Key, text: "SSH key “laptop” added", at: "5d ago" },
 ];
 

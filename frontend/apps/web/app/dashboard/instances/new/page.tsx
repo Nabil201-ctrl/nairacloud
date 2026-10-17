@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PriceTag, CapacityBanner, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import { CapacityBanner, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight, Warning } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
+import { DISTROS, PLATFORMS, planFit, ramLabel, type Platform } from "@/lib/catalog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 import {
   PageHeader,
@@ -20,19 +21,10 @@ import {
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
-const OSES = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "AlmaLinux 9"] as const;
-const OS_SLUG: Record<string, string> = {
-  "Ubuntu 22.04": "ubuntu-22.04",
-  "Ubuntu 24.04": "ubuntu-24.04",
-  "Debian 12": "debian-12",
-  "AlmaLinux 9": "almalinux-9",
-};
-const APPS = [
-  { name: "WordPress", desc: "The world's most popular CMS on Ubuntu 22.04.", icon: Globe },
-];
-const APP_SLUG: Record<string, string> = {
-  WordPress: "wordpress",
-};
+const OSES = DISTROS.map((d) => d.name);
+const DISTRO_BY_NAME = Object.fromEntries(DISTROS.map((d) => [d.name, d])) as Record<string, (typeof DISTROS)[number]>;
+const PLATFORM_BY_NAME = Object.fromEntries(PLATFORMS.map((p) => [p.name, p])) as Record<string, Platform>;
+const APPS = PLATFORMS;
 type ProvisionStep = {
   id: string;
   title: string;
@@ -137,6 +129,8 @@ export default function DeployWizard() {
   const [waitlisted, setWaitlisted] = useState(false);
   const [longWait, setLongWait] = useState(false);
   const [loading, setLoading] = useState(true);
+  /** Groq-written plan advice for the selected platform + plan (null until it loads). */
+  const [aiAdvice, setAiAdvice] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -156,6 +150,30 @@ export default function DeployWizard() {
     void load();
   }, []);
 
+  // Ask the recommendation engine (Groq-backed) for a sizing nudge whenever the
+  // chosen platform or plan changes. Failures simply fall back to the local hint.
+  useEffect(() => {
+    const platform = imageType === "app" && os ? PLATFORM_BY_NAME[os] : undefined;
+    if (!platform || !planId) {
+      setAiAdvice(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const r = (await api().get(
+          `/v1/clusters/recommend?appId=${encodeURIComponent(platform.slug)}&planId=${encodeURIComponent(planId)}`,
+        )) as { advice?: string };
+        if (!cancelled) setAiAdvice(r.advice ?? null);
+      } catch {
+        if (!cancelled) setAiAdvice(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [imageType, os, planId]);
+
   const planById = (id: string) => plans.find((p) => p.id === id);
 
   const taken = false;
@@ -163,6 +181,11 @@ export default function DeployWizard() {
   const plan = planById(planId ?? "");
 
   const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) && !hostnameInvalid;
+
+  // Marketplace fit: warn when the chosen plan is too small (or merely tight)
+  // for the selected platform, and point at the smallest plan that keeps it fast.
+  const selectedPlatform = imageType === "app" && os ? PLATFORM_BY_NAME[os] : undefined;
+  const appFit = selectedPlatform && plan ? planFit(selectedPlatform, plan, plans) : null;
 
   const missingStep = (): string | null => {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
@@ -175,8 +198,8 @@ export default function DeployWizard() {
 
   const imageSlug = () => {
     if (!os) return null;
-    if (imageType === "os") return OS_SLUG[os] ?? null;
-    return APP_SLUG[os] ?? null;
+    if (imageType === "os") return DISTRO_BY_NAME[os]?.slug ?? null;
+    return PLATFORM_BY_NAME[os]?.slug ?? null;
   };
 
   // Must stay above any conditional return — changing hook count when loading flips crashes the page.
@@ -293,7 +316,7 @@ export default function DeployWizard() {
           authorization_url?: string;
         };
         if (!checkout.authorization_url) {
-          toast.error("Could not start Paystack checkout");
+          toast.error("Could not start checkout");
           return;
         }
         window.location.href = checkout.authorization_url;
@@ -401,7 +424,7 @@ export default function DeployWizard() {
                         {p.cpu} vCPU · {p.ramMb / 1024}GB RAM · {p.storageGb}GB NVMe
                       </p>
                       <p>
-                        <PriceTag amount={p.priceNgn} className="text-[18px] font-medium text-white" />
+                        <span className="font-mono text-[18px] font-medium text-white">{formatUsd(p.priceNgn)}</span>
                         <span className="text-[12px] text-text-muted"> / mo</span>
                       </p>
                     </button>
@@ -420,13 +443,21 @@ export default function DeployWizard() {
             <div className="mb-3">
               <SegmentedControl
                 value={imageType}
-                onChange={(v) => setImageType(v)}
+                onChange={(v) => {
+                  setImageType(v);
+                  setOs(null);
+                }}
                 options={[
                   { value: "os", label: "Operating System" },
-                  { value: "app", label: "Marketplace" },
+                  { value: "app", label: `Marketplace (${PLATFORMS.length})` },
                 ]}
               />
             </div>
+            {imageType === "app" && (
+              <p className="mb-3 text-[12px] leading-relaxed text-text-muted">
+                Ten open-source platforms we can host. Pick one and continue — it is provisioned as a managed cluster with SSL, so there is nothing to install yourself.
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {imageType === "os"
                 ? OSES.map((o) => (
@@ -436,30 +467,84 @@ export default function DeployWizard() {
                       role="radio"
                       aria-checked={os === o}
                       onClick={() => setOs(o)}
-                      className={selectClass(os === o)}
+                      className={`${selectClass(os === o)} flex items-center gap-3`}
                     >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={DISTRO_BY_NAME[o]?.logo}
+                        alt=""
+                        width={18}
+                        height={18}
+                        className="h-[18px] w-[18px] shrink-0 object-contain"
+                        aria-hidden
+                      />
                       <span className="font-mono text-[13px] font-medium text-white">{o}</span>
                     </button>
                   ))
                 : APPS.map((a) => (
                     <button
-                      key={a.name}
+                      key={a.slug}
                       type="button"
                       role="radio"
                       aria-checked={os === a.name}
                       onClick={() => setOs(a.name)}
                       className={`${selectClass(os === a.name)} flex items-start gap-3`}
                     >
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
-                        <a.icon size={16} />
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={a.logo} alt={`${a.name} logo`} width={18} height={18} className="h-[18px] w-[18px] object-contain" loading="lazy" />
                       </div>
                       <div>
                         <span className="block text-[13px] font-medium text-white">{a.name}</span>
-                        <span className="mt-0.5 block text-[11px] text-text-muted">{a.desc}</span>
+                        <span className="mt-0.5 block text-[11px] text-text-muted">{a.description}</span>
+                        <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-text-muted">
+                          {ramLabel(a.minRamMb)} RAM min · port {a.port}
+                        </span>
                       </div>
                     </button>
                   ))}
             </div>
+            {appFit && (
+              <div
+                className={`mt-4 flex items-start gap-3 rounded-lg border p-3 ${
+                  appFit.status === "good"
+                    ? "border-accent/40 bg-accent/5"
+                    : appFit.status === "tight"
+                      ? "border-warning/40 bg-warning/5"
+                      : "border-danger/40 bg-danger/5"
+                }`}
+              >
+                {appFit.status === "good" ? (
+                  <Check size={15} weight="bold" className="mt-0.5 shrink-0 text-accent" />
+                ) : (
+                  <Warning size={15} weight="bold" className={`mt-0.5 shrink-0 ${appFit.status === "tight" ? "text-warning" : "text-danger"}`} />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-medium text-white">
+                    {appFit.status === "good" ? "Good fit" : appFit.status === "tight" ? "May feel slow" : "Plan too small"}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-text-muted">
+                    {aiAdvice ?? appFit.message}
+                  </p>
+                  {aiAdvice && (
+                    <span className="mt-1 inline-block font-mono text-[10px] uppercase tracking-wider text-text-muted">
+                      AI suggestion · Groq
+                    </span>
+                  )}
+                  {appFit.suggested && planId !== appFit.suggested.id && (
+                    <button
+                      type="button"
+                      onClick={() => setPlanId(appFit.suggested!.id)}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-2.5 py-1 font-mono text-[11px] text-white transition-colors hover:border-border-hover"
+                    >
+                      Use {appFit.suggested.name} · {ramLabel(appFit.suggested.ramMb)} RAM
+                      {appFit.suggested.priceNgn !== undefined && ` · ${formatUsd(appFit.suggested.priceNgn)}/mo`}
+                      <ArrowRight size={11} weight="bold" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </StepSection>
 
           <StepSection title="3. Configure access">
@@ -598,7 +683,7 @@ export default function DeployWizard() {
 
             <dl className="space-y-0 divide-y divide-border-faint text-[13px]">
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
-              <SummaryRow label="OS" value={os ?? "Not selected"} />
+              <SummaryRow label={imageType === "os" ? "OS" : "Platform"} value={os ?? "Not selected"} />
               <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
               <SummaryRow
                 label="Access"
@@ -616,7 +701,7 @@ export default function DeployWizard() {
               <div className="mb-4 flex items-end justify-between">
                 <span className="text-[13px] text-text-muted">Total</span>
                 <span className="font-mono text-[22px] font-medium tracking-tight text-white">
-                  {plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}
+                  {plan ? formatUsd(plan.priceNgn) : "$0"}
                 </span>
               </div>
 
@@ -649,7 +734,7 @@ export default function DeployWizard() {
                       onChange={() => setPayWith("checkout")}
                       className="accent-accent"
                     />
-                    Paystack (card / transfer / USSD)
+                    Card
                   </label>
                 </div>
               )}
@@ -658,6 +743,19 @@ export default function DeployWizard() {
                 className="w-full"
                 disabled={deploying || provisioning}
                 onClick={() => {
+                  if (imageType === "app") {
+                    const platform = os ? PLATFORM_BY_NAME[os] : null;
+                    if (!platform) {
+                      toast.error("Pick a platform to continue.");
+                      return;
+                    }
+                    // Carry the suggested (fast-enough) plan through to the marketplace.
+                    const targetPlanId = appFit?.suggested?.id ?? planId;
+                    router.push(
+                      `/dashboard/clusters/new?app=${platform.slug}${targetPlanId ? `&plan=${targetPlanId}` : ""}`,
+                    );
+                    return;
+                  }
                   const missing = missingStep();
                   if (missing) {
                     toast.error(missing);
@@ -666,14 +764,22 @@ export default function DeployWizard() {
                   void deploy();
                 }}
               >
-                {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={14} weight="bold" />
+                {imageType === "app" ? (
+                  <>Continue to marketplace <ArrowRight size={14} weight="bold" /></>
+                ) : deploying ? (
+                  "Starting…"
+                ) : (
+                  <>Pay &amp; Deploy <ArrowRight size={14} weight="bold" /></>
+                )}
               </PrimaryButton>
               <p className="mt-3 text-center text-[11px] text-text-muted">
-                {plan && plan.priceNgn === 0
-                  ? "Free plan — no payment required."
-                  : payWith === "wallet"
-                    ? "Balance is debited only after the API confirms funds."
-                    : "You will complete Paystack checkout; redirect is not success."}
+                {imageType === "app"
+                  ? "Platforms run as managed clusters — pick a plan that fits, then confirm in the marketplace."
+                  : plan && plan.priceNgn === 0
+                    ? "Free plan — no payment required."
+                    : payWith === "wallet"
+                      ? "Balance is debited only after the API confirms funds."
+                      : "You will complete checkout; redirect is not success."}
               </p>
             </div>
           </DashCard>
