@@ -132,7 +132,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
       {NAV.map((group, gi) => (
         <div key={gi} className="mb-5 last:mb-0">
           {!collapsed && group.head ? (
-            <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-text-disabled">
+            <p className="px-2.5 pb-1.5 text-xs font-medium uppercase tracking-wider text-text-disabled">
               {group.head}
             </p>
           ) : null}
@@ -145,7 +145,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                     href={it.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group flex h-10 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition-colors duration-150",
+                      "group flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150",
                       active
                         ? "bg-nav-active text-white"
                         : "bg-transparent text-text-muted hover:bg-nav-hover hover:text-text-hover",
@@ -179,7 +179,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         onMouseLeave={() => setSidebarCollapsed(true)}
         className={cn(
           "hidden shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex transition-colors duration-200 ease-in-out",
-          sidebarCollapsed ? "w-16" : "w-[200px]"
+          sidebarCollapsed ? "w-16" : "w-52"
         )}
       >
         <div className={cn("flex h-12 items-center transition-colors duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
@@ -218,12 +218,12 @@ export function DashboardShell({ name, email, children }: { name: string | null;
             >
               <List size={18} />
             </button>
-            <div className="hidden min-w-0 items-center gap-1.5 text-[13px] lg:flex">
+            <div className="hidden min-w-0 items-center gap-1.5 text-sm lg:flex">
               <span className="truncate text-text-muted">Workspace</span>
               <span className="text-text-disabled">/</span>
               <span className="truncate text-text-secondary">{title}</span>
             </div>
-            <p className="truncate text-[13px] font-medium text-white lg:hidden">{title}</p>
+            <p className="truncate text-sm font-medium text-white lg:hidden">{title}</p>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -234,7 +234,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                 aria-haspopup="menu"
                 aria-expanded={profileOpen}
                 aria-label={`Account menu for ${name ?? "customer"}`}
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-surface text-[12px] font-medium text-white transition-colors hover:border-border-hover"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-surface text-xs font-medium text-white transition-colors hover:border-border-hover"
               >
                 {initial}
               </button>
@@ -244,15 +244,15 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                   className="absolute right-0 top-10 z-50 w-56 overflow-hidden rounded-md border border-border bg-card elev-3"
                 >
                   <div className="border-b border-border-subtle px-3 py-2.5">
-                    <p className="truncate text-[13px] font-medium text-white">{name ?? "Customer"}</p>
-                    <p className="truncate text-[12px] text-text-muted">{email ?? "Signed in"}</p>
+                    <p className="truncate text-sm font-medium text-white">{name ?? "Customer"}</p>
+                    <p className="truncate text-xs text-text-muted">{email ?? "Signed in"}</p>
                   </div>
                   <div className="p-1.5">
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => void signOut()}
-                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-[13px] text-text-muted transition-colors hover:bg-surface-hover hover:text-white"
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white"
                     >
                       <SignOut size={14} />
                       Sign out
@@ -313,7 +313,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
               key={it.href}
               href={it.href}
               className={cn(
-                "flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-[11px] transition-colors duration-150",
+                "flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-xs transition-colors duration-150",
                 active ? "text-white" : "text-text-muted",
               )}
             >
@@ -325,7 +325,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         <button
           type="button"
           onClick={() => setMoreOpen(true)}
-          className="flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-[11px] text-text-muted transition-colors hover:text-white"
+          className="flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-xs text-text-muted transition-colors hover:text-white"
         >
           <DotsThree size={18} weight="bold" />
           <span>More</span>
