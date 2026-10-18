@@ -136,6 +136,12 @@ type DockerRuntime struct {
 	// egressSeen tracks the last-seen packet counter of each deny rule so
 	// scanBreakouts can attribute new packets to a managed instance.
 	egressSeen map[string]int64
+	// egressSeeded is set once the first breakout scan has recorded the current
+	// kernel counters as the baseline. The iptables counters are cumulative and
+	// outlive the agent process, so without this the first scan after every
+	// restart or upgrade would re-report every historical drop as a fresh
+	// breach (an operator restart must not page the on-call admin).
+	egressSeeded bool
 	// nodeIDPtr is the registered node id, updated by the heartbeat loop so
 	// breakout alerts can be routed to /internal/nodes/:id/breakouts.
 	nodeIDPtr *string
@@ -752,6 +758,15 @@ func (d *DockerRuntime) scanOnce() {
 				}
 			}
 		}
+		if !d.egressSeeded {
+			// Baseline pass: the kernel counters are cumulative and outlive
+			// this process, so record them without alerting. Anything already
+			// dropped was already reported by whichever agent process was
+			// running at the time; re-reporting it here would page the admin
+			// on every restart or upgrade.
+			d.egressSeen[ruleKey(r.ip, r.dstIP)] = counter
+			continue
+		}
 		if counter > r.prev {
 			d.egressSeen[ruleKey(r.ip, r.dstIP)] = counter
 			dstDisplay := r.dstIP
@@ -770,6 +785,9 @@ func (d *DockerRuntime) scanOnce() {
 			})
 		}
 	}
+	// Every rule has now been recorded, so subsequent scans compare against a
+	// real baseline instead of zero.
+	d.egressSeeded = true
 }
 
 func ruleKey(ip, dst string) string {

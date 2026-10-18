@@ -9,7 +9,7 @@ import (
 )
 
 // defaultAgentVersion is the fallback when no env override or install stamp exists.
-const defaultAgentVersion = "0.2.1"
+const defaultAgentVersion = "0.2.2"
 
 type Config struct {
 	ListenAddr        string
