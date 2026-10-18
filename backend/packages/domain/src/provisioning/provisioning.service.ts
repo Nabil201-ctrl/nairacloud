@@ -13,7 +13,7 @@ import {
   UserModel,
   WaitlistEntryModel,
 } from '@nairacloud/mongoose';
-import { AdapterRegistry } from '@nairacloud/provider-adapter';
+import { AdapterRegistry, type InstanceSpec } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -264,16 +264,57 @@ export class ProvisioningService {
     if (!instance || !node || !instance.providerRef) {
       throw new AppError('NOT_PROVISIONED', 'Instance is not provisioned', 409);
     }
+    const plan = await PlanModel.findOne({ _id: instance.planId });
     const adapter = this.adapterFor(node as any);
-    const ref = await adapter.rebuildInstance(
-      {
-        instanceId: instance.id,
-        nodeId: node.id,
-        provider: node.provider,
-        externalId: instance.providerRef,
-      },
-      image,
+
+    // Recreate through the full-spec create path instead of the agent's
+    // inspect-derived rebuild. When the container no longer exists (deleted or
+    // quarantined) `docker inspect` returns nothing and the agent falls back to
+    // 512 MB with the instance id as hostname — silently shrinking the instance.
+    // Supplying the persisted identity + plan limits keeps a rebuild lossless;
+    // the agent reuses the existing disk image, so instance data is preserved.
+    const sshKey = instance.sshKeyId
+      ? await SshKeyModel.findOne({ _id: instance.sshKeyId })
+      : null;
+    let rootPassword: string | undefined;
+    if (instance.authMethod === 'password' && instance.rootPasswordEnc) {
+      const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+      if (encKey) {
+        try {
+          rootPassword = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
+        } catch (err) {
+          this.logger.error(`Could not decrypt root password for ${instance.id}: ${err}`);
+        }
+      }
+    }
+
+    const portMappings = (instance.portMappings ?? []).map(
+      (pm: { hostPort: number; containerPort: number }) => ({
+        hostPort: pm.hostPort,
+        containerPort: pm.containerPort,
+      }),
     );
+    const capSet = (plan as { capSet?: InstanceSpec['capSet'] } | null)?.capSet;
+    const nodePublicIp = (node as { ip?: string }).ip;
+    const nodeName = (node as { name?: string }).name;
+
+    const spec: InstanceSpec = {
+      instanceId: instance.id,
+      hostname: instance.hostname,
+      image,
+      cpu: plan?.cpu ?? 1,
+      ramMb: plan?.ramMb ?? 512,
+      storageGb: plan?.storageGb ?? 10,
+      sshPublicKey: instance.authMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
+      nodeId: node.id,
+      ...(rootPassword !== undefined ? { rootPassword } : {}),
+      ...(capSet ? { capSet } : {}),
+      ...(nodePublicIp ? { nodePublicIp } : {}),
+      ...(nodeName ? { nodeName } : {}),
+      ...(portMappings.length ? { portMappings } : {}),
+    };
+    const ref = await adapter.createInstance(spec);
+
     await InstanceModel.updateOne(
       { _id: instance.id },
       {
