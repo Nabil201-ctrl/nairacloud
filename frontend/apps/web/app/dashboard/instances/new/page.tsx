@@ -332,10 +332,10 @@ export default function DeployWizard() {
     return (
       <section className="mx-auto max-w-xl pt-8">
         <DashCard className="p-6">
-          <h2 className="text-2xl font-medium tracking-tight text-white">Instance waitlisted</h2>
+          <h2 className="text-2xl font-medium tracking-tight text-white">Instance queued</h2>
           <p className="mt-3 text-sm leading-relaxed text-text-muted">
-            Every server is at capacity right now, so <span className="font-mono text-accent">{hostname.trim()}</span> was added to the
-            waitlist. It will be provisioned automatically the moment a server frees up — you&apos;ll get an email when it boots.
+            <span className="font-mono text-accent">{hostname.trim()}</span> was added to the deployment queue. It
+            will be provisioned automatically as soon as we can place it — you&apos;ll get an email when it boots.
           </p>
           <LinkButton href="/dashboard/instances" variant="secondary" className="mt-6">
             Back to instances

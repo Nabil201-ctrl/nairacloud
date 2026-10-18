@@ -89,17 +89,19 @@ export class ProvisioningService {
           hostname: instance.hostname,
           planName: plan.name,
         });
-        // Explain why it's taking time: the cluster is at capacity and will
-        // email the user when an instance slot opens up. This is the only
-        // cluster-status email users receive; nothing about infrastructure
-        // outside their own cluster concerns them.
+        // Explain why it's taking time and that we'll email when a slot opens.
+        // The cause is operator-visible only: node occupancy, allowlists and
+        // free capacity are infrastructure details the customer never sees.
         await this.notifications.clusterFull({
           userId: instance.userId,
           hostname: instance.hostname,
           planName: plan.name,
+          reason: selected.reason,
         });
       }
-      this.logger.warn(`instance ${instance.id} waitlisted (NO_CAPACITY)`);
+      this.logger.warn(
+        `instance ${instance.id} waitlisted reason=${selected.reason} — ${selected.detail}`,
+      );
       return;
     }
 
@@ -143,12 +145,6 @@ export class ProvisioningService {
         // the container's docker0 address (172.17.x.x).
         nodePublicIp: (selected.node as any).ip ?? undefined,
         nodeName: (selected.node as any).name ?? undefined,
-        // How many instances already live on this node — shown in the MOTD.
-        nodeInstanceCount:
-          (await InstanceModel.countDocuments({
-            nodeId: selected.node.id,
-            deletedAt: null,
-          })) ?? 0,
         // Pass the plan's capability profile (minimal/docker/full) so the
         // node agent grants --privileged only for dedicated plans.
         capSet: (plan as any).capSet ?? undefined,

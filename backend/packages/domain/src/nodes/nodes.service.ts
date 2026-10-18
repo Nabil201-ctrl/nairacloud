@@ -577,6 +577,17 @@ export class NodesService {
   private toSafe(node: { id: string; [k: string]: unknown }) {
     const out: Record<string, unknown> = {};
     for (const key of this.safeSelect) out[key] = node[key];
+    // Derived here so the admin UI can never disagree with the scheduler. The
+    // scheduler keys off `isPrivate`, and a private node with an EMPTY
+    // allowlist is unreachable by every caller: dead capacity, not reserved
+    // capacity. `purpose` is a label and is never used for scheduling.
+    const isPrivate = node.isPrivate === true;
+    const allowlist = Array.isArray(node.privateAllowUserIds)
+      ? (node.privateAllowUserIds as unknown[])
+      : [];
+    out.isPrivate = isPrivate;
+    out.allowlistSize = allowlist.length;
+    out.deadCapacity = isPrivate && allowlist.length === 0;
     return out;
   }
 

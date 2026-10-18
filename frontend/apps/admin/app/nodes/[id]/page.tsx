@@ -10,7 +10,7 @@ import { NodeTerminal } from "@/components/node-terminal";
 import { ProbeAgentConsole } from "@/components/probe-agent-console";
 import { api } from "@/lib/api";
 import { eventMatchesNode, useRealtime } from "@/hooks/use-realtime";
-import { Users, Note } from "@phosphor-icons/react";
+import { Users, Warning } from "@phosphor-icons/react";
 
 type HeartbeatMeta = {
   cpuPct?: number;
@@ -43,6 +43,9 @@ type Node = {
   isPrivate?: boolean;
   purpose?: string;
   privateAllowUserIds?: string[];
+  /** Derived server-side: private node with an empty allowlist = dead capacity. */
+  deadCapacity?: boolean;
+  allowlistSize?: number;
 };
 
 type Instance = {
@@ -178,19 +181,25 @@ export default function NodeDetailPage() {
             </Pill>
             <Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>
             <Pill
-              tone={
-                node.purpose === "partner"
-                  ? "purple"
-                  : node.purpose === "dedicated"
-                  ? "info"
-                  : node.purpose === "private"
-                  ? "muted"
-                  : "accent"
-              }
+              tone={node.isPrivate ? "muted" : "accent"}
               className="bg-surface border-border/60"
             >
-              {node.purpose === "partner" ? "Partner" : node.purpose === "dedicated" ? "Dedicated" : node.purpose === "private" ? "Private" : "Public"}
+              {node.isPrivate ? "Private" : "Public"}
             </Pill>
+            {node.isPrivate && node.purpose && (
+              <Pill
+                tone={
+                  node.purpose === "partner"
+                    ? "purple"
+                    : node.purpose === "dedicated"
+                    ? "info"
+                    : "muted"
+                }
+                className="bg-surface border-border/60"
+              >
+                {node.purpose === "partner" ? "Partner" : node.purpose === "dedicated" ? "Dedicated" : "Private"}
+              </Pill>
+            )}
           </div>
         }
       />
@@ -242,12 +251,34 @@ export default function NodeDetailPage() {
             />
           </section>
 
-          {node.purpose !== "public" && (
-            <section aria-label="User allowlist">
-              <h2 className="mb-3 font-semibold">User Allowlist</h2>
+          {node.deadCapacity && (
+            <section aria-label="Dead capacity warning" className="rounded-md border border-warning/40 bg-warning/10 p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold text-warning">
+                <Warning size={16} weight="bold" />
+                Dead capacity
+              </p>
+              <p className="mt-2 text-sm text-text-muted">
+                This node is private with an <strong className="text-text">empty allowlist</strong>. The scheduler
+                excludes it for every user, so its {node.totalCpu} vCPU / {node.totalRamMb} MB /{" "}
+                {node.totalStorageGb} GB can never be used by a customer. Make it public, or add users to the
+                allowlist below.
+              </p>
+            </section>
+          )}
+
+          <section aria-label="User allowlist">
+            <h2 className="mb-3 font-semibold">User Allowlist</h2>
+            {!node.isPrivate ? (
+              <p className="text-sm text-text-muted">
+                This node is <strong className="text-text">public</strong> — every customer may be scheduled onto
+                it, so no allowlist applies. Make it private to restrict placement.
+              </p>
+            ) : (
               <div className="rounded-lg border border-border/70 bg-surface/40 p-4">
                 {(node.privateAllowUserIds ?? []).length === 0 ? (
-                  <p className="text-sm text-text-muted">No users are allowlisted on this node.</p>
+                  <p className="text-sm text-warning">
+                    No users are allowlisted on this node — nobody can be scheduled onto it.
+                  </p>
                 ) : (
                   <ul className="space-y-1 text-sm text-text-muted font-mono">
                     {(node.privateAllowUserIds ?? []).map((uid) => (
@@ -269,8 +300,8 @@ export default function NodeDetailPage() {
                   Manage Allowlist
                 </button>
               </div>
-            </section>
-          )}
+            )}
+          </section>
         </div>
 
         <aside aria-label="Groq probe agent" className="space-y-4 lg:sticky lg:top-6">

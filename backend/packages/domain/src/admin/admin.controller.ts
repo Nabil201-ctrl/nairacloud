@@ -539,13 +539,16 @@ export class AdminController {
   @Audit({ action: 'node.toggle_private', resource: 'Node' })
   @ApiOperation({
     summary:
-      'Toggle a node as private/test cluster. Private nodes are excluded from automatic customer provisioning but can still be manually assigned by admins.',
+      'Toggle a node as private/test cluster. Private nodes are excluded from automatic customer provisioning and are only eligible for users on their allowlist — a private node with an EMPTY allowlist can never be scheduled onto. Provisioning has no manual-assign path, so the allowlist (or making the node public) is the only way instances land on it.',
   })
   async togglePrivateNode(@Param('id') id: string, @Body() dto: TogglePrivateNodeDto) {
     const node = await NodeModel.findOne({ _id: id });
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
     const nextIsPrivate = !node.isPrivate;
-    await NodeModel.updateOne({ _id: id }, { $set: { isPrivate: nextIsPrivate } });
+    await NodeModel.updateOne(
+      { _id: id },
+      { $set: { isPrivate: nextIsPrivate, updatedAt: new Date() } },
+    );
     this.logger.warn(
       `Node ${node.name} (${id}) set to ${nextIsPrivate ? 'private' : 'public'}${dto.notes ? `: ${dto.notes}` : ''}`,
     );

@@ -2421,7 +2421,7 @@
             "access-cookie": []
           }
         ],
-        "summary": "Toggle a node as private/test cluster. Private nodes are excluded from automatic customer provisioning but can still be manually assigned by admins.",
+        "summary": "Toggle a node as private/test cluster. Private nodes are excluded from automatic customer provisioning and are only eligible for users on their allowlist — a private node with an EMPTY allowlist can never be scheduled onto. Provisioning has no manual-assign path, so the allowlist (or making the node public) is the only way instances land on it.",
         "tags": [
           "Admin"
         ]

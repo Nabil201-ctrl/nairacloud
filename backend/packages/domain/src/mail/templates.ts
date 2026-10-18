@@ -765,41 +765,66 @@ ${supportEmail}`,
   };
 }
 
-export function clusterFullEmail(input: { name: string | null; hostname?: string }): {
+export function clusterFullEmail(input: {
+  name: string | null;
+  hostname?: string;
+  /** When false the instance was queued by a policy/config gate rather than a
+   *  full cluster, so the copy must not claim capacity. */
+  atCapacity?: boolean;
+}): {
   subject: string;
   html: string;
   text: string;
 } {
   const greeting = input.name ?? 'there';
+  const hostname = input.hostname ?? '—';
+  const atCapacity = input.atCapacity !== false;
+  const headline = atCapacity ? 'Your cluster is at capacity' : 'Your instance is queued';
+  const lead = atCapacity
+    ? "Your NairaCloud cluster is currently at capacity, so your instance cannot be provisioned just yet."
+    : 'Your instance is queued and will be created as soon as we can place it.';
+  const whatsHappening = atCapacity
+    ? "Our servers are fully booked at the moment. We can't place your new instance until some capacity frees up."
+    : "We could not place your instance automatically yet. Your request is saved and we are on it.";
+  const steps = atCapacity
+    ? [
+        "We'll email you the moment an instance slot opens up",
+        'Check the dashboard occasionally — freed capacity shows up there too',
+        "If you can't wait, contact support — we may be able to expedite",
+      ]
+    : [
+        "We'll email you the moment your instance is running",
+        'Check the dashboard occasionally — it updates as soon as we place it',
+        "If it's urgent, contact support and we'll take a look",
+      ];
   return {
-    subject: 'Your cluster is at capacity right now',
-    text: `Hi ${greeting},\n\nYour NairaCloud cluster is currently at capacity, so your instance (${input.hostname ?? '—'}) cannot be provisioned just yet.\n\nWhat this means: our servers are fully booked right now, and we can't place your new instance until space frees up.\n\nWhat you can do:
-- You will be emailed the moment an instance slot opens up.
-- If your work can't wait, you can check back in the dashboard occasionally for newly freed capacity.
-- For guaranteed capacity, you can also reach our support team — we may be able to help you expedite.\n\nNo action is required on your part; we'll notify you as soon as your instance can be created.\n\nThank you for your patience,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
+    subject: atCapacity ? 'Your cluster is at capacity right now' : 'Your instance is queued',
+    text: `Hi ${greeting},\n\n${lead}\n\nWhat this means: ${whatsHappening}\n\nWhat you can do:\n${steps
+      .map((s) => `- ${s}`)
+      .join('\n')}\n\nNo action is required on your part; we'll notify you as soon as your instance can be created.\n\nThank you for your patience,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
     html: wrap(
-      'Your cluster is at capacity',
+      headline,
       `<p>Hi ${greeting},</p>
-       <p><strong>Your NairaCloud cluster is currently at capacity</strong>, so we can't provision your instance right now.</p>
+       <p><strong>${lead}</strong></p>
        <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
          <p style="margin:0 0 6px 0;font-size:15px;font-weight:700;color:#00D9A0;">What's happening</p>
-         <p style="margin:0 0 10px 0;font-size:14px;color:#A1A1AA;">Our servers are fully booked at the moment. We can't place your new instance until some capacity frees up.</p>
-         <p style="margin:0;font-size:14px;color:#A1A1AA;">This affects your instance: <strong style="color:#F4F4F6;">${input.hostname ?? '—'}</strong></p>
+         <p style="margin:0 0 10px 0;font-size:14px;color:#A1A1AA;">${whatsHappening}</p>
+         <p style="margin:0;font-size:14px;color:#A1A1AA;">This affects your instance: <strong style="color:#F4F4F6;">${hostname}</strong></p>
        </div>
 
        <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
          <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#00D9A0;">What you can do</p>
          <ul style="margin:0;padding-left:18px;">
-           <li style="margin:6px 0;color:#A1A1AA;">We'll email you the moment an instance slot opens up</li>
-           <li style="margin:6px 0;color:#A1A1AA;">Check the dashboard occasionally — freed capacity shows up there too</li>
-           <li style="margin:6px 0;color:#A1A1AA;">If you can't wait, contact support — we may be able to expedite</li>
+           ${steps.map((s) => `<li style="margin:6px 0;color:#A1A1AA;">${s}</li>`).join('\n           ')}
          </ul>
        </div>
 
        <p style="font-size:14px;color:#A1A1AA;">No action is required on your part. You'll be notified as soon as your instance can be created.</p>
        <p style="margin:0;">Thank you for your patience.</p>
        <p style="margin:0;">Your NairaCloud Team</p>`,
-      `Your NairaCloud cluster is at capacity, so your instance cannot be provisioned right now.`,
+      atCapacity
+        ? 'Your NairaCloud cluster is at capacity, so your instance cannot be provisioned right now.'
+        : 'Your instance is queued — we will provision it as soon as we can place it.',
     ),
   };
 }

@@ -53,9 +53,6 @@ type Spec struct {
 	/** Friendly name of the host node, shown in the MOTD so users know which
 	 *  physical machine their instance lives on. */
 	NodeName string `json:"nodeName,omitempty"`
-	/** Number of instances/users on the host node at provision time, surfaced
-	 *  in the instance MOTD as "Users on node". */
-	NodeInstanceCount int `json:"nodeInstanceCount,omitempty"`
 	/**
 	 * PortMappings allows publishing multiple container ports to the host.
 	 * The first entry is the SSH port (always published). Additional entries
@@ -860,11 +857,6 @@ func (d *DockerRuntime) writeCredentials(spec Spec) (string, error) {
 	if spec.NodeName != "" {
 		sb.WriteString("NAIRACLOUD_NODE_NAME=")
 		sb.WriteString(shellEscape(spec.NodeName))
-		sb.WriteString("\n")
-	}
-	if spec.NodeInstanceCount > 0 {
-		sb.WriteString("NAIRACLOUD_NODE_INSTANCES=")
-		sb.WriteString(strconv.Itoa(spec.NodeInstanceCount))
 		sb.WriteString("\n")
 	}
 	if spec.InstanceID != "" {

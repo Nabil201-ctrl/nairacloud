@@ -262,6 +262,29 @@ is what is still open._
 - [ ] Managed dependency pricing ($5/mo postgres/mysql/mariadb, $3/mo redis) is advertised in the
       deploy wizard but never charged.
 
+**Node visibility & placement** (fixed 2026-10-18)
+
+- [x] The scheduler dropped private nodes silently: a private node with an empty allowlist is
+      unreachable by *every* caller, yet operators only ever saw a blanket `NO_CAPACITY`. It now
+      logs the precise reason plus which nodes were skipped and why, and `selectNode` returns
+      `NO_ONLINE_NODES` / `NOT_ALLOWLISTED` / `RUNTIME_INCOMPATIBLE` / `NO_ELIGIBLE_NODES` /
+      `NO_CAPACITY` instead of one misleading code.
+- [x] The admin node page derived its Public/Private badge from `purpose`, which can contradict
+      `isPrivate` — the flag the scheduler actually uses. The badge now follows `isPrivate`,
+      `purpose` is shown separately, and `nodes.service` exposes a derived `deadCapacity`
+      (private + empty allowlist) that both admin pages warn about.
+- [x] A policy gate is no longer reported to customers as "at capacity": the waitlist email and
+      the deploy banner no longer claim capacity when capacity was not the cause. The real reason
+      stays operator-side — allowlists and node state are infrastructure.
+- [x] Instances no longer disclose node occupancy: the MOTD `Users on node:` line is gone and
+      `nodeInstanceCount` was removed from the API → agent → instance-env path, so the number is
+      never handed to the guest at all.
+- [ ] The node agent (Go) needs a rebuild + release under Agent Releases **and** existing
+      instances restarted, for the removed MOTD line to disappear on guests that are already
+      running.
+- [ ] `mail/templates.ts` still carries the "noisy neighbour" email telling a customer they
+      "share this instance with other workloads on the same node". Decide whether that stays.
+
 **Dashboard**
 
 - [ ] `/dashboard/clusters` prints the raw app id and no logo — `listClusters` returns the App
@@ -271,8 +294,8 @@ is what is still open._
 
 - [ ] `apps/web` lint is broken: `.eslintrc.js` has an invalid top-level `ignores`, so
       `next lint` stops before checking anything.
-- [ ] Reconcile the orphan `ghostnode` instance (`cmv8hbkgmh6zs1d27q8pbj`, status RUNNING, no
-      container on node `cmv509shjfsli2k7ifhize`, sshPort 22000).
+- [x] Orphan `ghostnode` instance (`cmv8hbkgmh6zs1d27q8pbj`) purged 2026-10-18 — it was a
+      soft-deleted record still holding host port 22000 on `contabo-eu-01`.
 
 ---
 

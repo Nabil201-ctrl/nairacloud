@@ -22,9 +22,6 @@ export type InstanceSpec = {
   /** Friendly name of the host node, shown in the MOTD so users know which
    *  physical machine their instance lives on. */
   nodeName?: string;
-  /** Number of instances/users on the host node at provision time, surfaced
-   *  in the instance MOTD so users see how busy the cluster node is. */
-  nodeInstanceCount?: number;
   /**
    * Port mappings for publishing container ports to the host. The first entry
    * is always the SSH port (containerPort=22). Additional entries enable

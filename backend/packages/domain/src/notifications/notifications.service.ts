@@ -119,27 +119,40 @@ export class NotificationsService {
     }
   }
 
-  /** User-facing email sent when the cluster is at capacity and their instance can't be placed. */
-  async clusterFull(input: { userId: string; hostname?: string; planName?: string }) {
+  /**
+   * User-facing email sent when an instance could not be placed automatically.
+   * `reason` comes from the scheduler and only decides *whether we may claim
+   * the cluster is full*: a policy/config gate must never be reported as
+   * capacity. The reason itself (allowlists, node state) stays internal — it
+   * is infrastructure, not customer information.
+   */
+  async clusterFull(input: {
+    userId: string;
+    hostname?: string;
+    planName?: string;
+    reason?: string;
+  }) {
     const user = await UserModel.findOne({ _id: input.userId });
     if (!user) return;
     const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const atCapacity = !input.reason || input.reason === 'NO_CAPACITY';
     const tpl = clusterFullEmail({
       name: user.name,
       hostname: input.hostname ?? '—',
+      atCapacity,
     });
     await this.deliverInApp(
       input.userId,
       'instance.capacity',
       tpl.subject,
-      `Your cluster is at capacity`,
+      atCapacity ? 'Your cluster is at capacity' : 'Your instance is queued',
       { hostname: input.hostname },
     );
     if (settings?.emailInstanceAlerts !== false) {
       try {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
-        this.logger.error(`cluster full email failed for ${input.userId}: ${err}`);
+        this.logger.error(`capacity email failed for ${input.userId}: ${err}`);
       }
     }
   }

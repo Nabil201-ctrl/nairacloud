@@ -61,6 +61,10 @@ type Node = {
   isPrivate?: boolean;
   purpose?: string;
   privateAllowUserIds?: string[];
+  /** Derived server-side: private node with an empty allowlist. Unreachable
+   *  by every caller — dead capacity, not reserved capacity. */
+  deadCapacity?: boolean;
+  allowlistSize?: number;
   _count?: { instances?: number };
 };
 
@@ -258,7 +262,7 @@ export default function NodesPage() {
       const res = await api().post<{ isPrivate: boolean }>(`/v1/admin/nodes/${node.id}/toggle-private`, { notes });
       toast.success(`${node.name} marked as ${res.isPrivate ? "private" : "public"}`, {
         description: res.isPrivate
-          ? "Node excluded from automatic customer provisioning. Admins can still manually assign instances."
+          ? "Node excluded from customer provisioning — only allowlisted users can be scheduled onto it."
           : "Node available for automatic customer provisioning.",
       });
       await loadNodes();
@@ -433,16 +437,28 @@ export default function NodesPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <Pill tone={tone} dot>
                         {node.status}
                       </Pill>
+                      {/* Scheduling visibility is driven by `isPrivate` only.
+                          `purpose` is a label and is never used by the
+                          scheduler, so it is shown separately and is never
+                          allowed to contradict the flag. */}
                       <Pill
-                        tone={PURPOSE_TONE[node.purpose ?? "public"]}
+                        tone={node.isPrivate ? "muted" : "accent"}
                         className="bg-surface border-border/60"
                       >
-                        {PURPOSE_LABEL[node.purpose ?? "public"]}
+                        {node.isPrivate ? "Private" : "Public"}
                       </Pill>
+                      {node.isPrivate && node.purpose && (
+                        <Pill
+                          tone={PURPOSE_TONE[node.purpose] ?? "muted"}
+                          className="bg-surface border-border/60"
+                        >
+                          {PURPOSE_LABEL[node.purpose] ?? node.purpose}
+                        </Pill>
+                      )}
                     </div>
                   </div>
 
@@ -485,6 +501,14 @@ export default function NodesPage() {
                   {node.onboardError && (
                     <p className="mt-3 whitespace-pre-wrap rounded-md border border-danger/40 bg-danger/10 p-2 font-mono text-[11px] text-danger">
                       Onboard failed: {node.onboardError}
+                    </p>
+                  )}
+
+                  {node.deadCapacity && (
+                    <p className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-2 text-[11px] text-warning">
+                      <strong>Dead capacity:</strong> this node is private with an{" "}
+                      <strong>empty allowlist</strong>, so no customer can ever be scheduled onto it.
+                      Make it public or add users to the allowlist.
                     </p>
                   )}
 
@@ -588,11 +612,11 @@ export default function NodesPage() {
                         statusUpper === "PROVISIONING" ||
                         statusUpper === "DRAINING" ||
                         statusUpper === "MAINTENANCE" ||
-                        node.purpose === "public"
+                        !node.isPrivate
                       }
                       title={
-                        node.purpose === "public"
-                          ? "Set a purpose (partner/private/dedicated) first to manage the allowlist"
+                        !node.isPrivate
+                          ? "Only private nodes use an allowlist — make this node private first"
                           : "Manage which users can be auto-scheduled onto this node"
                       }
                       className="press rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted hover:border-border-hover hover:text-text disabled:opacity-40"
@@ -790,7 +814,7 @@ export default function NodesPage() {
                 {privateToggleNode.node.isPrivate ? "public" : "private/test"}.
                 {privateToggleNode.node.isPrivate
                   ? " It will be included in the scheduler pool for automatic customer instance placement."
-                  : " It will be excluded from automatic provisioning but admins can still manually assign instances to it."}
+                  : " It will be excluded from automatic provisioning. Only users on its allowlist can then be scheduled onto it — with an empty allowlist nobody can, so add users before customer deploys are expected to land."}
               </p>
               <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
                 {privateToggleNode.node.isPrivate ? (
@@ -801,7 +825,8 @@ export default function NodesPage() {
                 ) : (
                   <>
                     <li>Node excluded from automatic customer provisioning</li>
-                    <li>Admins can still manually assign instances via move action</li>
+                    <li>Only allowlisted users can be scheduled onto it</li>
+                    <li>Empty allowlist = nobody can be scheduled (dead capacity)</li>
                     <li>Useful for test clusters, reserved hardware, or staging</li>
                   </>
                 )}
@@ -963,7 +988,7 @@ export default function NodesPage() {
               </p>
               <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
                 <li>Users must already have a NairaCloud account</li>
-                <li>Empty list = no users can be auto-scheduled (admins can still manually assign)</li>
+                <li>Empty list = no users can be auto-scheduled — the node becomes dead capacity</li>
                 <li>
                   Setting an allowlist automatically marks the node as <strong className="text-text">private</strong>
                 </li>

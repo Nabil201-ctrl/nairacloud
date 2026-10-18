@@ -202,7 +202,6 @@ export const DOCS: DocSection[] = [
           "  Host:             your-instance",
           "  Time:             Tue Oct  9 06:28:54 UTC 2026",
           "  Instance ID:      <your-instance-id>",
-          "  Users on node:    2",
           "  Public IPv4:      203.0.113.10",
           "  Welcome to the NairaCloud cluster.",
         ]} />
@@ -961,7 +960,6 @@ export const DOCS: DocSection[] = [
         <TerminalPreview showLineNumbers lines={[
           "$ ssh root@62.171.155.107 -p 22001",
           "  Host:             your-instance",
-          "  Users on node:    2",
           "  Public IPv4:      62.171.155.107",
           "  Welcome to the NairaCloud cluster.",
         ]} />
