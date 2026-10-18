@@ -508,36 +508,52 @@ func deleteInputDrop(args ...string) {
 // API IP) bypass FORWARD entirely — the kernel delivers them to INPUT — so we
 // also insert matching INPUT rules so a compromised instance cannot reach the
 // operator's own endpoints even when those IPs live on the host.
+//
+// Every deny rule matches only `ctstate NEW`: the policy is "an instance may
+// not *initiate* a connection to these destinations". Matching every state
+// instead also swallowed the reply half of inbound connections (e.g. the
+// control plane connecting into an instance's SSH port), which broke that
+// access and made ScanBreakouts report false "control-plane" egress breaches
+// for the dropped replies. Established/related traffic can only exist for a
+// flow that already passed as NEW, so the block itself is unchanged.
 func (d *DockerRuntime) applyInstanceEgress(ip string) {
 	if ip == "" {
 		log.Printf("egress: applyInstanceEgress called with empty ip — skipping")
 		return
 	}
 	log.Printf("egress: applying denies for %s", ip)
-	ensureEgressDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
-	ensureInputDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
-	ensureEgressDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
-	ensureInputDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
+	ensureEgressDrop(egressDenyArgs(ip, "-p", "tcp", "--dport", "25")...)
+	ensureInputDrop(egressDenyArgs(ip, "-p", "tcp", "--dport", "25")...)
+	ensureEgressDrop(egressDenyArgs(ip, "-d", "169.254.169.254/32")...)
+	ensureInputDrop(egressDenyArgs(ip, "-d", "169.254.169.254/32")...)
 	for _, dst := range d.cfg.EgressDeny {
-		ensureEgressDrop("-s", ip, "-d", dst, "-j", "DROP")
-		ensureInputDrop("-s", ip, "-d", dst, "-j", "DROP")
+		ensureEgressDrop(egressDenyArgs(ip, "-d", dst)...)
+		ensureInputDrop(egressDenyArgs(ip, "-d", dst)...)
 	}
 	// Hairpin: a container must not talk to another managed container on the
 	// same bridge (cross-tenant lateral movement).
 	ensureEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
 }
 
+// egressDenyArgs builds a source-scoped DROP rule for an egress violation. The
+// `ctstate NEW` match keeps it to instance-initiated connections so replies to
+// inbound traffic are never dropped (see applyInstanceEgress).
+func egressDenyArgs(ip string, match ...string) []string {
+	args := append([]string{"-s", ip, "-m", "conntrack", "--ctstate", "NEW"}, match...)
+	return append(args, "-j", "DROP")
+}
+
 func (d *DockerRuntime) clearInstanceEgress(ip string) {
 	if ip == "" {
 		return
 	}
-	deleteEgressDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
-	deleteInputDrop("-s", ip, "-p", "tcp", "--dport", "25", "-j", "DROP")
-	deleteEgressDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
-	deleteInputDrop("-s", ip, "-d", "169.254.169.254/32", "-j", "DROP")
+	deleteEgressDrop(egressDenyArgs(ip, "-p", "tcp", "--dport", "25")...)
+	deleteInputDrop(egressDenyArgs(ip, "-p", "tcp", "--dport", "25")...)
+	deleteEgressDrop(egressDenyArgs(ip, "-d", "169.254.169.254/32")...)
+	deleteInputDrop(egressDenyArgs(ip, "-d", "169.254.169.254/32")...)
 	for _, dst := range d.cfg.EgressDeny {
-		deleteEgressDrop("-s", ip, "-d", dst, "-j", "DROP")
-		deleteInputDrop("-s", ip, "-d", dst, "-j", "DROP")
+		deleteEgressDrop(egressDenyArgs(ip, "-d", dst)...)
+		deleteInputDrop(egressDenyArgs(ip, "-d", dst)...)
 	}
 	deleteEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
 }
