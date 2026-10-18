@@ -10,6 +10,9 @@ set -euo pipefail
 
 FALCO_LOG="${FALCO_LOG:-/var/log/falco/falco.log}"
 QUARANTINE_DIR="${QUARANTINE_DIR:-/var/lib/nairacloud/quarantine}"
+# One "<instance>.env" per active containment, recording which container the
+# rule belongs to so the reconciler can release it once that container is gone.
+QUARANTINE_STATE_DIR="${QUARANTINE_STATE_DIR:-/var/lib/nairacloud/quarantine/.rules}"
 CONTROL_PLANE_URL="${NAIRACLOUD_API_URL:-http://localhost:3000}"
 HMAC_SECRET="${NAIRACLOUD_HMAC_SECRET:-}"
 NODE_ID="${NODE_ID:-$(cat /var/lib/nairacloud/node-id 2>/dev/null || echo '')}"
@@ -18,6 +21,7 @@ NODE_ID="${NODE_ID:-$(cat /var/lib/nairacloud/node-id 2>/dev/null || echo '')}"
 QUARANTINE_PRIORITIES="CRITICAL ALERT EMERGENCY"
 
 mkdir -p "$QUARANTINE_DIR"
+mkdir -p "$QUARANTINE_STATE_DIR"
 
 log() {
     echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"
@@ -114,6 +118,12 @@ quarantine_instance() {
             container_ip=$(docker inspect "$container_id" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' 2>/dev/null | tr -d ' ' || echo "")
             [ -z "$container_ip" ] && container_ip=$(docker inspect "$container_id" --format '{{.NetworkSettings.IPAddress}}' 2>/dev/null || echo "")
         fi
+        # Record the containment BEFORE touching iptables: the reconciler needs
+        # the container identity to tell an active block from an orphaned one.
+        if [ -n "$container_ip" ]; then
+            printf 'CONTAINER_ID=%s\nCONTAINER_IP=%s\n' "${container_id:-}" "$container_ip" \
+                > "$QUARANTINE_STATE_DIR/${instance_id}.env" 2>/dev/null || true
+        fi
         docker kill "${cname:-${container_id:-$instance_id}}" 2>/dev/null || true
     fi
 
@@ -143,6 +153,102 @@ quarantine_instance() {
         "$instance_id" "$reason" "${container_id:-}" "$cname" "$container_ip" "$rt" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         > "$qdir/quarantine.json"
     log "Instance $instance_id quarantined to $qdir (container=${cname:-$container_id} runtime=$rt)"
+}
+
+# ---------------------------------------------------------------------------
+# Quarantine rule cleanup
+#
+# Containment is enforced with IP-scoped FORWARD/INPUT drops, but Docker hands
+# the bridge IPs back out to future containers. Without cleanup an orphaned
+# rule silently firewalls whatever instance lands on that address next (this is
+# why a rebuilt instance can be Up yet have unreachable SSH). We therefore
+# record the container a rule belongs to and release the rule as soon as that
+# container is gone or has been replaced by a rebuild.
+# ---------------------------------------------------------------------------
+live_container_ips() {
+    docker ps -q 2>/dev/null | while IFS= read -r c; do
+        docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$c" 2>/dev/null
+    done
+}
+
+current_container_for() {
+    # instance_id -> id of the container now backing it (docker), or the incus
+    # name. Empty when the instance has no container.
+    local instance_id="$1"
+    if [ "$(detect_runtime)" = "incus" ]; then
+        if incus list "nc-${instance_id}" --format csv -c n 2>/dev/null | grep -q .; then
+            printf 'nc-%s' "$instance_id"
+        fi
+    else
+        docker ps -a -q --filter "label=nairacloud.instance=${instance_id}" 2>/dev/null | head -1
+    fi
+}
+
+quarantine_is_active() {
+    # Still live only while the recorded container/runtime object exists.
+    local rid="$1"
+    [ -z "$rid" ] && return 1
+    if [ "$(detect_runtime)" = "incus" ]; then
+        incus info "$rid" >/dev/null 2>&1
+    else
+        docker inspect "$rid" >/dev/null 2>&1
+    fi
+}
+
+remove_quarantine_rules() {
+    local instance_id="$1"
+    local qchain="QUARANTINE-${instance_id}"
+    local tbl r
+    for tbl in FORWARD INPUT; do
+        # Rebuild each jump rule as a -D and delete it (clears duplicates too).
+        while IFS= read -r r; do
+            [ -n "$r" ] && iptables $r 2>/dev/null || true
+        done < <(iptables -S "$tbl" 2>/dev/null \
+            | grep -E -- " -j ${qchain}\$" \
+            | sed "s|^-A $tbl |-D $tbl |")
+    done
+    iptables -F "$qchain" 2>/dev/null || true
+    iptables -X "$qchain" 2>/dev/null || true
+    rm -f "${QUARANTINE_STATE_DIR}/${instance_id}.env"
+    return 0
+}
+
+reconcile_quarantines() {
+    local f iid rid cur
+    for f in "$QUARANTINE_STATE_DIR"/*.env; do
+        [ -e "$f" ] || continue
+        iid=$(basename "$f" .env)
+        rid=$(sed -n 's/^CONTAINER_ID=//p' "$f" | head -1)
+        cur=$(current_container_for "$iid")
+        # Keep the block only while the quarantined container still backs this
+        # instance; a rebuild (new container id) means the containment is over.
+        if quarantine_is_active "$rid" && [ -n "$cur" ] && [ "$cur" = "$rid" ]; then
+            continue
+        fi
+        log "reconcile: clearing stale quarantine instance=$iid container=${rid:-?} current=${cur:-none}"
+        remove_quarantine_rules "$iid"
+    done
+
+    # Chains with no state file are pre-upgrade orphans. Remove one only when
+    # none of its jump IPs is owned by a live container, so we never punch a
+    # hole in a containment we cannot account for.
+    local ch ips ip2 busy
+    for ch in $(iptables -S 2>/dev/null | grep -oE 'QUARANTINE-[A-Za-z0-9_-]+' | sort -u); do
+        iid="${ch#QUARANTINE-}"
+        [ -e "$QUARANTINE_STATE_DIR/${iid}.env" ] && continue
+        ips=$({ iptables -S FORWARD; iptables -S INPUT; } 2>/dev/null \
+            | grep -E -- " -j ${ch}\$" \
+            | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}/32' | sed 's|/32$||' | sort -u)
+        busy=0
+        for ip2 in $ips; do
+            if live_container_ips | grep -qw "$ip2"; then busy=1; break; fi
+        done
+        if [ "$busy" = "0" ]; then
+            log "reconcile: removing orphaned quarantine chain $ch"
+            remove_quarantine_rules "$iid"
+        fi
+    done
+    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -213,6 +319,12 @@ process_falco_event() {
 main() {
     log "NairaCloud Falco Watchdog starting (node=$NODE_ID) tailing $FALCO_LOG"
 
+    # Release containment rules whose container is gone / replaced, at boot and
+    # periodically, so a rebuilt instance is never firewalled by a stale rule.
+    ( while true; do reconcile_quarantines || true; sleep 30; done ) &
+    RECONCILE_PID=$!
+    log "quarantine reconciler started (pid=$RECONCILE_PID)"
+
     # Wait for the log file (falco may not have created it yet), then stream.
     while [ ! -f "$FALCO_LOG" ]; do
         log "waiting for $FALCO_LOG ..."
@@ -225,6 +337,7 @@ main() {
     done
 }
 
-trap 'log "Watchdog shutting down"; exit 0' SIGTERM SIGINT
+RECONCILE_PID=""
+trap '[ -n "$RECONCILE_PID" ] && kill "$RECONCILE_PID" 2>/dev/null || true; log "Watchdog shutting down"; exit 0' SIGTERM SIGINT
 
 main
