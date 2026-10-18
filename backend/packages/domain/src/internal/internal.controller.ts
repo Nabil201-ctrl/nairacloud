@@ -132,6 +132,14 @@ export class InternalController {
     return { ok: true };
   }
 
+  @Get('nodes/:id/security-mode')
+  securityMode(@Param('id') nodeId: string) {
+    // Read by the node's falco watchdog before it contains anything, so a
+    // control-plane dry-run really is dry: unless this says "enforce" the
+    // watchdog records + alerts but never stops the instance.
+    return { nodeId, quarantineMode: this.nodes.quarantineMode };
+  }
+
   @Post('nodes/:id/breakouts')
   async breakouts(
     @Param('id') id: string,

@@ -75,6 +75,16 @@ export class NodesService {
     return (process.env.SECURITY_QUARANTINE_MODE ?? 'dry-run') === 'enforce';
   }
 
+  /**
+   * Enforcement mode for the node falco watchdog. The watchdog asks for this
+   * before it contains anything, so the control plane's `dry-run` really is
+   * dry: unless this says `enforce`, the node records + alerts but never stops
+   * an instance.
+   */
+  get quarantineMode(): 'dry-run' | 'enforce' {
+    return this.quarantineEnforce ? 'enforce' : 'dry-run';
+  }
+
   async register(dto: {
     name: string;
     provider: string;

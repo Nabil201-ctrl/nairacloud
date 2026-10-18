@@ -1,7 +1,11 @@
 #!/bin/bash
 # NairaCloud Falco Watchdog
 # Tails /var/log/falco/falco.log (JSON lines, keep_alive) and quarantines
-# instances on CRITICAL/ALERT/EMERGENCY breakout/threat events.
+# instances on CRITICAL/ALERT/EMERGENCY breakout/threat events -- but only
+# while the control plane says so. The control plane owns the decision
+# (SECURITY_QUARANTINE_MODE, default dry-run) so an unproven rule set cannot
+# take a paying customer offline; the watchdog asks it what to do and fails
+# safe to dry-run when it cannot reach it.
 #
 # Reads falco's file output ONLY (falco gRPC is disabled). Resolves the
 # instance from the container label `nairacloud.instance` via output_fields.
@@ -54,6 +58,43 @@ alert_control_plane() {
 }
 
 # ---------------------------------------------------------------------------
+# Enforcement mode (control-plane gated)
+#
+# Anything other than an explicit "enforce" keeps us in dry-run, so a control
+# plane outage, a bad secret or a malformed answer can never shut down an
+# instance. Cached for 60s so an event burst does not hammer the API.
+# ---------------------------------------------------------------------------
+QUARANTINE_MODE_CACHE=""
+QUARANTINE_MODE_AT=0
+quarantine_mode() {
+    local now
+    now=$(date +%s)
+    if [ -n "$QUARANTINE_MODE_CACHE" ] && [ $((now - QUARANTINE_MODE_AT)) -lt 60 ]; then
+        printf '%s' "$QUARANTINE_MODE_CACHE"
+        return 0
+    fi
+    local mode="dry-run"
+    if [ -n "$HMAC_SECRET" ] && [ -n "$NODE_ID" ]; then
+        local path="/internal/nodes/${NODE_ID}/security-mode"
+        local ts
+        ts=$(date +%s)
+        local sig
+        sig=$(printf '%s' "${ts}GET${path}" | \
+            openssl dgst -sha256 -hmac "$HMAC_SECRET" -binary | xxd -p -c 256)
+        local resp
+        resp=$(curl -s -m 5 "${CONTROL_PLANE_URL}${path}" \
+            -H "X-Timestamp: ${ts}" -H "X-Signature: ${sig}" 2>/dev/null || true)
+        if [ -n "$resp" ]; then
+            mode=$(printf '%s' "$resp" | jq -r '.data.quarantineMode // .quarantineMode // "dry-run"' 2>/dev/null || echo "dry-run")
+        fi
+        [ "$mode" = "enforce" ] || mode="dry-run"
+    fi
+    QUARANTINE_MODE_CACHE="$mode"
+    QUARANTINE_MODE_AT="$now"
+    printf '%s' "$mode"
+}
+
+# ---------------------------------------------------------------------------
 # Runtime detection (docker | incus)
 # ---------------------------------------------------------------------------
 detect_runtime() {
@@ -94,11 +135,25 @@ resolve_container() {
     docker ps -a -q --filter "label=nairacloud.instance=${instance_id}" 2>/dev/null | head -1
 }
 
+# iptables chain names are capped at 28 chars ("must be under 29"); an
+# instance id alone is 23+, so derive a short stable name from it.
+quarantine_chain() {
+    printf 'QUARANTINE-%s' "$(printf '%s' "$1" | sha256sum | cut -c1-12)"
+}
+
 quarantine_instance() {
     local instance_id="$1" reason="$2" container_id="$3"
     local rt
     rt=$(detect_runtime)
     log "QUARANTINE: runtime=$rt instance=$instance_id container=${container_id:-?} reason=$reason"
+
+    # iptables chain names are capped at 28 chars ("must be under 29") and an
+    # instance id is already 23+, so "QUARANTINE-<id>" overflowed: iptables
+    # refused the chain and the network containment silently never happened
+    # (the container was still killed, so the stop looked successful). Use a
+    # short stable hash instead.
+    local qchain
+    qchain=$(quarantine_chain "$instance_id")
 
     local cname=""
     local container_ip=""
@@ -121,7 +176,8 @@ quarantine_instance() {
         # Record the containment BEFORE touching iptables: the reconciler needs
         # the container identity to tell an active block from an orphaned one.
         if [ -n "$container_ip" ]; then
-            printf 'CONTAINER_ID=%s\nCONTAINER_IP=%s\n' "${container_id:-}" "$container_ip" \
+            printf 'CONTAINER_ID=%s\nCONTAINER_IP=%s\nCHAIN=%s\n' \
+                "${container_id:-}" "$container_ip" "$qchain" \
                 > "$QUARANTINE_STATE_DIR/${instance_id}.env" 2>/dev/null || true
         fi
         docker kill "${cname:-${container_id:-$instance_id}}" 2>/dev/null || true
@@ -129,7 +185,6 @@ quarantine_instance() {
 
     # Block remaining traffic at FORWARD/INPUT for the container network
     if [ -n "$container_ip" ]; then
-        local qchain="QUARANTINE-${instance_id}"
         iptables -N "$qchain" 2>/dev/null || true
         iptables -F "$qchain"
         iptables -A "$qchain" -j DROP
@@ -195,9 +250,8 @@ quarantine_is_active() {
     fi
 }
 
-remove_quarantine_rules() {
-    local instance_id="$1"
-    local qchain="QUARANTINE-${instance_id}"
+flush_quarantine_chain() {
+    local qchain="$1"
     local tbl r
     for tbl in FORWARD INPUT; do
         # Rebuild each jump rule as a -D and delete it (clears duplicates too).
@@ -209,6 +263,14 @@ remove_quarantine_rules() {
     done
     iptables -F "$qchain" 2>/dev/null || true
     iptables -X "$qchain" 2>/dev/null || true
+}
+
+remove_quarantine_rules() {
+    local instance_id="$1"
+    # Current naming, plus the pre-upgrade "QUARANTINE-<instance_id>" spelling
+    # (iptables refused that one, but clean it up if it ever existed).
+    flush_quarantine_chain "$(quarantine_chain "$instance_id")"
+    flush_quarantine_chain "QUARANTINE-${instance_id}"
     rm -f "${QUARANTINE_STATE_DIR}/${instance_id}.env"
     return 0
 }
@@ -232,8 +294,16 @@ reconcile_quarantines() {
     # Chains with no state file are pre-upgrade orphans. Remove one only when
     # none of its jump IPs is owned by a live container, so we never punch a
     # hole in a containment we cannot account for.
-    local ch ips ip2 busy
+    local ch ips ip2 busy f known
     for ch in $(iptables -S 2>/dev/null | grep -oE 'QUARANTINE-[A-Za-z0-9_-]+' | sort -u); do
+        # Accounted for when a state file claims the chain (hashed naming) or
+        # when the legacy "QUARANTINE-<instance_id>" name still has one.
+        known=0
+        for f in "$QUARANTINE_STATE_DIR"/*.env; do
+            [ -e "$f" ] || continue
+            if grep -qx "CHAIN=$ch" "$f" 2>/dev/null; then known=1; break; fi
+        done
+        [ "$known" = "1" ] && continue
         iid="${ch#QUARANTINE-}"
         [ -e "$QUARANTINE_STATE_DIR/${iid}.env" ] && continue
         ips=$({ iptables -S FORWARD; iptables -S INPUT; } 2>/dev/null \
@@ -245,7 +315,7 @@ reconcile_quarantines() {
         done
         if [ "$busy" = "0" ]; then
             log "reconcile: removing orphaned quarantine chain $ch"
-            remove_quarantine_rules "$iid"
+            flush_quarantine_chain "$ch"
         fi
     done
     return 0
@@ -299,6 +369,12 @@ process_falco_event() {
         *" $priority "*)
             if [ "$is_threat" = "1" ]; then
                 should_dedup "q:$iid:$rule" && return 0
+                if [ "$(quarantine_mode)" != "enforce" ]; then
+                    # Control plane is in dry-run: record + alert, never contain.
+                    log "BREAKOUT (dry-run, no containment): instance=$iid rule=$rule priority=$priority tags=$tags"
+                    alert_control_plane "$iid" "$rule" "$output" "$priority" "$dst_ip"
+                    return 0
+                fi
                 log "BREAKOUT DETECTED: instance=$iid rule=$rule priority=$priority tags=$tags"
                 local container_id=$(resolve_container "$iid")
                 [ -z "$container_id" ] && container_id="$cid"
