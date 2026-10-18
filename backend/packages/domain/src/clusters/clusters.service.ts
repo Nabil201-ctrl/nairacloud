@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AppError } from '@nairacloud/common';
+import { ConfigService } from '@nestjs/config';
+import { AppError, aes256GcmEncrypt } from '@nairacloud/common';
 import {
   AppModel,
   ClusterModel,
   ClusterStatus,
   PlanModel,
   UserModel,
+  type AppDependency,
 } from '@nairacloud/mongoose';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -97,6 +99,7 @@ export class ClustersService {
   constructor(
     @InjectQueue(QUEUES.CLUSTERS) private readonly clustersQueue: Queue,
     private readonly ai: AiChatService,
+    private readonly config: ConfigService,
   ) {}
 
   /** List all active marketplace apps. */
@@ -215,7 +218,15 @@ export class ClustersService {
   }
 
   /** Create a cluster: validate recommendation, then queue provisioning (PRD v2 §3.3). */
-  async createCluster(userId: string, dto: { appId: string; planId: string }) {
+  async createCluster(
+    userId: string,
+    dto: {
+      appId: string;
+      planId: string;
+      env?: Record<string, string>;
+      managedServices?: string[];
+    },
+  ) {
     const [app, plan] = await Promise.all([
       AppModel.findById(dto.appId).lean().then((a) => a as any),
       PlanModel.findById(dto.planId).lean().then((p) => p as any),
@@ -238,6 +249,14 @@ export class ClustersService {
     const user = await UserModel.findById(userId);
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
 
+    // The app may need services beyond its own containers (a database, a
+    // cache). The customer either brings their own connection string or asks
+    // us to host it for a monthly fee — resolve that before we queue anything.
+    const deps = this.resolveDependencies(
+      (app.dependencies ?? []) as AppDependency[],
+      dto,
+    );
+
     const incusName = `cluster-${userId.slice(0, 8)}-${app.slug}`;
     const domain = `${app.slug}-${userId.slice(0, 8)}.nairacloud.app`;
 
@@ -248,6 +267,10 @@ export class ClustersService {
       status: ClusterStatus.PROVISIONING,
       incusName,
       domain,
+      envEnc: deps.envEnc,
+      managedServices: deps.managedServices,
+      monthlyExtraUsd: deps.monthlyExtraUsd,
+      monthlyTotalUsd: (plan.priceNgn ?? 0) + deps.monthlyExtraUsd,
     });
 
     await this.clustersQueue.add(
@@ -263,7 +286,73 @@ export class ClustersService {
       { attempts: 3, backoff: { type: 'exponential', delay: 10_000 } },
     );
 
-    return { cluster, recommendation: { ok: true, expected: rec.expected } };
+    return {
+      cluster,
+      recommendation: { ok: true, expected: rec.expected },
+      dependencies: {
+        managedServices: deps.managedServices,
+        monthlyExtraUsd: deps.monthlyExtraUsd,
+      },
+    };
+  }
+
+  /**
+   * Resolve an app's declared dependencies into what we persist on the cluster.
+   *
+   * Every dependency is either supplied by the customer (`dto.env[envKey]`, kept
+   * encrypted at rest) or delegated to NairaCloud (`dto.managedServices`, billed
+   * at `managedPriceUsd`/month). A required dependency with neither is rejected
+   * so a cluster is never queued for provisioning half-configured.
+   */
+  private resolveDependencies(
+    deps: AppDependency[],
+    dto: { env?: Record<string, string>; managedServices?: string[] },
+  ): { envEnc: Record<string, string>; managedServices: string[]; monthlyExtraUsd: number } {
+    const provided = dto.env ?? {};
+    const requestedManaged = new Set(dto.managedServices ?? []);
+    const managedServices: string[] = [];
+    const envEnc: Record<string, string> = {};
+    let monthlyExtraUsd = 0;
+
+    for (const dep of deps) {
+      if (requestedManaged.has(dep.key)) {
+        if (!dep.managed) {
+          throw new AppError(
+            'DEPENDENCY_NOT_MANAGED',
+            `${dep.label} cannot be provided by NairaCloud — supply your own ${dep.envKey}.`,
+            400,
+          );
+        }
+        managedServices.push(dep.key);
+        monthlyExtraUsd += dep.managedPriceUsd ?? 0;
+        continue;
+      }
+
+      const value = provided[dep.envKey];
+      if (value) {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        if (!encKey) {
+          throw new AppError(
+            'CONFIG_ERROR',
+            'ONBOARD_ENC_KEY is not configured, so dependency secrets cannot be stored',
+            500,
+          );
+        }
+        envEnc[dep.envKey] = aes256GcmEncrypt(value, encKey);
+        continue;
+      }
+
+      if (dep.required) {
+        throw new AppError(
+          'DEPENDENCY_REQUIRED',
+          `${dep.label} is required. Provide ${dep.envKey}, or let NairaCloud host it.`,
+          400,
+          { dependency: dep.key, envKey: dep.envKey, managed: dep.managed },
+        );
+      }
+    }
+
+    return { envEnc, managedServices, monthlyExtraUsd };
   }
 
   /** List clusters for a user. */

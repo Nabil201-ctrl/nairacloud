@@ -1209,6 +1209,13 @@ const appSchema = new Schema(
     minDisk: { type: Number, required: true },
     defaultPort: { type: Number, required: true },
     envVars: { type: mixed, default: [] },
+    /**
+     * Extra services the app needs beyond its own containers (databases,
+     * caches). Each entry is `{ key, label, envKey, required, managed,
+     * managedPriceUsd, hint }` — see AppDependency in types.ts. Drives the
+     * deploy wizard's "bring your own or let us host it" prompt.
+     */
+    dependencies: { type: mixed, default: [] },
     status: {
       type: String,
       enum: ['ACTIVE', 'DISABLED'],
@@ -1238,6 +1245,14 @@ const clusterSchema = new Schema(
     domain: { type: String },
     ipv4: { type: String },
     port: { type: Number },
+    /** Customer-supplied dependency values, AES-256-GCM encrypted at rest. */
+    envEnc: { type: mixed, default: {} },
+    /** Dependency keys NairaCloud provisions for the customer (billed extra). */
+    managedServices: { type: [String], default: [] },
+    /** USD/month added by managed dependencies, on top of the plan price. */
+    monthlyExtraUsd: { type: Number, default: 0 },
+    /** Plan price + managed dependencies, USD/month. */
+    monthlyTotalUsd: { type: Number, default: 0 },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },

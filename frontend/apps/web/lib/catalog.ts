@@ -11,6 +11,25 @@
 
 export type PlatformCategory = "support" | "dev-tool" | "ai" | "website";
 
+/**
+ * A service an app needs beyond its own containers — usually a database
+ * (PostgreSQL, MySQL) or a cache (Redis). The deploy wizard asks the customer
+ * for each one: they either supply the connection string themselves
+ * (`envKey`), or let NairaCloud host it for `managedPriceUsd`/month.
+ * Mirrors AppDependency in backend packages/mongoose/src/types.ts.
+ */
+export type PlatformDependency = {
+  key: string;
+  label: string;
+  envKey: string;
+  required: boolean;
+  managed: boolean;
+  managedPriceUsd?: number;
+  hint?: string;
+  /** Input placeholder shown in the deploy wizard. */
+  placeholder?: string;
+};
+
 export type Platform = {
   /** Matches the backend App.slug and (for instance deploys) the app image slug. */
   slug: string;
@@ -23,6 +42,81 @@ export type Platform = {
   recommendedRamMb: number;
   minDiskGb: number;
   port: number;
+  /** Extra services this app needs; drives the deploy wizard's prompt. */
+  dependencies?: PlatformDependency[];
+};
+
+/** USD/month added when NairaCloud hosts the given dependencies. */
+export function managedDependencyCostUsd(
+  deps: PlatformDependency[] | undefined,
+  managedKeys: string[],
+): number {
+  if (!deps?.length) return 0;
+  const managed = new Set(managedKeys);
+  return deps.reduce(
+    (sum, d) => sum + (managed.has(d.key) ? d.managedPriceUsd ?? 0 : 0),
+    0,
+  );
+}
+
+/**
+ * Shared service definitions. `envKey` is the variable NairaCloud injects into
+ * the app's stack; the customer either supplies its value or pays the monthly
+ * managed fee for us to run the service. Keep these in sync with the
+ * `dependencies` in backend/scripts/seed-paas.ts.
+ */
+const POSTGRES_DEP: PlatformDependency = {
+  key: "postgres",
+  label: "PostgreSQL 16",
+  envKey: "DATABASE_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 5,
+  hint: "Your own Postgres connection string, or let us run one for you.",
+};
+
+const MYSQL_DEP: PlatformDependency = {
+  key: "mysql",
+  label: "MySQL 8",
+  envKey: "MYSQL_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 5,
+  hint: "Your own MySQL connection string, or let us run one for you.",
+};
+
+const MARIADB_DEP: PlatformDependency = {
+  key: "mariadb",
+  label: "MariaDB 10",
+  envKey: "MARIADB_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 5,
+  hint: "Your own MariaDB connection string, or let us run one for you.",
+};
+
+const REDIS_DEP: PlatformDependency = {
+  key: "redis",
+  label: "Redis 7",
+  envKey: "REDIS_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 3,
+  hint: "Your own Redis URL, or let us run one for you.",
+};
+
+/**
+ * Not a service we can host: shared nodes can't run nested Docker, so the
+ * customer points Rakazo at a remote sandbox provider (or runs UI-only).
+ */
+const SANDBOX_DEP: PlatformDependency = {
+  key: "sandbox",
+  label: "Agent sandbox provider",
+  envKey: "SANDBOX_PROVIDER",
+  required: true,
+  managed: false,
+  hint: "none, e2b, daytona or box. Remote providers also need their API key — we can't run nested Docker on shared nodes.",
+  placeholder: "none",
 };
 
 export const PLATFORM_CATEGORY_LABEL: Record<PlatformCategory, string> = {
@@ -44,6 +138,7 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 2048,
     minDiskGb: 20,
     port: 3000,
+    dependencies: [POSTGRES_DEP, REDIS_DEP],
   },
   {
     slug: "n8n",
@@ -66,6 +161,7 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 1024,
     minDiskGb: 10,
     port: 80,
+    dependencies: [MYSQL_DEP],
   },
   {
     slug: "nextcloud",
@@ -77,6 +173,7 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 2048,
     minDiskGb: 20,
     port: 80,
+    dependencies: [POSTGRES_DEP],
   },
   {
     slug: "mattermost",
@@ -88,6 +185,7 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 2048,
     minDiskGb: 20,
     port: 8065,
+    dependencies: [POSTGRES_DEP],
   },
   {
     slug: "gitea",
@@ -110,6 +208,7 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 4096,
     minDiskGb: 20,
     port: 80,
+    dependencies: [MARIADB_DEP, REDIS_DEP],
   },
   {
     slug: "supabase",
@@ -121,6 +220,7 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 8192,
     minDiskGb: 50,
     port: 80,
+    dependencies: [POSTGRES_DEP],
   },
   {
     slug: "jenkins",
@@ -143,6 +243,21 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 4096,
     minDiskGb: 20,
     port: 8080,
+    dependencies: [POSTGRES_DEP, REDIS_DEP],
+  },
+  {
+    slug: "rakazo",
+    name: "Rakazo",
+    category: "ai",
+    // Rakazo is not on SimpleIcons, so we use the project's own app icon.
+    logo: "https://rakazo.com/apple-touch-icon.png",
+    description:
+      "Open-source, self-hosted AI agents you own — persistent teammates with browser, terminal and file access, on your own model keys. Bots need a sandbox computer: point SANDBOX_PROVIDER at a remote provider (e2b / daytona / box) or run UI-only with none.",
+    minRamMb: 2048,
+    recommendedRamMb: 4096,
+    minDiskGb: 40,
+    port: 5173,
+    dependencies: [POSTGRES_DEP, SANDBOX_DEP],
   },
 ];
 

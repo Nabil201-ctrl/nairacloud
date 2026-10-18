@@ -9,6 +9,75 @@
 import mongoose from "mongoose";
 import { AppModel, PlanModel, PlanStatus } from "@nairacloud/mongoose";
 
+/**
+ * Extra services an app needs beyond its own containers. The deploy wizard
+ * shows each one and the customer either supplies the connection string
+ * (`envKey`, stored encrypted) or asks us to host the service for
+ * `managedPriceUsd`/month. Keep these in sync with the constants in
+ * frontend/apps/web/lib/catalog.ts.
+ *
+ * These declarations are the source of truth for the deploy prompt. Several of
+ * the `dockerCompose` strings below still bundle their own database/cache from
+ * before this policy; the compose runner is not implemented yet (the cluster
+ * processor is a stub), so those services are unused. Trim them to consume the
+ * injected `envKey` values when the runner lands — do not ship both.
+ */
+const POSTGRES_DEP = {
+  key: "postgres",
+  label: "PostgreSQL 16",
+  envKey: "DATABASE_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 5,
+  hint: "Your own Postgres connection string, or let us run one for you.",
+} as const;
+
+const MYSQL_DEP = {
+  key: "mysql",
+  label: "MySQL 8",
+  envKey: "MYSQL_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 5,
+  hint: "Your own MySQL connection string, or let us run one for you.",
+} as const;
+
+const MARIADB_DEP = {
+  key: "mariadb",
+  label: "MariaDB 10",
+  envKey: "MARIADB_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 5,
+  hint: "Your own MariaDB connection string, or let us run one for you.",
+} as const;
+
+const REDIS_DEP = {
+  key: "redis",
+  label: "Redis 7",
+  envKey: "REDIS_URL",
+  required: true,
+  managed: true,
+  managedPriceUsd: 3,
+  hint: "Your own Redis URL, or let us run one for you.",
+} as const;
+
+/**
+ * Rakazo runs its agents in sandboxed "computers". We cannot start nested
+ * Docker on shared nodes, so the customer must point it at a remote sandbox
+ * provider (e2b / daytona / box) or run UI-only with `none`. `managed: false`
+ * because this is not something we can host for them.
+ */
+const SANDBOX_DEP = {
+  key: "sandbox",
+  label: "Agent sandbox provider",
+  envKey: "SANDBOX_PROVIDER",
+  required: true,
+  managed: false,
+  hint: "none, e2b, daytona or box. Remote providers also need that provider's API key in your env — shared nodes cannot run nested Docker.",
+  placeholder: "none",
+} as const;
+
 const APPS = [
   {
     name: "Chatwoot",
@@ -26,6 +95,7 @@ const APPS = [
       { key: "POSTGRES_PASSWORD", required: true },
       { key: "RAILS_ENV", required: false },
     ],
+    dependencies: [POSTGRES_DEP, REDIS_DEP],
   },
   {
     name: "n8n",
@@ -59,6 +129,7 @@ const APPS = [
     envVars: [
       { key: "WORDPRESS_DB_PASSWORD", required: true },
     ],
+    dependencies: [MYSQL_DEP],
   },
   {
     name: "Nextcloud",
@@ -75,6 +146,7 @@ const APPS = [
     envVars: [
       { key: "NEXTCLOUD_ADMIN_PASSWORD", required: true },
     ],
+    dependencies: [POSTGRES_DEP],
   },
   {
     name: "Mattermost",
@@ -91,6 +163,7 @@ const APPS = [
     envVars: [
       { key: "MM_SQLSETTINGS_DATASOURCE", required: true },
     ],
+    dependencies: [POSTGRES_DEP],
   },
   {
     name: "Supabase",
@@ -107,6 +180,7 @@ const APPS = [
       { key: "POSTGRES_PASSWORD", required: true },
       { key: "SUPABASE_SERVICE_KEY", required: true },
     ],
+    dependencies: [POSTGRES_DEP],
   },
   {
     name: "Gitea",
@@ -156,6 +230,7 @@ const APPS = [
       { key: "APPWRITE_CONSOLE_EMAIL", required: true },
       { key: "APPWRITE_CONSOLE_PASSWORD", required: true },
     ],
+    dependencies: [MARIADB_DEP, REDIS_DEP],
   },
   {
     name: "Plane",
@@ -171,6 +246,35 @@ const APPS = [
     envVars: [
       { key: "PLANE_SECRET_KEY", required: true },
     ],
+    dependencies: [POSTGRES_DEP, REDIS_DEP],
+  },
+  {
+    name: "Rakazo",
+    slug: "rakazo",
+    category: "ai" as const,
+    // Not on SimpleIcons — use the project's own app icon.
+    icon: "https://rakazo.com/apple-touch-icon.png",
+    description:
+      "Open-source, self-hosted AI agents you own. Persistent teammates with browser, terminal and file access, running on your own model keys. Bots need a sandbox computer: point SANDBOX_PROVIDER at a remote provider (e2b / daytona / box) or run UI-only with none — shared nodes can't run nested Docker.",
+    // Published GHCR images. Rakazo's own compose bundles Postgres and a
+    // supervisor that mounts /var/run/docker.sock; we drop the bundle (the
+    // database comes from the POSTGRES_DEP prompt) and the socket (nested
+    // Docker is disallowed on shared nodes), so agents run on a remote sandbox.
+    dockerCompose: `name: rakazo\nservices:\n  data-init:\n    image: busybox:1\n    command: ["chown", "-R", "1000:1000", "/data"]\n    restart: "no"\n    volumes:\n      - appdata:/data\n  api:\n    image: ghcr.io/elie222/rakazo/app:edge\n    restart: unless-stopped\n    command:\n      - bash\n      - -lc\n      - pnpm --filter @rakazo/db exec prisma migrate deploy && pnpm --filter @rakazo/api start\n    init: true\n    security_opt:\n      - no-new-privileges:true\n    cap_drop:\n      - ALL\n    environment:\n      - NODE_ENV=production\n      - API_HOST=0.0.0.0\n      - DATABASE_URL=\${DATABASE_URL}\n      - BETTER_AUTH_SECRET=\${BETTER_AUTH_SECRET}\n      - ENCRYPTION_KEY=\${ENCRYPTION_KEY}\n      - BETTER_AUTH_URL=\${RAKAZO_PUBLIC_URL}\n      - WEB_ORIGIN=\${RAKAZO_PUBLIC_URL}\n      - API_URL=\${RAKAZO_PUBLIC_URL}\n      - DATA_DIR=/data\n      - SANDBOX_PROVIDER=\${SANDBOX_PROVIDER}\n      - SANDBOX_SUPERVISOR_URL=\${SANDBOX_SUPERVISOR_URL}\n      - WAKEUP_DRIVER=graphile\n      - AGENT_RUNTIME=pi\n    volumes:\n      - appdata:/data\n    depends_on:\n      - data-init\n  worker:\n    image: ghcr.io/elie222/rakazo/app:edge\n    restart: unless-stopped\n    command: ["pnpm", "--filter", "@rakazo/worker", "start"]\n    init: true\n    security_opt:\n      - no-new-privileges:true\n    cap_drop:\n      - ALL\n    environment:\n      - NODE_ENV=production\n      - DATABASE_URL=\${DATABASE_URL}\n      - DATA_DIR=/data\n      - SANDBOX_PROVIDER=\${SANDBOX_PROVIDER}\n      - SANDBOX_SUPERVISOR_URL=\${SANDBOX_SUPERVISOR_URL}\n      - SCREEN_PROXY_SECRET=\${SCREEN_PROXY_SECRET}\n      - WAKEUP_DRIVER=graphile\n      - AGENT_RUNTIME=pi\n    volumes:\n      - appdata:/data\n    depends_on:\n      - api\n  web:\n    image: ghcr.io/elie222/rakazo/app:edge\n    restart: unless-stopped\n    command: ["pnpm", "--filter", "@rakazo/web", "preview", "--host", "0.0.0.0", "--port", "5173"]\n    init: true\n    security_opt:\n      - no-new-privileges:true\n    cap_drop:\n      - ALL\n    environment:\n      - NODE_ENV=production\n      - API_PROXY_TARGET=http://api:3100\n      - RAKAZO_HOST=\${RAKAZO_HOST}\n      - SCREEN_PROXY_SECRET=\${SCREEN_PROXY_SECRET}\n    ports:\n      - "5173:5173"\n    depends_on:\n      - api\nvolumes:\n  appdata:`,
+    minRam: 2048,
+    recommendedRam: 4096,
+    minDisk: 40,
+    defaultPort: 5173,
+    envVars: [
+      { key: "BETTER_AUTH_SECRET", required: true },
+      { key: "ENCRYPTION_KEY", required: true },
+      { key: "SCREEN_PROXY_SECRET", required: true },
+      { key: "SANDBOX_PROVIDER", required: true },
+      { key: "SANDBOX_SUPERVISOR_URL", required: false },
+      { key: "RAKAZO_PUBLIC_URL", required: true },
+      { key: "RAKAZO_HOST", required: true },
+    ],
+    dependencies: [POSTGRES_DEP, SANDBOX_DEP],
   },
 ];
 

@@ -6,6 +6,10 @@ import { toast } from "sonner";
 import { Package, ArrowRight, CheckCircle, Warning, Clock, HardDrives, Terminal } from "@phosphor-icons/react";
 import { formatUsd } from "@nairacloud/ui";
 import { api } from "@/lib/api";
+import {
+  managedDependencyCostUsd,
+  type PlatformDependency,
+} from "@/lib/catalog";
 import { PageHeader, PrimaryButton } from "@/components/dashboard";
 
 type App = {
@@ -19,6 +23,7 @@ type App = {
   recommendedRam: number;
   minDisk: number;
   defaultPort: number;
+  dependencies?: PlatformDependency[];
   status: string;
 };
 
@@ -53,6 +58,10 @@ export default function NewClusterPage() {
   const [rec, setRec] = useState<Recommendation | null>(null);
   const [loading, setLoading] = useState(true);
   const [deploying, setDeploying] = useState(false);
+  // Per-dependency resolution: the customer supplies the value themselves
+  // ("self") or we host the service for them ("managed", billed monthly).
+  const [depMode, setDepMode] = useState<Record<string, "self" | "managed">>({});
+  const [depEnv, setDepEnv] = useState<Record<string, string>>({});
 
   const loadData = async () => {
     try {
@@ -90,6 +99,23 @@ export default function NewClusterPage() {
     void loadData();
   }, []);
 
+  // Seed the dependency prompt when the selected app changes: default each
+  // service to "I'll provide it" and drop values for services we no longer need.
+  useEffect(() => {
+    const deps = apps.find((a) => a.id === selectedAppId)?.dependencies ?? [];
+    setDepMode((prev) => {
+      const next: Record<string, "self" | "managed"> = {};
+      for (const d of deps) next[d.key] = prev[d.key] ?? "self";
+      return next;
+    });
+    setDepEnv((prev) => {
+      const wanted = new Set(deps.map((d) => d.envKey));
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) if (wanted.has(k)) next[k] = v;
+      return next;
+    });
+  }, [selectedAppId, apps]);
+
   const checkRec = async (appId: string, planId: string) => {
     if (!planId) return;
     try {
@@ -117,9 +143,22 @@ export default function NewClusterPage() {
     if (!selectedAppId || !selectedPlanId) return;
     setDeploying(true);
     try {
+      const deps = apps.find((a) => a.id === selectedAppId)?.dependencies ?? [];
+      const env: Record<string, string> = {};
+      const managedServices: string[] = [];
+      for (const d of deps) {
+        if (d.managed && depMode[d.key] === "managed") {
+          managedServices.push(d.key);
+        } else {
+          const value = (depEnv[d.envKey] ?? "").trim();
+          if (value) env[d.envKey] = value;
+        }
+      }
       await api().post("/v1/clusters", {
         appId: selectedAppId,
         planId: selectedPlanId,
+        ...(Object.keys(env).length ? { env } : {}),
+        ...(managedServices.length ? { managedServices } : {}),
       });
       toast.success("Cluster is being provisioned");
       router.push("/dashboard/clusters");
@@ -149,7 +188,17 @@ export default function NewClusterPage() {
 
   const app = apps.find((a) => a.id === selectedAppId);
   const plan = plans.find((p) => p.id === selectedPlanId);
-  const canDeploy = rec?.ok ?? false;
+  const appDeps = app?.dependencies ?? [];
+  const managedServices = appDeps
+    .filter((d) => d.managed && depMode[d.key] === "managed")
+    .map((d) => d.key);
+  const extraUsd = managedDependencyCostUsd(appDeps, managedServices);
+  // A required service is unresolved until the customer supplies a value or
+  // hands it to us, so never let a half-configured cluster reach the queue.
+  const unresolvedDeps = appDeps.filter(
+    (d) => depMode[d.key] !== "managed" && !(depEnv[d.envKey] ?? "").trim(),
+  );
+  const canDeploy = (rec?.ok ?? false) && unresolvedDeps.length === 0;
   // When the app needs a bigger box, offer the smallest plan that keeps it fast.
   const suggestedPlan =
     rec?.recommendedPlanId && rec.recommendedPlanId !== selectedPlanId
@@ -189,6 +238,92 @@ export default function NewClusterPage() {
               <StatRow label="Port" value={String(app?.defaultPort ?? 0)} icon={<Terminal size={14} />} />
             </div>
           </section>
+
+          {appDeps.length > 0 && (
+            <section className="rounded-xl border border-border-faint bg-main p-6 elev-1">
+              <h3 className="font-semibold text-text">What {app?.name} needs</h3>
+              <p className="mt-1 text-[12px] text-text-secondary">
+                This app runs with extra services. Bring your own connection details, or let us
+                host each one for a monthly fee on top of your plan.
+              </p>
+              <div className="mt-4 space-y-4">
+                {appDeps.map((d) => {
+                  const mode = depMode[d.key] ?? "self";
+                  const value = depEnv[d.envKey] ?? "";
+                  const missing = mode === "self" && !value.trim();
+                  return (
+                    <div key={d.key} className="rounded-lg border border-border-faint p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-mono text-[13px] text-text">{d.label}</p>
+                          {d.hint && <p className="text-[11px] text-text-muted">{d.hint}</p>}
+                        </div>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDepMode((m) => ({ ...m, [d.key]: "self" }))}
+                            className={`rounded-full border px-3 py-1 font-mono text-[11px] transition-colors ${
+                              mode === "self"
+                                ? "border-accent bg-accent/10 text-accent"
+                                : "border-border-faint text-text-secondary hover:border-border-hover"
+                            }`}
+                          >
+                            I&apos;ll provide it
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!d.managed}
+                            onClick={() => setDepMode((m) => ({ ...m, [d.key]: "managed" }))}
+                            className={`rounded-full border px-3 py-1 font-mono text-[11px] transition-colors disabled:opacity-40 ${
+                              mode === "managed"
+                                ? "border-accent bg-accent/10 text-accent"
+                                : "border-border-faint text-text-secondary hover:border-border-hover"
+                            }`}
+                          >
+                            Host it for me{d.managedPriceUsd ? ` · ${formatUsd(d.managedPriceUsd)}/mo` : ""}
+                          </button>
+                        </div>
+                      </div>
+                      {mode === "self" ? (
+                        <label className="mt-3 block">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                            {d.envKey}
+                          </span>
+                          <input
+                            type="password"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={value}
+                            onChange={(e) => setDepEnv((s) => ({ ...s, [d.envKey]: e.target.value }))}
+                            placeholder={d.placeholder ?? "postgres://user:password@host:5432/db"}
+                            className="mt-1 w-full rounded-lg border border-border-faint bg-main/40 px-3 py-2 font-mono text-[12px] text-text outline-none focus:border-accent"
+                          />
+                          {missing && (
+                            <span className="mt-1 block text-[11px] text-warning">
+                              {d.managed ? (
+                                <>
+                                  Required — paste your {d.label} connection string, or choose
+                                  &ldquo;Host it for me&rdquo;.
+                                </>
+                              ) : (
+                                <>Required — enter a value for {d.envKey}.</>
+                              )}
+                            </span>
+                          )}
+                        </label>
+                      ) : (
+                        <p className="mt-2 text-[11px] text-text-muted">
+                          We&apos;ll provision {d.label} and bill{" "}
+                          {formatUsd(d.managedPriceUsd ?? 0)}/mo on top of the plan. Your
+                          connection string is generated and injected automatically.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
 
         <aside className="space-y-6">
@@ -284,6 +419,13 @@ export default function NewClusterPage() {
             </section>
           )}
 
+          {plan && (
+            <p className="text-[11px] text-text-secondary text-center">
+              Plan {formatUsd(plan.priceNgn)}/mo
+              {extraUsd > 0 ? ` + ${formatUsd(extraUsd)}/mo services` : ""}
+              <span className="font-mono text-text"> = {formatUsd(plan.priceNgn + extraUsd)}/mo</span>
+            </p>
+          )}
           <button
             type="button"
             onClick={deploy}
@@ -294,9 +436,20 @@ export default function NewClusterPage() {
                 : "bg-main/40 border border-surface text-text-secondary cursor-not-allowed"
             }`}
           >
-            {deploying ? "Provisioning…" : canDeploy ? `Deploy ${app?.name}` : "Choose a larger plan"}
+            {deploying
+              ? "Provisioning…"
+              : canDeploy
+                ? `Deploy ${app?.name}`
+                : unresolvedDeps.length > 0
+                  ? "Add required services"
+                  : "Choose a larger plan"}
           </button>
-          {!canDeploy && plan && app && (
+          {unresolvedDeps.length > 0 && (
+            <p className="text-[11px] text-warning text-center mt-3">
+              {unresolvedDeps.map((d) => d.label).join(", ")} still needs a connection string.
+            </p>
+          )}
+          {unresolvedDeps.length === 0 && !canDeploy && plan && app && (
             <p className="text-[11px] text-text-secondary text-center mt-3">
               {plan.ramMb / 1024} GB RAM is below {app.minRam / 1024} GB minimum for {app.name}.
             </p>
