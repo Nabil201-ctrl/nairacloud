@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { PriceTag, StatusDot, GridSkeleton } from "@nairacloud/ui";
+import { formatUsd, StatusDot, GridSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import {
   ChartCard,
@@ -584,7 +584,7 @@ export default function UsagePage() {
             )}
           </div>
           <p className="mt-4 text-[12px] text-text-muted">
-            Total monthly cost <PriceTag amount={totalMonthly} />
+            Total monthly cost {formatUsd(totalMonthly)}
           </p>
         </DashCard>
 
@@ -623,7 +623,7 @@ export default function UsagePage() {
                       </p>
                     </div>
                     <div className="text-left sm:text-right">
-                      <PriceTag amount={r.cost} />
+                      {formatUsd(r.cost)}
                     </div>
                   </div>
                 </DashCard>

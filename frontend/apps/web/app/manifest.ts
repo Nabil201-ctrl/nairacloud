@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "NairaCloud",
     short_name: "NairaCloud",
-    description: "Naira-priced cloud instances with Paystack payments. No dollar card required.",
+    description: "USD-priced cloud instances with flat monthly plans.",
     start_url: "/",
     display: "standalone",
     background_color: "#0A0A0B",

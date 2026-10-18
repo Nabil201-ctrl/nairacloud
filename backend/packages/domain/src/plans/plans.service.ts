@@ -20,7 +20,7 @@ export class PlansService {
     const locations = (regions as string[]).filter(Boolean).sort();
     return {
       billingCycle: 'monthly' as const,
-      currency: 'NGN' as const,
+      currency: 'USD' as const,
       bandwidth: 'unmetered' as const,
       osOptions: [...ALLOWED_IMAGES],
       locations: locations.length ? locations : ['eu-central'],
@@ -30,32 +30,58 @@ export class PlansService {
   private enrichPlan(
     plan: Record<string, unknown>,
     extras: Awaited<ReturnType<PlansService['catalogExtras']>>,
+    region?: string,
   ) {
+    const base = typeof plan.priceNgn === 'number' ? plan.priceNgn : 0;
+    const regionPrices = this.normalizeRegionPrices(plan.regionPrices);
+    const resolved =
+      region && regionPrices[region] !== undefined ? regionPrices[region] : base;
     return {
       ...plan,
       ...extras,
+      basePriceNgn: base,
+      regionPrices,
+      priceNgn: resolved,
+      ...(region ? { region } : {}),
     };
   }
 
-  async listPublic() {
+  /** Mongoose Maps survive toJSON as objects, but accept either shape here. */
+  private normalizeRegionPrices(value: unknown): Record<string, number> {
+    const out: Record<string, number> = {};
+    if (value instanceof Map) {
+      for (const [k, v] of value) {
+        if (typeof v === 'number') out[String(k)] = v;
+      }
+    } else if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof v === 'number') out[k] = v;
+      }
+    }
+    return out;
+  }
+
+  async listPublic(region?: string) {
     const [plans, extras] = await Promise.all([
       PlanModel.find({ status: { $ne: PlanStatus.DISABLED } }).sort({ sortOrder: 1 }),
       this.catalogExtras(),
     ]);
-    return plans.map((p) => this.enrichPlan(p.toJSON() as Record<string, unknown>, extras));
+    return plans.map((p) =>
+      this.enrichPlan(p.toJSON() as Record<string, unknown>, extras, region),
+    );
   }
 
   adminList() {
     return PlanModel.find().sort({ sortOrder: 1 });
   }
 
-  async get(id: string) {
+  async get(id: string, region?: string) {
     const plan = await PlanModel.findById(id);
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('NOT_FOUND', 'Plan not found', 404);
     }
     const extras = await this.catalogExtras();
-    return this.enrichPlan(plan.toJSON() as Record<string, unknown>, extras);
+    return this.enrichPlan(plan.toJSON() as Record<string, unknown>, extras, region);
   }
 
   async adminCreate(input: {

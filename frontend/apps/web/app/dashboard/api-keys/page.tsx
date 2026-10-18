@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Copy, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { PriceTag, cn, GridSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import { formatUsd, cn, GridSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
@@ -69,7 +69,7 @@ export default function ApiKeysPage() {
     <div className="space-y-6">
       <PageHeader
         title={loading ? "" : "API & keys"}
-        description={loading ? "" : "Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever."}
+        description={loading ? "" : "Keys for the deploy API are charged a flat fee under STARTER+, counted once, forever."}
         actions={
           <PrimaryButton onClick={() => setShowGenerate(true)} disabled={loading}>
             <Plus size={14} weight="bold" /> Generate key
@@ -187,7 +187,7 @@ export default function ApiKeysPage() {
             <li key={p.id} className="flex items-center justify-between px-4 py-3">
               <span className="font-mono text-[12px] text-text-secondary">{p.name}</span>
               <span className="font-mono text-[13px] text-white">
-                <PriceTag amount={p.priceNgn ? 200 : 0} />
+                {formatUsd(p.priceNgn)}
               </span>
             </li>
           ))}

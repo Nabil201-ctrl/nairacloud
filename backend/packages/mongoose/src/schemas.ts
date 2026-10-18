@@ -157,6 +157,14 @@ const planSchema = new Schema(
     ramMb: { type: Number },
     storageGb: { type: Number },
     priceNgn: { type: Number },
+    /**
+     * Per-region USD prices keyed by node region (e.g. "eu-central").
+     * Resolved at read time: a region with no entry falls back to `priceNgn`,
+     * which is the base/default price. (Values are USD/month; the `priceNgn`
+     * name is retained for schema/DB compatibility — the UI formats with
+     * formatUsd.)
+     */
+    regionPrices: { type: Map, of: Number, default: {} },
     status: { type: String, enum: Object.values(PlanStatus), default: PlanStatus.ACTIVE },
     sortOrder: { type: Number, default: 0 },
     /**

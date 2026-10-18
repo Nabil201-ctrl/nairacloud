@@ -295,7 +295,7 @@ export const DOCS: DocSection[] = [
   {
     slug: "billing-subscriptions",
     title: "Billing & subscriptions",
-    description: "Naira pricing, Paystack cards, mid-month plan changes, and the grace window.",
+    description: "USD pricing, cards, mid-month plan changes, and the grace window.",
     related: ["getting-started", "api-reference"],
     illustration: "/illustrations/billing-subscriptions.webp",
     body: (

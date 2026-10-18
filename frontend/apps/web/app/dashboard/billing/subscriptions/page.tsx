@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PriceTag, EmptyState, TableSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import { EmptyState, TableSkeleton, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -158,7 +158,7 @@ export default function SubscriptionsPage() {
                       {st.label}
                     </span>
                     <span className="w-24 text-right font-mono text-[13px] font-medium text-white">
-                      <PriceTag amount={s.plan.priceNgn} />
+                      {formatUsd(s.plan.priceNgn)}
                       <span className="text-[11px] text-text-muted">/mo</span>
                     </span>
                     <SecondaryButton
@@ -227,7 +227,7 @@ export default function SubscriptionsPage() {
                         </span>
                       </span>
                       <span className="text-right font-mono text-[13px] font-medium text-white">
-                        <PriceTag amount={p.priceNgn} />
+                        {formatUsd(p.priceNgn)}
                         <span className="block text-[10px] text-text-muted">/mo</span>
                       </span>
                     </label>

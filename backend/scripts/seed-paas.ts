@@ -174,33 +174,57 @@ const APPS = [
   },
 ];
 
+// Prices are USD/month for the open-source hosting product. They are stored in
+// `priceNgn` only because that is the field name the Plan schema exposes; the
+// UI formats this value with formatUsd. Keep these in sync with the live
+// catalog (free/starter/basic/standard/pro) — this list used to hold a
+// different 3-tier ladder (starter/pro/scale) that overwrote `pro`'s 8 GB
+// allocation with 2 GB when SEED_PLANS=1 was run.
 const PLANS = [
   {
-    name: "Starter",
+    name: "FREE",
+    slug: "free",
+    description: "512 MB RAM · 0.5 vCPU · 10 GB disk",
+    cpu: 0.5,
+    ramMb: 512,
+    storageGb: 10,
+    priceNgn: 0, // USD/month
+  },
+  {
+    name: "STARTER",
     slug: "starter",
     description: "1 GB RAM · 1 vCPU · 20 GB disk",
     cpu: 1,
     ramMb: 1024,
     storageGb: 20,
-    priceNgn: 5, // USD/month (field name kept for DB compatibility)
+    priceNgn: 5, // USD/month
   },
   {
-    name: "Pro",
-    slug: "pro",
+    name: "BASIC",
+    slug: "basic",
     description: "2 GB RAM · 2 vCPU · 40 GB disk",
     cpu: 2,
     ramMb: 2048,
     storageGb: 40,
-    priceNgn: 10, // USD/month (field name kept for DB compatibility)
+    priceNgn: 10, // USD/month
   },
   {
-    name: "Scale",
-    slug: "scale",
+    name: "STANDARD",
+    slug: "standard",
     description: "4 GB RAM · 4 vCPU · 80 GB disk",
     cpu: 4,
     ramMb: 4096,
     storageGb: 80,
-    priceNgn: 20, // USD/month (field name kept for DB compatibility)
+    priceNgn: 20, // USD/month
+  },
+  {
+    name: "PRO",
+    slug: "pro",
+    description: "8 GB RAM · 4 vCPU · 100 GB disk",
+    cpu: 4,
+    ramMb: 8192,
+    storageGb: 100,
+    priceNgn: 40, // USD/month
   },
 ];
 

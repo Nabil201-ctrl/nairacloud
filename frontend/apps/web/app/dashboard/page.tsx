@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { StatusDot, PriceTag, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
+import { StatusDot, PriceTag, formatUsd, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
@@ -167,7 +167,7 @@ const statSkeleton = <StatGridSkeleton items={4} />;
               <div>
                 <p className="text-[13px] text-text-muted">Monthly run rate</p>
                 <p className="mt-2 font-mono text-[22px] font-medium tracking-tight text-white">
-                  <PriceTag amount={monthlySpend} />
+                  {formatUsd(monthlySpend)}
                 </p>
               </div>
               <div className={STAT_ICON} aria-hidden>
@@ -285,7 +285,7 @@ const statSkeleton = <StatGridSkeleton items={4} />;
             <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
               Active instances are billed at about{" "}
               <strong className="font-mono font-medium text-white">
-                <PriceTag amount={monthlySpend} />
+                {formatUsd(monthlySpend)}
               </strong>{" "}
               per month based on your current plans.
             </p>

@@ -87,7 +87,7 @@ export default function MarketplacePage() {
     <div className="space-y-6">
       <PageHead
         title="App Marketplace"
-        sub="Deploy open-source apps in one click. Pay in Naira. Every cluster comes pre-installed with your app, database, and SSL."
+        sub="Deploy open-source apps in one click. Pay in USD. Every cluster comes pre-installed with your app, database, and SSL."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-md border border-border/70 bg-surface/40 p-0.5">
