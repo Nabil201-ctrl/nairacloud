@@ -525,13 +525,23 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
     let socket: Socket | null = null;
     let cancelled = false;
 
+    /** Mint a fresh subscribe token; the SPA session rotates over HTTP if needed. */
+    const fetchToken = async () => {
+      const data = (await api().get(`/v1/instances/${id}/console-token`)) as {
+        token: string;
+        expiresIn: number;
+        namespace: string;
+      };
+      if (!cancelled) setTokenInfo(data);
+      return data;
+    };
+
     const run = async () => {
       setConnectStatus("fetching");
       setErrorMsg(null);
       try {
-        const data = await api().get(`/v1/instances/${id}/console-token`) as { token: string; expiresIn: number; namespace: string };
+        const data = await fetchToken();
         if (cancelled) return;
-        setTokenInfo(data);
         setConnectStatus("ready");
 
         const wsBase = process.env.NEXT_PUBLIC_WS_URL;
@@ -539,20 +549,43 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
           const namespace = data.namespace || "/ws";
           socket = io(`${wsBase}${namespace}`, { withCredentials: true, transports: ["websocket", "polling"] });
           socket.on("connect", () => {
-            socket?.emit("console.subscribe", { instanceId: id, token: data.token });
+            // Always subscribe with a token minted at connect time. The token is
+            // short-lived by design, so replaying the one fetched on mount made
+            // every reconnect (network blip, laptop sleep, gateway restart) fail
+            // with "Console token expired" and left the console dead.
+            void fetchToken()
+              .then((fresh) => {
+                socket?.emit("console.subscribe", { instanceId: id, token: fresh.token });
+              })
+              .catch(() => {
+                setConnectStatus("error");
+                setErrorMsg("Could not renew the console token");
+              });
           });
           socket.on("instance.provisioning.progress", (payload: { instanceId?: string; step?: string }) => {
             if (payload?.instanceId === id && payload.step === "console-attached") {
               setConnectStatus("subscribed");
             }
           });
-          socket.on("error", (err: { message?: string }) => {
+          socket.on("error", (err: { code?: string; message?: string }) => {
+            // Expired subscribe token: mint a new one and resubscribe silently.
+            if (err?.code === "CONSOLE_TOKEN_INVALID") {
+              void fetchToken()
+                .then((fresh) => {
+                  socket?.emit("console.subscribe", { instanceId: id, token: fresh.token });
+                })
+                .catch(() => {
+                  setConnectStatus("error");
+                  setErrorMsg("Could not renew the console token");
+                });
+              return;
+            }
             setConnectStatus("error");
             setErrorMsg(err?.message ?? "Console connection failed");
           });
           socket.on("connect_error", () => {
             setConnectStatus("ready");
-            setErrorMsg("WebSocket unavailable — session token is still valid for 60s.");
+            setErrorMsg("Realtime link unavailable — retrying automatically; SSH is unaffected.");
           });
         }
       } catch (err) {
@@ -605,7 +638,8 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
         <p className="text-xs leading-relaxed text-text-muted">
           Use SSH for a full interactive shell: <span className="font-mono text-text-secondary">{ip ? `ssh root@${ip}` : "ssh root@&lt;ip&gt;"}</span>.
           To install your public key for passwordless access, run <span className="font-mono text-text-secondary">{ip ? `ssh-copy-id -i ~/.ssh/id_ed25519.pub root@${ip}` : "ssh-copy-id -i ~/.ssh/id_ed25519.pub root@&lt;ip&gt;"}</span> from your local machine.
-          The browser console attaches via a short-lived token; refresh this tab to renew.
+          The browser console attaches via a short-lived token that is renewed automatically on every
+          reconnect — no need to refresh the tab.
         </p>
       </DashCard>
     </div>

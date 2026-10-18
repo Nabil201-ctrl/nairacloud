@@ -25,6 +25,8 @@ const MAX_RECONNECT_ATTEMPTS = 5;
 const BACKOFF_BASE_MS = 1_000;
 /** Max delay for exponential backoff (ms). */
 const BACKOFF_MAX_MS = 30_000;
+/** Retry cadence once the fast reconnect attempts are exhausted (ms). */
+const SLOW_RETRY_MS = 60_000;
 /** Interval for heartbeat liveness checks (ms). */
 const HEARTBEAT_INTERVAL_MS = 30_000;
 /** Timeout for heartbeat response (ms). */
@@ -197,7 +199,15 @@ export function useInstanceRealtime(
     function scheduleReconnect() {
       if (disposed) return;
       if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+        // Fast attempts are exhausted: drop to the polling fallback but keep
+        // probing slowly. Giving up for good here is what made the live feed
+        // look "logged out" for the rest of a page visit after one auth blip.
         setState("disconnected");
+        reconnectTimer = setTimeout(() => {
+          if (disposed) return;
+          reconnectAttempt = 0;
+          socket.connect();
+        }, SLOW_RETRY_MS);
         return;
       }
       setState("reconnecting");
@@ -227,15 +237,18 @@ export function useInstanceRealtime(
       scheduleReconnect();
     }
 
+    /** Reply to our own application-level heartbeat (see startHeartbeat). */
+    function onPong() {
+      if (heartbeatTimeout) clearTimeout(heartbeatTimeout);
+    }
+
     // Register listeners once.
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("connect_error", onConnectError);
     socket.on("instance.status.changed", handleStatus);
     socket.on("instance.provisioning.progress", handleProgress);
-    socket.on("pong", () => {
-      if (heartbeatTimeout) clearTimeout(heartbeatTimeout);
-    });
+    socket.on("pong", onPong);
 
     // If the socket is already connected (shared from another component), sync state.
     if (socket.connected) {
@@ -252,9 +265,7 @@ export function useInstanceRealtime(
       socket.off("connect_error", onConnectError);
       socket.off("instance.status.changed", handleStatus);
       socket.off("instance.provisioning.progress", handleProgress);
-      socket.off("pong", () => {
-        if (heartbeatTimeout) clearTimeout(heartbeatTimeout);
-      });
+      socket.off("pong", onPong);
       releaseSharedSocket();
     };
   }, []);

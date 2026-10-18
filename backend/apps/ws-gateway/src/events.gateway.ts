@@ -13,7 +13,8 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import Redis from 'ioredis';
-import { REDIS_KEYS, WS_EVENTS, corsOrigins, type JwtPayload } from '@nairacloud/common';
+import { REDIS_KEYS, WS_EVENTS, corsOrigins, sha256, type JwtPayload } from '@nairacloud/common';
+import { RefreshTokenModel, UserModel, UserStatus } from '@nairacloud/mongoose';
 import { REDIS, REDIS_SUB } from '@nairacloud/domain';
 import { Inject } from '@nestjs/common';
 import { WS_CHANNEL, type RealtimeMessage } from '@nairacloud/domain';
@@ -110,21 +111,61 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     });
   }
 
+  /**
+   * Application-level heartbeat. The SPA emits `ping` every 30s and forcibly
+   * closes + reconnects the socket if no `pong` arrives within 10s, so an
+   * unanswered ping tears the realtime socket down every ~40 seconds. This
+   * must always reply.
+   */
+  @SubscribeMessage(WS_EVENTS.PING)
+  ping(@ConnectedSocket() client: Socket) {
+    client.emit(WS_EVENTS.PONG, { t: Date.now() });
+  }
+
   private async authenticate(client: Socket): Promise<JwtPayload> {
     const fromAuth = client.handshake.auth?.token as string | undefined;
     const header = client.handshake.headers.authorization;
     const cookieHeader = client.handshake.headers.cookie ?? '';
-    const cookieName = this.config.get('COOKIE_ACCESS', 'nc_access');
-    const fromCookie = cookieHeader
-      .split(';')
-      .map((p) => p.trim())
-      .find((p) => p.startsWith(`${cookieName}=`))
-      ?.split('=')[1];
+    const cookieOf = (name: string): string | undefined =>
+      cookieHeader
+        .split(';')
+        .map((p) => p.trim())
+        .find((p) => p.startsWith(`${name}=`))
+        ?.split('=')[1];
+    const accessName = this.config.get('COOKIE_ACCESS', 'nc_access');
+    const refreshName = this.config.get('COOKIE_REFRESH', 'nc_refresh');
+    const fromCookie = cookieOf(accessName);
+
     const token =
       fromAuth ?? (header?.startsWith('Bearer ') ? header.slice(7) : undefined) ?? fromCookie;
-    if (!token) throw new Error('no token');
-    return this.jwt.verifyAsync<JwtPayload>(token, {
-      secret: this.config.getOrThrow('JWT_ACCESS_SECRET'),
+    if (token) {
+      try {
+        return await this.jwt.verifyAsync<JwtPayload>(token, {
+          secret: this.config.getOrThrow('JWT_ACCESS_SECRET'),
+        });
+      } catch {
+        // Expired/invalid access token — fall through to the refresh cookie.
+      }
+    }
+
+    // Long-lived sockets must survive access-token expiry: Socket.IO reconnects
+    // at arbitrary times, and the SPA cannot read the httpOnly access cookie to
+    // send a freshly rotated token. Accept a valid, unrevoked refresh token
+    // instead — it grants no capability the holder did not already have (they
+    // could call POST /v1/auth/refresh for an access token) and revocation is
+    // still enforced from the RefreshToken row.
+    const refresh = cookieOf(refreshName);
+    if (!refresh) throw new Error('no token');
+    const payload = await this.jwt.verifyAsync<JwtPayload>(refresh, {
+      secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
     });
+    if (payload.typ !== 'refresh') throw new Error('invalid token type');
+    const stored = await RefreshTokenModel.findOne({ hashedToken: sha256(refresh) });
+    if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
+      throw new Error('refresh token revoked');
+    }
+    const user = await UserModel.findOne({ _id: payload.sub });
+    if (!user || user.status !== UserStatus.ACTIVE) throw new Error('account inactive');
+    return payload;
   }
 }

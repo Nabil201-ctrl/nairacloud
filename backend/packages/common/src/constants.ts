@@ -95,10 +95,19 @@ export const OTP_TTL_SECONDS = 10 * 60;
 export const OTP_MAX_ATTEMPTS = 5;
 export const LOGIN_MAX_ATTEMPTS = 8;
 export const LOGIN_LOCK_SECONDS = 15 * 60;
-export const CONSOLE_TOKEN_TTL_SECONDS = 60;
+/**
+ * How long a console subscribe token stays valid. It is fetched over HTTP
+ * (where the SPA can silently rotate the session) and presented once per
+ * socket connect, so it must comfortably outlive a reconnect cycle. 60s was
+ * too short: any reconnect more than a minute after page load re-subscribed
+ * with a dead token and the console died with "Console token expired".
+ */
+export const CONSOLE_TOKEN_TTL_SECONDS = 15 * 60;
 export const STATUS_CACHE_TTL_SECONDS = 30;
 
 export const WS_EVENTS = {
+  PING: 'ping',
+  PONG: 'pong',
   INSTANCE_STATUS_CHANGED: 'instance.status.changed',
   INSTANCE_PROVISIONING_PROGRESS: 'instance.provisioning.progress',
   NODE_STATUS_CHANGED: 'node.status.changed',
