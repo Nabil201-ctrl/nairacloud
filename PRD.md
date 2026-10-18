@@ -279,9 +279,12 @@ is what is still open._
 - [x] Instances no longer disclose node occupancy: the MOTD `Users on node:` line is gone and
       `nodeInstanceCount` was removed from the API → agent → instance-env path, so the number is
       never handed to the guest at all.
-- [ ] The node agent (Go) needs a rebuild + release under Agent Releases **and** existing
-      instances restarted, for the removed MOTD line to disappear on guests that are already
-      running.
+- [ ] Rollout for the MOTD change: rebuild the API from `main`, re-run onboarding ("Retry
+      Onboard") per node so the `nairacloud/bootstrap:*` images are rebuilt with the new
+      entrypoint, then recreate existing instances. The banner script is baked into those images,
+      so restarting a guest alone does not remove the line.
+- [ ] The node agent (Go) change (no longer passing `NAIRACLOUD_NODE_INSTANCES`) needs a release
+      under Agent Releases to ship; until then the control plane simply stops sending the value.
 - [ ] `mail/templates.ts` still carries the "noisy neighbour" email telling a customer they
       "share this instance with other workloads on the same node". Decide whether that stays.
 
