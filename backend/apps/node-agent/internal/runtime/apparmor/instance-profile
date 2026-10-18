@@ -11,11 +11,13 @@
 # git clone, sshd startup, pty/login shells and cross-directory renames, all
 # with zero AppArmor denials.
 #
-# The `c` (create) and `d` (delete) modifiers require AppArmor 4.1+. Older
-# parsers reject them and fold both into `w`, so the agent probes for support
-# and loads an equivalent copy with the modifiers stripped rather than skipping
-# the profile. NAIRACLOUD_APPARMOR_MODE selects `enforce` (default), `complain`
-# (log denials, allow them — used to roll a policy change out safely) or `off`.
+# Note: AppArmor has no `c` (create) or `d` (delete) file permissions. Both
+# apparmor_parser 4.0.1 and 5.0.2 reject them as a syntax error, and `w` grants
+# create and delete. An earlier revision of this profile used those modifiers,
+# which is why it never loaded on any host.
+#
+# NAIRACLOUD_APPARMOR_MODE selects `enforce` (default), `complain` (log
+# denials, allow them — used to roll a policy change out safely) or `off`.
 
 profile nairacloud-instance flags=(attach_disconnected,mediate_deleted) {
   # Network: egress is enforced by the node's iptables policy, so here we only
@@ -63,21 +65,21 @@ profile nairacloud-instance flags=(attach_disconnected,mediate_deleted) {
   # libraries (bun, node, go) depend on.
   / rix,
   /entrypoint.sh rix,
-  /etc{,/**} rwixklmcd,
-  /usr{,/**} rwixklmcd,
-  /lib{,/**} rwixklmcd,
-  /lib64{,/**} rwixklmcd,
-  /bin{,/**} rwixklmcd,
-  /sbin{,/**} rwixklmcd,
-  /opt{,/**} rwixklmcd,
-  /var{,/**} rwixklmcd,
-  /run{,/**} rwixklmcd,
-  /tmp{,/**} rwixklmcd,
-  /root{,/**} rwixklmcd,
-  /srv{,/**} rwixklmcd,
-  /home{,/**} rwixklmcd,
-  /dev/shm{,/**} rwixklmcd,
-  /var/lib/docker{,/**} rwixklmcd,
+  /etc{,/**} rwixklm,
+  /usr{,/**} rwixklm,
+  /lib{,/**} rwixklm,
+  /lib64{,/**} rwixklm,
+  /bin{,/**} rwixklm,
+  /sbin{,/**} rwixklm,
+  /opt{,/**} rwixklm,
+  /var{,/**} rwixklm,
+  /run{,/**} rwixklm,
+  /tmp{,/**} rwixklm,
+  /root{,/**} rwixklm,
+  /srv{,/**} rwixklm,
+  /home{,/**} rwixklm,
+  /dev/shm{,/**} rwixklm,
+  /var/lib/docker{,/**} rwixklm,
   /run/nairacloud/** rix,
 
   # Devices: explicit allowlist. No raw disks, no /dev/mem, no /dev/kmsg.
