@@ -287,12 +287,15 @@ export class NodesService {
         }
       }
 
+      // The egress monitor reports port 0 for deny rules that match any port
+      // (e.g. the control-plane destination), so never render a bogus ":0".
+      const dstLabel = dstPort && dstPort !== '0' ? `${dstIp}:${dstPort}` : dstIp;
       const title =
         kind === 'quarantine'
           ? `Instance ${label} ${
               enforce ? 'quarantined' : 'quarantine detected (dry-run, NOT enforced)'
             } on ${node.name}: ${rule || reason}`
-          : `Instance ${label} egress breakout: ${reason} -> ${dstIp}:${dstPort}`;
+          : `Instance ${label} egress breakout: ${reason} -> ${dstLabel}`;
       // eslint-disable-next-line no-console
       this.logger.warn(`security event on node ${node.name}: ${title}`);
       await this.alerts.admin('instance.egress_breach', title, {
