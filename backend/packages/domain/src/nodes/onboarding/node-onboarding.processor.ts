@@ -253,15 +253,25 @@ fi
 # iptables=false prevents the inner daemon from clobbering the host's iptables;
 # bridge=none avoids nested bridge conflicts. Data lives on the instance's
 # /var/lib/docker mount (isolated ext4 image sized to the plan).
-if [ -x /usr/bin/dockerd ] || [ -x /usr/local/bin/dockerd ]; then
+#
+# Nested Docker is only permitted where the node hands the instance a writable
+# cgroup v2 (dedicated/full profiles). Shared hosts mount /sys/fs/cgroup
+# read-only, so attempting DinD there only errors and trips the node's own
+# security rules — skip it entirely. Detection is passive (mount options), so
+# nothing has to coordinate with the control plane.
+DIND_OK=1
+cgroup_opts=$(awk '$2 == "/sys/fs/cgroup" { print $4; exit }' /proc/mounts 2>/dev/null)
+case ",\${cgroup_opts}," in
+  *,ro,*) DIND_OK=0 ;;
+esac
+if [ "$DIND_OK" = "1" ] && { [ -x /usr/bin/dockerd ] || [ -x /usr/local/bin/dockerd ]; }; then
   if [ -x /usr/bin/dockerd ]; then DOCKERD=/usr/bin/dockerd; else DOCKERD=/usr/local/bin/dockerd; fi
   mkdir -p /var/lib/docker /var/run /etc/docker
-  # NOTE: deliberately do NOT remount /sys/fs/cgroup read-write here. On
-  # cgroup-v2 hosts the remount always fails ("is write-protected"), but the
+  # NOTE: deliberately do NOT remount /sys/fs/cgroup read-write here. When the
+  # mount is read-only the remount always fails ("is write-protected"), but the
   # failed mount(2) is still seen by the node's own Falco breakout rules as a
   # "sensitive mount", so the watchdog quarantined every instance a few seconds
-  # after boot. Dropping it is behaviour-preserving: nested dockerd starts either
-  # way and the cgroup writes below are best-effort (2>/dev/null || true).
+  # after boot. With the read-only check above we do not reach this branch at all.
   # Official DinD cgroup v2 prep: move procs out of the root cgroup, then
   # enable controllers so nested containers are not stuck in threaded mode.
   if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
