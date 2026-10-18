@@ -256,10 +256,12 @@ fi
 if [ -x /usr/bin/dockerd ] || [ -x /usr/local/bin/dockerd ]; then
   if [ -x /usr/bin/dockerd ]; then DOCKERD=/usr/bin/dockerd; else DOCKERD=/usr/local/bin/dockerd; fi
   mkdir -p /var/lib/docker /var/run /etc/docker
-  # Nested runc needs a writable cgroup2 mount; some hosts bind it read-only.
-  if mountpoint -q /sys/fs/cgroup 2>/dev/null; then
-    mount -o remount,rw /sys/fs/cgroup 2>/dev/null || true
-  fi
+  # NOTE: deliberately do NOT remount /sys/fs/cgroup read-write here. On
+  # cgroup-v2 hosts the remount always fails ("is write-protected"), but the
+  # failed mount(2) is still seen by the node's own Falco breakout rules as a
+  # "sensitive mount", so the watchdog quarantined every instance a few seconds
+  # after boot. Dropping it is behaviour-preserving: nested dockerd starts either
+  # way and the cgroup writes below are best-effort (2>/dev/null || true).
   # Official DinD cgroup v2 prep: move procs out of the root cgroup, then
   # enable controllers so nested containers are not stuck in threaded mode.
   if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
