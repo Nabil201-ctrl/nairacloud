@@ -292,15 +292,13 @@ Separate from Quarantine. Driven by usage telemetry, not Falco.
     -d '{"status":"RESOLVED","action":"none"}'
   ```
 
-  `status`: `RESOLVED` | `DISMISSED`. `action`: `none` | `suspendInstance` | `suspendAccount` |
-  `terminateAccount`.
+  `status`: `RESOLVED` | `DISMISSED` (defaults to `RESOLVED` when omitted). `action`: `none` |
+  `suspendInstance` | `suspendAccount` | `terminateAccount`.
   - `suspendInstance` → instance `SUSPENDED` **and container stopped** (this one really stops it).
   - `suspendAccount` → account `SUSPENDED`, all its instances stopped.
   - `terminateAccount` → account `TERMINATED`; a sweep deletes its instances after **14 days**
     (`sweepTerminations`).
   - The customer always gets an AUP notice so they can appeal.
-- ⚠️ The dashboard "Dismiss / Mark Resolved" button posts `{}` and **fails validation** (400). Use the
-  curl above until §10 is fixed.
 
 ### 4.7 Incidents (status page)
 
@@ -395,6 +393,7 @@ curl -s -b "$JAR" -H "x-csrf-token: $CSRF" -X POST "$API/admin/nodes/<nodeId>/ma
 | Resume | `POST /admin/instances/:id/resume` | sets status `STOPPED`; customer can start it |
 | Move | `POST /admin/instances/:id/move` | releases capacity on the old node, reserves on `targetNodeId`, repoints `nodeId` |
 | Logs | `GET /admin/instances/:id/logs` | last 100 audit entries touching that instance |
+| Destroy | `DELETE /admin/instances/:id` | queues container, volume and route teardown on the owning node; **irreversible** |
 
 ⚠️ **Admin suspend is a status flag, not a stop.** `POST /admin/instances/:id/suspend` only writes
 `status: SUSPENDED`; unlike the abuse path it does **not** call the provider to stop the container. For
@@ -554,19 +553,18 @@ curl -s -b "$JAR" -H "x-csrf-token: $CSRF" -H 'Content-Type: application/json' \
 
 ---
 
-## 10. Known defects and gaps
+## 10. Defect log
 
-These are real, verified in the code at the time of writing. Until they are fixed, use the documented
-workaround.
+Verified against the code at the time of writing. Rows 1–3 were fixed on `main` on 2026‑10‑18.
 
-| # | Defect | Impact | Workaround / fix |
+| # | Defect | Impact | Status |
 | --- | --- | --- | --- |
-| 1 | Abuse Queue "Dismiss / Mark Resolved" posts `{}` but `AbuseResolveDto.status` is **required** | resolve always 400s from the UI — the AUP workflow is unusable in-browser | use the §4.6 curl; fix = send `status` from the page **or** default `status` server-side |
-| 2 | `DELETE /v1/admin/instances/:id` does not exist although the UI calls it | "destroy instance" in the admin UI 404s | delete via customer termination sweep, or add the route |
-| 3 | `PartnersController` (`/v1/admin/partners*`) has **no** `@Roles('ADMIN')` / `@MfaRequired()` | any authenticated JWT (e.g. a customer session) can list/create/deactivate partners and regenerate partner tokens — **privilege escalation** | add `@Roles('ADMIN') @MfaRequired()` to the controller; treat as security-critical |
-| 4 | Admin login page does not implement the TOTP challenge | enrolling 2FA on an admin account breaks the dashboard (`MFA_REQUIRED` on every admin call) | add a challenge step, or keep admin 2FA off until then |
-| 5 | Empty vestigial `Cluster` collection in Mongo | confusion only | drop the collection |
-| 6 | `GET /v1/admin/usage/aggregate` returns only `{ samples }` while the Usage page renders capacity bars | the Usage page reads other sources for the charts | low; align the endpoint with the page |
+| 1 | Abuse Queue "Dismiss / Mark Resolved" posted `{}` but `AbuseResolveDto.status` was required | resolve always 400ed from the UI — the AUP workflow was unusable in-browser | **Fixed** — `status` is now optional and defaults to `RESOLVED`; the page also sends it explicitly |
+| 2 | `DELETE /v1/admin/instances/:id` did not exist although the UI called it | "destroy instance" in the admin UI 404ed | **Fixed** — route added, queues the standard teardown job |
+| 3 | `PartnersController` (`/v1/admin/partners*`) had no `@Roles('ADMIN')` / `@MfaRequired()` | any authenticated JWT (e.g. a customer session) could list/create/deactivate partners and regenerate partner tokens — **privilege escalation** | **Fixed** — controller now role-gated; verified a CUSTOMER token gets 403 |
+| 4 | Admin login page does not implement the TOTP challenge | enrolling 2FA on an admin account breaks the dashboard (`MFA_REQUIRED` on every admin call) | open — add a challenge step, or keep admin 2FA off until then |
+| 5 | Empty vestigial `Cluster` collection in Mongo | confusion only | open — drop the collection |
+| 6 | `GET /v1/admin/usage/aggregate` returns only `{ samples }` while the Usage page renders capacity bars | the Usage page reads other sources for the charts | open — low; align the endpoint with the page |
 
 ---
 
@@ -600,6 +598,7 @@ where noted.
 | --- | --- |
 | GET | `/admin/instances` · `/admin/instances/:id` · `/admin/instances/:id/logs` |
 | POST | `/admin/instances/:id/suspend` · `/admin/instances/:id/resume` · `/admin/instances/:id/move` |
+| DELETE | `/admin/instances/:id` |
 | GET | `/admin/orders` |
 
 ### Commercial
