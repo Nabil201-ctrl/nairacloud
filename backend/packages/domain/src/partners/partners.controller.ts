@@ -8,7 +8,7 @@ import {
 } from '@nestjs/swagger';
 import { IsEmail, IsInt, IsOptional, IsString, MinLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-import { Audit, CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
+import { Audit, CurrentUser, MfaRequired, Roles, type AuthenticatedUser } from '@nairacloud/common';
 import { PaginationQueryDto } from '@nairacloud/common';
 import { PartnersService } from './partners.service';
 
@@ -88,6 +88,8 @@ class UpdatePartnerDto {
 
 @ApiTags('Partners')
 @ApiCookieAuth('access-cookie')
+@Roles('ADMIN')
+@MfaRequired()
 @Controller('admin/partners')
 export class PartnersController {
   constructor(private readonly partners: PartnersService) {}

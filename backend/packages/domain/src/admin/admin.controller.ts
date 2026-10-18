@@ -113,11 +113,18 @@ class IncidentDto {
 }
 
 class AbuseResolveDto {
+  /**
+   * Resolution verdict. Optional so a bare "dismiss / mark resolved" works
+   * (the admin UI posts an empty body); it defaults to RESOLVED in the handler.
+   */
+  @IsOptional()
   @IsString()
-  status!: 'RESOLVED' | 'DISMISSED';
+  @IsIn(['RESOLVED', 'DISMISSED'])
+  status?: 'RESOLVED' | 'DISMISSED';
 
   @IsOptional()
   @IsString()
+  @IsIn(['none', 'suspendInstance', 'suspendAccount', 'terminateAccount'])
   action?: 'none' | 'suspendInstance' | 'suspendAccount' | 'terminateAccount';
 }
 
@@ -742,6 +749,16 @@ export class AdminController {
     return { message: 'Instance resumed (stopped). Customer can start it.' };
   }
 
+  @Delete('instances/:id')
+  @Audit({ action: 'instance.delete', resource: 'Instance' })
+  @ApiOperation({
+    summary:
+      'Destroy an instance: queues container, volume and route teardown on the owning node. Irreversible.',
+  })
+  destroyInstance(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.instances.remove(user.id, id, 'ADMIN');
+  }
+
   @Post('instances/:id/move')
   @Audit({ action: 'instance.move', resource: 'Instance' })
   async move(@Param('id') id: string, @Body() dto: MoveDto) {
@@ -1043,7 +1060,7 @@ export class AdminController {
     @Body() dto: AbuseResolveDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.abuse.resolve(id, user.id, dto.status, dto.action ?? 'none');
+    return this.abuse.resolve(id, user.id, dto.status ?? 'RESOLVED', dto.action ?? 'none');
   }
 
   @Get('security-events')
