@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { formatUsd, StatusDot, GridSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
+import { priceInRegion } from "@/lib/catalog";
 import {
   ChartCard,
   DashCard,
@@ -35,6 +36,7 @@ type Plan = {
   ramMb: number;
   storageGb: number;
   priceNgn: number;
+  regionPrices?: Record<string, number>;
   status: string;
 };
 
@@ -61,7 +63,7 @@ type UsageSummary = {
       networkMb: number | null;
     };
   }[];
-  instances: { id: string; hostname: string; plan: string; status: string }[];
+  instances: { id: string; hostname: string; plan: string; status: string; region?: string }[];
 };
 
 type ChartTab = "cpu" | "ram" | "disk" | "network";
@@ -337,7 +339,7 @@ export default function UsagePage() {
     const map = new Map<string, number>();
     for (const i of instances) {
       const planLabel = planNameOf(i.plan) || i.plan;
-      map.set(i.id, matchPlan(planLabel)?.priceNgn ?? 0);
+      map.set(i.id, priceInRegion(matchPlan(planLabel), i.region));
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -399,7 +401,7 @@ export default function UsagePage() {
       cpu: p?.cpu ?? 0,
       ramMb: p?.ramMb ?? 0,
       storageGb: p?.storageGb ?? 0,
-      cost: p?.priceNgn ?? 0,
+      cost: priceInRegion(p, i.region),
       status: i.status,
       cpuNow: Math.round(u.cpu),
       ramNow: Math.round(u.ram),

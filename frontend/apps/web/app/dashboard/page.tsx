@@ -6,6 +6,7 @@ import { StatusDot, PriceTag, formatUsd, EmptyState, Skeleton, GridSkeleton, Sta
 import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
+import { priceInRegion } from "@/lib/catalog";
 import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
 
 const STAT_ICON =
@@ -33,6 +34,7 @@ type Plan = {
   ramMb: number;
   storageGb: number;
   priceNgn: number;
+  regionPrices?: Record<string, number>;
   status: string;
 };
 
@@ -110,7 +112,7 @@ export default function OverviewPage() {
   const running = instances.filter((i) => isActiveStatus(i.status));
 
   const monthlySpend = useMemo(
-    () => running.reduce((sum, i) => sum + (matchPlan(i.plan)?.priceNgn ?? 0), 0),
+    () => running.reduce((sum, i) => sum + priceInRegion(matchPlan(i.plan), i.region), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [running, plans],
   );

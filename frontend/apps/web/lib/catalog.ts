@@ -179,7 +179,26 @@ export function ramLabel(mb: number): string {
 }
 
 /** Minimal structural shape shared by the public and dashboard Plan types. */
-export type PlanLike = { id: string; name: string; ramMb: number; priceNgn?: number };
+export type PlanLike = {
+  id: string;
+  name: string;
+  ramMb: number;
+  priceNgn?: number;
+  /** Per-region overrides keyed by node region; missing regions fall back to priceNgn. */
+  regionPrices?: Record<string, number>;
+};
+
+/**
+ * Monthly price of a plan for a node region. Region is the node's region (e.g.
+ * "eu-central"), so pricing follows where the instance/cluster actually runs.
+ * A region with no override falls back to the plan's base price.
+ */
+export function priceInRegion(plan: PlanLike | undefined, region: string | undefined): number {
+  const base = plan?.priceNgn ?? 0;
+  if (!plan || !region) return base;
+  const override = plan.regionPrices?.[region];
+  return override === undefined ? base : override;
+}
 
 export type PlanFit = {
   /** too-small = blocks deploy, tight = runs but may feel slow, good = comfortable. */

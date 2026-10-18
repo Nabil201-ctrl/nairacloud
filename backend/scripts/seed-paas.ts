@@ -228,6 +228,10 @@ const PLANS = [
   },
 ];
 
+// Base region of the current fleet. Per-region overrides that are absent fall
+// back to `priceNgn`; keep this in sync with the regions nodes actually report.
+const BASE_REGION = "eu-central";
+
 async function main() {
   const uri = process.env.DATABASE_URL;
   if (!uri) {
@@ -257,6 +261,7 @@ async function main() {
           {
             $set: {
               ...plan,
+              regionPrices: { [BASE_REGION]: plan.priceNgn },
               status: PlanStatus.ACTIVE,
               updatedAt: new Date(),
             },
