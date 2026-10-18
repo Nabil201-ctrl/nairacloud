@@ -7,7 +7,15 @@ import { toast } from "sonner";
 import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight, Warning } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
-import { DISTROS, PLATFORMS, planFit, ramLabel, type Platform } from "@/lib/catalog";
+import {
+  DISTROS,
+  PLATFORMS,
+  allManagedCostUsd,
+  planFit,
+  ramLabel,
+  requiredServicesLabel,
+  type Platform,
+} from "@/lib/catalog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 import {
   PageHeader,
@@ -455,7 +463,10 @@ export default function DeployWizard() {
             </div>
             {imageType === "app" && (
               <p className="mb-3 text-[12px] leading-relaxed text-text-muted">
-                Ten open-source platforms we can host. Pick one and continue — it is provisioned as a managed cluster with SSL, so there is nothing to install yourself.
+                {PLATFORMS.length} open-source platforms we can host. Pick one and continue — it is
+                provisioned as a managed cluster with SSL, so there is nothing to install yourself.
+                Apps that need a database or cache ask you for it next, and you can bring your own
+                or let us host it for a monthly fee.
               </p>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -481,28 +492,38 @@ export default function DeployWizard() {
                       <span className="font-mono text-[13px] font-medium text-white">{o}</span>
                     </button>
                   ))
-                : APPS.map((a) => (
-                    <button
-                      key={a.slug}
-                      type="button"
-                      role="radio"
-                      aria-checked={os === a.name}
-                      onClick={() => setOs(a.name)}
-                      className={`${selectClass(os === a.name)} flex items-start gap-3`}
-                    >
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={a.logo} alt={`${a.name} logo`} width={18} height={18} className="h-[18px] w-[18px] object-contain" loading="lazy" />
-                      </div>
-                      <div>
-                        <span className="block text-[13px] font-medium text-white">{a.name}</span>
-                        <span className="mt-0.5 block text-[11px] text-text-muted">{a.description}</span>
-                        <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-text-muted">
-                          {ramLabel(a.minRamMb)} RAM min · port {a.port}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
+                : APPS.map((a) => {
+                    const services = requiredServicesLabel(a.dependencies);
+                    const hostedUsd = allManagedCostUsd(a.dependencies);
+                    return (
+                      <button
+                        key={a.slug}
+                        type="button"
+                        role="radio"
+                        aria-checked={os === a.name}
+                        onClick={() => setOs(a.name)}
+                        className={`${selectClass(os === a.name)} flex items-start gap-3`}
+                      >
+                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={a.logo} alt={`${a.name} logo`} width={18} height={18} className="h-[18px] w-[18px] object-contain" loading="lazy" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block text-[13px] font-medium text-white">{a.name}</span>
+                          <span className="mt-0.5 block text-[11px] text-text-muted">{a.description}</span>
+                          <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-text-muted">
+                            {ramLabel(a.minRamMb)} RAM min · port {a.port}
+                          </span>
+                          {services && (
+                            <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-warning/80">
+                              Needs {services}
+                              {hostedUsd > 0 ? ` · or ${formatUsd(hostedUsd)}/mo hosted` : ""}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
             </div>
             {appFit && (
               <div

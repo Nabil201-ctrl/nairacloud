@@ -176,7 +176,7 @@ export default async function Home() {
         <div className={cn("flex flex-col gap-6 border-t border-border py-10 sm:flex-row sm:items-center sm:justify-between", PAD)}>
           <FadeIn>
             <p className="max-w-sm text-[15px] leading-snug text-text-secondary">
-              Ten open-source platforms, <span className="text-accent">installed and configured for you</span> — no Docker knowledge required.
+              {PLATFORMS.length} open-source platforms, <span className="text-accent">installed and configured for you</span> — no Docker knowledge required.
             </p>
           </FadeIn>
           <Stagger className="flex flex-wrap items-center gap-x-8 gap-y-5">
@@ -343,7 +343,7 @@ export default async function Home() {
         <FadeIn>
           <SectionHeading
             title="Deploy open-source apps in one click."
-            description="Ten platforms we run for you — pre-installed with SSL, billed monthly in USD. No Docker knowledge needed."
+            description={`${PLATFORMS.length} platforms we run for you — pre-installed with SSL, billed monthly in USD. No Docker knowledge needed.`}
             action={
               <Button asChild variant="outline" className="group">
                 <a href="/dashboard/clusters">

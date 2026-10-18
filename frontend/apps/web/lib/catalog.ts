@@ -59,6 +59,25 @@ export function managedDependencyCostUsd(
   );
 }
 
+/** USD/month if we host every service this app needs (deps we cannot host are excluded). */
+export function allManagedCostUsd(deps: PlatformDependency[] | undefined): number {
+  return managedDependencyCostUsd(
+    deps,
+    (deps ?? []).filter((d) => d.managed).map((d) => d.key),
+  );
+}
+
+/**
+ * "PostgreSQL 16 · Redis 7" — the extra services an app cannot run without,
+ * or null when it is self-contained. Used by the marketplace listings.
+ */
+export function requiredServicesLabel(
+  deps: PlatformDependency[] | undefined,
+): string | null {
+  const required = (deps ?? []).filter((d) => d.required);
+  return required.length ? required.map((d) => d.label).join(" · ") : null;
+}
+
 /**
  * Shared service definitions. `envKey` is the variable NairaCloud injects into
  * the app's stack; the customer either supplies its value or pays the monthly
@@ -126,7 +145,7 @@ export const PLATFORM_CATEGORY_LABEL: Record<PlatformCategory, string> = {
   website: "Websites & files",
 };
 
-/** Ten platforms we can pre-install today. Mirrors backend/scripts/seed-paas.ts. */
+/** The open-source platforms we can pre-install today. Mirrors backend/scripts/seed-paas.ts. */
 export const PLATFORMS: Platform[] = [
   {
     slug: "chatwoot",
