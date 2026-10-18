@@ -69,6 +69,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
+  formatNaira,
   Input,
   Label,
   Pagination,
@@ -123,6 +124,7 @@ import {
   toast,
   type Plan,
 } from "@nairacloud/ui";
+import { PLAN_NAIRA } from "@/lib/plans";
 
 const SWATCHES: { group: string; items: [label: string, className: string][] }[] = [
   {
@@ -623,7 +625,7 @@ export function UiKit() {
             <Timeline
               items={[
                 { id: "1", title: "Instance created", at: "2 min ago" },
-                { id: "2", title: "Payment verified", at: "3 min ago", body: "₦9,000 · Paystack ref NC-81F2" },
+                { id: "2", title: "Payment verified", at: "3 min ago", body: `${formatNaira(PLAN_NAIRA.starter)} · Paystack ref NC-81F2` },
               ]}
             />
           </div>

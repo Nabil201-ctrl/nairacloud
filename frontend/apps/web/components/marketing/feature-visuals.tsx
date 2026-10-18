@@ -16,6 +16,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
+import { PLAN_NAIRA, ngn } from "@/lib/plans";
 import { EASE, useLoopStep } from "./motion";
 
 /** Frame every visual sits in: an inset "screen" with a faint grid. */
@@ -43,9 +44,6 @@ function Stage({
   );
 }
 
-const ngn = (n: number) =>
-  `₦${n.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
 /* 1 ── Priced in naira: invoice totals up, FX line stays at zero */
 export function NairaInvoiceVisual() {
   const { ref, step } = useLoopStep(2, 4200);
@@ -56,7 +54,7 @@ export function NairaInvoiceVisual() {
   useEffect(() => label.on("change", setText), [label]);
   useEffect(() => {
     total.set(0);
-    const controls = animate(total, 5000, {
+    const controls = animate(total, PLAN_NAIRA.starter, {
       duration: 1.2,
       ease: EASE,
       delay: 0.5,
@@ -65,7 +63,7 @@ export function NairaInvoiceVisual() {
   }, [step, total]);
 
   const rows: [string, string][] = [
-    ["STARTER · 1 month", ngn(5000)],
+    ["STARTER · 1 month", ngn(PLAN_NAIRA.starter)],
     ["FX conversion", ngn(0)],
     ["Card currency", "NGN"],
   ];
@@ -122,7 +120,7 @@ export function CheckoutVisual() {
     <Stage stageRef={ref}>
       <div className="bg-card w-[min(280px,86%)] rounded-xl p-4">
         <p className="text-[12px] text-text-muted">Pay NairaCloud</p>
-        <p className="mt-1 font-mono text-lg text-text">₦5,000.00</p>
+        <p className="mt-1 font-mono text-lg text-text">{ngn(PLAN_NAIRA.starter)}</p>
         <div className="relative mt-4 grid grid-cols-2 rounded-lg border border-border bg-bg/60 p-1 text-[12px]">
           {(["card", "transfer"] as const).map((m) => (
             <span
@@ -162,7 +160,7 @@ export function CheckoutVisual() {
               <CheckCircle weight="fill" className="h-4 w-4" /> Payment verified
             </>
           ) : (
-            "Pay ₦5,000"
+            `Pay ${ngn(PLAN_NAIRA.starter)}`
           )}
         </motion.div>
       </div>

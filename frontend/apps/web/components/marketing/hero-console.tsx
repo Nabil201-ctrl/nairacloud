@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView, useReducedMotion } from "framer-motion";
 import { CheckCircle, CircleNotch, Receipt } from "@phosphor-icons/react/dist/ssr";
 import { StatusDot } from "@nairacloud/ui";
+import { PLAN_NAIRA, ngn } from "@/lib/plans";
 import { EASE } from "./motion";
 
 const COMMAND = "nairacloud deploy --plan starter";
@@ -156,7 +157,7 @@ export function HeroConsole() {
         <div className="flex items-center gap-2 text-[12px] text-text-secondary">
           <Receipt className="h-4 w-4 text-text-muted" /> Invoice NC-2041
         </div>
-        <p className="mt-3 font-mono text-xl text-text">₦5,000.00</p>
+        <p className="mt-3 font-mono text-xl text-text">{ngn(PLAN_NAIRA.starter)}</p>
         <p className="mt-1 flex items-center gap-1.5 text-[11px] text-accent">
           <CheckCircle weight="fill" className="h-3.5 w-3.5" /> Paid via Paystack
         </p>
