@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -349,22 +351,27 @@ func ensureDockerSeccomp() (string, error) {
 }
 
 // ensureAppArmorProfile writes the embedded instance profile to disk and
-// loads it into the kernel if it is not already loaded. It returns the
-// profile name Docker should apply via --security-opt apparmor=.
+// loads it into the kernel. It returns the profile name Docker should apply
+// via --security-opt apparmor=.
 //
-// The profile is skipped (returns an error) when AppArmor is not enabled on
-// the host, when the kernel refuses to load it, or when the host's
-// apparmor_parser does not support the `c` (create) modifier. That modifier
-// is required for mkdir/chown/chmod inside the instance, and on AppArmor
-// 4.0.1 it is rejected by the parser — without it every instance fails to
-// create /root/.ssh and crashes in a restart loop. Callers log and fall
-// back to the cap/seccomp-only hardening in that case.
+// The profile is skipped (returns an error) only when AppArmor is not enabled
+// on the host, when NAIRACLOUD_APPARMOR_MODE=off, or when the kernel refuses
+// to load the profile. Hosts whose apparmor_parser predates the `c`/`d`
+// modifiers (AppArmor < 4.1) get an equivalent copy with those stripped: `w`
+// implies create and delete there, so mkdir/chown/chmod keep working. Callers
+// log and fall back to the cap/seccomp-only hardening when loading fails.
 func ensureAppArmorProfile() (string, error) {
+	mode := apparmorMode()
+	if mode == "off" {
+		return "", fmt.Errorf("instance AppArmor profile disabled by NAIRACLOUD_APPARMOR_MODE")
+	}
 	dir := envDefault("NAIRACLOUD_SECRETS_DIR", "/var/lib/nairacloud")
 	path := filepath.Join(dir, "apparmor-instance-profile")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
+	// Keep the pristine profile on disk for audit, and load a generated variant
+	// matching this host's parser and the requested mode.
 	if err := os.WriteFile(path, instanceAppArmor, 0o644); err != nil {
 		return "", err
 	}
@@ -372,17 +379,64 @@ func ensureAppArmorProfile() (string, error) {
 	if enabled, err := apparmorEnabled(); err != nil || !enabled {
 		return "", fmt.Errorf("apparmor not enabled on this host")
 	}
+	prof := instanceAppArmor
+	if mode == "complain" {
+		prof = apparmorComplain(prof)
+	}
 	if !apparmorSupportsCreate() {
-		return "", fmt.Errorf("apparmor_parser does not support the create (c) modifier; skipping instance AppArmor profile")
+		prof = apparmorProfileWithoutCreate(prof)
+	}
+	gen := filepath.Join(dir, "apparmor-instance-profile.gen")
+	prev, _ := os.ReadFile(gen)
+	changed := !bytes.Equal(prev, prof)
+	if err := os.WriteFile(gen, prof, 0o644); err != nil {
+		return "", err
 	}
 	name := "nairacloud-instance"
-	if loaded, err := apparmorProfileLoaded(name); err == nil && loaded {
+	if loaded, err := apparmorProfileLoaded(name); err == nil && loaded && !changed {
 		return name, nil
 	}
-	if out, err := exec.Command("apparmor_parser", "-L", path).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("apparmor_parser %s: %s: %w", path, strings.TrimSpace(string(out)), err)
+	// --replace (never -L, which is --skip-kernel-load): runc aborts with
+	// "apparmor failed to apply profile: label not found" when the profile was
+	// never loaded. Replace also means an upgraded agent applies a changed
+	// policy to hosts that already have the profile loaded.
+	if out, err := exec.Command("apparmor_parser", "-r", gen).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("apparmor_parser %s: %s: %w", gen, strings.TrimSpace(string(out)), err)
 	}
+	log.Printf("apparmor: instance profile loaded (mode=%s, create_modifier=%v)", mode, apparmorSupportsCreate())
 	return name, nil
+}
+
+// apparmorMode is the requested confinement mode for instances: "enforce"
+// (default), "complain" (denials logged to the audit log but allowed — used to
+// roll a policy change out without breaking workloads), or "off".
+func apparmorMode() string {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("NAIRACLOUD_APPARMOR_MODE"))) {
+	case "off", "disable", "disabled":
+		return "off"
+	case "complain":
+		return "complain"
+	default:
+		return "enforce"
+	}
+}
+
+var apparmorFlags = regexp.MustCompile(`flags=\(([^)]*)\)`)
+
+// apparmorComplain rewrites the profile's flags to add complain mode.
+func apparmorComplain(profile []byte) []byte {
+	return apparmorFlags.ReplaceAll(profile, []byte("flags=($1,complain)"))
+}
+
+// apparmorCreateModifier matches file-mode specs whose final modifiers are the
+// `c` (create) and/or `d` (delete) permissions introduced in AppArmor 4.1.
+var apparmorCreateModifier = regexp.MustCompile(`(\s[rwailkuxm]+)[cd]+,`)
+
+// apparmorProfileWithoutCreate strips the `c`/`d` modifiers so the profile
+// still loads on parsers that predate them (AppArmor 4.0.x). mkdir/chown/chmod
+// and delete keep working because those parsers treat `w` as implying both.
+func apparmorProfileWithoutCreate(profile []byte) []byte {
+	return apparmorCreateModifier.ReplaceAll(profile, []byte("$1,"))
 }
 
 // apparmorSupportsCreate probes the host's apparmor_parser for the `c`
@@ -405,7 +459,7 @@ func apparmorSupportsCreate() bool {
 		return false
 	}
 	if out, err := exec.Command("apparmor_parser", "-r", probe).CombinedOutput(); err != nil {
-		log.Printf("apparmor: create modifier unsupported (%s); skipping instance profile", strings.TrimSpace(string(out)))
+		log.Printf("apparmor: parser has no create (c) modifier (%s); loading a c-free compatible profile", strings.TrimSpace(string(out)))
 		return false
 	}
 	apparmorCreateSupported = true
