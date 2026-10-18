@@ -40,6 +40,13 @@ import type { SignupDto } from './dto/auth.dto';
 
 const ARGON_OPTS: argon2.Options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 };
 
+/**
+ * How long a refresh token revoked *by rotation* may still be presented before
+ * it is treated as stolen. Covers two tabs refreshing in the same instant; it
+ * never applies to logout / password-change revocations.
+ */
+const REFRESH_REUSE_GRACE_MS = 30_000;
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -285,6 +292,58 @@ export class AuthService {
     return { message: 'Logged out' };
   }
 
+  /**
+   * Resolve the caller's identity for the server-side session gate
+   * (`GET /v1/auth/me`).
+   *
+   * Access tokens are short-lived by design, and the server components that
+   * gate /dashboard (Next middleware + dashboard layout) cannot rotate cookies,
+   * so a live access token cannot be the only accepted credential or every
+   * session is killed when the JWT expires. We therefore also accept a valid,
+   * *unrevoked* refresh token. That grants no capability the holder did not
+   * already have — anyone with the refresh cookie can call
+   * `POST /v1/auth/refresh` and mint an access token — and revocation still
+   * holds because the refresh-token row is checked on every call.
+   */
+  async resolveSessionUserId(cookies: Record<string, string | undefined>): Promise<string> {
+    const accessName = this.config.get<string>('COOKIE_ACCESS', 'nc_access');
+    const refreshName = this.config.get<string>('COOKIE_REFRESH', 'nc_refresh');
+
+    const access = cookies?.[accessName];
+    if (access) {
+      try {
+        const payload = await this.jwt.verifyAsync<JwtPayload>(access, {
+          secret: this.config.getOrThrow('JWT_ACCESS_SECRET'),
+        });
+        if (payload.typ === 'access') return payload.sub;
+      } catch {
+        // Expired/invalid access token — fall through to the refresh cookie.
+      }
+    }
+
+    const refresh = cookies?.[refreshName];
+    if (!refresh) throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwt.verifyAsync<JwtPayload>(refresh, {
+        secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    }
+    if (payload.typ !== 'refresh') throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+
+    const stored = await RefreshTokenModel.findOne({ hashedToken: sha256(refresh) });
+    if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
+      throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    }
+    const user = await UserModel.findOne({ _id: payload.sub });
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    }
+    return user.id;
+  }
+
   async refresh(refreshToken: string, ip: string, userAgent?: string) {
     if (!refreshToken) {
       throw new AppError('UNAUTHORIZED', 'Missing refresh token', 401);
@@ -301,10 +360,26 @@ export class AuthService {
       throw new AppError('UNAUTHORIZED', 'Invalid token type', 401);
     }
     const stored = await RefreshTokenModel.findOne({ hashedToken: sha256(refreshToken) });
-    if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
+    if (!stored || stored.expiresAt < new Date()) {
       throw new AppError('UNAUTHORIZED', 'Refresh token revoked', 401);
     }
-    await RefreshTokenModel.updateOne({ _id: stored.id }, { $set: { revokedAt: new Date() } });
+    if (stored.revokedAt) {
+      // Rotation is single-use, but two tabs (or a navigation racing a poll) can
+      // present the same token in the same instant. A token revoked *by
+      // rotation* seconds ago is a benign race, so re-issue instead of failing.
+      // Tokens revoked by logout / password change carry no rotatedAt, so those
+      // stay instantly invalid.
+      const rotatedAgo = stored.rotatedAt ? Date.now() - stored.rotatedAt.getTime() : Infinity;
+      const benignRace = Boolean(stored.rotatedAt) && rotatedAgo <= REFRESH_REUSE_GRACE_MS;
+      if (!benignRace) {
+        throw new AppError('UNAUTHORIZED', 'Refresh token revoked', 401);
+      }
+    } else {
+      await RefreshTokenModel.updateOne(
+        { _id: stored.id },
+        { $set: { revokedAt: new Date(), rotatedAt: new Date() } },
+      );
+    }
     const user = await UserModel.findOne({ _id: payload.sub });
     if (!user || user.status !== UserStatus.ACTIVE) {
       throw new AppError('UNAUTHORIZED', 'Account is not active', 401);

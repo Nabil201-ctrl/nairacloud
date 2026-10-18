@@ -70,6 +70,8 @@ const refreshTokenSchema = new Schema(
     hashedToken: { type: String },
     expiresAt: { type: Date },
     revokedAt: { type: Date },
+    /** Set only when revoked *by rotation* — lets a racing double-refresh retry. */
+    rotatedAt: { type: Date },
     userAgent: { type: String },
     ip: { type: String },
     createdAt: { type: Date, default: Date.now },
