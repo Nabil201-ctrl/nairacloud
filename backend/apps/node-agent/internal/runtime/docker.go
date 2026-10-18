@@ -1037,7 +1037,13 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--memory", fmt.Sprintf("%dm", spec.RAMMb),
 		"--cpus", fmt.Sprintf("%.2f", spec.CPU),
 		"--pids-limit", "1024",
-		"--mount", "type=tmpfs,destination=/tmp",
+		// /tmp MUST be executable. Docker's default tmpfs options include
+		// noexec, and any workload that unpacks a binary or shared object into
+		// /tmp and then loads it dies with "failed to map segment from shared
+		// object" (mmap(PROT_EXEC) refused). Confirmed with bun/opencode, and
+		// it equally breaks `go build`, npm postinstall helpers and pip
+		// wheels. Explicit exec keeps nosuid,nodev and the 1777 mode.
+		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,mode=1777",
 		"--mount", "type=tmpfs,destination=/dev/shm",
 		"--mount", "type=tmpfs,destination=/run",
 		"--mount", "type=tmpfs,destination=/var/run",
