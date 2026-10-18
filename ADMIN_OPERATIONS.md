@@ -555,7 +555,7 @@ curl -s -b "$JAR" -H "x-csrf-token: $CSRF" -H 'Content-Type: application/json' \
 
 ## 10. Defect log
 
-Verified against the code at the time of writing. Rows 1–3 were fixed on `main` on 2026‑10‑18.
+Verified against the code at the time of writing. Rows 1–3 were fixed on `main` on 2026‑10‑18; row 7 on 2026‑10‑19.
 
 | # | Defect | Impact | Status |
 | --- | --- | --- | --- |
@@ -565,6 +565,7 @@ Verified against the code at the time of writing. Rows 1–3 were fixed on `main
 | 4 | Admin login page does not implement the TOTP challenge | enrolling 2FA on an admin account breaks the dashboard (`MFA_REQUIRED` on every admin call) | open — add a challenge step, or keep admin 2FA off until then |
 | 5 | Empty vestigial `Cluster` collection in Mongo | confusion only | open — drop the collection |
 | 6 | `GET /v1/admin/usage/aggregate` returns only `{ samples }` while the Usage page renders capacity bars | the Usage page reads other sources for the charts | open — low; align the endpoint with the page |
+| 7 | The guest sshd config written by the instance entrypoint shipped `ClientAliveInterval 60` + `ClientAliveCountMax 3` | sshd disconnected any SSH session that went quiet for **~180 s**, so customers were "logged out" of their instance a few minutes after connecting — the single most-reported VPS complaint | **Fixed** (2026‑10‑19) — the window is now 60 unanswered probes (~1 h) in the guest entrypoint, and the agent normalizes it on **every** instance start (0.2.4) so old images/snapshots self-heal; all live instances patched in place. sshd also runs with `-e` now, so auth/timeout events finally appear in `docker logs` |
 
 ---
 

@@ -242,7 +242,12 @@ if [ -n "$ROOT_PASSWORD" ]; then
 else
   printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 fi
-printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 3\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
+printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
+# Keepalive policy: the server probes an idle client every 60s (this keeps NAT
+# mappings warm) but only disconnects after 60 unanswered probes (~1 hour).
+# The previous ClientAliveCountMax 3 gave up after ~180s, so every idle SSH
+# session died "a few minutes" after login — customers reported that as being
+# logged out of their instance.
 # Alpine may lack sshd_config.d Include; append Port 22 to the main config too.
 if [ -f /etc/ssh/sshd_config ] && ! grep -qE '^Include.*/sshd_config\\.d' /etc/ssh/sshd_config 2>/dev/null; then
   if ! grep -qE '^Port[[:space:]]+22' /etc/ssh/sshd_config 2>/dev/null; then
@@ -308,7 +313,9 @@ if [ -z "$SSHD" ]; then
   exit 1
 fi
 # Guest-only: listen inside the container on :22. Host :22 is never touched.
-exec "$SSHD" -D
+# -e logs to stderr, i.e. the container's docker logs. These images have no
+# syslog, so without it a dropped SSH session leaves no diagnostic trace.
+exec "$SSHD" -e -D
 `;
 
 function bootstrapDockerfile(img: BootstrapImage): string {

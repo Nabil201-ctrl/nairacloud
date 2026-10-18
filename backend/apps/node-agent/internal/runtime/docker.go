@@ -1185,6 +1185,30 @@ func ensureGuestSshd(container string) error {
 	// Raw string: backslashes are literal. Shell sees \n as intended.
 	script := `
 set +e
+# --- sshd keepalive policy (normalized on every instance start) -----------
+# sshd_config is first-match-wins, so an override must EDIT the existing file,
+# never add a later one. The baked-in image config shipped ClientAliveCountMax
+# 3, i.e. sshd dropped any client that went quiet for ~180s — customers saw
+# that as being "logged out" of their instance a few minutes after connecting.
+# sshd re-reads its configuration for every new connection, so editing the file
+# is enough even when sshd is already running.
+CONF=/etc/ssh/sshd_config.d/10-nairacloud.conf
+if [ -d /etc/ssh/sshd_config.d ]; then
+  if [ ! -f "$CONF" ]; then
+    printf 'Port 22\nPubkeyAuthentication yes\n' > "$CONF"
+  fi
+  if grep -qE '^[[:space:]]*ClientAliveCountMax' "$CONF" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*ClientAliveCountMax[[:space:]].*/ClientAliveCountMax 60/' "$CONF"
+  else
+    printf 'ClientAliveCountMax 60\n' >> "$CONF"
+  fi
+  if grep -qE '^[[:space:]]*ClientAliveInterval' "$CONF" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*ClientAliveInterval[[:space:]].*/ClientAliveInterval 60/' "$CONF"
+  else
+    printf 'ClientAliveInterval 60\n' >> "$CONF"
+  fi
+fi
+
 # Bootstrap entrypoint already brought sshd up — nothing to do.
 if pgrep -x sshd >/dev/null 2>&1; then exit 0; fi
 if command -v ss >/dev/null 2>&1 && ss -lnt 2>/dev/null | grep -qE ':22([^0-9]|$)'; then exit 0; fi
