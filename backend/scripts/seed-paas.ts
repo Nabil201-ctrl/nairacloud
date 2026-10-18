@@ -86,13 +86,12 @@ const APPS = [
     icon: "https://cdn.simpleicons.org/chatwoot/16A34A",
     description:
       "Open-source customer engagement platform. Live chat, email, Facebook, WhatsApp, Instagram — all in one inbox.",
-    dockerCompose: `version: '3.8'\nservices:\n  chatwoot:\n    image: chatwoot/chatwoot:latest\n    ports:\n      - "3000:3000"\n    environment:\n      - RAILS_ENV=production\n      - POSTGRES_USER=chatwoot\n      - POSTGRES_PASSWORD=chatwoot\n      - REDIS_URL=redis://redis:6379\n    depends_on:\n      - postgres\n      - redis\n  postgres:\n    image: postgres:15\n    environment:\n      - POSTGRES_USER=chatwoot\n      - POSTGRES_PASSWORD=chatwoot\n      - POSTGRES_DB=chatwoot_production\n    volumes:\n      - chatwoot_db:/var/lib/postgresql/data\n  redis:\n    image: redis:7-alpine\nvolumes:\n  chatwoot_db:`,
+    dockerCompose: `version: '3.8'\nservices:\n  chatwoot:\n    image: chatwoot/chatwoot:latest\n    ports:\n      - "3000:3000"\n    environment:\n      - RAILS_ENV=production\n      # Supplied by the customer or by the managed service we bill for.\n      # Rails merges DATABASE_URL over database.yml, so POSTGRES_* is unset.\n      - DATABASE_URL=\${DATABASE_URL}\n      - REDIS_URL=\${REDIS_URL}`,
     minRam: 1024,
     recommendedRam: 2048,
     minDisk: 20,
     defaultPort: 3000,
     envVars: [
-      { key: "POSTGRES_PASSWORD", required: true },
       { key: "RAILS_ENV", required: false },
     ],
     dependencies: [POSTGRES_DEP, REDIS_DEP],
@@ -121,14 +120,12 @@ const APPS = [
     icon: "https://cdn.simpleicons.org/wordpress/21759B",
     description:
       "The world\u2019s most popular website builder. Blogs, business sites, e-commerce \u2014 one click.",
-    dockerCompose: `version: '3.8'\nservices:\n  wordpress:\n    image: wordpress:latest\n    ports:\n      - "80:80"\n    environment:\n      - WORDPRESS_DB_HOST=db\n      - WORDPRESS_DB_USER=wordpress\n      - WORDPRESS_DB_PASSWORD=wordpress\n      - WORDPRESS_DB_NAME=wordpress\n    depends_on:\n      - db\n  db:\n    image: mysql:8\n    environment:\n      - MYSQL_ROOT_PASSWORD=wordpress\n      - MYSQL_DATABASE=wordpress\n      - MYSQL_USER=wordpress\n      - MYSQL_PASSWORD=wordpress\n    volumes:\n      - wp_db:/var/lib/mysql\nvolumes:\n  wp_db:`,
+    dockerCompose: `version: '3.8'\nservices:\n  wordpress:\n    image: wordpress:latest\n    ports:\n      - "80:80"\n    environment:\n      # The image only reads discrete WORDPRESS_DB_* vars, so split the URL\n      # the customer (or our managed MySQL) provides at start-up.\n      - MYSQL_URL=\${MYSQL_URL}\n    entrypoint: ["/bin/sh", "-c"]\n    command:\n      - |\n        if [ -n "$MYSQL_URL" ]; then\n          rest="$\${MYSQL_URL#*://}"\n          case "$rest" in\n            *@*) creds="$\${rest%%@*}" ; hostpart="$\${rest#*@}" ;;\n            *)   creds="" ; hostpart="$rest" ;;\n          esac\n          case "$creds" in\n            *:*) user="$\${creds%%:*}" ; pass="$\${creds#*:}" ;;\n            *)   user="$creds" ; pass="" ;;\n          esac\n          export WORDPRESS_DB_USER="$user"\n          export WORDPRESS_DB_PASSWORD="$pass"\n          export WORDPRESS_DB_HOST="$\${hostpart%%/*}"\n          db="$\${hostpart#*/}"\n          export WORDPRESS_DB_NAME="$\${db%%[?]*}"\n        fi\n        exec docker-entrypoint.sh apache2-foreground`,
     minRam: 512,
     recommendedRam: 1024,
     minDisk: 10,
     defaultPort: 80,
-    envVars: [
-      { key: "WORDPRESS_DB_PASSWORD", required: true },
-    ],
+    envVars: [],
     dependencies: [MYSQL_DEP],
   },
   {
@@ -138,7 +135,7 @@ const APPS = [
     icon: "https://cdn.simpleicons.org/nextcloud/0082C9",
     description:
       "Self-hosted files, calendar and collaboration. Your own Google Drive alternative.",
-    dockerCompose: `version: '3.8'\nservices:\n  nextcloud:\n    image: nextcloud:apache\n    ports:\n      - "80:80"\n    environment:\n      - NEXTCLOUD_ADMIN_USER=admin\n      - NEXTCLOUD_ADMIN_PASSWORD=changeme\n      - NEXTCLOUD_TRUSTED_DOMAINS=*\n    volumes:\n      - nextcloud_data:/var/www/html\nvolumes:\n  nextcloud_data:`,
+    dockerCompose: `version: '3.8'\nservices:\n  nextcloud:\n    image: nextcloud:apache\n    ports:\n      - "80:80"\n    environment:\n      - NEXTCLOUD_ADMIN_USER=admin\n      - NEXTCLOUD_ADMIN_PASSWORD=changeme\n      - NEXTCLOUD_TRUSTED_DOMAINS=*\n      - NEXTCLOUD_UPDATE=1\n      # The image auto-installs from discrete POSTGRES_* vars, so split the\n      # URL the customer (or our managed Postgres) provides before the image's\n      # own entrypoint runs its first-run installer.\n      - DATABASE_URL=\${DATABASE_URL}\n    entrypoint: ["/bin/sh", "-c"]\n    command:\n      - |\n        if [ -n "$DATABASE_URL" ]; then\n          rest="$\${DATABASE_URL#*://}"\n          case "$rest" in\n            *@*) creds="$\${rest%%@*}" ; hostpart="$\${rest#*@}" ;;\n            *)   creds="" ; hostpart="$rest" ;;\n          esac\n          case "$creds" in\n            *:*) user="$\${creds%%:*}" ; pass="$\${creds#*:}" ;;\n            *)   user="$creds" ; pass="" ;;\n          esac\n          export POSTGRES_USER="$user"\n          export POSTGRES_PASSWORD="$pass"\n          export POSTGRES_HOST="$\${hostpart%%/*}"\n          db="$\${hostpart#*/}"\n          export POSTGRES_DB="$\${db%%[?]*}"\n        fi\n        exec /entrypoint.sh apache2-foreground\n    volumes:\n      - nextcloud_data:/var/www/html\nvolumes:\n  nextcloud_data:`,
     minRam: 1024,
     recommendedRam: 2048,
     minDisk: 20,
@@ -155,14 +152,12 @@ const APPS = [
     icon: "https://cdn.simpleicons.org/mattermost/0058CC",
     description:
       "Self-hosted team messaging. A secure, fully controlled Slack alternative.",
-    dockerCompose: `version: '3.8'\nservices:\n  mattermost:\n    image: mattermost/mattermost-team-edition:latest\n    ports:\n      - "8065:8065"\n    environment:\n      - MM_SQLSETTINGS_DRIVERNAME=postgres\n      - MM_SQLSETTINGS_DATASOURCE=postgres://mmuser:mostest@postgres:5432/mattermost?sslmode=disable\n    depends_on:\n      - postgres\n    volumes:\n      - mattermost_data:/mattermost/data\n  postgres:\n    image: postgres:15\n    environment:\n      - POSTGRES_USER=mmuser\n      - POSTGRES_PASSWORD=mostest\n      - POSTGRES_DB=mattermost\n    volumes:\n      - mattermost_db:/var/lib/postgresql/data\nvolumes:\n  mattermost_data:\n  mattermost_db:`,
+    dockerCompose: `version: '3.8'\nservices:\n  mattermost:\n    image: mattermost/mattermost-team-edition:latest\n    ports:\n      - "8065:8065"\n    environment:\n      - MM_SQLSETTINGS_DRIVERNAME=postgres\n      # postgres:// DSN — supplied by the customer or by the managed service.\n      - MM_SQLSETTINGS_DATASOURCE=\${DATABASE_URL}\n    volumes:\n      - mattermost_data:/mattermost/data\nvolumes:\n  mattermost_data:`,
     minRam: 1024,
     recommendedRam: 2048,
     minDisk: 20,
     defaultPort: 8065,
-    envVars: [
-      { key: "MM_SQLSETTINGS_DATASOURCE", required: true },
-    ],
+    envVars: [],
     dependencies: [POSTGRES_DEP],
   },
   {
@@ -177,7 +172,6 @@ const APPS = [
     minDisk: 50,
     defaultPort: 80,
     envVars: [
-      { key: "POSTGRES_PASSWORD", required: true },
       { key: "SUPABASE_SERVICE_KEY", required: true },
     ],
     dependencies: [POSTGRES_DEP],
