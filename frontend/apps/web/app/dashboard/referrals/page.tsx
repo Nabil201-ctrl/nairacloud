@@ -15,6 +15,7 @@ type ReferralHistoryItem = {
   status: string;
   amount: number;
   date: string;
+  paidAt: string | null;
 };
 
 type ReferralData = {
@@ -107,7 +108,7 @@ export default function ReferralsPage() {
       <PageHeader
         eyebrow="Account"
         title="Referrals"
-        description="Give friends ₦1,000 in credits when they sign up. Once they spend ₦2,000, you earn ₦1,500."
+        description="Earn ₦509 in cloud credits for each friend you refer — credited once they deploy their first paid instance."
       />
 
       <DashCard>
@@ -169,30 +170,35 @@ export default function ReferralsPage() {
           />
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {history.map((ref) => (
-              <div key={ref.id} className="elev-1">
-                <DashCard className="p-4">
-                  <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-medium text-white">{ref.user}</p>
-                      <p className="mt-1 text-xs text-text-muted">Signed up on {formatSignedUp(ref.date)}</p>
+            {history.map((ref) => {
+              const paid = ref.status === "Paid Out";
+              return (
+                <div key={ref.id} className="elev-1">
+                  <DashCard className="p-4">
+                    <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-medium text-white">{ref.user}</p>
+                        <p className="mt-1 text-xs text-text-muted">Signed up on {formatSignedUp(ref.date)}</p>
+                      </div>
+                      <div className="text-left sm:text-right">
+                        <p className={`font-mono font-medium ${paid ? "text-accent" : "text-text-muted"}`}>
+                          {paid ? (
+                            <>
+                              +<PriceTag amount={ref.amount} />
+                            </>
+                          ) : (
+                            <PriceTag amount={ref.amount} />
+                          )}
+                        </p>
+                        <p className="mt-1 text-xs text-text-muted">
+                          {paid && ref.paidAt ? `Reward paid ${formatSignedUp(ref.paidAt)}` : ref.status}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-left sm:text-right">
-                      <p className={`font-mono font-medium ${ref.amount > 0 ? "text-accent" : "text-text-muted"}`}>
-                        {ref.amount > 0 ? (
-                          <>
-                            +<PriceTag amount={ref.amount} />
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </p>
-                      <p className="mt-1 text-xs text-text-muted">{ref.status}</p>
-                    </div>
-                  </div>
-                </DashCard>
-              </div>
-            ))}
+                  </DashCard>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

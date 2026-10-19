@@ -49,6 +49,7 @@ export class ReferralService {
       status: formatStatus(h.status),
       amount: h.amount,
       date: h.createdAt.toISOString(),
+      paidAt: h.paidAt ? h.paidAt.toISOString() : null,
     }));
 
     return {
@@ -116,37 +117,79 @@ export class ReferralService {
       referral.userId,
       'referral.signup',
       'New referral signup!',
-      `Someone signed up using your referral code.`,
+      `Someone signed up using your referral code. You earn ₦${REFERRAL_BONUS_NGN.toLocaleString(
+        'en-NG',
+      )} once they deploy their first paid instance.`,
       { referralCode },
     );
   }
 
-  async creditReferral(userId: string) {
-    const referral = await ReferralModel.findOne({ userId });
-    if (!referral) return;
-    const history = await ReferralHistoryModel.find({
-      referralId: referral.id,
-      status: ReferralStatus.PENDING,
-    });
-    if (history.length === 0) return;
+  /**
+   * Releases the referrer's reward after the referred customer has actually
+   * bought from us — their first paid instance purchase (wallet debit or a
+   * confirmed Paystack charge). Signing up alone pays nothing.
+   *
+   * The PENDING -> PAID_OUT flip is the idempotency gate: two purchases racing
+   * (or a replayed webhook) can only claim the row once. `creditToUser` is also
+   * keyed on `referral_credit_<historyId>`, so a retry cannot double-credit.
+   */
+  async rewardOnFirstPurchase(buyerUserId: string) {
+    const entry = await ReferralHistoryModel.findOneAndUpdate(
+      { referredId: buyerUserId, status: ReferralStatus.PENDING },
+      {
+        $set: {
+          status: ReferralStatus.PAID_OUT,
+          amount: REFERRAL_BONUS_NGN,
+          paidAt: new Date(),
+        },
+      },
+      { new: true },
+    );
+    if (!entry) return; // not a referred customer, or already rewarded
 
-    for (const entry of history) {
-      const ref = `referral_credit_${entry.id}`;
-      await this.wallet.creditToUser(
-        userId,
-        REFERRAL_BONUS_NGN,
-        ref,
-        'Referral bonus - wallet credited',
-      );
+    const referral = await ReferralModel.findOne({ _id: entry.referralId });
+    if (!referral) {
+      this.logger.error(`referral ${entry.referralId} missing for history ${entry.id}`);
+      return;
     }
 
-    await ReferralHistoryModel.updateMany(
-      { referralId: referral.id, status: ReferralStatus.PENDING },
-      { $set: { status: ReferralStatus.PAID_OUT } },
-    );
+    try {
+      await this.wallet.creditToUser(
+        referral.userId,
+        REFERRAL_BONUS_NGN,
+        `referral_credit_${entry.id}`,
+        `Referral reward — ${
+          entry.email ? maskEmail(entry.email) : 'your referral'
+        } deployed their first instance`,
+      );
+    } catch (err) {
+      // Release the claim so a later purchase retries. Paying the referrer must
+      // never fail the buyer's purchase, so this is logged, not rethrown.
+      await ReferralHistoryModel.updateOne(
+        { _id: entry.id, status: ReferralStatus.PAID_OUT },
+        { $set: { status: ReferralStatus.PENDING, paidAt: null } },
+      );
+      this.logger.error(
+        `referral credit failed for history ${entry.id}: ${
+          err instanceof Error ? err.message : err
+        }`,
+      );
+      return;
+    }
+
     await ReferralModel.updateOne(
       { _id: referral.id },
-      { $inc: { totalEarned: REFERRAL_BONUS_NGN * history.length } },
+      { $inc: { totalEarned: REFERRAL_BONUS_NGN } },
+    );
+
+    await this.notifications.enqueueInApp(
+      referral.userId,
+      'referral.reward',
+      `Referral reward: ₦${REFERRAL_BONUS_NGN.toLocaleString('en-NG')} credited`,
+      `${
+        entry.email ? maskEmail(entry.email) : 'Your referral'
+      } deployed their first instance. The reward is in your wallet.`,
+      { referralCode: referral.code },
     );
   }
 }
@@ -160,7 +203,7 @@ function maskEmail(email: string): string {
 }
 
 function formatStatus(status: string): string {
-  return status === 'PAID_OUT'
-    ? 'Paid Out'
-    : status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
+  if (status === 'PAID_OUT') return 'Paid Out';
+  if (status === 'PENDING') return 'Awaiting purchase';
+  return status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
 }

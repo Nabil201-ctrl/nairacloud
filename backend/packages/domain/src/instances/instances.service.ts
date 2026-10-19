@@ -45,6 +45,7 @@ import { MailService } from '../mail/mail.service';
 import { ResourceGovernorService } from '../security/resource-governor.service';
 
 import { WalletService } from '../billing/wallet.service';
+import { ReferralService } from '../referrals/referrals.service';
 import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
 
@@ -128,6 +129,7 @@ export class InstancesService {
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
     private readonly governor: ResourceGovernorService,
+    private readonly referrals: ReferralService,
   ) {}
 
   async create(
@@ -426,6 +428,9 @@ export class InstancesService {
           dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
         });
       }
+      // The buyer just paid for an instance — if they were referred, this is the
+      // purchase that releases the referrer's reward.
+      await this.referrals.rewardOnFirstPurchase(userId);
       return {
         instance: sanitizeInstance(result.instance),
         rootPassword: authMethod === 'password' ? rootPassword : undefined,

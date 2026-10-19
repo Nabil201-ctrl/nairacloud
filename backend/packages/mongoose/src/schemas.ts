@@ -650,6 +650,8 @@ const referralHistorySchema = new Schema(
     email: { type: String },
     amount: { type: Number },
     status: { type: String, enum: Object.values(ReferralStatus), default: ReferralStatus.PENDING },
+    // Set when the referred customer's first paid purchase releases the reward.
+    paidAt: { type: Date, default: null },
     createdAt: { type: Date, default: Date.now },
   },
   baseOpts,
