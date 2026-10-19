@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { StatusDot, EmptyState, TableSkeleton, Skeleton, GridSkeleton } from "@nairacloud/ui";
@@ -166,6 +166,22 @@ export default function InstancesPage() {
     setSelected(next);
   };
 
+  const someSelected = selected.size > 0 && !allSelected;
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected;
+  }, [someSelected]);
+
+  // Never keep a hidden instance selected: bulk restart/delete acts on every selected id,
+  // including ones the current search/status filter has filtered out of view.
+  useEffect(() => {
+    setSelected((prev) => {
+      const visible = new Set(filtered.map((i) => i.id));
+      const next = new Set([...prev].filter((id) => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [filtered]);
+
   const runBulk = async () => {
     const targets = instances.filter((i) => selected.has(i.id));
     try {
@@ -208,6 +224,19 @@ export default function InstancesPage() {
       ) : (
         <>
           <div className="flex flex-col sm:flex-row flex-wrap items-center gap-2 sm:items-center">
+            <label className="flex h-9 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm border border-border-secondary bg-control px-3 sm:w-auto">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                aria-label="Select all instances"
+                checked={allSelected}
+                disabled={filtered.length === 0}
+                onChange={toggleAll}
+                className="h-4 w-4 cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <span className="text-sm text-text-muted">Select all</span>
+            </label>
+
             <div className="flex min-w-0 flex-1 items-center gap-2 rounded-sm border border-border-secondary bg-control px-3 h-9 w-full sm:max-w-xs focus-within:border-border-hover">
               <MagnifyingGlass size={14} aria-hidden className="shrink-0 text-text-muted" />
               <input
@@ -273,13 +302,21 @@ export default function InstancesPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filtered.map((i) => {
                 const plan = planById(`pl_${i.plan.toLowerCase()}`);
+                const isSelected = selected.has(i.id);
                 return (
                   <div key={i.id} className="relative">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${i.hostname}`}
+                      checked={isSelected}
+                      onChange={(e) => toggle(e, i.id)}
+                      className="absolute left-3 top-[26px] z-10 h-4 w-4 cursor-pointer accent-accent"
+                    />
                     <Link
                       href={`/dashboard/instances/${i.id}`}
                       className="elev-1 block h-full cursor-pointer rounded-md transition-colors hover:border-border"
                     >
-                      <DashCard className="flex h-full flex-col p-4">
+                      <DashCard className={`flex h-full flex-col py-4 pl-11 pr-4${isSelected ? " ring-1 ring-accent/40" : ""}`}>
                         <div className="flex min-w-0 items-start gap-3 pr-12">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
                             <StatusDot status={i.status} label={false} />
