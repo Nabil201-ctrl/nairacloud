@@ -400,11 +400,18 @@ install_nairacloud_config() {
         cur_mfa=$(sed -n 's/^NAIRACLOUD_MFA_SECRET=//p' "$WATCHDOG_ENV" | head -1)
         cur_node=$(sed -n 's/^NODE_ID=//p' "$WATCHDOG_ENV" | head -1)
     fi
+    # Never fall back to a published example seed: generate a per-node secret
+    # instead. The operator reads it from $WATCHDOG_ENV to enrol an authenticator.
+    local mfa_secret="${NAIRACLOUD_MFA_SECRET:-$cur_mfa}"
+    if [ -z "$mfa_secret" ]; then
+        mfa_secret="$(head -c 20 /dev/urandom | base32 | tr -d '=\n')"
+        log "WARN: NAIRACLOUD_MFA_SECRET not provided; generated a random per-node seed (stored in $WATCHDOG_ENV)"
+    fi
     cat > "$WATCHDOG_ENV" <<EOF
 NODE_ID=${NODE_ID:-${cur_node:-$(cat /var/lib/nairacloud/node-id 2>/dev/null || echo "")}}
 NAIRACLOUD_API_URL=${NAIRACLOUD_API_URL:-${cur_url:-https://api.nairacloud.xyz}}
 NAIRACLOUD_HMAC_SECRET=${NAIRACLOUD_HMAC_SECRET:-$cur_hmac}
-NAIRACLOUD_MFA_SECRET=${NAIRACLOUD_MFA_SECRET:-${cur_mfa:-JBSWY3DPEHPK3PXP}}
+NAIRACLOUD_MFA_SECRET=$mfa_secret
 EOF
     chmod 600 "$WATCHDOG_ENV"
 }

@@ -105,8 +105,8 @@ cp /root/nairacloud/backend/deploy/falco/logrotate.conf /etc/logrotate.d/falco
 cat > /var/lib/nairacloud/watchdog.env <<ENVEOF
 NODE_ID=host-$(hostname -s)
 NAIRACLOUD_API_URL=https://api.nairacloud.xyz
-NAIRACLOUD_HMAC_SECRET=${AGENT_HMAC_SECRET:-zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVukjGXKtHF9RtTC}
-NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+NAIRACLOUD_HMAC_SECRET=${AGENT_HMAC_SECRET:?set AGENT_HMAC_SECRET (from backend/.env) — the node watchdog must share the control-plane secret}
+NAIRACLOUD_MFA_SECRET=${NAIRACLOUD_MFA_SECRET:?set NAIRACLOUD_MFA_SECRET to a base32 TOTP seed}
 ENVEOF
 chmod 600 /var/lib/nairacloud/watchdog.env
 

@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
-import { createHmac } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { JOBS, QUEUES, aes256GcmDecrypt, aes256GcmEncrypt } from '@nairacloud/common';
@@ -379,6 +379,19 @@ function systemdUnit(cfg: Record<string, string>, runtime: 'docker' | 'incus' = 
 /** Quote a value for a POSIX env file / shell assignment. */
 function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * A random 32-char base32 seed usable as a TOTP shared secret
+ * (`oathtool --base32 --totp`). Used when no MFA secret is configured so we
+ * never ship a published example seed to a node.
+ */
+function randomBase32Seed(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  return Array.from(randomBytes(32))
+    .map((b) => alphabet[b % 32])
+    .join('')
+    .slice(0, 32);
 }
 
 /**
@@ -887,10 +900,20 @@ export class NodeOnboardingProcessor extends WorkerHost {
       30_000,
     );
 
+    // Never distribute a published example seed. If the control plane has no
+    // MFA secret configured, mint a random per-node base32 seed and tell the
+    // operator where to read it (it is what mfa-gate.sh verifies against).
     const mfaSecret =
       this.config.get<string>('NAIRACLOUD_MFA_SECRET') ??
       this.config.get<string>('MFA_SECRET') ??
-      'JBSWY3DPEHPK3PXP';
+      randomBase32Seed();
+    if (!this.config.get<string>('NAIRACLOUD_MFA_SECRET') && !this.config.get<string>('MFA_SECRET')) {
+      this.logger.warn(
+        `NAIRACLOUD_MFA_SECRET is not configured: generated a random per-node seed for ${node.name}. ` +
+          `Set NAIRACLOUD_MFA_SECRET on the control plane, or read the seed from ` +
+          `/var/lib/nairacloud/watchdog.env on the node to enrol the MFA stop gate.`,
+      );
+    }
     const falcoVersion = this.config.get<string>('FALCO_VERSION') ?? '0.45.0';
     const env = [
       `NODE_ID=${shellQuote(node.id)}`,
@@ -1179,25 +1202,38 @@ exit 1`;
     const fromBundle = readFalcoBundleFile('falco.service');
     if (fromBundle !== null) return fromBundle;
     // NOTE: falco takes the config via `-c`; there is no `--config` option.
+    // This mirrors the shipped bundle unit. systemd has no ExecStopPre, so the
+    // MFA gate must be the first ExecStop=; secrets are never hardcoded here —
+    // they come from EnvironmentFile written during onboarding.
     return `[Unit]
-Description=Falco Container Security Monitor
+Description=Falco Container Security Monitor (NairaCloud)
+Documentation=https://falco.org/docs/
 After=network.target docker.service
-Requires=docker.service
+Wants=docker.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/falco \
-    -c /etc/falco/falco.yaml \
-    --pidfile=/run/falco/falco.pid
-ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh falco
+User=root
+ExecStart=/usr/bin/falco -c /opt/nairacloud/falco/falco.yaml -o engine.kind=modern_ebpf --pidfile=/run/falco/falco.pid
+ExecStop=/opt/nairacloud/falco/mfa-gate.sh falco
 Restart=always
 RestartSec=10
-Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+StandardOutput=journal
+StandardError=journal
+LimitNOFILE=1048576
+LimitMEMLOCK=infinity
+UMask=0077
+EnvironmentFile=-/var/lib/nairacloud/watchdog.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
 # /run is a tmpfs (empty on boot); systemd must own the pidfile dir or the
 # unit fails namespace setup with status=226/NAMESPACE.
 RuntimeDirectory=falco
 RuntimeDirectoryMode=0755
 ReadWritePaths=/run/falco /var/log/falco /opt/nairacloud/falco /var/lib/nairacloud
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_NET_ADMIN CAP_IPC_LOCK CAP_IPC_OWNER
 
 [Install]
 WantedBy=multi-user.target`;
@@ -1206,6 +1242,9 @@ WantedBy=multi-user.target`;
   private async getWatchdogService(): Promise<string> {
     const fromBundle = readFalcoBundleFile('nairacloud-watchdog.service');
     if (fromBundle !== null) return fromBundle;
+    // Mirrors the shipped bundle unit: NODE_ID / HMAC / MFA secrets are
+    // injected into watchdog.env during onboarding and read via EnvironmentFile
+    // — a shipped unit must never hardcode the control-plane secret.
     return `[Unit]
 Description=NairaCloud Falco Watchdog
 After=falco.service
@@ -1214,17 +1253,23 @@ Requires=falco.service
 [Service]
 Type=simple
 ExecStart=/opt/nairacloud/falco/watchdog.sh
-ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh nairacloud-watchdog
+ExecStop=/opt/nairacloud/falco/mfa-gate.sh nairacloud-watchdog
 Restart=always
 RestartSec=5
+StandardOutput=journal
+StandardError=journal
 Environment=NAIRACLOUD_API_URL=https://api.nairacloud.xyz
-Environment=NAIRACLOUD_HMAC_SECRET=zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVuKjGXKtHF9RtTC
-Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+EnvironmentFile=-/var/lib/nairacloud/watchdog.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
 # /run is a tmpfs (empty on boot); systemd must own the dir for the watchdog's
 # state/quarantine files or the unit fails namespace setup (226/NAMESPACE).
 RuntimeDirectory=nairacloud
 RuntimeDirectoryMode=0700
 ReadWritePaths=/var/lib/nairacloud /run/nairacloud /var/log/falco
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
 
 [Install]
 WantedBy=multi-user.target`;
