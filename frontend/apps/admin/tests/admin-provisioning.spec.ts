@@ -4,11 +4,21 @@ import { waitForToast, navigateToAdminSection, createPlan, createNode } from './
 test.describe('Admin Dashboard', () => {
   test('should load admin dashboard', async ({ adminPage }) => {
     await expect(adminPage.locator('text=Dashboard')).toBeVisible();
-    await expect(adminPage.locator('[data-testid="stats-cards"], .stats-grid')).toBeVisible();
+    await expect(adminPage.locator('text=System Alerts & Incidents')).toBeVisible();
   });
 
-  test('should display system health metrics', async ({ adminPage }) => {
-    await expect(adminPage.locator('text=System Health, text=Nodes, text=Instances')).toBeVisible({ timeout: 10000 });
+  test('should display operations shortcuts', async ({ adminPage }) => {
+    await expect(adminPage.locator('text=Security Quarantine')).toBeVisible({ timeout: 10000 });
+  });
+});
+
+test.describe('Usage Metrics', () => {
+  test('should display business and fleet metrics', async ({ adminPage }) => {
+    await navigateToAdminSection(adminPage, 'usage');
+    await expect(adminPage.locator('text=Total Customers')).toBeVisible({ timeout: 10000 });
+    await expect(adminPage.locator('text=Active Instances')).toBeVisible();
+    await expect(adminPage.locator('text=Fleet RAM Capacity')).toBeVisible();
+    await expect(adminPage.locator('text=Per-Node Saturation')).toBeVisible();
   });
 });
 
