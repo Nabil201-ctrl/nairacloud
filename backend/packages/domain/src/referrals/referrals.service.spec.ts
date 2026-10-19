@@ -172,4 +172,14 @@ describe('ReferralService', () => {
     expect(wallet.creditToUser).not.toHaveBeenCalled();
     expect(notifications.enqueueInApp).not.toHaveBeenCalled();
   });
+
+  it('never throws out to the buyer when the referral side fails', async () => {
+    jest
+      .spyOn(ReferralHistoryModel, 'findOneAndUpdate')
+      .mockRejectedValueOnce(new Error('mongo blip'));
+
+    await expect(service.rewardOnFirstPurchase('buyer_1')).resolves.toBeUndefined();
+    expect(wallet.creditToUser).not.toHaveBeenCalled();
+    expect(history[0]?.status).toBe(ReferralStatus.PENDING);
+  });
 });

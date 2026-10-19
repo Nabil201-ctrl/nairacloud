@@ -132,8 +132,23 @@ export class ReferralService {
    * The PENDING -> PAID_OUT flip is the idempotency gate: two purchases racing
    * (or a replayed webhook) can only claim the row once. `creditToUser` is also
    * keyed on `referral_credit_<historyId>`, so a retry cannot double-credit.
+   *
+   * Total by design: a referral-side failure is logged and swallowed so it can
+   * never fail the buyer's purchase, which has already been paid for.
    */
   async rewardOnFirstPurchase(buyerUserId: string) {
+    try {
+      await this.payReferrer(buyerUserId);
+    } catch (err) {
+      this.logger.error(
+        `referral reward for buyer ${buyerUserId} failed: ${
+          err instanceof Error ? err.message : err
+        }`,
+      );
+    }
+  }
+
+  private async payReferrer(buyerUserId: string) {
     const entry = await ReferralHistoryModel.findOneAndUpdate(
       { referredId: buyerUserId, status: ReferralStatus.PENDING },
       {
@@ -150,6 +165,7 @@ export class ReferralService {
     const referral = await ReferralModel.findOne({ _id: entry.referralId });
     if (!referral) {
       this.logger.error(`referral ${entry.referralId} missing for history ${entry.id}`);
+      await this.releaseClaim(entry.id);
       return;
     }
 
@@ -163,20 +179,13 @@ export class ReferralService {
         } deployed their first instance`,
       );
     } catch (err) {
-      // Release the claim so a later purchase retries. Paying the referrer must
-      // never fail the buyer's purchase, so this is logged, not rethrown.
-      await ReferralHistoryModel.updateOne(
-        { _id: entry.id, status: ReferralStatus.PAID_OUT },
-        { $set: { status: ReferralStatus.PENDING, paidAt: null } },
-      );
-      this.logger.error(
-        `referral credit failed for history ${entry.id}: ${
-          err instanceof Error ? err.message : err
-        }`,
-      );
-      return;
+      // Nothing was credited — release the claim so a later purchase retries.
+      await this.releaseClaim(entry.id);
+      throw err;
     }
 
+    // The money is in the wallet; a counter/notification hiccup from here must
+    // not hand the reward back for a second payout.
     await ReferralModel.updateOne(
       { _id: referral.id },
       { $inc: { totalEarned: REFERRAL_BONUS_NGN } },
@@ -190,6 +199,14 @@ export class ReferralService {
         entry.email ? maskEmail(entry.email) : 'Your referral'
       } deployed their first instance. The reward is in your wallet.`,
       { referralCode: referral.code },
+    );
+  }
+
+  /** Hands a claimed row back so a later purchase can retry the payout. */
+  private async releaseClaim(historyId: string) {
+    await ReferralHistoryModel.updateOne(
+      { _id: historyId, status: ReferralStatus.PAID_OUT },
+      { $set: { status: ReferralStatus.PENDING, paidAt: null } },
     );
   }
 }
