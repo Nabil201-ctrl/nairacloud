@@ -274,11 +274,22 @@ export default function NodesPage() {
 
   const handleSetPurpose = async (node: Node, purpose: string, notes: string) => {
     try {
-      await api().patch<{ purpose: string; isPrivate: boolean }>(
+      const res = await api().patch<{ purpose: string; isPrivate: boolean; agentResync?: string }>(
         `/v1/admin/nodes/${node.id}/purpose`,
         { purpose, notes },
       );
-      toast.success(`${node.name} purpose set to ${PURPOSE_LABEL[purpose] ?? purpose}`);
+      const label = PURPOSE_LABEL[purpose] ?? purpose;
+      if (res.agentResync === "queued") {
+        toast.success(`${node.name} purpose set to ${label}`, {
+          description: "The node agent is being re-synced so dedicated/privileged limits take effect.",
+        });
+      } else if (res.agentResync === "failed") {
+        toast.warning(`${node.name} purpose set to ${label}`, {
+          description: "Saved, but the agent could not be re-synced. Use “Retry Onboard” to apply it.",
+        });
+      } else {
+        toast.success(`${node.name} purpose set to ${label}`);
+      }
       await loadNodes();
     } catch (err: any) {
       toast.error(err?.message || "Failed to set node purpose");
@@ -441,22 +452,19 @@ export default function NodesPage() {
                       <Pill tone={tone} dot>
                         {node.status}
                       </Pill>
-                      {/* Scheduling visibility is driven by `isPrivate` only.
-                          `purpose` is a label and is never used by the
-                          scheduler, so it is shown separately and is never
-                          allowed to contradict the flag. */}
+                      {/* `purpose` classifies the host and now gates privileged
+                          scheduling: docker/full plans only land on `dedicated`
+                          nodes. Always show it so the admin can see where each
+                          host stands (public/partner/private/dedicated). */}
                       <Pill
-                        tone={node.isPrivate ? "muted" : "accent"}
+                        tone={PURPOSE_TONE[node.purpose ?? "public"] ?? "muted"}
                         className="bg-surface border-border/60"
                       >
-                        {node.isPrivate ? "Private" : "Public"}
+                        {PURPOSE_LABEL[node.purpose ?? "public"] ?? "Public"}
                       </Pill>
-                      {node.isPrivate && node.purpose && (
-                        <Pill
-                          tone={PURPOSE_TONE[node.purpose] ?? "muted"}
-                          className="bg-surface border-border/60"
-                        >
-                          {PURPOSE_LABEL[node.purpose] ?? node.purpose}
+                      {node.isPrivate && (
+                        <Pill tone="muted" className="bg-surface border-border/60">
+                          Restricted
                         </Pill>
                       )}
                     </div>
@@ -902,8 +910,9 @@ export default function NodesPage() {
                   <strong className="text-text">Private</strong> — reserved for your platform's own users (allowlisted).
                 </li>
                 <li>
-                  <strong className="text-text">Dedicated</strong> — single customer; privileged plans allowed (requires
-                  <code className="font-mono text-xs">NAIRACLOUD_ALLOW_PRIVILEGED=true</code> on the control plane).
+                  <strong className="text-text">Dedicated</strong> — single customer; privileged/DinD (
+                  <code className="font-mono text-xs">docker</code>/<code className="font-mono text-xs">full</code>)
+                  plans allowed. The agent is re-synced on save.
                 </li>
               </ul>
             </div>

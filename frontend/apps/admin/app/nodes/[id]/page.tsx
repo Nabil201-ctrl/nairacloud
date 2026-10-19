@@ -181,23 +181,28 @@ export default function NodeDetailPage() {
             </Pill>
             <Pill tone={node.status === "ONLINE" ? "accent" : node.status === "DEGRADED" ? "warn" : node.status === "OFFLINE" ? "danger" : "muted"}>{node.status}</Pill>
             <Pill
-              tone={node.isPrivate ? "muted" : "accent"}
+              tone={
+                node.purpose === "partner"
+                  ? "purple"
+                  : node.purpose === "dedicated"
+                  ? "info"
+                  : node.purpose === "private"
+                  ? "muted"
+                  : "accent"
+              }
               className="bg-surface border-border/60"
             >
-              {node.isPrivate ? "Private" : "Public"}
+              {node.purpose === "partner"
+                ? "Partner"
+                : node.purpose === "dedicated"
+                ? "Dedicated"
+                : node.purpose === "private"
+                ? "Private"
+                : "Public"}
             </Pill>
-            {node.isPrivate && node.purpose && (
-              <Pill
-                tone={
-                  node.purpose === "partner"
-                    ? "purple"
-                    : node.purpose === "dedicated"
-                    ? "info"
-                    : "muted"
-                }
-                className="bg-surface border-border/60"
-              >
-                {node.purpose === "partner" ? "Partner" : node.purpose === "dedicated" ? "Dedicated" : "Private"}
+            {node.isPrivate && (
+              <Pill tone="muted" className="bg-surface border-border/60">
+                Restricted
               </Pill>
             )}
           </div>

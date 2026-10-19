@@ -1246,21 +1246,30 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	}, nil
 }
 
-// remountProcSysReadOnly bind-remounts /proc/sys read-only inside the instance
-// so sysctl knobs cannot be written even when the profile grants the caps that
-// would otherwise permit it (SYS_ADMIN/NET_ADMIN on docker/full instances).
-// AppArmor already denies /proc/sys writes when it is loaded; this closes the
-// gap on hosts without AppArmor. Best-effort: the bind mount requires
-// SYS_ADMIN, so on a "minimal" instance (whose /proc/sys is unwritable anyway)
-// it is a no-op that logs and continues.
+// remountProcSysReadOnly remounts /proc/sys read-only inside the instance's
+// mount namespace, from the host, so it holds for every capability profile.
+// AppArmor already denies /proc/sys writes when it is loaded; this makes the
+// subtree read-only at the VFS layer so a root process inside the instance
+// cannot raise host-global sysctls even on hosts without AppArmor. Many
+// /proc/sys entries are host-global and writable by euid 0 without a specific
+// capability, so an in-container `mount` (which needs CAP_SYS_ADMIN and is a
+// no-op for "minimal" instances) is not enough — enter the namespace with
+// nsenter and use host privileges.
 func remountProcSysReadOnly(container string) error {
+	out, err := exec.Command("docker", "inspect", "-f", "{{.State.Pid}}", container).Output()
+	if err != nil {
+		return err
+	}
+	pid := strings.TrimSpace(string(out))
+	if pid == "" || pid == "0" {
+		return fmt.Errorf("container %s has no live pid", container)
+	}
 	// Bind /proc/sys over itself, then remount that bind read-only. This leaves
 	// the rest of /proc (oom_score_adj, the AppArmor exec transition,
 	// /proc/self/fd) writable — only the sysctl subtree becomes read-only.
-	script := `mount --bind /proc/sys /proc/sys 2>/dev/null && mount -o remount,ro,bind /proc/sys /proc/sys 2>/dev/null || true`
-	out, err := exec.Command("docker", "exec", container, "sh", "-c", script).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	script := `mount --bind /proc/sys /proc/sys && mount -o remount,ro,bind /proc/sys /proc/sys`
+	if o, err := exec.Command("nsenter", "--mount", "--target", pid, "--", "sh", "-c", script).CombinedOutput(); err != nil {
+		return fmt.Errorf("remount /proc/sys ro: %s: %w", strings.TrimSpace(string(o)), err)
 	}
 	return nil
 }

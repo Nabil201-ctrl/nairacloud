@@ -617,6 +617,8 @@ export class AdminController {
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
 
     const isPrivate = dto.purpose !== 'public';
+    const wasDedicated = node.purpose === 'dedicated';
+    const willBeDedicated = dto.purpose === 'dedicated';
     await NodeModel.updateOne(
       { _id: id },
       { $set: { purpose: dto.purpose, isPrivate, updatedAt: new Date() } },
@@ -624,7 +626,27 @@ export class AdminController {
     this.logger.warn(
       `Node ${node.name} (${id}) purpose set to ${dto.purpose}${dto.notes ? `: ${dto.notes}` : ''}`,
     );
-    return { id, name: node.name, purpose: dto.purpose, isPrivate };
+
+    // The agent reads NAIRACLOUD_DEDICATED once at startup, so flipping a node
+    // between dedicated and shared must re-write its agent.env and restart the
+    // agent for the change to take effect. Reuse the idempotent onboarding job
+    // to re-sync the host config; a failed re-sync never rolls back the change.
+    let agentResync: 'queued' | 'skipped' | 'failed' = 'skipped';
+    if (wasDedicated !== willBeDedicated) {
+      try {
+        await this.nodeOnboarding.retryOnboard(id);
+        agentResync = 'queued';
+      } catch (err) {
+        agentResync = 'failed';
+        this.logger.warn(
+          `Node ${node.name} (${id}) purpose changed but agent re-sync failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+
+    return { id, name: node.name, purpose: dto.purpose, isPrivate, agentResync };
   }
 
   @Get('instances')

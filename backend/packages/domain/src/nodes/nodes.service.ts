@@ -593,7 +593,8 @@ export class NodesService {
     // Derived here so the admin UI can never disagree with the scheduler. The
     // scheduler keys off `isPrivate`, and a private node with an EMPTY
     // allowlist is unreachable by every caller: dead capacity, not reserved
-    // capacity. `purpose` is a label and is never used for scheduling.
+    // capacity. `purpose` is surfaced to admins and gates privileged/DinD
+    // scheduling (docker/full plans only land on `dedicated` nodes).
     const isPrivate = node.isPrivate === true;
     const allowlist = Array.isArray(node.privateAllowUserIds)
       ? (node.privateAllowUserIds as unknown[])

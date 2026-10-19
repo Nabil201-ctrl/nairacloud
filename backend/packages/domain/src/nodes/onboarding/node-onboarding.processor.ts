@@ -643,6 +643,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
         NAIRACLOUD_RUNTIME: runtime,
         // Incus secure nodes default to minimal; DinD stays on Docker nodes.
         NAIRACLOUD_INSTANCE_CAP_SET: runtime === 'incus' ? 'minimal' : 'minimal',
+        // Only single-tenant (dedicated) nodes may grant SYS_ADMIN/NET_ADMIN
+        // ("docker") or --privileged ("full") profiles; the agent clamps to
+        // minimal unless this flag is set.
+        NAIRACLOUD_DEDICATED: node.purpose === 'dedicated' ? 'true' : 'false',
       };
       await session.writeFile(
         '/etc/systemd/system/nairacloud-agent.service',
