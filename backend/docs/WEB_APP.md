@@ -309,7 +309,7 @@ See **[Security Model](SECURITY_MODEL.md)** for full details.
 | Update to latest images   | `docker compose pull && docker compose up -d`              |
 | Rebuild instance image    | Dashboard → Rebuild → select new OS image                    |
 | Check instance health     | `docker ps` / dashboard health indicator                     |
-| View resource usage       | Dashboard → Metrics tab or SSH `df -h /var/lib/docker`     |
+| View resource usage       | Instance → Metrics tab (or Usage → Instance metrics), or SSH `df -h /var/lib/docker` |
 
 ---
 

@@ -207,7 +207,7 @@ Tabs: **Overview** · **Console** · **Metrics** · **Networking** · **Backups*
 
 - **Overview tab**: quick specs, uptime, SSH connect string (`<CopyField>`), action buttons row (Restart/Stop/Rebuild/Delete — each behind confirm dialog, Delete requires typing hostname to confirm)
 - **Console tab**: embedded web terminal (xterm.js) via WebSocket to node agent
-- **Metrics tab**: 4 charts — CPU / RAM / Disk / Network, time range selector (1h/24h/7d)
+- **Metrics tab**: 4 charts — CPU / RAM / Disk / Network, time range selector (1h/24h/7d); the same per-instance panels are mirrored on the account **Usage** page ("Instance metrics")
 - **Networking tab**: IP, firewall rule list (MVP: read-only default rules + "request change via support")
 - **Backups tab**: if not subscribed → upsell card ("Enable backups — ₦500/mo"); if subscribed → snapshot list + [Restore] [Create manual backup]
 - **Settings tab**: rename instance, danger zone (rebuild/delete)
