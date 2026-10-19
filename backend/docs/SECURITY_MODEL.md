@@ -8,8 +8,8 @@
 
 | Profile | Plans | Isolation | Use Case |
 |---------|-------|-----------|----------|
-| **minimal** | Basic / shared | Maximum: read-only rootfs, AppArmor, no-new-privileges, baseline caps only | Untrusted workloads, CI runners, shared hosting; **default on Incus secure nodes** |
-| **docker** | Docker / DinD (default) | High: custom seccomp, systempaths=unconfined, cgroupns=host, nested Docker support | Apps needing Docker-in-Docker, build pipelines (**Docker nodes only**) |
+| **minimal** | Basic / shared | Maximum: read-only rootfs, AppArmor, no-new-privileges, baseline caps only | Untrusted workloads, CI runners, shared hosting; **default for all plans** |
+| **docker** | Docker / DinD (opt-in) | High: custom seccomp, systempaths=unconfined, cgroupns=host, nested Docker support | Apps needing Docker-in-Docker, build pipelines (**Docker nodes only**) |
 | **full** | Dedicated / single-tenant | Privileged: `--privileged`, all caps | KVM/libvirt, kernel modules, full hardware access (**Docker nodes only**) |
 
 Secure controlled hosts (`Node.runtime=incus`) use Incus system containers with
@@ -51,13 +51,13 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 ---
 
-### `docker` — Docker-in-Docker (Default for App Plans)
+### `docker` — Docker-in-Docker (Opt-in, Dedicated Nodes Only)
 
 ```
 --security-opt apparmor=unconfined
 --cap-drop ALL
 --cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,NET_RAW,SYS_CHROOT,MKNOD,AUDIT_WRITE
---cap-add NET_ADMIN,SYS_ADMIN,DAC_READ_SEARCH,MKNOD,SETFCAP
+--cap-add NET_ADMIN,SYS_ADMIN,MKNOD,SETFCAP
 --pids-limit 1024
 --memory <plan-ram>
 --cpus <plan-cpu>
@@ -81,7 +81,15 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 - `systempaths=unconfined` for `/proc/keys` (session keyring)
 - `cgroupns=host` for cgroup v2 controller delegation
 
-**Best for:** Application hosting, CI/CD with Docker, any workload needing `docker` CLI inside the instance.
+**Restrictions:**
+- **Dedicated (single-tenant) nodes only** — `SYS_ADMIN`/`NET_ADMIN` are escape
+  and spoofing surfaces, so the scheduler pins DinD plans to `purpose=dedicated`
+  nodes and the agent clamps the profile to `minimal` on any other node.
+- `CAP_DAC_READ_SEARCH` is **not** granted (it bypasses file read/search
+  permission checks and nested dockerd does not need it).
+- `/proc/sys` is remounted read-only at boot (see network/host hardening).
+
+**Best for:** Application hosting, CI/CD with Docker, any workload needing `docker` CLI inside the instance — on its own dedicated node.
 
 ---
 
@@ -107,7 +115,8 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 |---------|----------------|
 | **Per-instance firewall** | iptables chain `NAIRACLOUD-<instanceId>` in FORWARD, scoped to instance public IP |
 | **Egress deny** | SMTP (25), cloud metadata (169.254.169.254), control plane IP blocked |
-| **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP (no lateral movement) |
+| **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP — no lateral movement, including via published-port DNAT |
+| **Host isolation** | `docker0 → host` INPUT DROP (NEW only) — an instance cannot reach host SSH/HTTP/HTTPS or the agent |
 | **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing |
 | **Routed IPs** (plans with public IP) | `ip route add <publicIp>/32 via <privateIp>` + per-instance iptables chain |
 

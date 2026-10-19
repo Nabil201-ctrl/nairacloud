@@ -179,7 +179,7 @@ export class InstancesService {
       cpu: plan.cpu,
       ramMb: plan.ramMb,
       storageGb: plan.storageGb,
-      capSet: (plan as any).capSet ?? 'docker',
+      capSet: (plan as any).capSet ?? 'minimal',
       portMappings: (plan as any).portMappings,
     });
 

@@ -30,7 +30,14 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
 ProtectHome=read-only
-ReadWritePaths=/run/falco /var/log/falco /opt/nairacloud/falco
+# /run is a tmpfs: it is empty on every boot, so ReadWritePaths=/run/falco made
+# systemd abort with `Failed to set up mount namespacing: /run/falco: No such
+# file or directory` (status=226/NAMESPACE) and falco restart-looped forever.
+# RuntimeDirectory= makes systemd (re)create /run/falco on every start, before
+# the mount namespace is built.
+RuntimeDirectory=falco
+RuntimeDirectoryMode=0755
+ReadWritePaths=/run/falco /var/log/falco /opt/nairacloud/falco /var/lib/nairacloud
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_NET_ADMIN CAP_IPC_LOCK CAP_IPC_OWNER
 
 [Install]

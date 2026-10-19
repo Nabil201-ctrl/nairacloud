@@ -53,6 +53,9 @@ func main() {
 			cfg.Runtime, cfg.InstanceCapSet, err,
 		)
 	}
+	// Container network isolation depends on bridged frames reaching iptables;
+	// load/persist br_netfilter before any instance can be created.
+	runtime.EnsureBridgeNetfilter()
 	rt.EnforceSmtpPolicy()
 
 	// Live breakout detection: watch FORWARD DROP-rule counters for

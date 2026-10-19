@@ -555,7 +555,7 @@ curl -s -b "$JAR" -H "x-csrf-token: $CSRF" -H 'Content-Type: application/json' \
 
 ## 10. Defect log
 
-Verified against the code at the time of writing. Rows 1–3 were fixed on `main` on 2026‑10‑18; row 7 on 2026‑10‑19.
+Verified against the code at the time of writing. Rows 1–3 were fixed on `main` on 2026‑10‑18; rows 7–10 on 2026‑10‑19.
 
 | # | Defect | Impact | Status |
 | --- | --- | --- | --- |
@@ -566,6 +566,24 @@ Verified against the code at the time of writing. Rows 1–3 were fixed on `main
 | 5 | Empty vestigial `Cluster` collection in Mongo | confusion only | open — drop the collection |
 | 6 | `GET /v1/admin/usage/aggregate` returns only `{ samples }` while the Usage page renders capacity bars | the Usage page reads other sources for the charts | open — low; align the endpoint with the page |
 | 7 | The guest sshd config written by the instance entrypoint shipped `ClientAliveInterval 60` + `ClientAliveCountMax 3` | sshd disconnected any SSH session that went quiet for **~180 s**, so customers were "logged out" of their instance a few minutes after connecting — the single most-reported VPS complaint | **Fixed** (2026‑10‑19) — the window is now 60 unanswered probes (~1 h) in the guest entrypoint, and the agent normalizes it on **every** instance start (0.2.4) so old images/snapshots self-heal; all live instances patched in place. sshd also runs with `-e` now, so auth/timeout events finally appear in `docker logs` |
+| 8 | `falco.service` and `nairacloud-watchdog.service` declared `ReadWritePaths=/run/falco` / `/run/nairacloud` while nothing recreated those directories | `/run` is a tmpfs, so both units died on every boot with `status=226/NAMESPACE` and restart-looped forever (restart counters in the thousands). Breakout detection and auto-quarantine were **never actually running** on any node since each boot | **Fixed** (2026‑10‑19) — `RuntimeDirectory=` added to both units, in the shipped bundle **and** the onboarding fallback templates; live units patched on every node and both services started (0 restarts). Orphaned copies on the control-plane host (no Docker, not a node) were patched then disabled |
+| 9 | Instances all share the `docker0` bridge and the only cross-tenant control was `FORWARD -i docker0 -o docker0 -j DROP` — which `br_netfilter` was never loading, and the host's `docker-proxy` published every instance port on `0.0.0.0` | **Cross-tenant reachability**: instance `172.17.0.3` opened TCP to a *different customer's* instance (`172.17.0.2:22`) two ways — directly over the bridge (bridged frames skip iptables entirely without `br_netfilter`), and through the host's published port (`host:2200x`). One tenant could attack/SSH another tenant's box | **Fixed** (2026‑10‑19) — agent now loads **and persists** `br_netfilter` + `net.bridge.bridge-nf-call-iptables=1` (modules-load.d + sysctl.d, effective before Docker starts) and adds `INPUT -i docker0 --ctstate NEW DROP` so instances cannot initiate connections to the host at all. Verified live on both nodes: peer TCP blocked, host-port blocked, internet and published SSH unaffected |
+| 10 | Every instance was created with `CAP_SYS_ADMIN` + `CAP_NET_ADMIN` (+ custom seccomp allowing `mount`/`unshare`/`setns`/`bpf`, `systempaths=unconfined`, host cgroupns) *on shared, multi-tenant nodes*, and `full` (`--privileged`) was selectable anywhere. Plan/instance `capSet` also **defaulted to `docker`** and the agent failed *open* to `docker` on an unknown value | A tenant on a shared kernel could mount, `setns`, load eBPF, spoof L2/L3 and had a much wider container-escape surface; a typo'd cap profile silently granted `SYS_ADMIN` rather than denying it | **Fixed** (2026‑10‑19) — default profile is now **`minimal`** everywhere (plan schema, instance store, provisioning, scheduler, agent); the agent **fails closed** to `minimal` on an unknown profile; `docker`/`full` are **clamped to `minimal` on non-dedicated nodes** and the scheduler pins such plans to `purpose=dedicated` nodes only; `CAP_DAC_READ_SEARCH` dropped from both the DinD cap set and the AppArmor profile; `/proc/sys` remounted read-only inside instances; hardened AppArmor profile now actually applied to instances |
+
+> **Known false positives in auto-quarantine (read before complaining about a suspended instance).**
+> `SECURITY_QUARANTINE_MODE=enforce` is live. The `NairaCloud Namespace Manipulation` rule matches a plain
+> `unshare` (CRITICAL) — which is exactly what a headless browser sandbox (Playwright/Puppeteer/Chrome),
+> `bwrap`/`flatpak`/`snap`, `podman`/`buildah` or `systemd-nspawn` do — and `NairaCloud Ptrace Detected`
+> matches ordinary `strace`/`gdb`. Measured on 2026‑10‑19: `unshare -U true` *inside an instance* produced a
+> CRITICAL event and the watchdog quarantined that instance within seconds. If customers are being suspended
+> for legitimate sandboxing/debugging, downgrade those two rules to `ERROR` (alert-only) the same way
+> `NairaCloud Sensitive Mount Detected` already is — the genuinely escape-only signals
+> (kernel module load, `/dev/mem`, KVM/GPU devices, raw I/O) keep enforcing quarantine.
+
+> **Docker-in-Docker is now opt-in per node.** Because `docker`/`full` are clamped on shared nodes, instances
+> on a multi-tenant node get `minimal` caps and **cannot run nested Docker after they are recreated**. A node
+> that must host DinD has to be marked `purpose=dedicated` (single-tenant) via
+> `PATCH /admin/nodes/:id/purpose`. Existing *running* instances keep their current caps until recreated.
 
 ---
 

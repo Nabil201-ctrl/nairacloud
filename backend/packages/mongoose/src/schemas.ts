@@ -162,11 +162,11 @@ const planSchema = new Schema(
     sortOrder: { type: Number, default: 0 },
     /**
      * Capability profile granted to instances on this plan.
-     * "minimal" — strict baseline caps only.
-     * "docker"   — baseline + Docker-in-Docker caps (default for most plans).
+     * "minimal" — strict baseline caps only (default; least privilege).
+     * "docker"   — baseline + Docker-in-Docker caps (opt in for DinD plans).
      * "full"     — --privileged (dedicated/single-tenant plans only).
      */
-    capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'docker' },
+    capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'minimal' },
     // Whether instances on this plan are dedicated (single-tenant, --privileged allowed).
     dedicated: { type: Boolean, default: false },
     /**

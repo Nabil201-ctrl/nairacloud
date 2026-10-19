@@ -108,6 +108,41 @@ describe('SchedulerService', () => {
     find.mockRestore();
   });
 
+  it('pins docker (DinD) plans to dedicated nodes only', async () => {
+    const shared = node({ id: 'shared-1' });
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([shared] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask, { capSet: 'docker' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('RUNTIME_INCOMPATIBLE');
+      expect(result.skipped).toEqual([
+        { nodeId: 'shared-1', name: 'NODE-01', reason: 'not-dedicated' },
+      ]);
+    }
+    find.mockRestore();
+  });
+
+  it('pins full (privileged) plans to dedicated nodes only', async () => {
+    const shared = node({ id: 'shared-1' });
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([shared] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask, { capSet: 'full' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe('RUNTIME_INCOMPATIBLE');
+    find.mockRestore();
+  });
+
+  it('places docker plans on dedicated nodes', async () => {
+    const dedicated = { ...node({ id: 'ded-1' }), purpose: 'dedicated' };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dedicated] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask, { capSet: 'docker' });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.node.id).toBe('ded-1');
+    find.mockRestore();
+  });
+
   it('skips Incus nodes for debian guest images', async () => {
     const incus = { ...node({ id: 'incus-1' }), runtime: 'incus' };
     const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([incus] as any);

@@ -290,11 +290,34 @@ var platformCapSet = []string{
 	"AUDIT_WRITE",
 }
 
-// dockerExtraCaps grants what inner dockerd/runc need on shared hosts without
-// --privileged: bridge/iptables helpers, mounts, and SETFCAP so nested
-// containers can apply Docker's default capability set (CapBnd must include it).
+// dockerExtraCaps grants what inner dockerd/runc need without --privileged:
+// NET_ADMIN for bridge/iptables, SYS_ADMIN for mounts/namespaces, MKNOD for
+// device nodes, and SETFCAP so nested containers can apply Docker's default
+// capability set (CapBnd must include it).
+//
+// CAP_DAC_READ_SEARCH is deliberately omitted: it lets a process bypass file
+// read and directory search/execute permission checks, and nested dockerd does
+// not need it — Docker's own default capability set excludes it too.
 var dockerExtraCaps = []string{
-	"NET_ADMIN", "SYS_ADMIN", "DAC_READ_SEARCH", "MKNOD", "SETFCAP",
+	"NET_ADMIN", "SYS_ADMIN", "MKNOD", "SETFCAP",
+}
+
+// clampCapSet enforces the node's tenancy boundary on a resolved profile.
+// SYS_ADMIN/NET_ADMIN ("docker") and --privileged ("full") are escape and
+// spoofing surfaces that are only acceptable on single-tenant (dedicated)
+// nodes. On a shared node they are clamped to the minimal baseline so a
+// control-plane misconfiguration can never hand one tenant kernel-level
+// capabilities alongside other tenants on the same kernel.
+func (d *DockerRuntime) clampCapSet(profile string) string {
+	if d.cfg.Dedicated {
+		return profile
+	}
+	switch profile {
+	case "docker", "full":
+		return "minimal"
+	default:
+		return profile
+	}
 }
 
 // containerCapabilities returns the --cap-add list and whether to use
@@ -303,37 +326,41 @@ var dockerExtraCaps = []string{
 // (baseline + Docker caps, dedicated nodes only), or "full" (privileged).
 func (d *DockerRuntime) containerCapabilities(spec Spec) (caps []string, privileged bool) {
 	// Determine the effective cap set: per-instance override (from the plan)
-	// takes priority over the node-level default.
+	// takes priority over the node-level default, then clamped to what this
+	// node's tenancy boundary allows.
 	effective := spec.CapSet
 	if effective == "" {
 		effective = d.cfg.InstanceCapSet
 	}
+	effective = d.clampCapSet(effective)
 	switch effective {
 	case "full":
 		return nil, true
 	case "minimal":
 		return platformCapSet, false
 	case "docker":
-		fallthrough
-	default:
 		out := make([]string, 0, len(platformCapSet)+len(dockerExtraCaps))
 		out = append(out, platformCapSet...)
 		out = append(out, dockerExtraCaps...)
 		return out, false
+	default:
+		// Unknown or unset profile — fail closed to least privilege. A typo'd
+		// NAIRACLOUD_INSTANCE_CAP_SET must never silently grant SYS_ADMIN.
+		return platformCapSet, false
 	}
 }
 
 // effectiveCapSet returns the resolved capability profile string for labeling
 // and security-opt selection. Per-instance CapSet wins; otherwise the node
-// default; empty node default means "docker".
+// default; an empty/unknown node default fails closed to "minimal".
 func (d *DockerRuntime) effectiveCapSet(spec Spec) string {
 	if spec.CapSet != "" {
-		return spec.CapSet
+		return d.clampCapSet(spec.CapSet)
 	}
 	if d.cfg.InstanceCapSet != "" {
-		return d.cfg.InstanceCapSet
+		return d.clampCapSet(d.cfg.InstanceCapSet)
 	}
-	return "docker"
+	return "minimal"
 }
 
 // ensureDockerSeccomp writes the embedded shared-DinD seccomp profile to disk
@@ -494,6 +521,30 @@ func deleteEgressDrop(args ...string) {
 	_ = exec.Command("iptables", append([]string{"-D", egressChain}, args...)...).Run()
 }
 
+// ensureNetworkIsolation establishes the host-wide network invariants that keep
+// managed instances off each other and off the host:
+//
+//   - FORWARD docker0→docker0 DROP: an instance may not talk to another
+//     tenant's instance on the shared bridge (cross-tenant lateral movement),
+//     including via the host's published-port DNAT.
+//   - INPUT docker0 NEW DROP: an instance may not initiate a connection to the
+//     host itself (SSH :22, HTTP/HTTPS, the agent :8443, the Docker socket).
+//     Outbound internet is FORWARD (the host is the router, not the
+//     destination), and replies to inbound connections are ESTABLISHED, not
+//     NEW, so neither is affected.
+//
+// These are invariants, not instance-owned rules: idempotent, never removed by
+// clearInstanceEgress (a single instance delete must not re-open isolation for
+// the tenants that remain), and re-applied at startup by EnforceEgressPolicy.
+func ensureNetworkIsolation() {
+	// A FORWARD rule on bridged traffic is only consulted when br_netfilter is
+	// loaded; without it both invariants below are inert (see
+	// EnsureBridgeNetfilter in bridgenf.go).
+	EnsureBridgeNetfilter()
+	ensureEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+	ensureInputDrop("-i", "docker0", "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP")
+}
+
 // ensureInputDrop inserts an iptables DROP rule in the INPUT chain for
 // locally-destined traffic. Container traffic to IPs that are local to the
 // host (e.g. the control plane) bypasses FORWARD entirely — the kernel
@@ -547,9 +598,9 @@ func (d *DockerRuntime) applyInstanceEgress(ip string) {
 		ensureEgressDrop(egressDenyArgs(ip, "-d", dst)...)
 		ensureInputDrop(egressDenyArgs(ip, "-d", dst)...)
 	}
-	// Hairpin: a container must not talk to another managed container on the
-	// same bridge (cross-tenant lateral movement).
-	ensureEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+	// Cross-tenant and host isolation are host-wide invariants — never removed
+	// per-instance (see ensureNetworkIsolation).
+	ensureNetworkIsolation()
 }
 
 // egressDenyArgs builds a source-scoped DROP rule for an egress violation. The
@@ -572,7 +623,10 @@ func (d *DockerRuntime) clearInstanceEgress(ip string) {
 		deleteEgressDrop(egressDenyArgs(ip, "-d", dst)...)
 		deleteInputDrop(egressDenyArgs(ip, "-d", dst)...)
 	}
-	deleteEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+	// NOTE: the cross-tenant (docker0→docker0) and host (docker0→host) isolation
+	// rules are intentionally NOT removed here. They are host-wide invariants,
+	// not instance-owned rules; deleting them on instance teardown would
+	// re-open lateral movement and host access for every remaining tenant.
 }
 
 // EnforceEgressPolicy re-applies per-instance egress denies to every running
@@ -588,6 +642,9 @@ func (d *DockerRuntime) EnforceEgressPolicy() {
 	}
 	cids := strings.Fields(string(out))
 	log.Printf("egress: enforcing policy (deny list=%v) for %d managed container(s)", d.cfg.EgressDeny, len(cids))
+	// Establish host-wide network isolation unconditionally, even with zero
+	// managed containers, so the invariants hold before the first instance.
+	ensureNetworkIsolation()
 	for _, cid := range cids {
 		ip := inspectIP(cid)
 		d.applyInstanceEgress(ip)
@@ -696,6 +753,14 @@ func (d *DockerRuntime) scanOnce() {
 	// chains so a breakout attempt to either path triggers an alert. The
 	// counter is summed across both chains since each rule tracks independently.
 	type rule struct {
+		// key is the stable identifier the counter snapshot is stored under.
+		// It MUST be the same string used for both the `prev` lookup above and
+		// the write below, otherwise the baseline never advances and a rule
+		// whose counter is non-zero re-alerts on every scan (throttled to one
+		// per minute) forever — e.g. a single blocked SMTP SYN paging the team
+		// every 60s. dstIP cannot be used as the key because it is empty for
+		// the port-only SMTP rule.
+		key     string
 		ip      string
 		reason  string
 		dstIP   string
@@ -707,18 +772,18 @@ func (d *DockerRuntime) scanOnce() {
 	for _, ip := range keys(managed) {
 		// SMTP: port 25 on any destination
 		rules = append(rules, rule{
-			ip: ip, reason: "smtp", dstIP: "", port: 25,
+			key: "smtp", ip: ip, reason: "smtp", dstIP: "", port: 25,
 			prev: d.egressSeen[ruleKey(ip, "smtp")],
 		})
 		// Metadata: link-local cloud metadata endpoint
 		rules = append(rules, rule{
-			ip: ip, reason: "metadata", dstIP: "169.254.169.254/32", port: 80,
+			key: "metadata", ip: ip, reason: "metadata", dstIP: "169.254.169.254/32", port: 80,
 			prev: d.egressSeen[ruleKey(ip, "metadata")],
 		})
 		// EgressDeny: operator/control-plane destinations (may be hostnames)
 		for _, dst := range d.cfg.EgressDeny {
 			rules = append(rules, rule{
-				ip: ip, reason: "control-plane", dstIP: dst, dstHost: dst, port: 0,
+				key: dst, ip: ip, reason: "control-plane", dstIP: dst, dstHost: dst, port: 0,
 				prev: d.egressSeen[ruleKey(ip, dst)],
 			})
 		}
@@ -775,11 +840,11 @@ func (d *DockerRuntime) scanOnce() {
 			// dropped was already reported by whichever agent process was
 			// running at the time; re-reporting it here would page the admin
 			// on every restart or upgrade.
-			d.egressSeen[ruleKey(r.ip, r.dstIP)] = counter
+			d.egressSeen[ruleKey(r.ip, r.key)] = counter
 			continue
 		}
 		if counter > r.prev {
-			d.egressSeen[ruleKey(r.ip, r.dstIP)] = counter
+			d.egressSeen[ruleKey(r.ip, r.key)] = counter
 			dstDisplay := r.dstIP
 			if r.dstHost != "" {
 				dstDisplay = r.dstHost
@@ -1156,6 +1221,9 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	// so bootstrap images can exec sshd -D without racing a second daemon.
 	go func(containerName string) {
 		time.Sleep(5 * time.Second)
+		if err := remountProcSysReadOnly(containerName); err != nil {
+			log.Printf("remountProcSysReadOnly %s: %v", containerName, err)
+		}
 		if err := ensureGuestSshd(containerName); err != nil {
 			log.Printf("ensureGuestSshd %s: %v", containerName, err)
 		}
@@ -1176,6 +1244,25 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		SSHPort:      sshPort,
 		PortMappings: mappings,
 	}, nil
+}
+
+// remountProcSysReadOnly bind-remounts /proc/sys read-only inside the instance
+// so sysctl knobs cannot be written even when the profile grants the caps that
+// would otherwise permit it (SYS_ADMIN/NET_ADMIN on docker/full instances).
+// AppArmor already denies /proc/sys writes when it is loaded; this closes the
+// gap on hosts without AppArmor. Best-effort: the bind mount requires
+// SYS_ADMIN, so on a "minimal" instance (whose /proc/sys is unwritable anyway)
+// it is a no-op that logs and continues.
+func remountProcSysReadOnly(container string) error {
+	// Bind /proc/sys over itself, then remount that bind read-only. This leaves
+	// the rest of /proc (oom_score_adj, the AppArmor exec transition,
+	// /proc/self/fd) writable — only the sysctl subtree becomes read-only.
+	script := `mount --bind /proc/sys /proc/sys 2>/dev/null && mount -o remount,ro,bind /proc/sys /proc/sys 2>/dev/null || true`
+	out, err := exec.Command("docker", "exec", container, "sh", "-c", script).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // ensureGuestSshd installs and starts openssh inside the instance container when

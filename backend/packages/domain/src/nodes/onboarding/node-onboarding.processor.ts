@@ -1193,6 +1193,11 @@ ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh falco
 Restart=always
 RestartSec=10
 Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+# /run is a tmpfs (empty on boot); systemd must own the pidfile dir or the
+# unit fails namespace setup with status=226/NAMESPACE.
+RuntimeDirectory=falco
+RuntimeDirectoryMode=0755
+ReadWritePaths=/run/falco /var/log/falco /opt/nairacloud/falco /var/lib/nairacloud
 
 [Install]
 WantedBy=multi-user.target`;
@@ -1215,6 +1220,11 @@ RestartSec=5
 Environment=NAIRACLOUD_API_URL=https://api.nairacloud.xyz
 Environment=NAIRACLOUD_HMAC_SECRET=zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVuKjGXKtHF9RtTC
 Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+# /run is a tmpfs (empty on boot); systemd must own the dir for the watchdog's
+# state/quarantine files or the unit fails namespace setup (226/NAMESPACE).
+RuntimeDirectory=nairacloud
+RuntimeDirectoryMode=0700
+ReadWritePaths=/var/lib/nairacloud /run/nairacloud /var/log/falco
 
 [Install]
 WantedBy=multi-user.target`;

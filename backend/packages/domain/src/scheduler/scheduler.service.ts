@@ -13,7 +13,7 @@ export type ScheduleOpts = {
 };
 
 /** Why one ONLINE node was passed over during selection. */
-export type NodeSkipReason = 'not-allowlisted' | 'runtime-incompatible';
+export type NodeSkipReason = 'not-allowlisted' | 'runtime-incompatible' | 'not-dedicated';
 
 export type NodeSkip = { nodeId: string; name: string; reason: NodeSkipReason };
 
@@ -68,6 +68,10 @@ export class SchedulerService {
       }
       if (!this.runtimeCompatible(n, opts)) {
         skipped.push({ nodeId: n.id, name: n.name, reason: 'runtime-incompatible' });
+        continue;
+      }
+      if (!this.tenancyCompatible(n, opts)) {
+        skipped.push({ nodeId: n.id, name: n.name, reason: 'not-dedicated' });
         continue;
       }
       eligible.push(n);
@@ -277,6 +281,18 @@ export class SchedulerService {
     const image = (opts?.image || '').toLowerCase();
     if (image && !INCUS_IMAGES.has(image)) return false;
     return true;
+  }
+
+  /**
+   * SYS_ADMIN/NET_ADMIN (the "docker" DinD profile) and --privileged ("full")
+   * are escape and spoofing surfaces that are only acceptable on single-tenant
+   * nodes. On a shared node, tenants sharing a kernel must never be handed
+   * those capabilities, so docker/full plans are pinned to dedicated nodes.
+   */
+  private tenancyCompatible(n: Node, opts?: ScheduleOpts): boolean {
+    const capSet = (opts?.capSet || 'minimal').toLowerCase();
+    if (capSet !== 'docker' && capSet !== 'full') return true;
+    return ((n as { purpose?: string }).purpose || 'public') === 'dedicated';
   }
 
   private fits(n: Node, ask: ResourceAsk): boolean {

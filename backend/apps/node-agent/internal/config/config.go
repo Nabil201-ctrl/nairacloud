@@ -9,7 +9,7 @@ import (
 )
 
 // defaultAgentVersion is the fallback when no env override or install stamp exists.
-const defaultAgentVersion = "0.2.4"
+const defaultAgentVersion = "0.2.5"
 
 type Config struct {
 	ListenAddr        string
@@ -37,6 +37,11 @@ type Config struct {
 	//   "docker"   = baseline + Docker-in-Docker caps (DinD nodes only).
 	//   "full"     = --privileged instances (unrestricted, like a normal VPS).
 	InstanceCapSet string
+	// Dedicated marks this node as single-tenant. Only dedicated nodes may
+	// grant the "docker" (SYS_ADMIN/NET_ADMIN) or "full" (--privileged)
+	// profiles; on a shared node those are clamped to "minimal" so a tenant is
+	// never handed kernel-level capabilities alongside other tenants.
+	Dedicated bool
 	// Runtime selects the compute backend: "docker" (default) or "incus"
 	// (secure controlled system containers on Ubuntu LTS hosts).
 	Runtime string
@@ -75,6 +80,7 @@ func Load() Config {
 		AgentVersion:      agentVersion(),
 		// Shared clusters default to minimal; DinD nodes set NAIRACLOUD_INSTANCE_CAP_SET=docker.
 		InstanceCapSet: env("NAIRACLOUD_INSTANCE_CAP_SET", "minimal"),
+		Dedicated:      envBool("NAIRACLOUD_DEDICATED", false),
 		Runtime:        env("NAIRACLOUD_RUNTIME", "docker"),
 		// The breakout webhook defaults to the control plane's own
 		// HMAC-gated /internal endpoint, signed with the same secret the
@@ -169,4 +175,12 @@ func envFloat(k string, d float64) float64 {
 		}
 	}
 	return d
+}
+
+func envBool(k string, d bool) bool {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return d
+	}
+	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes") || strings.EqualFold(v, "on")
 }

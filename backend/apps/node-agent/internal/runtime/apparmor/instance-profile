@@ -45,7 +45,6 @@ profile nairacloud-instance flags=(attach_disconnected,mediate_deleted) {
   capability sys_chroot,
   capability mknod,
   capability audit_write,
-  capability dac_read_search,
   capability sys_admin,
   capability sys_resource,
   capability net_admin,

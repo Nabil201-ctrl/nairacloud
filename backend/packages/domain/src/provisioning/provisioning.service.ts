@@ -59,7 +59,7 @@ export class ProvisioningService {
     const selected = await this.scheduler.selectNode(ask, {
       userId: instance.userId,
       image: instance.image,
-      capSet: (plan as { capSet?: string }).capSet ?? 'docker',
+      capSet: (plan as { capSet?: string }).capSet ?? 'minimal',
     });
     if (!selected.ok) {
       await InstanceModel.updateOne(

@@ -228,7 +228,7 @@ export class MongooseInstanceStore implements InstanceStore {
     if (!inst) return null;
     const plan = (await PlanModel.findOne({ _id: inst.planId }).lean().exec()) as PlanDoc | null;
     const capSet =
-      ((plan?.capSet ?? 'docker') as EngineInstance['resources']['capSet']) ?? 'docker';
+      ((plan?.capSet ?? 'minimal') as EngineInstance['resources']['capSet']) ?? 'minimal';
     const networkMode =
       ((plan?.networkMode ?? 'shared') as EngineInstance['resources']['networkMode']) ?? 'shared';
     const resources = {

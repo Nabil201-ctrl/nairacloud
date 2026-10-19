@@ -10,8 +10,8 @@ export type InstanceSpec = {
   nodeId: string;
   /**
    * Capability profile for this instance. Passed through from the plan:
-   * "minimal" — strict baseline caps only.
-   * "docker"   — baseline + Docker-in-Docker caps (default).
+   * "minimal" — strict baseline caps only (default; least privilege).
+   * "docker"   — baseline + Docker-in-Docker caps (opt in for DinD plans).
    * "full"     — --privileged (dedicated/single-tenant plans only).
    * Overrides the node's default NAIRACLOUD_INSTANCE_CAP_SET when set.
    */
