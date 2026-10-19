@@ -257,38 +257,44 @@ export function abuseSuspensionEmail(hostname: string | null): {
 }
 
 /**
- * Security-quarantine suspension notice: the instance was auto-contained after
- * a breakout and the user has a 2-day appeal window. After the deadline the
- * case is closed with no refunds.
+ * Security-quarantine suspension notice: the instance was contained after a
+ * security event (or manually quarantined by an operator). When an appeal
+ * deadline is set the user has that window to appeal; otherwise the quarantine
+ * is indefinite and lifted only by support.
  */
 export function quarantineSuspensionEmail(
   hostname: string,
   reason: string,
-  appealDeadline: Date,
+  appealDeadline: Date | null,
 ): { subject: string; html: string; text: string } {
   const safeHost = hostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const safeReason = (reason || 'a security incident')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-  const deadline = appealDeadline.toISOString().slice(0, 10);
-  return {
-    subject: `Instance ${hostname} suspended — security quarantine`,
-    text:
-      `Your instance ${hostname} has been suspended because ${safeReason}.\n\n` +
-      `If you believe this was a mistake you can appeal. Appeals must be submitted within ${deadline} (2 days from now). Reply to this email to start an appeal and an engineer will review your case.\n\n` +
-      `If no appeal is received by ${deadline} the case will be closed and no refunds will be issued.\n\n` +
-      `NairaCloud — https://${domain}`,
-    html: wrap(
-      'Instance suspended — security quarantine',
-      `<p>Your instance <strong style="color:#F4F4F6;">${safeHost}</strong> has been <strong style="color:#FCA5A5;">suspended</strong> because ${safeReason}.</p>
-       <p style="background:#1A1A1E;border-left:3px solid #EF4444;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
+  const deadline = appealDeadline ? appealDeadline.toISOString().slice(0, 10) : null;
+  const appealCopy = deadline
+    ? `If you believe this was a mistake you can appeal. Appeals must be submitted within ${deadline} (2 days from now). Reply to this email to start an appeal and an engineer will review your case.\n\nIf no appeal is received by ${deadline} the case will be closed and no refunds will be issued.\n\n`
+    : `If you believe this was a mistake, reply to this email or open a support ticket and an engineer will review your case.\n\n`;
+  const appealHtml = deadline
+    ? `<p style="background:#1A1A1E;border-left:3px solid #EF4444;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
          <strong style="color:#FCA5A5;">You can appeal.</strong> Appeals must be submitted by <strong style="color:#F4F4F6;">${deadline}</strong> — simply reply to this email or open a support ticket and an engineer will review your case.
        </p>
        <p style="border:1px solid #27272A;border-radius:8px;padding:12px 14px;font-size:13px;color:#A1A1AA;">
          If no appeal is received by <strong style="color:#F4F4F6;">${deadline}</strong>, the case will be closed and <strong style="color:#F4F4F6;">no refunds</strong> will be issued for the suspended period.
-       </p>`,
-      `Your instance ${hostname} was suspended (security quarantine). Appeal by ${deadline} or the case is closed with no refunds.`,
+       </p>`
+    : `<p style="background:#1A1A1E;border-left:3px solid #EF4444;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
+         If you believe this was a mistake, reply to this email or open a support ticket and an engineer will review your case.
+       </p>`;
+  return {
+    subject: `Instance ${hostname} suspended — quarantine`,
+    text:
+      `Your instance ${hostname} has been suspended because ${safeReason}.\n\n` + appealCopy + `NairaCloud — https://${domain}`,
+    html: wrap(
+      'Instance suspended — quarantine',
+      `<p>Your instance <strong style="color:#F4F4F6;">${safeHost}</strong> has been <strong style="color:#FCA5A5;">suspended</strong> because ${safeReason}.</p>
+       ${appealHtml}`,
+      `Your instance ${hostname} was suspended (quarantine).${deadline ? ` Appeal by ${deadline} or the case is closed with no refunds.` : ' Contact support to appeal.'}`,
     ),
   };
 }

@@ -254,7 +254,7 @@ export class NodesService {
       // closed with no refunds. Dry-run events need no appeal window.
       const appealDeadline = enforce ? new Date(Date.now() + 2 * 86400_000) : undefined;
 
-      await SecurityEventModel.create({
+      const event = await SecurityEventModel.create({
         nodeId,
         nodeName: node.name,
         instanceId,
@@ -280,12 +280,22 @@ export class NodesService {
       if (enforce) {
         // Mirror the node-side containment on the control plane so the user
         // dashboard shows the instance as suspended (and reconciliers don't
-        // try to restart a quarantined container).
+        // try to restart a quarantined container). The quarantine block is the
+        // structured source of truth the dashboard banner reads; `errorMessage`
+        // is kept for back-compat with existing admin surfaces.
         await InstanceModel.updateOne(
           { $or: [{ _id: instanceId }, { hostname: instanceId }] },
           {
             status: InstanceStatus.SUSPENDED,
             errorMessage: `Security quarantine: ${rule || reason}`,
+            quarantine: {
+              active: true,
+              reason: rule || reason,
+              quarantinedAt: new Date(),
+              appealDeadline: appealDeadline ?? null,
+              source: 'security',
+              securityEventId: event.id,
+            },
           },
         );
         if (userId) {
@@ -294,7 +304,7 @@ export class NodesService {
               userId,
               instanceHostname: label,
               reason: rule || reason,
-              appealDeadline: appealDeadline!,
+              appealDeadline: appealDeadline ?? null,
             });
           } catch (err) {
             this.logger.error(`quarantine notification failed for ${userId}: ${err}`);
@@ -370,6 +380,14 @@ export class NodesService {
       { _id: id },
       { status: 'RESOLVED', resolvedAt: new Date(), resolvedBy },
     );
+    // Resolving an enforced quarantine releases the instance: clear its
+    // quarantine block and return it to STOPPED so the owner can start it again.
+    if (ev.kind === 'quarantine' && ev.enforcedAt && ev.instanceId) {
+      await InstanceModel.updateOne(
+        { $or: [{ _id: ev.instanceId }, { hostname: ev.instanceId }] },
+        { $set: { status: InstanceStatus.STOPPED, quarantine: { active: false } } },
+      );
+    }
     return SecurityEventModel.findOne({ _id: id });
   }
 

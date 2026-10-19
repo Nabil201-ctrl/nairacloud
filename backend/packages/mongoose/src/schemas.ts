@@ -278,6 +278,20 @@ const instanceSchema = new Schema(
     status: { type: String, enum: Object.values(InstanceStatus), default: InstanceStatus.CREATING },
     providerRef: { type: String },
     errorMessage: { type: String },
+    /**
+     * Security/AUP quarantine. When active, the instance is suspended and the
+     * container stopped on its node; the reason is surfaced on the customer
+     * dashboard. `appealDeadline` is null/absent for indefinite (admin-lifted)
+     * quarantines. `source` records who initiated it.
+     */
+    quarantine: {
+      active: { type: Boolean, default: false },
+      reason: { type: String },
+      quarantinedAt: { type: Date },
+      appealDeadline: { type: Date },
+      source: { type: String, enum: ['security', 'admin', 'abuse'], default: 'admin' },
+      securityEventId: { type: String },
+    },
     autoRenew: { type: Boolean, default: true },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },

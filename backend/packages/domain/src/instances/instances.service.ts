@@ -903,6 +903,114 @@ export class InstancesService {
   }
 
   /**
+   * Quarantine an instance: stop its container on the node, suspend it, and
+   * surface the reason to the owner's dashboard. `appealDeadline` is null for
+   * an indefinite (operator-lifted) quarantine. Returns the updated instance.
+   */
+  async quarantine(
+    instanceId: string,
+    opts: {
+      reason: string;
+      source: 'security' | 'admin' | 'abuse';
+      appealDeadline?: Date | null;
+      securityEventId?: string;
+    },
+  ) {
+    const instance = await InstanceModel.findOne({ _id: instanceId });
+    if (!instance || instance.deletedAt) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+
+    // Stop the container on the node so the quarantine is real isolation, not
+    // just a control-plane flag. Best-effort: if the node is unreachable we
+    // still mark the instance quarantined so the owner is blocked and informed.
+    if (instance.nodeId) {
+      const node = (await NodeModel.findOne({ _id: instance.nodeId }).lean()) as any;
+      if (!node) {
+        this.logger.warn(`quarantine ${instanceId}: node ${instance.nodeId} missing — marking without stop`);
+      } else {
+        try {
+          let hmacSecret: string | undefined;
+          if (node.agentHmacSecret) {
+            hmacSecret = aes256GcmDecrypt(
+              node.agentHmacSecret,
+              this.config.get<string>('ONBOARD_ENC_KEY', ''),
+            );
+          }
+          const adapter = this.adapters.forNode({
+            id: node.id,
+            provider: node.provider,
+            agentUrl: node.agentUrl ?? undefined,
+            hmacSecret,
+          });
+          const ref = {
+            instanceId: instance.id,
+            nodeId: instance.nodeId!,
+            provider: node.provider,
+            externalId: instance.providerRef ?? instance.id,
+          };
+          await adapter.stopInstance(ref);
+        } catch (err) {
+          this.logger.warn(
+            `quarantine ${instanceId}: stopInstance failed (${err instanceof Error ? err.message : String(err)}) — marking quarantined anyway`,
+          );
+        }
+      }
+    }
+
+    await InstanceModel.updateOne(
+      { _id: instanceId },
+      {
+        $set: {
+          status: InstanceStatus.SUSPENDED,
+          errorMessage: `Quarantine: ${opts.reason}`,
+          quarantine: {
+            active: true,
+            reason: opts.reason,
+            quarantinedAt: new Date(),
+            appealDeadline: opts.appealDeadline ?? null,
+            source: opts.source,
+            securityEventId: opts.securityEventId ?? null,
+          },
+        },
+      },
+    );
+
+    if (instance.userId) {
+      try {
+        await this.notifications.securityQuarantined({
+          userId: instance.userId,
+          instanceHostname: instance.hostname || instance.id,
+          reason: opts.reason,
+          appealDeadline: opts.appealDeadline ?? null,
+        });
+      } catch (err) {
+        this.logger.error(`quarantine notification failed for ${instance.userId}: ${err}`);
+      }
+    }
+    return {
+      message: 'Instance quarantined',
+      id: instanceId,
+      status: InstanceStatus.SUSPENDED,
+      quarantine: {
+        active: true,
+        reason: opts.reason,
+        appealDeadline: opts.appealDeadline ?? null,
+        source: opts.source,
+      },
+    };
+  }
+
+  /** Lift a quarantine: clear the block and return the instance to STOPPED. */
+  async unquarantine(instanceId: string) {
+    const instance = await InstanceModel.findOne({ _id: instanceId });
+    if (!instance || instance.deletedAt) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    await InstanceModel.updateOne(
+      { _id: instanceId },
+      { $set: { status: InstanceStatus.STOPPED, quarantine: { active: false } } },
+    );
+    return { message: 'Instance unquarantined (stopped). Customer can start it.', id: instanceId };
+  }
+
+  /**
    * Manual payment verification. When the Paystack webhook is delayed or lost,
    * the user can click "Payment verified" on the dashboard to trigger
    * re-verification. If the payment is confirmed, provisioning starts.

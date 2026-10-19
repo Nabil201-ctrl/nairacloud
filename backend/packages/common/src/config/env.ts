@@ -120,11 +120,13 @@ export const envSchema = z.object({
 
   /**
    * Quarantine enforcement for falco-reported security events.
-   *  - `dry-run` (default): record the event + alert admins, but DO NOT suspend
-   *    the instance or notify its owner. Safe until false-positive rate is known.
-   *  - `enforce`: suspend the instance and notify the owner with the appeal window.
+   *  - `enforce` (default): suspend the instance, stop its container, and notify
+   *    the owner with the appeal window.
+   *  - `dry-run`: record the event + alert admins, but DO NOT suspend the
+   *    instance or notify its owner. Set this only while validating a new rule
+   *    set; production runs enforce.
    */
-  SECURITY_QUARANTINE_MODE: z.enum(['dry-run', 'enforce']).default('dry-run'),
+  SECURITY_QUARANTINE_MODE: z.enum(['dry-run', 'enforce']).default('enforce'),
 
   GROQ_API_KEY: z.string().optional().default(''),
   GROQ_MODEL: z.string().optional().default('qwen/qwen3.8-27b'),

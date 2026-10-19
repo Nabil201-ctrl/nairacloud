@@ -332,15 +332,15 @@ export class NotificationsService {
   }
 
   /**
-   * Security-quarantine suspension notice. The instance was auto-contained by
-   * a node watchdog after a breakout; the user can appeal within the 2-day
-   * window or the case is closed with no refunds.
+   * Security/AUP quarantine suspension notice. The instance was contained by a
+   * node watchdog after a breakout, or manually quarantined by an operator.
+   * `appealDeadline` is null for indefinite (admin-lifted) quarantines.
    */
   async securityQuarantined(input: {
     userId: string;
     instanceHostname: string;
     reason: string;
-    appealDeadline: Date;
+    appealDeadline: Date | null;
   }) {
     const tpl = quarantineSuspensionEmail(
       input.instanceHostname,
@@ -350,7 +350,7 @@ export class NotificationsService {
     await this.deliverInApp(input.userId, 'security.quarantine', tpl.subject, tpl.text, {
       instanceHostname: input.instanceHostname,
       reason: input.reason,
-      appealDeadline: input.appealDeadline.toISOString(),
+      appealDeadline: input.appealDeadline ? input.appealDeadline.toISOString() : null,
     });
     const user = await UserModel.findOne({ _id: input.userId });
     const settings = user ? await NotificationSettingsModel.findOne({ userId: user.id }) : null;

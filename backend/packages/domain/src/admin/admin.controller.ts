@@ -112,6 +112,20 @@ class IncidentDto {
   @IsOptional() @IsString() message?: string;
 }
 
+class QuarantineInstanceDto {
+  @IsString()
+  @MinLength(3)
+  reason!: string;
+
+  /**
+   * Appeal window in days. Omitted defaults to 2; 0 (or negative) means an
+   * indefinite quarantine lifted only by an operator.
+   */
+  @IsOptional()
+  @IsNumber()
+  durationDays?: number;
+}
+
 class AbuseResolveDto {
   /**
    * Resolution verdict. Optional so a bare "dismiss / mark resolved" works
@@ -762,6 +776,24 @@ export class AdminController {
   async suspend(@Param('id') id: string) {
     await InstanceModel.updateOne({ _id: id }, { $set: { status: 'SUSPENDED' } });
     return { message: 'Instance suspended' };
+  }
+
+  @Post('instances/:id/quarantine')
+  @Audit({ action: 'instance.quarantine', resource: 'Instance' })
+  @ApiOperation({
+    summary: 'Quarantine an instance: stop its container, suspend it, and notify the owner with the reason.',
+  })
+  async quarantine(@Param('id') id: string, @Body() dto: QuarantineInstanceDto) {
+    const days = dto.durationDays ?? 2;
+    const appealDeadline = days > 0 ? new Date(Date.now() + days * 86400_000) : null;
+    return this.instances.quarantine(id, { reason: dto.reason, source: 'admin', appealDeadline });
+  }
+
+  @Post('instances/:id/unquarantine')
+  @Audit({ action: 'instance.unquarantine', resource: 'Instance' })
+  @ApiOperation({ summary: 'Lift a quarantine: clear the block and return the instance to STOPPED.' })
+  unquarantine(@Param('id') id: string) {
+    return this.instances.unquarantine(id);
   }
 
   @Post('instances/:id/resume')
