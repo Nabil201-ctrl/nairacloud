@@ -176,8 +176,12 @@ export function DashboardShell({ name, email, children }: { name: string | null;
     </>
   );
 
+  // Desktop locks the shell to the viewport height so only <main> scrolls.
+  // With a min-height-only root the *document* scrolled instead, and the
+  // sidebar (a full-height flex child) travelled up and down with the page.
+  // min-h-0 on the two scroll areas is what lets them shrink and clip.
   return (
-    <div className="dashboard min-h-[100dvh] bg-bg lg:flex">
+    <div className="dashboard min-h-[100dvh] bg-bg lg:flex lg:h-[100dvh] lg:overflow-hidden">
       {/* Desktop sidebar */}
       <aside
         ref={sidebarRef}
@@ -191,7 +195,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         <div className={cn("flex h-12 items-center transition-colors duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
           <Logo size="sm" showText={!sidebarCollapsed} />
         </div>
-        <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-2 py-3">
+        <nav aria-label="Dashboard" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
           <NavLinks collapsed={sidebarCollapsed} />
         </nav>
         <div className={cn("space-y-2 border-t border-border-subtle transition-colors duration-200", sidebarCollapsed ? "p-2" : "p-3")}>
@@ -270,7 +274,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto outline-none" tabIndex={-1}>
+        <main className="min-h-0 flex-1 overflow-y-auto outline-none" tabIndex={-1}>
           <GraceBanner />
           <div className="mx-auto w-full max-w-[1320px] px-5 pb-24 pt-8 sm:px-8 lg:px-10 lg:pb-10 lg:pt-10">
             {children}
@@ -289,7 +293,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                 <X size={18} />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto px-2 py-4">
+            <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-4">
               <NavLinks collapsed={false} />
             </nav>
             <div className="space-y-2 border-t border-border-subtle p-3">
