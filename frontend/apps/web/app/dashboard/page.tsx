@@ -1,17 +1,54 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { StatusDot, PriceTag, EmptyState, Skeleton, GridSkeleton, StatGridSkeleton, PageHeaderSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
+import { StatusDot, PriceTag, EmptyState, GridSkeleton, StatGridSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
-import { DashCard, PageHeader, PrimaryButton, LinkButton } from "@/components/dashboard";
+import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
 import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 
 const STAT_ICON =
   "flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary";
+
+/**
+ * Every Overview stat tile renders through this one component so the four cards
+ * keep identical padding, typography and footer alignment (a hand-written tile
+ * with an extra inline link used to stretch the others and leave dead space).
+ */
+function StatTile({
+  label,
+  value,
+  icon,
+  href,
+  cta,
+}: {
+  label: string;
+  value: ReactNode;
+  icon: ReactNode;
+  href: string;
+  cta: string;
+}) {
+  return (
+    <DashCard className="elev-1 flex flex-col">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm text-text-muted">{label}</p>
+          <p className="mt-2 font-mono text-2xl font-medium tracking-tight text-white tabular-nums">{value}</p>
+        </div>
+        <div className={STAT_ICON} aria-hidden>{icon}</div>
+      </div>
+      <Link
+        href={href}
+        className="mt-auto inline-flex items-center gap-1 pt-3 text-sm text-text-secondary transition-colors hover:text-white"
+      >
+        {cta} <ArrowRight size={12} weight="bold" />
+      </Link>
+    </DashCard>
+  );
+}
 
 type Instance = {
   id: string;
@@ -147,15 +184,6 @@ export default function OverviewPage() {
 
   const instanceSkeleton = <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />;
 
-  const runRateSkeleton = (
-    <DashCard className="elev-1 p-4 space-y-3">
-      <Skeleton className="h-4 w-1/3" />
-      <Skeleton className="h-4 w-full" />
-      <Skeleton className="h-4 w-2/3" />
-      <Skeleton className="h-8 w-24" />
-    </DashCard>
-  );
-
   return (
     <div className="space-y-8">
       <PageHeader
@@ -171,68 +199,39 @@ export default function OverviewPage() {
 
       {loading ? statSkeleton : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <DashCard className="elev-1">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-sm text-text-muted">Active instances</p>
-                <p className="mt-2 text-2xl font-medium tracking-tight text-white tabular-nums">
-                  {running.length}
-                  <span className="ml-1 text-sm font-normal text-text-muted">/ {instances.length}</span>
-                </p>
-              </div>
-              <div className={STAT_ICON} aria-hidden>
-                <ComputerTower size={20} weight="bold" />
-              </div>
-            </div>
-          </DashCard>
-
-          <DashCard className="elev-1">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-sm text-text-muted">Monthly run rate</p>
-                <p className="mt-2 font-mono text-2xl font-medium tracking-tight text-white tabular-nums">
-                  <PriceTag amount={monthlySpend} />
-                </p>
-              </div>
-              <div className={STAT_ICON} aria-hidden>
-                <TrendUp size={20} weight="bold" />
-              </div>
-            </div>
-          </DashCard>
-
-          <DashCard className="elev-1">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-sm text-text-muted">Wallet balance</p>
-                <p className="mt-2 font-mono text-2xl font-medium tracking-tight text-white tabular-nums">
-                  <PriceTag amount={balance} />
-                </p>
-              </div>
-              <div className={STAT_ICON} aria-hidden>
-                <Wallet size={20} weight="bold" />
-              </div>
-            </div>
-            <Link
-              href="/dashboard/billing/wallet"
-              className="mt-2 inline-flex items-center gap-1 text-sm text-text-secondary transition-colors hover:text-white"
-            >
-              Top up <ArrowRight size={12} weight="bold" />
-            </Link>
-          </DashCard>
-
-          <DashCard className="elev-1">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-sm text-text-muted">Allocated storage</p>
-                <p className="mt-2 text-2xl font-medium tracking-tight text-white tabular-nums">
-                  {totalStorage} GB
-                </p>
-              </div>
-              <div className={STAT_ICON} aria-hidden>
-                <HardDrive size={20} weight="bold" />
-              </div>
-            </div>
-          </DashCard>
+          <StatTile
+            label="Active instances"
+            icon={<ComputerTower size={20} weight="bold" />}
+            href="/dashboard/instances"
+            cta="Manage instances"
+            value={
+              <>
+                {running.length}
+                <span className="ml-1 text-sm font-normal text-text-muted">/ {instances.length}</span>
+              </>
+            }
+          />
+          <StatTile
+            label="Monthly run rate"
+            icon={<TrendUp size={20} weight="bold" />}
+            href="/dashboard/usage"
+            cta="View usage"
+            value={<PriceTag amount={monthlySpend} />}
+          />
+          <StatTile
+            label="Wallet balance"
+            icon={<Wallet size={20} weight="bold" />}
+            href="/dashboard/billing/wallet"
+            cta="Top up"
+            value={<PriceTag amount={balance} />}
+          />
+          <StatTile
+            label="Allocated storage"
+            icon={<HardDrive size={20} weight="bold" />}
+            href="/dashboard/usage"
+            cta="View usage"
+            value={`${totalStorage} GB`}
+          />
         </div>
       )}
 
@@ -307,22 +306,6 @@ export default function OverviewPage() {
             </div>
           )}
         </div>
-
-        {loading ? runRateSkeleton : (
-          <DashCard className="elev-1">
-            <h3 className="text-sm font-medium text-white">Monthly run rate</h3>
-            <p className="mt-2 text-sm leading-relaxed text-text-muted">
-              Active instances are billed at about{" "}
-              <strong className="font-mono font-medium text-white">
-                <PriceTag amount={monthlySpend} />
-              </strong>{" "}
-              per month based on your current plans.
-            </p>
-            <LinkButton href="/dashboard/usage" variant="secondary" className="mt-3 h-8 text-sm">
-              View usage <ArrowRight size={12} />
-            </LinkButton>
-          </DashCard>
-        )}
       </div>
     </div>
   );
