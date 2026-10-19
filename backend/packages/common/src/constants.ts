@@ -77,7 +77,7 @@ export const ALL_IMAGES = [...ALLOWED_IMAGES, ...ALLOWED_APP_IMAGES] as const;
  * customer they referred has actually *bought* from us (their first paid
  * instance purchase) — signing up alone pays nothing.
  */
-export const REFERRAL_BONUS_NGN = 509;
+export const REFERRAL_BONUS_NGN = 500;
 export const REFERRAL_CODE_LENGTH = 8;
 
 /** Minimum Paystack wallet top-up in whole Naira (aligns with dashboard UI). */

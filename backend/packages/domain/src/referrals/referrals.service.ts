@@ -54,6 +54,8 @@ export class ReferralService {
 
     return {
       referralCode: referral.code,
+      // Sent so the dashboard copy never drifts from the configured reward.
+      bonusNgn: REFERRAL_BONUS_NGN,
       stats: {
         totalSignups,
         conversionRate,

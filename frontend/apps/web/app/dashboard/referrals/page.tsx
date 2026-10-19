@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { EmptyState, PriceTag, Skeleton, StatGridSkeleton, CardSkeleton, GridSkeleton } from "@nairacloud/ui";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
-import { WAITLIST_URL } from "@/lib/site";
+import { WEB_URL } from "@/lib/site";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
 
 type ReferralHistoryItem = {
@@ -20,6 +20,8 @@ type ReferralHistoryItem = {
 
 type ReferralData = {
   referralCode: string;
+  /** Reward per converted referral, in Naira — sent so copy can't drift. */
+  bonusNgn: number;
   stats: {
     totalSignups: number;
     conversionRate: number;
@@ -64,8 +66,9 @@ export default function ReferralsPage() {
 
   const referralLink = useMemo(() => {
     if (!data?.referralCode) return "";
-    // Waitlist/testing: public share links go to join.nairacloud.xyz, not /signup.
-    return `${WAITLIST_URL}?ref=${encodeURIComponent(data.referralCode)}`;
+    // Land refs on our own signup page: it reads ?ref= into the signup request,
+    // so the referral is actually recorded (the waitlist site drops the code).
+    return `${WEB_URL}/signup?ref=${encodeURIComponent(data.referralCode)}`;
   }, [data?.referralCode]);
 
   const copyLink = () => {
@@ -101,14 +104,14 @@ export default function ReferralsPage() {
     );
   }
 
-  const { stats, history } = data;
+  const { stats, history, bonusNgn } = data;
 
   return (
     <div className="max-w-4xl space-y-8">
       <PageHeader
         eyebrow="Account"
         title="Referrals"
-        description="Earn ₦509 in cloud credits for each friend you refer — credited once they deploy their first paid instance."
+        description={`Earn ₦${bonusNgn.toLocaleString("en-NG")} in cloud credits for each friend you refer — credited once they deploy their first paid instance.`}
       />
 
       <DashCard>

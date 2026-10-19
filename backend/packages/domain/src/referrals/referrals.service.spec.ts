@@ -93,8 +93,8 @@ describe('ReferralService', () => {
 
     jest.spyOn(UserModel, 'findOne').mockImplementation(((filter: any) =>
       query(
-        filter?._id === 'buyer_1'
-          ? { id: 'buyer_1', email: 'buyer@example.com', name: 'Buyer' }
+        filter?._id === 'buyer_1' || filter?._id === referral.userId
+          ? { id: filter._id, email: 'buyer@example.com', name: 'Buyer' }
           : null,
       )) as any);
 
@@ -171,6 +171,17 @@ describe('ReferralService', () => {
 
     expect(wallet.creditToUser).not.toHaveBeenCalled();
     expect(notifications.enqueueInApp).not.toHaveBeenCalled();
+  });
+
+  it('reports the configured reward so the dashboard copy cannot drift', async () => {
+    jest.spyOn(UserModel, 'countDocuments').mockImplementation((() => query(0)) as any);
+    jest.spyOn(ReferralHistoryModel, 'countDocuments').mockImplementation((() => query(0)) as any);
+    jest.spyOn(ReferralHistoryModel, 'find').mockImplementation((() => query([])) as any);
+
+    const payload = await service.getReferralStats(referral.userId);
+
+    expect(payload.bonusNgn).toBe(REFERRAL_BONUS_NGN);
+    expect(payload.referralCode).toBe(referral.code);
   });
 
   it('never throws out to the buyer when the referral side fails', async () => {

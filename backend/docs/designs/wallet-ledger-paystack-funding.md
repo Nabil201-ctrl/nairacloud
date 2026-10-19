@@ -61,7 +61,7 @@ This design **formalizes that architecture as the platform standard**, audits ga
 
 **Other credit source**
 
-- Referrals credit via `WalletService.creditToUser` (`REFERRAL_BONUS_NGN = 509`), released by `ReferralService.rewardOnFirstPurchase()` on the referred customer's **first paid instance purchase** (wallet debit in `InstancesService.create`, or a confirmed Paystack charge in `BillingService.onChargeSuccess`). Signup alone pays nothing; the `PENDING → PAID_OUT` flip is the single-payout gate — [`referrals.service.ts`](backend/packages/domain/src/referrals/referrals.service.ts).
+- Referrals credit via `WalletService.creditToUser` (`REFERRAL_BONUS_NGN = 500`), released by `ReferralService.rewardOnFirstPurchase()` on the referred customer's **first paid instance purchase** (wallet debit in `InstancesService.create`, or a confirmed Paystack charge in `BillingService.onChargeSuccess`). Signup alone pays nothing; the `PENDING → PAID_OUT` flip is the single-payout gate — [`referrals.service.ts`](backend/packages/domain/src/referrals/referrals.service.ts).
 
 **Frontend**
 
