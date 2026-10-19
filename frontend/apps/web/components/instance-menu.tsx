@@ -38,7 +38,7 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
         <DotsThree size={16} aria-hidden />
       </button>
       {open && (
-        <div className="absolute top-9 z-30 w-full sm:w-48 lg:w-56 rounded-md border border-border-faint bg-card py-1 overflow-hidden left-0 right-0 sm:left-auto sm:right-0">
+        <div className="absolute right-0 top-9 z-30 w-48 overflow-hidden rounded-md border border-border-faint bg-card py-1 shadow-lg">
           {isPaused ? (
             <Item
               Icon={CreditCard}

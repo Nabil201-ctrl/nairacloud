@@ -256,54 +256,52 @@ export default function OverviewPage() {
               {instances.slice(0, 6).map((i) => {
                 const plan = matchPlan(i.plan);
                 return (
-                  <>
-                    <button
-                      type="button"
-                      key={i.id}
-                      className="elev-1 flex w-full cursor-pointer text-left transition-colors hover:border-border hover:bg-surface-hover/30"
-                      onClick={() => router.push(`/dashboard/instances/${i.id}`)}
+                  <div key={i.id} className="relative">
+                    <Link
+                      href={`/dashboard/instances/${i.id}`}
+                      className="elev-1 block h-full cursor-pointer rounded-md transition-colors hover:border-border"
                     >
-                      <DashCard className="p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
-                          <TerminalWindow size={16} weight="bold" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="mb-1 flex min-w-0 items-center gap-2">
-                            <p className="min-w-0 flex-1 truncate font-mono text-sm font-medium text-white" title={i.hostname}>
-                              {i.hostname}
-                            </p>
-                            <StatusDot
-                              className="shrink-0"
-                              status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
-                            />
+                      <DashCard className="flex h-full flex-col p-4">
+                        <div className="flex min-w-0 items-start gap-3 pr-12">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
+                            <TerminalWindow size={16} weight="bold" />
                           </div>
-                          <p className="truncate font-mono text-xs text-text-muted" title={[i.plan, i.os].filter(Boolean).join(" · ")}>
-                            <span>{i.plan}</span>
-                            <span aria-hidden> · </span>
-                            <span>{i.os}</span>
-                            {plan ? (
-                              <>
-                                <span className="hidden sm:inline" aria-hidden> · </span>
-                                <span className="hidden sm:inline">{`${plan.cpu}vCPU`}</span>
-                                <span className="hidden sm:inline" aria-hidden> · </span>
-                                <span className="hidden sm:inline">
-                                  {plan.ramMb >= 1024 ? `${plan.ramMb / 1024}GB` : `${plan.ramMb}MB`} RAM
-                                </span>
-                              </>
-                            ) : null}
-                          </p>
+                          <div className="min-w-0 flex-1">
+                            <div className="mb-1 flex min-w-0 items-center gap-2">
+                              <p className="min-w-0 flex-1 truncate font-mono text-sm font-medium text-white" title={i.hostname}>
+                                {i.hostname}
+                              </p>
+                              <StatusDot
+                                className="shrink-0"
+                                status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
+                              />
+                            </div>
+                            <p className="truncate font-mono text-xs text-text-muted" title={[i.plan, i.os].filter(Boolean).join(" · ")}>
+                              <span>{i.plan}</span>
+                              <span aria-hidden> · </span>
+                              <span>{i.os}</span>
+                              {plan ? (
+                                <>
+                                  <span className="hidden sm:inline" aria-hidden> · </span>
+                                  <span className="hidden sm:inline">{`${plan.cpu}vCPU`}</span>
+                                  <span className="hidden sm:inline" aria-hidden> · </span>
+                                  <span className="hidden sm:inline">
+                                    {plan.ramMb >= 1024 ? `${plan.ramMb / 1024}GB` : `${plan.ramMb}MB`} RAM
+                                  </span>
+                                </>
+                              ) : null}
+                            </p>
+                          </div>
                         </div>
+                        <div className="mt-3 min-w-0 border-t border-border-faint pt-3 font-mono text-xs text-text-muted">
+                          <span className="block truncate text-text-secondary" title={i.ip || undefined}>{i.ip || "—"}</span>
+                        </div>
+                      </DashCard>
+                    </Link>
+                    <div className="absolute right-2 top-2">
+                      <InstanceMenu instance={i} />
                     </div>
-                    </div>
-                    <div className="mt-3 min-w-0 border-t border-border-faint pt-3 font-mono text-xs text-text-muted">
-                      <span className="block truncate text-text-secondary" title={i.ip || undefined}>{i.ip || "—"}</span>
-                    </div>
-                    </DashCard>
-                  </button>
-                  <InstanceMenu instance={i} />
-                </>
+                  </div>
                 );
               })}
             </div>

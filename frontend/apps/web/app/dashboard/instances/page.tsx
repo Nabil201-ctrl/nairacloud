@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { StatusDot, EmptyState, TableSkeleton, Skeleton, GridSkeleton } from "@nairacloud/ui";
 import { Plus, MagnifyingGlass, HardDrives, ArrowDown } from "@phosphor-icons/react";
 import { toast } from "sonner";
@@ -273,16 +274,13 @@ export default function InstancesPage() {
               {filtered.map((i) => {
                 const plan = planById(`pl_${i.plan.toLowerCase()}`);
                 return (
-                  <>
-                    <button
-                      type="button"
-                      key={i.id}
-                      className="elev-1 flex w-full cursor-pointer text-left transition-colors hover:border-border hover:bg-surface-hover/30"
-                      onClick={() => router.push(`/dashboard/instances/${i.id}`)}
+                  <div key={i.id} className="relative">
+                    <Link
+                      href={`/dashboard/instances/${i.id}`}
+                      className="elev-1 block h-full cursor-pointer rounded-md transition-colors hover:border-border"
                     >
-                    <DashCard className="p-4">
-                      <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
-                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <DashCard className="flex h-full flex-col p-4">
+                        <div className="flex min-w-0 items-start gap-3 pr-12">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
                             <StatusDot status={i.status} label={false} />
                           </div>
@@ -300,23 +298,24 @@ export default function InstancesPage() {
                             </div>
                           </div>
                         </div>
+                        <div className="mt-3 min-w-0 space-y-1.5 border-t border-border-faint pt-3 text-sm text-text-muted">
+                          <p className="truncate font-mono text-text-secondary" title={i.plan}>{i.plan}</p>
+                          <p className="flex min-w-0 items-center gap-1">
+                            <span className="min-w-0 truncate font-mono" title={i.sshHost || i.ip}>{i.sshHost || i.ip}</span>
+                            <span className="shrink-0" aria-hidden>·</span>
+                            <span className="shrink-0 truncate">{i.region}</span>
+                          </p>
+                          <p className="truncate font-mono">
+                            {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}GB / ${plan.storageGb}GB` : "—"}
+                          </p>
+                          <p>{new Date(i.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</p>
+                        </div>
+                      </DashCard>
+                    </Link>
+                    <div className="absolute right-2 top-2">
+                      <InstanceMenu instance={i} />
                     </div>
-                      <div className="mt-3 min-w-0 space-y-1.5 border-t border-border-faint pt-3 text-sm text-text-muted">
-                        <p className="truncate font-mono text-text-secondary" title={i.plan}>{i.plan}</p>
-                        <p className="flex min-w-0 items-center gap-1">
-                          <span className="min-w-0 truncate font-mono" title={i.sshHost || i.ip}>{i.sshHost || i.ip}</span>
-                          <span className="shrink-0" aria-hidden>·</span>
-                          <span className="shrink-0 truncate">{i.region}</span>
-                        </p>
-                        <p className="truncate font-mono">
-                          {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}GB / ${plan.storageGb}GB` : "—"}
-                        </p>
-                        <p>{new Date(i.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}</p>
-                      </div>
-                    </DashCard>
-                  </button>
-                  <InstanceMenu instance={i} />
-                </>
+                  </div>
                 );
               })}
             </div>
