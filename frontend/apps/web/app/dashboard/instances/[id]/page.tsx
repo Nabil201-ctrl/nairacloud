@@ -1,9 +1,9 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
-import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, ShieldWarning, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
+import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, ShieldWarning, GearSix, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
@@ -21,9 +21,6 @@ import {
   SecondaryButton,
   DashCard,
   Eyebrow,
-  SegmentedControl,
-  SmoothBarChart,
-  type ChartPoint,
 } from "@/components/dashboard";
 
 type Instance = {
@@ -56,18 +53,9 @@ type Instance = {
 };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
-type MetricPoint = {
-  timestamp: string;
-  cpuPct: number;
-  ramMb: number;
-  diskGb: number;
-  networkMb: number;
-};
-
 const TABS = [
   { id: "Overview", icon: HardDrives },
   { id: "Console", icon: TerminalWindow },
-  { id: "Metrics", icon: Pulse },
   { id: "Networking", icon: ShieldCheck },
   { id: "Backups", icon: HardDrive },
   { id: "Settings", icon: GearSix },
@@ -413,7 +401,6 @@ function InstanceDetailInner() {
       <div className="pb-8">
         {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} setShowRecovery={setShowRecovery} now={now} lastFetchAt={lastFetchAt.current} />}
         {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
-        {tab === "Metrics" && <MetricsTab id={instance.id} planName={instance.plan} plan={plan ?? null} />}
         {tab === "Networking" && <NetworkingTab instance={instance} />}
         {tab === "Backups" && <BackupsTab planName={instance.plan} />}
         {tab === "Settings" && (
@@ -691,191 +678,6 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
         </p>
       </DashCard>
     </div>
-  );
-}
-
-type Range = "1h" | "24h" | "7d";
-
-/** Keep Recharts snappy when the agent has pushed hundreds of 15s samples. */
-function downsamplePoints(points: MetricPoint[], max = 80): MetricPoint[] {
-  if (points.length <= max) return points;
-  const out: MetricPoint[] = [];
-  const step = (points.length - 1) / (max - 1);
-  for (let i = 0; i < max; i++) {
-    out.push(points[Math.round(i * step)]!);
-  }
-  return out;
-}
-
-function formatMetricTick(iso: string, range: Range): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  if (range === "7d") {
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  }
-  return d.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
-function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan: Plan | null }) {
-  const [range, setRange] = useState<Range>("24h");
-  const [points, setPoints] = useState<MetricPoint[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = async (quiet: boolean) => {
-      if (!quiet) setLoading(true);
-      try {
-        const data = await api().get(`/v1/instances/${id}/metrics?range=${range}`) as { range: string; points: MetricPoint[] };
-        if (!cancelled) {
-          setPoints(Array.isArray(data.points) ? data.points : []);
-          if (!quiet) setLoading(false);
-        }
-      } catch {
-        if (!cancelled && !quiet) {
-          setPoints([]);
-          toast.error("Failed to load metrics");
-          setLoading(false);
-        }
-      } finally {
-        if (!cancelled && quiet) setLoading(false);
-      }
-    };
-    void load(false);
-    // The agent pushes a fresh sample every 15s; poll so the charts stay live
-    // without waiting for the user to change the selected range.
-    const pollMs = 15_000;
-    const timer = window.setInterval(() => void load(true), pollMs);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [id, range]);
-
-  const sampled = useMemo(() => downsamplePoints(points), [points]);
-
-  const series = useMemo(() => {
-    const toChart = (sel: (p: MetricPoint) => number): ChartPoint[] =>
-      sampled.map((p) => ({
-        label: formatMetricTick(p.timestamp, range),
-        value: Math.round(sel(p) * 1000) / 1000,
-        periodStart: p.timestamp,
-      }));
-    return {
-      cpu: toChart((p) => p.cpuPct),
-      ram: toChart((p) => p.ramMb),
-      disk: toChart((p) => p.diskGb),
-      net: toChart((p) => p.networkMb),
-    };
-  }, [sampled, range]);
-
-  const cpuVals = series.cpu.map((p) => p.value);
-  const ramVals = series.ram.map((p) => p.value);
-  const diskVals = series.disk.map((p) => p.value);
-  const netVals = series.net.map((p) => p.value);
-
-  return (
-    <div className="max-w-4xl space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-sm font-medium text-white">Live metrics</h2>
-          <p className="mt-1 text-sm text-text-muted">
-            Resource usage on your {planName || "instance"} plan
-            {plan ? ` (${plan.cpu}c / ${plan.ramMb / 1024}g)` : ""}. Updates automatically every 15 seconds.
-          </p>
-        </div>
-        <SegmentedControl
-          size="sm"
-          value={range}
-          onChange={setRange}
-          options={[
-            { value: "1h", label: "1H" },
-            { value: "24h", label: "24H" },
-            { value: "7d", label: "7D" },
-          ]}
-        />
-      </div>
-
-      {loading ? (
-        <p className="text-sm text-text-muted">Loading metrics…</p>
-      ) : points.length === 0 ? (
-        <DashCard className="py-10 text-center">
-          <p className="text-sm font-medium text-white">No metrics yet</p>
-          <p className="mt-2 text-sm text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
-        </DashCard>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <MetricChartCard
-            label="CPU Utilization"
-            peakLabel={`${Math.round(peak(cpuVals))}%`}
-            color="var(--accent)"
-            data={series.cpu}
-            valueFormatter={(v) => `${v}%`}
-          />
-          <MetricChartCard
-            label="Memory Usage"
-            peakLabel={`${formatPeak(peak(ramVals), "MB")}`}
-            color="var(--info)"
-            data={series.ram}
-            valueFormatter={(v) => formatPeak(v, "MB")}
-          />
-          <MetricChartCard
-            label="Disk Usage"
-            peakLabel={`${formatPeak(peak(diskVals), "GB")}`}
-            color="var(--warning)"
-            data={series.disk}
-            valueFormatter={(v) => formatPeak(v, "GB")}
-          />
-          <MetricChartCard
-            label="Network Traffic"
-            peakLabel={`${formatPeak(peak(netVals), "MB")}`}
-            color="var(--text)"
-            data={series.net}
-            valueFormatter={(v) => formatPeak(v, "MB")}
-          />
-        </div>
-      )}
-      <p className="font-mono text-[10px] uppercase tracking-wider text-text-muted">Resource usage · range {range}</p>
-    </div>
-  );
-}
-
-function peak(points: number[]): number {
-  return points.reduce((a, b) => Math.max(a, b), 0);
-}
-
-function formatPeak(value: number, unit: "MB" | "GB"): string {
-  if (unit === "MB" && value >= 1024) return `${(value / 1024).toFixed(1)} GB`;
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
-}
-
-function MetricChartCard({
-  label,
-  peakLabel,
-  color,
-  data,
-  valueFormatter,
-}: {
-  label: string;
-  peakLabel: string;
-  color: string;
-  data: ChartPoint[];
-  valueFormatter: (v: number) => string;
-}) {
-  return (
-    <DashCard padding={false} className="overflow-hidden">
-      <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
-        <span className="text-sm font-medium text-white">{label}</span>
-        <span className="font-mono text-xs text-text-muted">Peak: {peakLabel}</span>
-      </div>
-      <div className="bg-bg/40 px-2 pb-2 pt-3">
-        <SmoothBarChart data={data} height={120} color={color} valueFormatter={valueFormatter} showAxes />
-      </div>
-    </DashCard>
   );
 }
 

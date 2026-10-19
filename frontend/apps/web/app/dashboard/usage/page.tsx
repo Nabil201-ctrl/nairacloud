@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import {
   ChartCard,
   DashCard,
+  InstanceMetricsPanel,
   PageHeader,
   SegmentedControl,
   SegmentedRing,
@@ -23,6 +24,7 @@ import {
   TimeRangePicker,
   type ChartPoint,
   type FleetHealth,
+  type MetricInstanceOption,
   type TimeRange,
 } from "@/components/dashboard";
 
@@ -408,6 +410,25 @@ export default function UsagePage() {
     };
   });
 
+  // Instance list for the per-instance live metrics panel (moved here from the
+  // instance page's Metrics tab).
+  const metricInstances = useMemo<MetricInstanceOption[]>(
+    () =>
+      instances.map((i) => {
+        const planLabel = planNameOf(i.plan) || i.plan;
+        const p = matchPlan(planLabel);
+        return {
+          id: i.id,
+          hostname: i.hostname,
+          plan: planLabel,
+          cpu: p?.cpu ?? 0,
+          ramMb: p?.ramMb ?? 0,
+        };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [instances, plans],
+  );
+
   const totalMonthly = rows.reduce((s, r) => s + r.cost, 0);
   const hasHistorySpend = monthBars.some((b) => b.spend > 0);
 
@@ -534,6 +555,9 @@ export default function UsagePage() {
           <ServiceHealthPanel health={fleetHealth} loading={healthLoading} />
         </ChartCard>
       </div>
+
+      {/* Instance metrics (moved from the instance page's Metrics tab) */}
+      <InstanceMetricsPanel instances={metricInstances} loading={loading} />
 
       {/* Spend + per-instance */}
       <div className="grid gap-4 lg:grid-cols-5">
