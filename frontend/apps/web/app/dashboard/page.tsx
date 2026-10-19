@@ -157,8 +157,9 @@ export default function OverviewPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Overview"
         title={loading ? "" : `${greeting()}${displayName ? `, ${displayName}` : ""}`}
         description={loading ? "" : "Here is what is happening with your infrastructure today."}
         actions={
@@ -169,7 +170,7 @@ export default function OverviewPage() {
       />
 
       {loading ? statSkeleton : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <DashCard className="elev-1">
             <div className="flex items-start justify-between">
               <div>
@@ -251,7 +252,7 @@ export default function OverviewPage() {
           ) : instances.length === 0 ? (
             <EmptyStateSkeleton />
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {instances.slice(0, 6).map((i) => {
                 const plan = matchPlan(i.plan);
                 return (

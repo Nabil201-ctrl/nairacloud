@@ -80,8 +80,9 @@ export default function ApiKeysPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Account"
         title={loading ? "" : "API & keys"}
         description={loading ? "" : "Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever."}
         actions={
@@ -126,7 +127,7 @@ export default function ApiKeysPage() {
                 </div>
               </div>
             )}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {keys.map((k) => (
                 <div key={k.id} className={cn("elev-1", k.revoked && "opacity-40")}>
                   <DashCard className="p-4">

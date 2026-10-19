@@ -145,7 +145,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                     href={it.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150",
+                      "group relative flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150",
                       active
                         ? "bg-nav-active text-white"
                         : "bg-transparent text-text-muted hover:bg-nav-hover hover:text-text-hover",
@@ -153,6 +153,12 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                     )}
                     onClick={() => setMoreOpen(false)}
                   >
+                    {active && !collapsed ? (
+                      <span
+                        aria-hidden
+                        className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-accent"
+                      />
+                    ) : null}
                     <it.icon
                       size={16}
                       weight={active ? "fill" : "regular"}
@@ -208,7 +214,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
 
       {/* Main column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-border-subtle bg-topnav px-4 lg:h-14 lg:px-6">
+        <header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-border-subtle bg-topnav/80 px-4 backdrop-blur-xl lg:h-14 lg:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -266,10 +272,8 @@ export function DashboardShell({ name, email, children }: { name: string | null;
 
         <main className="flex-1 overflow-y-auto outline-none" tabIndex={-1}>
           <GraceBanner />
-          <div className="px-4 pb-24 pt-4 md:px-6 lg:px-6 lg:pb-8 lg:pt-5">
-            <div className="rounded-lg border border-border-faint bg-main p-4 md:p-6 lg:p-8 elev-1">
-              {children}
-            </div>
+          <div className="mx-auto w-full max-w-[1320px] px-5 pb-24 pt-8 sm:px-8 lg:px-10 lg:pb-10 lg:pt-10">
+            {children}
           </div>
         </main>
       </div>

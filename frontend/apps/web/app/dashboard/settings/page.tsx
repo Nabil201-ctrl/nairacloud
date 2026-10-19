@@ -61,8 +61,8 @@ export default function SettingsPage() {
   }, [loadUser]);
 
   return (
-    <div className="space-y-6">
-      <PageHeader title={loading ? "" : "Settings"} description={loading ? "" : "Profile, security, and notification preferences."} />
+    <div className="space-y-8">
+      <PageHeader eyebrow="Account" title={loading ? "" : "Settings"} description={loading ? "" : "Profile, security, and notification preferences."} />
 
       <SegmentedControl
         options={TABS.map((t) => ({ value: t, label: t }))}

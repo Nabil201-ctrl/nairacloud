@@ -415,8 +415,9 @@ export default function UsagePage() {
   const instanceRingValue = liveCount;
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-8">
       <PageHeader
+        eyebrow="Billing"
         title="Usage"
         description="Instances, CPU, storage, and network usage across your account."
         actions={<TimeRangePicker value={range} onChange={setRange} />}
@@ -428,7 +429,7 @@ export default function UsagePage() {
       />
 
       {/* Metric rings */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <DashCard variant="surface" className="flex flex-col items-center py-5">
           <SegmentedRing
             value={instanceRingValue}
@@ -604,7 +605,7 @@ export default function UsagePage() {
               <span className="text-xs text-text-muted">{rangeLabelShort} averages</span>
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 p-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 p-3">
             {rows.map((r) => (
               <div key={r.id} className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30">
                 <DashCard className="p-4">

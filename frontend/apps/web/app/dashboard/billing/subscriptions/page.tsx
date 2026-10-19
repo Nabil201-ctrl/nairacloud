@@ -125,8 +125,9 @@ export default function SubscriptionsPage() {
   };
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="max-w-6xl space-y-8">
       <PageHeader
+        eyebrow="Billing"
         title={loading ? "" : "Subscriptions"}
         description={loading ? "" : "One active subscription per instance. Charges run monthly in NGN."}
       />

@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
-import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
+import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, ShieldWarning, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
@@ -20,6 +20,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   DashCard,
+  Eyebrow,
   SegmentedControl,
   SmoothBarChart,
   type ChartPoint,
@@ -45,6 +46,13 @@ type Instance = {
   rootPassword?: string;
   uptimeSeconds?: number | null;
   usage: { cpu: number; ram: number; disk: number };
+  quarantine?: {
+    active?: boolean;
+    reason?: string;
+    quarantinedAt?: string;
+    appealDeadline?: string | null;
+    source?: string;
+  } | null;
 };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
@@ -93,6 +101,22 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     rootPassword: String(raw.rootPassword ?? ""),
     uptimeSeconds: typeof raw.uptimeSeconds === "number" ? raw.uptimeSeconds : null,
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
+    quarantine: normalizeQuarantine(raw.quarantine),
+  };
+}
+
+function normalizeQuarantine(raw: unknown): Exclude<Instance["quarantine"], undefined> {
+  const q = raw as
+    | { active?: unknown; reason?: unknown; quarantinedAt?: unknown; appealDeadline?: unknown; source?: unknown }
+    | null
+    | undefined;
+  if (!q) return null;
+  return {
+    active: Boolean(q.active),
+    reason: q.reason ? String(q.reason) : "",
+    quarantinedAt: q.quarantinedAt ? String(q.quarantinedAt) : "",
+    appealDeadline: q.appealDeadline ? String(q.appealDeadline) : null,
+    source: q.source ? String(q.source) : "",
   };
 }
 
@@ -258,6 +282,29 @@ function InstanceDetailInner() {
 
   return (
     <div className="space-y-6">
+      {instance.quarantine?.active && (
+        <div className="flex items-start gap-3 rounded-md border border-danger/40 bg-danger/10 p-4">
+          <ShieldWarning size={20} weight="fill" className="mt-0.5 shrink-0 text-danger" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-danger">This instance has been quarantined</p>
+            {instance.quarantine.reason ? (
+              <p className="mt-1 text-sm text-text-secondary">
+                <span className="text-text-muted">Reason: </span>
+                {instance.quarantine.reason}
+              </p>
+            ) : null}
+            <p className="mt-1 text-xs text-text-muted">
+              {instance.quarantine.appealDeadline
+                ? `You can appeal by ${new Date(instance.quarantine.appealDeadline).toLocaleDateString("en-NG", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}. Contact support to appeal.`
+                : "Contact support to appeal."}
+            </p>
+          </div>
+        </div>
+      )}
       <div>
         <button
           type="button"
@@ -269,8 +316,9 @@ function InstanceDetailInner() {
 
         <div className="flex min-w-0 flex-col gap-4 border-b border-border-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
+            <Eyebrow className="mb-2">Instance</Eyebrow>
             <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <h1 className="min-w-0 max-w-full truncate font-mono text-2xl font-medium tracking-tight text-white sm:text-2xl" title={instance.hostname}>
+              <h1 className="min-w-0 max-w-full truncate font-mono text-2xl font-medium tracking-tight text-white sm:text-3xl" title={instance.hostname}>
                 {instance.hostname}
               </h1>
               <StatusDot
@@ -296,7 +344,7 @@ function InstanceDetailInner() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {instance.status === "Paused" || instance.status === "SUSPENDED" ? (
+            {instance.status === "Paused" || (instance.status === "SUSPENDED" && !instance.quarantine?.active) ? (
               <PrimaryButton onClick={() => router.push("/dashboard/billing/wallet")}>
                 Renew to Unpause
               </PrimaryButton>
@@ -437,7 +485,7 @@ function OverviewTab({ instance, plan, setShowRecovery, now, lastFetchAt }: { in
       <div className="space-y-6 lg:col-span-2">
         <section>
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Connection</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
@@ -760,7 +808,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
           <p className="mt-2 text-sm text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
         </DashCard>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <MetricChartCard
             label="CPU Utilization"
             peakLabel={`${Math.round(peak(cpuVals))}%`}

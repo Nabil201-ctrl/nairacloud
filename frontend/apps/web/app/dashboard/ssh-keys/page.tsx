@@ -55,8 +55,9 @@ export default function SshKeysPage() {
   };
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="max-w-5xl space-y-8">
       <PageHeader
+        eyebrow="Account"
         title={loading ? "" : "SSH Keys"}
         description={loading ? "" : "Manage the public keys used to access your instances securely."}
         actions={

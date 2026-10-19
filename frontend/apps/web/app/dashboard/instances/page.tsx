@@ -30,6 +30,7 @@ type Instance = {
   createdAt: string;
   expiresAt: string;
   usage: { cpu: number; ram: number; disk: number };
+  quarantine?: { active?: boolean; reason?: string } | null;
 };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
@@ -62,6 +63,7 @@ type ApiInstance = {
   usage?: { cpu: number; ram: number; disk: number };
   node?: string | { ip?: string; name?: string; sshPort?: number } | null;
   portMappings?: Array<{ hostPort?: number }> | null;
+  quarantine?: { active?: boolean; reason?: string } | null;
 };
 
 function normalizeInstance(i: ApiInstance): Instance {
@@ -86,6 +88,7 @@ function normalizeInstance(i: ApiInstance): Instance {
     createdAt: String(i.createdAt ?? ""),
     expiresAt: String(i.expiresAt ?? ""),
     usage: i.usage ?? { cpu: 0, ram: 0, disk: 0 },
+    quarantine: i.quarantine ?? null,
   };
 }
 
@@ -180,8 +183,9 @@ export default function InstancesPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Compute"
         title={loading ? "" : "Instances"}
         description={loading ? "" : "Manage your compute infrastructure."}
         actions={
@@ -265,7 +269,7 @@ export default function InstancesPage() {
               }
             />
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filtered.map((i) => {
                 const plan = planById(`pl_${i.plan.toLowerCase()}`);
                 return (
@@ -285,7 +289,13 @@ export default function InstancesPage() {
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-mono text-sm font-medium text-white" title={i.hostname}>{i.hostname}</p>
                             <div className="mt-0.5 flex min-w-0 items-center gap-2">
-                              <StatusDot status={i.status} className="min-w-0" />
+                              {i.quarantine?.active ? (
+                                <span className="shrink-0 rounded-sm border border-danger/40 bg-danger/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-danger">
+                                  Quarantined
+                                </span>
+                              ) : (
+                                <StatusDot status={i.status} className="min-w-0" />
+                              )}
                               <span className="min-w-0 truncate text-xs text-text-muted" title={i.os}>{i.os}</span>
                             </div>
                           </div>

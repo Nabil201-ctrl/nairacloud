@@ -103,8 +103,9 @@ export default function ReferralsPage() {
   const { stats, history } = data;
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-8">
       <PageHeader
+        eyebrow="Account"
         title="Referrals"
         description="Give friends ₦1,000 in credits when they sign up. Once they spend ₦2,000, you earn ₦1,500."
       />
@@ -130,7 +131,7 @@ export default function ReferralsPage() {
         </div>
       </DashCard>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <DashCard>
           <div className="mb-3 flex items-center gap-2">
             <Users size={14} className="text-text-muted" />
@@ -167,7 +168,7 @@ export default function ReferralsPage() {
             icon={<Gift size={32} />}
           />
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {history.map((ref) => (
               <div key={ref.id} className="elev-1">
                 <DashCard className="p-4">

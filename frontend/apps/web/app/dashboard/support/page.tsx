@@ -69,8 +69,9 @@ export default function SupportPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Support"
         title={loading ? "" : "Support"}
         description={loading ? "" : "Open on WhatsApp, closed within the day. Anchored Nigerian time."}
         actions={
@@ -104,7 +105,7 @@ export default function SupportPage() {
           <p className="text-sm text-text-muted">No tickets yet.</p>
         </DashCard>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tickets.map((t) => (
             <Link
               key={t.id}

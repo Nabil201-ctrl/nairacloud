@@ -368,13 +368,13 @@ export default function DeployWizard() {
         >
           <ArrowLeft size={14} /> Back to Instances
         </button>
-        <PageHeader title="Deploy instance" description="Choose a plan, image, and access method." />
+        <PageHeader eyebrow="Compute" title="Deploy instance" description="Choose a plan, image, and access method." />
       </div>
 
       <div className="flex flex-col gap-8 lg:flex-row">
         <div className="flex-1 space-y-8">
           <StepSection title="1. Choose plan">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {plans.map((p: Plan) => {
                 const disabled = p.status !== "ACTIVE";
                 const selected = planId === p.id;
@@ -427,7 +427,7 @@ export default function DeployWizard() {
                 ]}
               />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {imageType === "os"
                 ? OSES.map((o) => (
                     <button

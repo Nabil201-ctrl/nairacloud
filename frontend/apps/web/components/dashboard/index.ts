@@ -1,5 +1,6 @@
 export { PrimaryButton, SecondaryButton, LinkButton } from "./buttons";
 export { PageHeader } from "./page-header";
+export { Eyebrow } from "./eyebrow";
 export { DashCard, ChartCard } from "./dash-card";
 export { SegmentedControl, TimeRangePicker, type TimeRange } from "./segmented-control";
 export type { SegmentOption } from "./segmented-control";

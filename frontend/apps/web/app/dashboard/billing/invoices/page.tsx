@@ -112,8 +112,9 @@ export default function InvoicesPage() {
   };
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="max-w-6xl space-y-8">
       <PageHeader
+        eyebrow="Billing"
         title={loading ? "" : "Invoices"}
         description={loading ? "" : "A complete history of your account charges, generated monthly."}
       />

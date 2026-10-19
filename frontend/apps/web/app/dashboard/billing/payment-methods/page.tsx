@@ -80,8 +80,9 @@ export default function PaymentMethodsPage() {
   };
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-8">
       <PageHeader
+        eyebrow="Billing"
         title={loading ? "" : "Payment Methods"}
         description={loading ? "" : "Cards saved by Paystack when you complete checkout. Full details never reach our servers."}
         actions={

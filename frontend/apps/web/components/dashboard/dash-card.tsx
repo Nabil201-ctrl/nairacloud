@@ -15,11 +15,11 @@ export function DashCard({
   return (
     <div
       className={cn(
-        "min-w-0 max-w-full overflow-hidden rounded-md border border-border-faint transition-colors duration-150 hover:border-border",
+        "min-w-0 max-w-full overflow-hidden rounded-md border border-border-subtle transition-colors duration-150 hover:border-border",
         variant === "card" && "bg-card",
         variant === "surface" && "bg-surface",
         variant === "panel" && "bg-main",
-        padding && "p-4",
+        padding && "p-5",
         className,
       )}
     >

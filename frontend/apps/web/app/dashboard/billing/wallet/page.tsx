@@ -93,8 +93,9 @@ export default function WalletPage() {
   );
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-8">
       <PageHeader
+        eyebrow="Billing"
         title={loading ? "" : "Wallet"}
         description={loading ? "" : "Manage your NairaCloud balance and add funds."}
       />
@@ -107,7 +108,7 @@ export default function WalletPage() {
         </>
       ) : (
         <>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2">
             <DashCard>
               <div className="mb-4 flex items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
