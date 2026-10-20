@@ -88,6 +88,17 @@ export class MetricsQueryDto {
   range?: '1h' | '24h' | '7d' = '1h';
 }
 
+export class AttachDomainDto {
+  @ApiProperty({ example: 'app.example.com' })
+  @IsString()
+  @MinLength(4)
+  @MaxLength(253)
+  @Matches(/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i, {
+    message: 'domain must be a DNS hostname (not an IP)',
+  })
+  domain!: string;
+}
+
 export class PublishPortDto {
   @ApiProperty({ example: 8080, description: 'Port the app listens on inside the instance' })
   @IsInt()

@@ -9,7 +9,7 @@ import (
 )
 
 // defaultAgentVersion is the fallback when no env override or install stamp exists.
-const defaultAgentVersion = "0.2.5"
+const defaultAgentVersion = "0.2.9"
 
 type Config struct {
 	ListenAddr        string
@@ -58,6 +58,8 @@ type Config struct {
 	// AlertWebhookURL, when set, receives a signed breakout/egress attempt
 	// notification so the control plane can page the on-call admin.
 	AlertWebhookURL string
+	// NodePublicIP is the address clients use (Caddy IP cert + Host routing).
+	NodePublicIP string
 }
 
 func Load() Config {
@@ -94,6 +96,7 @@ func Load() Config {
 		// HMAC-gated /internal endpoint, signed with the same secret the
 		// control plane already trusts — no separate webhook infrastructure.
 		AlertWebhookURL: env("NAIRACLOUD_ALERT_WEBHOOK_URL", cpURL+"/internal/nodes/"+nodeID+"/breakouts"),
+		NodePublicIP:    env("NODE_PUBLIC_IP", ""),
 	}
 	cfg.EgressDeny = egressDenyList(cfg.ControlPlaneURL)
 	return cfg

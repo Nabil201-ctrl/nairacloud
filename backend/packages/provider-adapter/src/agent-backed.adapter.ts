@@ -67,6 +67,9 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   unpublishPort(ref: ProviderInstanceRef, hostPort: number): Promise<void> {
     return this.agent.unpublishPort(ref, hostPort);
   }
+  setInstanceDomains(ref: ProviderInstanceRef, domains: string[]): Promise<void> {
+    return this.agent.setInstanceDomains(ref, domains);
+  }
   listContainers(): Promise<ContainerInfo[]> {
     return this.agent.listContainers();
   }

@@ -16,7 +16,7 @@ HMAC: `X-Timestamp` (unix seconds, ±300s) and `X-Signature` = hex(HMAC-SHA256(s
 | GET    | `/agent/v1/capacity`                                    | host snapshot      |
 | GET    | `/agent/v1/health`                                      | liveness (no HMAC) |
 
-Logical images (`ubuntu-22.04`, …) map to `nairacloud/bootstrap:*` tags. Those images run sshd as PID 1 via `/entrypoint.sh`, inject `SSH_PUBLIC_KEY` / `ROOT_PASSWORD` from `/run/nairacloud/credentials.conf`, show the MOTD, heal apt/dpkg overlay EXDEV on boot, and never touch host `:22`.
+Logical images (`ubuntu-22.04`, …) map to `nairacloud/bootstrap:*` tags. Those images run sshd as PID 1 via `/entrypoint.sh`, inject `SSH_PUBLIC_KEY` from `/run/nairacloud/credentials.conf` (`ROOT_PASSWORD` is never written to that guest-visible file), show the MOTD, heal apt/dpkg overlay EXDEV on boot, and never touch host `:22`.
 
 Bootstrap images must ship `/etc/apt/apt.conf.d/99-nairacloud-overlay` and omit `/var/lib/dpkg/status-old` so first-boot `apt` works under containerd overlay (`nouserxattr`). Rebuild tags on the node after onboard script changes:
 
@@ -34,6 +34,9 @@ Every agent boot (and after create) re-applies host-side fixes so a flushed ipta
 | `HealDiskQuotas` | Tags overlay **upperdir + workdir** with the same XFS project ID (plan storageGb). Mismatched projects → apt/pip EXDEV on copy-up hard links. |
 | `HealDpkgOverlay` | Force copy-up of `/var/lib/dpkg/status`, moves `status-old` / `eipp.log.xz` to guest `/tmp`, installs the apt Pre-Invoke hook. Fixes `error removing old backup file status-old: Invalid cross-device link`. |
 | `HealPublishedPorts` | Re-installs DNAT + `DOCKER-USER` ACCEPT rules for customer PublishPort mappings. |
+| `HealSwap` | `docker update --memory-swap RAM+2Gi` so guests can use the host swapfile. |
+| `HealCredentials` | Strips `ROOT_PASSWORD` from guest-visible `credentials.conf`. |
+| `HealEdge` | Rewrites host Caddyfile: Host→instance, ACME forwarded, on-demand TLS. |
 | `EnforceNetworkIsolation` | Timer (15s): re-asserts docker0→docker0 DROP and host INPUT DROP. |
 | `remountProcSysReadOnly` | After create: bind-remount `/proc/sys` RO inside the guest mount ns. |
 

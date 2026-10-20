@@ -145,6 +145,7 @@ export interface Instance {
   ip?: string | null;
   sshPort?: number | null;
   image: string;
+  customDomains?: string[];
   sshKeyId?: string | null;
   authMethod?: 'ssh-key' | 'password';
   rootPasswordEnc?: string | null;

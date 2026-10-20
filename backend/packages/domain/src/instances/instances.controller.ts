@@ -10,6 +10,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Audit, CurrentUser, PaginationQueryDto, Roles, type AuthenticatedUser } from '@nairacloud/common';
 import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import {
+  AttachDomainDto,
   CreateInstanceDto,
   MetricsQueryDto,
   PublishPortDto,
@@ -154,6 +155,30 @@ export class InstancesController {
     @Param('hostPort') hostPort: string,
   ) {
     return this.instances.unpublishPort(user.id, id, Number(hostPort), user.role);
+  }
+
+  @Post(':id/domains')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.domain.attach', resource: 'Instance' })
+  @ApiOperation({ summary: 'Attach a custom hostname (DNS A/AAAA must point at the node IP)' })
+  attachDomain(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: AttachDomainDto,
+  ) {
+    return this.instances.attachDomain(user.id, id, dto.domain, user.role);
+  }
+
+  @Delete(':id/domains/:domain')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.domain.detach', resource: 'Instance' })
+  @ApiOperation({ summary: 'Remove a previously attached custom hostname' })
+  detachDomain(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('domain') domain: string,
+  ) {
+    return this.instances.detachDomain(user.id, id, domain, user.role);
   }
 
   @Post(':id/rebuild')

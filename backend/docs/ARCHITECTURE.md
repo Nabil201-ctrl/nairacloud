@@ -178,7 +178,7 @@ Runtime-agnostic orchestration core:
 
 | Profile | Runtime Flags | Use Case |
 |---------|---------------|----------|
-| `minimal` | AppArmor, `no-new-privileges`, baseline caps **with MKNOD, without NET_RAW**, `/proc/sys` RO, memory-swap=memory | Untrusted, CI, shared (default) |
+| `minimal` | AppArmor, `no-new-privileges`, baseline caps **with MKNOD, without NET_RAW**, `/proc/sys` RO, memory-swap=RAM+2Gi | Untrusted, CI, shared (default) |
 | `docker` | Custom seccomp, `systempaths=unconfined`, `cgroupns=host`, + `NET_ADMIN`/`SYS_ADMIN`/`SETFCAP`/`NET_RAW` (dedicated nodes only) | Apps, Docker Compose, DinD |
 | `full` | `--privileged` (dedicated nodes only) | KVM, GPU, dedicated |
 

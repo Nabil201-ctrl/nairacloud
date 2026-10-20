@@ -48,6 +48,7 @@ import { WalletService } from '../billing/wallet.service';
 import { ReferralService } from '../referrals/referrals.service';
 import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
+import { promises as dns } from 'dns';
 
 function sanitizeInstance(doc: unknown): unknown {
   const json = (doc as any)?.toJSON ? (doc as any).toJSON() : doc;
@@ -475,6 +476,7 @@ export class InstancesService {
         const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
         return {
           ...row,
+          os: row.image,
           status: displayStatus,
           lifecycleStatus,
           plan: plan?.toJSON() ?? null,
@@ -543,6 +545,7 @@ export class InstancesService {
       : null;
     return {
       ...json,
+      os: json.image,
       status: displayStatus,
       lifecycleStatus,
       rootPassword,
@@ -1012,6 +1015,88 @@ export class InstancesService {
       { $set: { portMappings: nextMappings } },
     );
     return { ok: true, portMappings: nextMappings };
+  }
+
+  async attachDomain(userId: string, id: string, domain: string, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    const host = domain.trim().toLowerCase().replace(/\.$/, '');
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node?.ip) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    const nodeIp = String(node.ip);
+    let resolved: string[] = [];
+    try {
+      const recs = await dns.lookup(host, { all: true });
+      resolved = recs.map((r) => r.address);
+    } catch {
+      throw new AppError(
+        'DOMAIN_DNS',
+        `DNS lookup for ${host} failed. Point an A record at ${nodeIp} first.`,
+        400,
+      );
+    }
+    if (!resolved.includes(nodeIp)) {
+      throw new AppError(
+        'DOMAIN_DNS',
+        `${host} resolves to ${resolved.join(', ') || '(none)'}; it must include ${nodeIp}`,
+        400,
+      );
+    }
+    const current: string[] = Array.isArray((instance as any).customDomains)
+      ? [...((instance as any).customDomains as string[])]
+      : [];
+    if (!current.includes(host)) current.push(host);
+    await this.pushInstanceDomains(instance as any, node, current);
+    await InstanceModel.updateOne({ _id: instance.id }, { $set: { customDomains: current } });
+    return { ok: true, domain: host, customDomains: current };
+  }
+
+  async detachDomain(userId: string, id: string, domain: string, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+      InstanceStatus.STOPPED,
+    ]);
+    const host = decodeURIComponent(domain).trim().toLowerCase().replace(/\.$/, '');
+    const current: string[] = Array.isArray((instance as any).customDomains)
+      ? ((instance as any).customDomains as string[]).filter((d) => d !== host)
+      : [];
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    await this.pushInstanceDomains(instance as any, node, current);
+    await InstanceModel.updateOne({ _id: instance.id }, { $set: { customDomains: current } });
+    return { ok: true, customDomains: current };
+  }
+
+  private async pushInstanceDomains(
+    instance: { id: string; nodeId: string | null; providerRef?: string | null },
+    node: { id: string; provider: string; agentUrl?: string; agentHmacSecret?: string },
+    domains: string[],
+  ) {
+    let hmacSecret: string | undefined;
+    if (node.agentHmacSecret) {
+      hmacSecret = aes256GcmDecrypt(
+        node.agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
+    }
+    const adapter = this.adapters.forNode({
+      id: node.id,
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+      hmacSecret,
+    });
+    await adapter.setInstanceDomains(
+      {
+        instanceId: instance.id,
+        nodeId: instance.nodeId!,
+        provider: node.provider,
+        externalId: instance.providerRef ?? instance.id,
+      },
+      domains,
+    );
   }
 
   private async lifecycle(

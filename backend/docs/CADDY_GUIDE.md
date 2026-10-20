@@ -22,9 +22,10 @@ Critical rules:
    upstream. Never answer public traffic locally — that is the old placeholder
    regression.
 2. The node IP certificate is a Let's Encrypt **short-lived IP certificate**
-   (Caddy >= 2.11) obtained with TLS-ALPN-01. HTTP-01 is disabled for that site
-   because the catch-all owns port 80; `/.well-known/acme-challenge/` is kept
-   local.
+   (Caddy >= 2.11) obtained with TLS-ALPN-01. HTTP-01 for Caddy itself is
+   disabled so `/.well-known/acme-challenge/` is **forwarded to the instance**
+   (in-guest cert-manager/acme.sh). Custom hostnames get on-demand TLS after
+   their DNS A/AAAA points at this node.
 3. Only add hostnames whose DNS points at **this** node. Domains that resolve to
    Vercel/Cloudflare/etc. will fail ACME here and break TLS for that name.
 4. Customer DNAT port mapping (PublishPort) and a host Caddy that binds `*:80` /

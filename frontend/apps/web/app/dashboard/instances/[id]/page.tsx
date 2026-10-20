@@ -36,6 +36,7 @@ type Instance = {
   sshPort: number;
   /** Ports this instance publishes: `{ hostPort, containerPort }`. First entry is the SSH mapping. */
   portMappings?: Array<{ hostPort: number; containerPort: number }> | undefined;
+  customDomains?: string[] | undefined;
   node: string;
   region: string;
   os: string;
@@ -94,6 +95,9 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     node: typeof node === "string" ? node : String(node?.name ?? ""),
     region: String(raw.region ?? node?.region ?? ""),
     os: String(raw.os ?? raw.image ?? ""),
+    customDomains: Array.isArray(raw.customDomains)
+      ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
+      : [],
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? subscription?.nextBillingDate ?? ""),
     autoRenew: Boolean(raw.autoRenew ?? true),
@@ -937,6 +941,7 @@ function NetworkingTab({
 }) {
   const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
   const [containerPort, setContainerPort] = useState("8080");
+  const [domain, setDomain] = useState("");
   const [busy, setBusy] = useState(false);
   const running = isRunningStatus(instance.status);
   const atCap = (instance.portMappings?.length ?? 1) >= 10;
@@ -964,6 +969,46 @@ function NetworkingTab({
         err && typeof err === "object" && "message" in err
           ? String((err as { message?: string }).message)
           : "Failed to publish port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function attachDomain() {
+    const host = domain.trim().toLowerCase();
+    if (host.length < 4) {
+      toast.error("Enter a hostname like app.example.com");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().post(`/v1/instances/${instance.id}/domains`, { domain: host });
+      toast.success(`Attached ${host}`);
+      setDomain("");
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to attach domain";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function detachDomain(host: string) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/domains/${encodeURIComponent(host)}`);
+      toast.success(`Removed ${host}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove domain";
       toast.error(msg);
     } finally {
       setBusy(false);
@@ -1044,6 +1089,53 @@ function NetworkingTab({
         <p className="mt-1 text-sm text-text-muted">
           SSH stays on port {instance.sshPort || "—"}. Service ports below are reachable from the internet.
         </p>
+      </div>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Custom domain</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Point an A record at{" "}
+          <span className="font-mono">{instance.sshHost || "the node IP"}</span>, then attach the
+          hostname. HTTPS is issued automatically (Let&apos;s Encrypt) once DNS matches.
+        </p>
+        <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+          <label className="min-w-0 flex-1">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Hostname
+            </span>
+            <input
+              type="text"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value.toLowerCase())}
+              disabled={busy || !running}
+              className="w-full min-w-0 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              placeholder="app.example.com"
+            />
+          </label>
+          <PrimaryButton
+            onClick={() => void attachDomain()}
+            disabled={busy || !running || domain.trim().length < 4}
+            className="shrink-0"
+          >
+            Attach
+          </PrimaryButton>
+        </div>
+        {(instance.customDomains ?? []).length > 0 ? (
+          <ul className="mt-3 space-y-2">
+            {(instance.customDomains ?? []).map((d) => (
+              <li key={d} className="flex min-w-0 items-center justify-between gap-3">
+                <span className="min-w-0 truncate font-mono text-sm text-white" title={d}>
+                  {d}
+                </span>
+                <SecondaryButton onClick={() => void detachDomain(d)} disabled={busy}>
+                  Remove
+                </SecondaryButton>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-xs text-text-muted">No custom domains attached yet.</p>
+        )}
       </div>
 
       {servicePorts.length === 0 ? (

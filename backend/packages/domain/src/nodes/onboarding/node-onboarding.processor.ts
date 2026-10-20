@@ -267,6 +267,8 @@ if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ ! -f /etc/ssh/ssh_host_rsa_key ];
 fi
 if [ -n "$ROOT_PASSWORD" ]; then
   printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
+fi
+if [ -n "$ROOT_PASSWORD" ] || [ "\$PASSWORD_AUTH" = "yes" ]; then
   printf 'Port 22\\nPermitRootLogin yes\\nPasswordAuthentication yes\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 else
   printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf

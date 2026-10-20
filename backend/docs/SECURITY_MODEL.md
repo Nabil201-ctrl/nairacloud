@@ -30,7 +30,7 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 --cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,SYS_CHROOT,MKNOD,AUDIT_WRITE
 --pids-limit 1024
 --memory <plan-ram>
---memory-swap <plan-ram>             # equal to --memory: no extra host swap
+--memory-swap <plan-ram>+2Gi+2Gi         # 2GiB swap budget on top of sold RAM
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -70,7 +70,7 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 --cap-add NET_ADMIN,SYS_ADMIN,SETFCAP,NET_RAW
 --pids-limit 1024
 --memory <plan-ram>
---memory-swap <plan-ram>
+--memory-swap <plan-ram>+2Gi
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -196,7 +196,7 @@ Container: writable layer (incl. /var/lib/docker) lives inside that quota
 
 ```bash
 # Inside instance
-cat /run/nairacloud/credentials.conf
+cat /run/nairacloud/credentials.conf   # never contains ROOT_PASSWORD
 # Shows: NAIRACLOUD_CAP_SET=docker
 ```
 

@@ -49,7 +49,7 @@ The helper **forwards** `:80` and `:443` to that upstream. It no longer answers
 with the old "NairaCloud node" placeholder. HTTPS for the node IP uses Caddy's
 automatic Let's Encrypt **short-lived IP certificate** (Caddy >= 2.11,
 TLS-ALPN-01), so `curl -v https://<node-ip>/` must show a Let's Encrypt issuer.
-`/.well-known/acme-challenge/` stays local; HTTP-01 is disabled for the IP site
+`/.well-known/acme-challenge/` is forwarded to the instance; Caddy uses TLS-ALPN for the IP cert. Custom domains get on-demand TLS once DNS A/AAAA points here.
 because the catch-all owns port 80. Only add named sites whose DNS A/AAAA points
 at **this** node.
 

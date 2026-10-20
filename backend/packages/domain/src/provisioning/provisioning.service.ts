@@ -327,6 +327,7 @@ export class ProvisioningService {
           providerRef: ref.externalId || instance.providerRef,
           ip: ref.ip ?? instance.ip,
           sshPort: ref.sshPort ?? instance.sshPort,
+          portMappings: ref.portMappings ?? instance.portMappings ?? [],
         },
       },
     );

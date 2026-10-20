@@ -28,6 +28,8 @@ fi
 mkdir -p /etc/ssh/sshd_config.d
 if [ -n "$ROOT_PASSWORD" ]; then
     echo "root:$ROOT_PASSWORD" | chpasswd
+fi
+if [ -n "$ROOT_PASSWORD" ] || [ "$PASSWORD_AUTH" = "yes" ]; then
     printf '%s\n' \
       'Port 22' \
       'PermitRootLogin yes' \
@@ -47,7 +49,7 @@ if [ -n "$ROOT_PASSWORD" ]; then
         sed -i -E 's/^#?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config || true
         sed -i -E 's/^#?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config || true
     fi
-    echo "Root password set; PasswordAuthentication enabled"
+    echo "PasswordAuthentication enabled"
 else
     printf '%s\n' \
       'Port 22' \

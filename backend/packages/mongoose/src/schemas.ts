@@ -268,6 +268,8 @@ const instanceSchema = new Schema(
       },
     ],
     image: { type: String },
+    /** Extra hostnames this instance claims on the node edge (Caddy Host match). */
+    customDomains: { type: [String], default: [] },
     sshKeyId: { type: String },
     authMethod: {
       type: String,

@@ -120,6 +120,10 @@ export class AgentClient {
     await this.request('DELETE', `/agent/v1/instances/${ref.instanceId}/ports/${hostPort}`);
   }
 
+  async setInstanceDomains(ref: ProviderInstanceRef, domains: string[]): Promise<void> {
+    await this.request('PUT', `/agent/v1/instances/${ref.instanceId}/domains`, { domains });
+  }
+
   async health(): Promise<{ ok: boolean; version?: string }> {
     const { data } = await this.request('GET', '/agent/v1/health');
     return data;

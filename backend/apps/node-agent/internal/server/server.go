@@ -176,6 +176,20 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, m)
 		return
+	case action == "domains" && r.Method == http.MethodPut:
+		var body struct {
+			Domains []string `json:"domains"`
+		}
+		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		if e := s.rt.SetDomains(id, body.Domains); e != nil {
+			http.Error(w, e.Error(), 500)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "domains": body.Domains})
+		return
 	case action == "ports" && r.Method == http.MethodDelete:
 		hostPort := 0
 		if len(parts) > 2 {

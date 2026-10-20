@@ -59,6 +59,7 @@ type ApiInstance = {
   sshPort?: number;
   region?: string;
   os?: string;
+  image?: string;
   createdAt?: string;
   expiresAt?: string;
   usage?: { cpu: number; ram: number; disk: number };
@@ -85,7 +86,7 @@ function normalizeInstance(i: ApiInstance): Instance {
     sshPort: resolveInstanceSshPort(src),
     node: typeof i.node === "string" ? i.node : String(nodeObj?.name ?? ""),
     region: String(i.region ?? ""),
-    os: String(i.os ?? ""),
+    os: String(i.os ?? i.image ?? ""),
     createdAt: String(i.createdAt ?? ""),
     expiresAt: String(i.expiresAt ?? ""),
     usage: i.usage ?? { cpu: 0, ram: 0, disk: 0 },
