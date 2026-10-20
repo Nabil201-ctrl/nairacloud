@@ -27,6 +27,14 @@ type Runtime interface {
 	Used() (cpu float64, ramMb int, storageGb int)
 	ValidateCapabilities() error
 	EnforceSmtpPolicy()
+	// RecoverStrandedInstances brings back instances an engine restart abandoned
+	// before the runtime's confinement profile was in place (boot-order race).
+	RecoverStrandedInstances()
+	// EnforceNetworkIsolation re-asserts the host-wide rules that keep instances
+	// off each other and off the host. Self-healing: anything that flushes the
+	// filter table (a daemon restart, a firewall reload) must not silently
+	// reopen lateral movement, so the agent re-applies these on a timer.
+	EnforceNetworkIsolation()
 	ScanBreakouts(stop <-chan struct{})
 	SetNodeID(id string)
 	InstanceIDs() []string

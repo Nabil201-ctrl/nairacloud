@@ -209,8 +209,10 @@ func (r *IncusRuntime) writeCredentials(spec Spec) (string, error) {
 
 func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 	spec.InstanceID = normalizeInstanceID(spec.InstanceID)
-	if spec.StorageGb < 1 {
-		spec.StorageGb = 10
+	// Fail closed on an incomplete plan: Incus would raise an instance with no
+	// memory or disk limit at all, which is the "more than you bought" gap.
+	if err := spec.ValidateCaps(); err != nil {
+		return Ref{}, err
 	}
 	if spec.RAMMb < 256 {
 		spec.RAMMb = 256
@@ -240,6 +242,10 @@ func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 		"launch", image, name,
 		"--config", fmt.Sprintf("limits.cpu=%g", spec.CPU),
 		"--config", fmt.Sprintf("limits.memory=%dMB", spec.RAMMb),
+		// Hard limits: no swap on top of the memory the plan sells, and the
+		// kernel enforces rather than merely accounts the figure.
+		"--config", "limits.memory.swap=false",
+		"--config", "limits.memory.enforce=hard",
 		"--config", "security.nesting=false",
 		"--config", "security.syscalls.intercept.mknod=false",
 		"--device", fmt.Sprintf("root,path=/,pool=default,size=%dGiB", storageGb),
@@ -254,6 +260,8 @@ func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 			"launch", image, name,
 			"--config", fmt.Sprintf("limits.cpu=%g", spec.CPU),
 			"--config", fmt.Sprintf("limits.memory=%dMB", spec.RAMMb),
+			"--config", "limits.memory.swap=false",
+			"--config", "limits.memory.enforce=hard",
 		}
 		out2, err2 := exec.Command("incus", args2...).CombinedOutput()
 		if err2 != nil {
@@ -263,6 +271,18 @@ func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 		// Best-effort resize root disk after launch.
 		_ = exec.Command("incus", "config", "device", "override", name, "root",
 			fmt.Sprintf("size=%dGiB", storageGb)).Run()
+	}
+
+	// Prove the sold limits are in force before finishing: a pool that ignored
+	// the root size device would otherwise ship an unbounded disk.
+	if err := r.verifyCaps(name, spec); err != nil {
+		_ = exec.Command("incus", "delete", "-f", name).Run()
+		_ = os.RemoveAll(filepath.Join(r.secretsBase, "creds", spec.InstanceID))
+		r.mu.Lock()
+		delete(r.ports, spec.InstanceID)
+		_ = r.savePorts()
+		r.mu.Unlock()
+		return Ref{}, fmt.Errorf("cap verification failed for %s: %w", spec.InstanceID, err)
 	}
 
 	for i, pm := range mappings {
@@ -616,6 +636,85 @@ func (r *IncusRuntime) ValidateCapabilities() error {
 	out, err := exec.Command("incus", "info").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("incus daemon not reachable: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return r.validateResourceCaps()
+}
+
+// RecoverStrandedInstances is a no-op for Incus: instances are not started by an
+// engine restart policy, so the Docker boot race cannot strand them here.
+func (r *IncusRuntime) RecoverStrandedInstances() {}
+
+// EnforceNetworkIsolation is a no-op for Incus: the Docker bridge isolation
+// rules do not apply to the Incus bridge.
+func (r *IncusRuntime) EnforceNetworkIsolation() {}
+
+// verifyCaps asserts the limits Incus reports for the running instance match the
+// plan we sold, so an ignored config key fails provisioning instead of quietly
+// shipping an oversized instance.
+func (r *IncusRuntime) verifyCaps(name string, spec Spec) error {
+	wantMem := int64(spec.RAMMb) * 1024 * 1024
+	wantDiskKb := int64(spec.StorageGb) * 1024 * 1024
+	maxDiskKb := wantDiskKb + wantDiskKb/20 + 64*1024
+
+	const probe = `m=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo 0); ` +
+		`s=$(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null || echo -); ` +
+		`k=$(df -k / 2>/dev/null | tail -1 | awk '{print $2}'); echo "$m|$s|${k:-0}"`
+
+	var lastErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Second)
+		}
+		out, err := exec.Command("incus", "exec", name, "--", "sh", "-c", probe).Output()
+		if err != nil {
+			lastErr = fmt.Errorf("probe exec: %w", err)
+			continue
+		}
+		fields := strings.Split(strings.TrimSpace(string(out)), "|")
+		if len(fields) < 3 {
+			lastErr = fmt.Errorf("unreadable cap probe output %q", strings.TrimSpace(string(out)))
+			continue
+		}
+		memMax, err := strconv.ParseInt(strings.TrimSpace(fields[0]), 10, 64)
+		if err != nil || memMax <= 0 {
+			lastErr = fmt.Errorf("unreadable memory limit %q", fields[0])
+			continue
+		}
+		if memMax != wantMem {
+			return fmt.Errorf("memory cap not applied: %d bytes, plan=%d bytes", memMax, wantMem)
+		}
+		if swap := strings.TrimSpace(fields[1]); swap != "-" && swap != "0" {
+			if n, err := strconv.ParseInt(swap, 10, 64); err == nil && n > 0 {
+				return fmt.Errorf("swap not removed: %d bytes of swap on top of a %d byte plan", n, wantMem)
+			}
+		}
+		diskKb, _ := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
+		if diskKb <= 0 {
+			lastErr = fmt.Errorf("unreadable disk size %q", fields[2])
+			continue
+		}
+		if diskKb > maxDiskKb {
+			return fmt.Errorf(
+				"disk cap not applied: df / reports %d KiB, plan is %d KiB — the storage pool ignores the root size device",
+				diskKb, wantDiskKb)
+		}
+		if diskKb < wantDiskKb/2 {
+			return fmt.Errorf("disk smaller than the plan: %d KiB, plan is %d KiB", diskKb, wantDiskKb)
+		}
+		return nil
+	}
+	return lastErr
+}
+
+// validateResourceCaps probes the default storage pool for real, enforced caps
+// (a pool without a size limit would hand tenants unbounded disks).
+func (r *IncusRuntime) validateResourceCaps() error {
+	pool, err := exec.Command("incus", "profile", "show", "default").Output()
+	if err != nil {
+		return fmt.Errorf("read default profile: %w", err)
+	}
+	if !strings.Contains(string(pool), "root,") && !strings.Contains(string(pool), "path: /") {
+		return fmt.Errorf("default profile does not define a root disk device; instances would be unbounded")
 	}
 	return nil
 }

@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -138,6 +140,10 @@ type DockerRuntime struct {
 	// egressSeen tracks the last-seen packet counter of each deny rule so
 	// scanBreakouts can attribute new packets to a managed instance.
 	egressSeen map[string]int64
+	// quotaMnt caches the mount point of the filesystem holding container
+	// writable layers, used to query per-instance XFS project quotas. Resolved
+	// lazily so the agent still starts on a node without quota support.
+	quotaMnt string
 	// egressSeeded is set once the first breakout scan has recorded the current
 	// kernel counters as the baseline. The iptables counters are cumulative and
 	// outlive the agent process, so without this the first scan after every
@@ -415,6 +421,17 @@ func ensureAppArmorProfile() (string, error) {
 		return "", err
 	}
 	name := "nairacloud-instance"
+	// Also install the profile where the host's boot-time AppArmor service
+	// picks it up (Ubuntu loads /etc/apparmor.d/* ahead of docker.service).
+	// Docker restarts --restart unless-stopped instances the moment it starts,
+	// which is long before this agent runs: without a boot-time load those
+	// starts die with "apparmor failed to apply profile ... no such file or
+	// directory" (writing an unknown profile name is ENOENT) and the restart
+	// manager treats the failure as permanent, so the guest never comes back
+	// after a host reboot.
+	if err := installBootAppArmorProfile(name, prof); err != nil {
+		log.Printf("apparmor: could not install boot-time profile for %s: %v", name, err)
+	}
 	if loaded, err := apparmorProfileLoaded(name); err == nil && loaded && !changed {
 		return name, nil
 	}
@@ -427,6 +444,25 @@ func ensureAppArmorProfile() (string, error) {
 	}
 	log.Printf("apparmor: instance profile loaded (mode=%s)", mode)
 	return name, nil
+}
+
+// bootAppArmorDir is where the host's AppArmor service loads profiles from
+// during early boot, before docker.service restarts managed instances.
+const bootAppArmorDir = "/etc/apparmor.d"
+
+// installBootAppArmorProfile persists prof at /etc/apparmor.d/<name> so a host
+// reboot loads the instance profile before Docker's restart policy starts
+// containers. Writing only when the bytes differ keeps the mtime (and the host's
+// cached parser output) stable across agent restarts.
+func installBootAppArmorProfile(name string, prof []byte) error {
+	if err := os.MkdirAll(bootAppArmorDir, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(bootAppArmorDir, name)
+	if prev, err := os.ReadFile(path); err == nil && bytes.Equal(prev, prof) {
+		return nil
+	}
+	return os.WriteFile(path, prof, 0o644)
 }
 
 // apparmorMode is the requested confinement mode for instances: "enforce"
@@ -1115,22 +1151,31 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		return Ref{}, fmt.Errorf("write credentials: %w", err)
 	}
 
-	// Create or reuse a fixed-size ext4 image for this instance's Docker storage.
-	// Users inside the instance see only this slice's GB, not the host's totals.
-	diskMount, diskImage, err := d.prepareDiskImage(spec.InstanceID, spec.StorageGb)
-	if err != nil {
-		return Ref{}, fmt.Errorf("prepare disk image: %w", err)
+	// Fail closed on an incomplete plan. Docker reads 0 as "unlimited" for both
+	// --memory and --cpus, so a plan row with a missing field would ship an
+	// instance with NO cap — the exact "more than you bought" gap. An instance
+	// is never created with a limit we cannot name.
+	if err := spec.ValidateCaps(); err != nil {
+		return Ref{}, err
 	}
 
-		args := []string{
+	args := []string{
 		"run", "-d",
 		"--name", name,
 		"--hostname", spec.Hostname,
 		"--restart", "unless-stopped",
 		"--init",
 		"--memory", fmt.Sprintf("%dm", spec.RAMMb),
+		// Deliberately equal to --memory: Docker's default is 2x, which lets an
+		// instance consume host swap on top of the RAM it was sold.
+		"--memory-swap", fmt.Sprintf("%dm", spec.RAMMb),
 		"--cpus", fmt.Sprintf("%.2f", spec.CPU),
 		"--pids-limit", "1024",
+		// The instance's single storage pool: the container writable layer, which
+		// is also where its Docker data lives (/var/lib/docker). Capped with an
+		// overlay2 project quota on the node's data-root — verifyCaps below
+		// proves the cap is real instead of trusting the flag.
+		"--storage-opt", fmt.Sprintf("size=%dg", spec.StorageGb),
 		// /tmp MUST be executable. Docker's default tmpfs options include
 		// noexec, and any workload that unpacks a binary or shared object into
 		// /tmp and then loads it dies with "failed to map segment from shared
@@ -1142,9 +1187,13 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--mount", "type=tmpfs,destination=/run",
 		"--mount", "type=tmpfs,destination=/var/run",
 		"-v", creds + ":/run/nairacloud/credentials.conf:ro",
-		"-v", diskMount + ":/var/lib/docker",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
-		"--label", "nairacloud.disk-image=" + diskImage,
+		// Recorded so a rebuild restores the exact plan shape. Storage in
+		// particular cannot be read back from inspect on every engine, and a
+		// wrong guess silently resizes the tenant's disk.
+		"--label", "nairacloud.storage-gb=" + strconv.Itoa(spec.StorageGb),
+		"--label", "nairacloud.ram-mb=" + strconv.Itoa(spec.RAMMb),
+		"--label", "nairacloud.cpu=" + strconv.FormatFloat(spec.CPU, 'f', -1, 64),
 		"--label", "nairacloud.cap-set=" + d.effectiveCapSet(spec),
 	}
 
@@ -1215,6 +1264,33 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	cid := strings.TrimSpace(string(out))
 	ip := inspectIP(name)
 	d.blockSmtp(ip)
+	// Prove the caps we sold are actually in force before handing the instance
+	// over. A silently ignored limit — the classic case being --storage-opt on a
+	// data-root without project quotas — would hand the tenant more than they
+	// paid for, so fail the create rather than run it uncapped.
+	if err := d.verifyCaps(name, spec); err != nil {
+		_ = exec.Command("docker", "rm", "-f", name).Run()
+		d.removeCredentials(spec.InstanceID)
+		d.mu.Lock()
+		delete(d.ports, spec.InstanceID)
+		_ = d.savePorts()
+		d.mu.Unlock()
+		return Ref{}, fmt.Errorf("cap verification failed for %s: %w", spec.InstanceID, err)
+	}
+	if err := d.enforceDiskQuota(name, spec.InstanceID, spec.StorageGb); err != nil {
+		_ = exec.Command("docker", "rm", "-f", name).Run()
+		d.removeCredentials(spec.InstanceID)
+		d.mu.Lock()
+		delete(d.ports, spec.InstanceID)
+		_ = d.savePorts()
+		d.mu.Unlock()
+		return Ref{}, fmt.Errorf("cap verification failed for %s: %w", spec.InstanceID, err)
+	}
+	// Instances created before the single-pool change kept their Docker storage
+	// in a loop ext4 image bind-mounted at /var/lib/docker. Carry its contents
+	// into the new writable layer once, so re-creating an existing instance does
+	// not silently drop its inner-Docker state.
+	d.absorbLegacyDiskImage(spec.InstanceID, name)
 	// Self-heal guest sshd for Alpine/custom snapshots that skip the bootstrap
 	// entrypoint. Only touches the container; never DNATs or binds host :22.
 	// Instance SSH is published as -p <high>:22 above. Runs after a short wait
@@ -1368,55 +1444,273 @@ pgrep -x sshd >/dev/null 2>&1
 	return nil
 }
 
-// prepareDiskImage creates a fixed-size ext4 image on the host for the instance's
-// Docker storage. The image is bind-mounted at /var/lib/docker inside the container
-// so the instance sees only its allocated GB, not the host's full disk.
-// On privileged instances the host's loopback mount propagates correctly.
-// For non-privileged instances the ext4 file is bind-mounted (read-write) which
-// the granted SYS_ADMIN+NET_ADMIN caps permit.
-func (d *DockerRuntime) prepareDiskImage(instanceID string, storageGb int) (mountSource, imagePath string, err error) {
-	diskDir := filepath.Join(d.secretsBase, "disks")
-	if err := os.MkdirAll(diskDir, 0o755); err != nil {
-		return "", "", fmt.Errorf("mkdir disk dir: %w", err)
+// ValidateCaps rejects a spec whose resource caps are missing or nonsensical.
+// Docker reads 0 as "unlimited" for both --memory and --cpus, so an incomplete
+// plan row must fail here instead of producing an uncapped instance.
+func (s Spec) ValidateCaps() error {
+	if s.RAMMb <= 0 {
+		return fmt.Errorf("spec rejected: ramMb=%d (a zero or unset RAM limit means unlimited)", s.RAMMb)
 	}
-	imagePath = filepath.Join(diskDir, instanceID+".img")
+	if s.CPU <= 0 {
+		return fmt.Errorf("spec rejected: cpu=%g (a zero or unset CPU limit means unlimited)", s.CPU)
+	}
+	if s.StorageGb <= 0 {
+		return fmt.Errorf("spec rejected: storageGb=%d (refusing to create an instance without a disk cap)", s.StorageGb)
+	}
+	return nil
+}
 
-	// If image already exists (rebuild), reuse it but ensure it's mounted.
-	mountDir := filepath.Join(diskDir, instanceID+".mnt")
-	if _, stat := os.Stat(imagePath); stat == nil {
-		os.MkdirAll(mountDir, 0o755)
-		if !isMounted(mountDir) {
-			if out, e := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); e != nil {
-				return "", "", fmt.Errorf("remount loopback: %s: %w", strings.TrimSpace(string(out)), e)
+// verifyCaps reads the limits the kernel is actually enforcing for a running
+// instance and asserts they match the plan. A limit the engine quietly ignored
+// then fails provisioning instead of shipping a silently oversized instance.
+// Disk is enforced separately by enforceDiskQuota (a host-side project quota),
+// because Docker's containerd image store accepts --storage-opt size and does
+// not enforce it.
+func (d *DockerRuntime) verifyCaps(name string, spec Spec) error {
+	const probe = `m=""; ` +
+		`if [ -f /sys/fs/cgroup/memory.max ]; then m="2 $(cat /sys/fs/cgroup/memory.max) $(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null || echo -)"; ` +
+		`elif [ -f /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then m="1 $(cat /sys/fs/cgroup/memory/memory.limit_in_bytes) $(cat /sys/fs/cgroup/memory/memory.memsw.limit_in_bytes 2>/dev/null || echo -)"; fi; ` +
+		`echo "$m"`
+
+	wantMem := int64(spec.RAMMb) * 1024 * 1024
+
+	var lastErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Second)
+		}
+		out, err := exec.Command("docker", "exec", name, "sh", "-c", probe).Output()
+		if err != nil {
+			lastErr = fmt.Errorf("probe exec: %w", err)
+			continue
+		}
+		fields := strings.Fields(strings.TrimSpace(string(out)))
+		if len(fields) < 3 {
+			lastErr = fmt.Errorf("no memory cgroup visible inside the container (%q)", strings.TrimSpace(string(out)))
+			continue
+		}
+		memMax, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil {
+			lastErr = fmt.Errorf("unreadable memory limit %q: %w", fields[1], err)
+			continue
+		}
+		if memMax != wantMem {
+			return fmt.Errorf("RAM cap not applied: memory limit=%d bytes, plan=%d bytes", memMax, wantMem)
+		}
+		if fields[2] != "-" {
+			swap, err := strconv.ParseInt(fields[2], 10, 64)
+			if err != nil {
+				return fmt.Errorf("unreadable swap limit %q: %w", fields[2], err)
+			}
+			// cgroup v2: memory.swap.max is the swap budget alone (want 0).
+			// cgroup v1: memsw is memory+swap (want == memory).
+			budget := swap
+			if fields[0] == "1" {
+				budget = swap - memMax
+			}
+			if budget > 0 {
+				return fmt.Errorf("swap not removed: %d bytes of swap on top of a %d byte plan", budget, wantMem)
 			}
 		}
-		return mountDir, imagePath, nil
+		return nil
 	}
+	return lastErr
+}
 
-	// Enforce minimum 1GB; default to 10GB if storageGb is unset/zero.
-	sizeGb := storageGb
-	if sizeGb < 1 {
-		sizeGb = 10
-	}
-	sizeBytes := int64(sizeGb) * 1024 * 1024 * 1024
+// diskQuotaProjectID derives the XFS project ID that caps an instance's
+// writable layer. It is deterministic so a rebuild re-applies the same quota
+// instead of leaking a fresh one, and lives above the range container tooling
+// allocates from.
+func diskQuotaProjectID(instanceID string) int {
+	sum := sha256.Sum256([]byte("nairacloud-quota:" + instanceID))
+	return 100000 + int(binary.BigEndian.Uint32(sum[:4])%3900000)
+}
 
-	// Create sparse ext4 image.
-	cmd := exec.Command("truncate", "-s", fmt.Sprintf("%d", sizeBytes), imagePath)
-	if out, e := cmd.CombinedOutput(); e != nil {
-		return "", "", fmt.Errorf("create disk image: %s: %w", strings.TrimSpace(string(out)), e)
+// writableLayerPath returns the host directory holding everything a container
+// writes. Docker's containerd image store leaves GraphDriver empty, so the
+// upperdir is read from the container's own mount namespace instead.
+// overlayRootOptions returns the upperdir and workdir of the container's root
+// overlay mount, read from the init process's mountinfo. The workdir is where
+// overlayfs stages copy-up temp files before linking them into the upperdir,
+// so both must live in the same XFS project or every write that touches a
+// lower-layer file fails with EXDEV (XFS refuses cross-project hard links).
+func overlayRootOptions(name string) (upperdir, workdir string, err error) {
+	out, err := exec.Command("docker", "inspect", "-f", "{{.State.Pid}}", name).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("inspect pid: %w", err)
 	}
-	// Format as ext4 (quiet, force, no reservation for superuser).
-	cmd = exec.Command("mkfs.ext4", "-q", "-F", "-m", "0", imagePath)
-	if out, e := cmd.CombinedOutput(); e != nil {
-		return "", "", fmt.Errorf("mkfs.ext4: %s: %w", strings.TrimSpace(string(out)), e)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return "", "", fmt.Errorf("container %s has no running pid (%q)", name, strings.TrimSpace(string(out)))
 	}
+	mi, err := os.ReadFile(fmt.Sprintf("/proc/%d/mountinfo", pid))
+	if err != nil {
+		return "", "", fmt.Errorf("read mountinfo: %w", err)
+	}
+	for _, line := range strings.Split(string(mi), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 || f[4] != "/" {
+			continue // field 5 is the mount point seen inside the container
+		}
+		for _, opt := range strings.Fields(line) {
+			if strings.HasPrefix(opt, "upperdir=") {
+				upperdir = strings.TrimPrefix(opt, "upperdir=")
+			}
+			if strings.HasPrefix(opt, "workdir=") {
+				workdir = strings.TrimPrefix(opt, "workdir=")
+			}
+		}
+	}
+	if upperdir == "" {
+		return "", "", fmt.Errorf("no overlay upperdir found for %s", name)
+	}
+	return upperdir, workdir, nil
+}
 
-	// Loopback-mount the image on the host so Docker can bind-mount a directory.
-	os.MkdirAll(mountDir, 0o755)
-	if out, e := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); e != nil {
-		return "", "", fmt.Errorf("mount loopback: %s: %w", strings.TrimSpace(string(out)), e)
+func (d *DockerRuntime) writableLayerPath(name string) (string, error) {
+	upperdir, _, err := overlayRootOptions(name)
+	return upperdir, err
+}
+
+// quotaMountFor returns the mount point of the filesystem hosting a path.
+func quotaMountFor(path string) (string, error) {
+	out, err := exec.Command("findmnt", "-n", "-o", "TARGET", "--target", path).Output()
+	if err != nil {
+		return "", fmt.Errorf("findmnt %s: %w", path, err)
 	}
-	return mountDir, imagePath, nil
+	mnt := strings.TrimSpace(strings.Split(strings.TrimSpace(string(out)), "\n")[0])
+	if mnt == "" {
+		return "", fmt.Errorf("no mount point for %s", path)
+	}
+	return mnt, nil
+}
+
+// readProjectQuota returns the used and hard-limit bytes for a project ID.
+// xfs_quota reports in 1 KiB blocks.
+func readProjectQuota(mnt string, projid int) (usedBytes, hardBytes int64, err error) {
+	out, err := exec.Command("xfs_quota", "-x", "-c", "report -p -b -n", mnt).Output()
+	if err != nil {
+		return 0, 0, fmt.Errorf("xfs_quota report on %s: %w", mnt, err)
+	}
+	id := fmt.Sprintf("#%d", projid)
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || f[0] != id {
+			continue
+		}
+		used, e1 := strconv.ParseInt(f[1], 10, 64)
+		hard, e2 := strconv.ParseInt(f[3], 10, 64)
+		if e1 != nil || e2 != nil {
+			return 0, 0, fmt.Errorf("unparseable quota row %q", line)
+		}
+		return used * 1024, hard * 1024, nil
+	}
+	return 0, 0, fmt.Errorf("project %d missing from quota report on %s", projid, mnt)
+}
+
+// enforceDiskQuota applies the plan's storage as a hard XFS project quota on the
+// instance's writable layer — the single pool that also holds its Docker data —
+// and reads the quota back. Docker's containerd image store accepts
+// --storage-opt size= and silently ignores it, so the project quota is the cap
+// that actually holds; an unenforced cap fails provisioning.
+//
+// The overlay workdir is tagged with the same project as the upperdir: overlayfs
+// stages copy-up temp files in the workdir and then links them into the
+// upperdir, and XFS refuses hard links across projects (EXDEV), which would
+// otherwise break every write that touches a lower-layer file (apt, dpkg, pip).
+func (d *DockerRuntime) enforceDiskQuota(name, instanceID string, storageGb int) error {
+	upperdir, workdir, err := overlayRootOptions(name)
+	if err != nil {
+		return fmt.Errorf("disk cap: %w", err)
+	}
+	mnt, err := quotaMountFor(upperdir)
+	if err != nil {
+		return fmt.Errorf("disk cap: %w", err)
+	}
+	projid := diskQuotaProjectID(instanceID)
+	cmds := []string{fmt.Sprintf("project -s -p %s %d", upperdir, projid)}
+	if workdir != "" {
+		cmds = append(cmds, fmt.Sprintf("project -s -p %s %d", workdir, projid))
+	}
+	cmds = append(cmds, fmt.Sprintf("limit -p bhard=%dg %d", storageGb, projid))
+	args := []string{"-x"}
+	for _, c := range cmds {
+		args = append(args, "-c", c)
+	}
+	args = append(args, mnt)
+	if out, err := exec.Command("xfs_quota", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("disk cap: xfs_quota on %s: %s: %w", mnt, strings.TrimSpace(string(out)), err)
+	}
+	_, hard, err := readProjectQuota(mnt, projid)
+	if err != nil {
+		return fmt.Errorf("disk cap: %w", err)
+	}
+	want := int64(storageGb) * 1024 * 1024 * 1024
+	if hard != want {
+		return fmt.Errorf("disk cap not applied: project %d hard limit=%d bytes, plan=%d bytes", projid, hard, want)
+	}
+	d.mu.Lock()
+	d.quotaMnt = mnt
+	d.mu.Unlock()
+	return nil
+}
+
+// quotaMount resolves (once) the filesystem that holds container writable
+// layers, so per-instance quotas can be read without re-resolving per sample.
+func (d *DockerRuntime) quotaMount() string {
+	d.mu.Lock()
+	mnt := d.quotaMnt
+	d.mu.Unlock()
+	if mnt != "" {
+		return mnt
+	}
+	// The containerd image store (Docker 29 default) and the classic overlay2
+	// driver keep layers in different places; probe both.
+	for _, p := range []string{
+		"/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs",
+		"/var/lib/docker/overlay2",
+	} {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		if m, err := quotaMountFor(p); err == nil {
+			d.mu.Lock()
+			d.quotaMnt = m
+			d.mu.Unlock()
+			return m
+		}
+	}
+	return ""
+}
+
+// absorbLegacyDiskImage migrates an instance created before the single-pool// change: its Docker storage lived in a loop ext4 image bind-mounted at
+// /var/lib/docker, which is no longer mounted. Copy the image's contents into
+// the container's writable layer once, then retire the image. Best effort —
+// a failure leaves the image in place rather than dropping tenant data.
+func (d *DockerRuntime) absorbLegacyDiskImage(instanceID, containerName string) {
+	diskDir := filepath.Join(d.secretsBase, "disks")
+	imagePath := filepath.Join(diskDir, instanceID+".img")
+	if _, err := os.Stat(imagePath); err != nil {
+		return // nothing to carry over: instance created after the change
+	}
+	mountDir := filepath.Join(diskDir, instanceID+".mnt")
+	if !isMounted(mountDir) {
+		if err := os.MkdirAll(mountDir, 0o755); err != nil {
+			log.Printf("legacy disk %s: mkdir %s: %v", instanceID, mountDir, err)
+			return
+		}
+		if out, err := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); err != nil {
+			log.Printf("legacy disk %s: mount: %s: %v", instanceID, strings.TrimSpace(string(out)), err)
+			return
+		}
+	}
+	if out, err := exec.Command("docker", "cp", mountDir+"/.", containerName+":/var/lib/docker").CombinedOutput(); err != nil {
+		log.Printf("legacy disk %s: carry-over failed, image left in place: %s: %v",
+			instanceID, strings.TrimSpace(string(out)), err)
+		return
+	}
+	log.Printf("legacy disk %s: contents carried into the writable layer; retiring image", instanceID)
+	d.removeDiskImage(instanceID)
 }
 
 // isMounted checks if the given path is already a mount point.
@@ -1436,7 +1730,7 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 		if err != nil {
 			return fmt.Errorf("node cannot run --privileged instances: %s: %w", strings.TrimSpace(string(out)), err)
 		}
-		return nil
+		return d.validateResourceCaps()
 	}
 	caps, _ := d.containerCapabilities(Spec{})
 	for _, c := range caps {
@@ -1474,7 +1768,115 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 	if _, err := ensureAppArmorProfile(); err != nil {
 		log.Printf("apparmor: instance profile unavailable on this host: %v", err)
 	}
+	return d.validateResourceCaps()
+}
+
+// validateResourceCaps proves the host can actually enforce the hard caps every
+// plan is sold on. Docker accepts --memory/--cpus/--storage-opt even when it
+// cannot honour them (a data-root without project quotas silently ignores the
+// disk cap), so the node must be probed rather than trusted: a node that cannot
+// cap RAM, swap or disk must not receive instances that advertise those limits.
+func (d *DockerRuntime) validateResourceCaps() error {
+	// RAM and swap: the container must see exactly the limit it was given, and
+	// no swap budget on top of it.
+	out, err := exec.Command("docker", "run", "--rm",
+		"--memory", "64m", "--memory-swap", "64m",
+		"alpine:latest", "sh", "-c",
+		`t=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo none); s=$(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null || echo -); echo "$t $s"`).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("node cannot apply a memory limit: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	fields := strings.Fields(strings.TrimSpace(string(out)))
+	if len(fields) == 0 || fields[0] != "67108864" {
+		return fmt.Errorf("node does not enforce the requested memory limit (read %q, wanted 67108864)", strings.Join(fields, " "))
+	}
+	if len(fields) > 1 && fields[1] != "-" && fields[1] != "0" {
+		return fmt.Errorf("node leaves a swap budget on top of the memory limit (memory.swap.max=%s)", fields[1])
+	}
+
+	// Disk: prove a project-quota cap is enforced on the filesystem that holds
+	// container writable layers. Docker's containerd image store accepts
+	// --storage-opt size and silently ignores it, so the quota mechanism itself
+	// must be exercised: a directory capped at 16 MiB has to refuse a 48 MiB
+	// write, or the tenant could fill the host disk.
+	if _, err := exec.LookPath("xfs_quota"); err != nil {
+		return fmt.Errorf("xfs_quota is required to enforce per-instance disk caps: %w", err)
+	}
+	mnt := d.quotaMount()
+	if mnt == "" {
+		return fmt.Errorf("cannot locate the filesystem holding container layers for disk-cap validation")
+	}
+	probeDir, err := os.MkdirTemp(mnt, "nc-quota-probe-")
+	if err != nil {
+		return fmt.Errorf("disk-cap probe: create probe dir on %s: %w", mnt, err)
+	}
+	defer os.RemoveAll(probeDir)
+	const probeID = 3999999
+	defer func() {
+		_ = exec.Command("xfs_quota", "-x", "-c", fmt.Sprintf("limit -p bhard=0 %d", probeID), mnt).Run()
+	}()
+	if out, err := exec.Command("xfs_quota", "-x",
+		"-c", fmt.Sprintf("project -s -p %s %d", probeDir, probeID),
+		"-c", fmt.Sprintf("limit -p bhard=16m %d", probeID),
+		mnt).CombinedOutput(); err != nil {
+		return fmt.Errorf("disk-cap probe: cannot set a project quota on %s: %s: %w",
+			mnt, strings.TrimSpace(string(out)), err)
+	}
+	probeFile := filepath.Join(probeDir, "probe")
+	_, _ = exec.Command("dd", "if=/dev/zero", "of="+probeFile, "bs=1M", "count=48").CombinedOutput()
+	fi, statErr := os.Stat(probeFile)
+	if statErr != nil {
+		return fmt.Errorf("disk-cap probe: write failed before any bytes landed: %w", statErr)
+	}
+	if fi.Size() > 24*1024*1024 {
+		return fmt.Errorf(
+			"node does not enforce per-instance disk quotas: a directory capped at 16 MiB accepted %d bytes. "+
+				"Move container layers onto a project-quota filesystem (XFS mounted with pquota) before hosting storage-capped instances",
+			fi.Size())
+	}
 	return nil
+}
+
+// RecoverStrandedInstances starts managed containers that Docker abandoned
+// because the instance AppArmor profile was not loaded yet when the engine
+// restarted them at boot. runc reports that as "unable to apply apparmor
+// profile: ... no such file or directory" (writing an unknown profile name is
+// ENOENT), and Docker's restart manager treats an apparmor failure as
+// permanent, so the guest stays down until someone starts it by hand. Only
+// containers whose recorded start error is that AppArmor failure are touched:
+// an instance the operator or customer deliberately stopped stays stopped.
+func (d *DockerRuntime) RecoverStrandedInstances() {
+	out, err := exec.Command("docker", "ps", "-a",
+		"--filter", "label=nairacloud.instance", "--format", "{{.ID}}").Output()
+	if err != nil {
+		log.Printf("apparmor: cannot list instance containers for boot-race recovery: %v", err)
+		return
+	}
+	for _, id := range strings.Fields(string(out)) {
+		st, err := exec.Command("docker", "inspect", "-f",
+			`{{.State.Running}}|{{.State.Error}}`, id).Output()
+		if err != nil {
+			continue
+		}
+		running, startErr, ok := strings.Cut(strings.TrimSpace(string(st)), "|")
+		if !ok || running == "true" || !strings.Contains(startErr, "apparmor") {
+			continue
+		}
+		if e := exec.Command("docker", "start", id).Run(); e != nil {
+			log.Printf("apparmor: instance container %s was stranded at boot and could not be started: %v", id, e)
+			continue
+		}
+		log.Printf("apparmor: restarted instance container %s that Docker abandoned before the profile loaded", id)
+	}
+}
+
+// EnforceNetworkIsolation re-applies the host-wide cross-tenant and host
+// isolation rules. Idempotent and cheap (a few iptables existence checks), so
+// it runs on a timer: the FORWARD docker0→docker0 DROP has been observed
+// disappearing without the agent restarting, which would otherwise leave every
+// tenant able to reach every other tenant until the next agent start.
+func (d *DockerRuntime) EnforceNetworkIsolation() {
+	ensureNetworkIsolation()
 }
 
 func (d *DockerRuntime) Delete(id string) error {
@@ -1645,48 +2047,25 @@ func (d *DockerRuntime) instanceCPU(name string) float64 {
 	return 1
 }
 
-// instanceDiskUsedGb returns used space on the instance's isolated disk image
-// (bind-mounted at /var/lib/docker inside the container). Returns 0 if missing.
+// instanceDiskUsedGb returns the writable-layer usage the kernel accounts
+// against the instance's disk quota. Returns 0 when the quota is not readable
+// (e.g. an instance created before quotas were enforced, which a rebuild fixes).
 func (d *DockerRuntime) instanceDiskUsedGb(id string) float64 {
-	mount := filepath.Join(d.secretsBase, "disks", id+".mnt")
-	if _, err := os.Stat(mount); err != nil {
-		return 0
-	}
-	out, err := exec.Command("df", "-B1", "--output=used", mount).Output()
+	used, _, err := d.instanceDiskQuota(id)
 	if err != nil {
-		// BusyBox/older df without --output
-		out, err = exec.Command("df", "-B1", mount).Output()
-		if err != nil {
-			return 0
-		}
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) < 2 {
-			return 0
-		}
-		fields := strings.Fields(lines[1])
-		if len(fields) < 3 {
-			return 0
-		}
-		used, err := strconv.ParseFloat(fields[2], 64)
-		if err != nil {
-			return 0
-		}
-		return used / (1024 * 1024 * 1024)
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	// Header + value
-	val := ""
-	for i := len(lines) - 1; i >= 0; i-- {
-		if s := strings.TrimSpace(lines[i]); s != "" && !strings.EqualFold(s, "Used") {
-			val = s
-			break
-		}
-	}
-	used, err := strconv.ParseFloat(val, 64)
-	if err != nil || used <= 0 {
 		return 0
 	}
-	return used / (1024 * 1024 * 1024)
+	return float64(used) / (1024 * 1024 * 1024)
+}
+
+// instanceDiskQuota returns the instance's used and allowed storage in bytes,
+// read from the XFS project quota that caps its writable layer.
+func (d *DockerRuntime) instanceDiskQuota(id string) (usedBytes, limitBytes int64, err error) {
+	mnt := d.quotaMount()
+	if mnt == "" {
+		return 0, 0, fmt.Errorf("no quota mount resolved")
+	}
+	return readProjectQuota(mnt, diskQuotaProjectID(id))
 }
 
 // InstanceIDs returns the instance ids of all running managed containers
@@ -1891,28 +2270,77 @@ func (d *DockerRuntime) List() ([]Container, error) {
 		if len(f) > 2 {
 			c.Image = f[2]
 		}
-		// Memory/CPU limits are not available as `docker ps` template fields;
-		// inspect each container individually.
+		// Memory/CPU limits and the disk quota are not available as `docker ps`
+		// template fields; inspect each container individually. The storage
+		// quota matters for capacity math: without it the control plane would
+		// think every node has its full storage pool free again. StorageOpt is
+		// rendered as JSON because `index` on a map that lacks the key aborts
+		// the whole inspect, which would silently drop the RAM/CPU limits too.
 		insp, err := exec.Command("docker", "inspect", "-f",
-			"{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}", c.ID).Output()
+			`{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}|{{index .Config.Labels "nairacloud.storage-gb"}}|{{json .HostConfig.StorageOpt}}`, c.ID).Output()
 		if err == nil {
-			lim := strings.Split(strings.TrimSpace(string(insp)), "|")
-			if len(lim) == 2 {
-				if m, err := strconv.ParseInt(strings.TrimSpace(lim[0]), 10, 64); err == nil && m > 0 {
-					c.RAMMb = int(m / (1024 * 1024))
-				}
-				if n, err := strconv.ParseInt(strings.TrimSpace(lim[1]), 10, 64); err == nil && n > 0 {
-					c.CPULimit = float64(n) / 1_000_000_000.0
-				}
-			}
+			c.RAMMb, c.CPULimit, c.StorageGb = containerLimits(string(insp))
 		}
 		cs = append(cs, c)
 	}
 	return cs, nil
 }
 
-func (d *DockerRuntime) mapImage(logical string) string {
-	switch logical {
+// containerLimits parses the `docker inspect -f` output List collects per
+// container: memory bytes, nano-CPUs, the nairacloud.storage-gb label and the
+// JSON-encoded StorageOpt map, separated by "|". A container predating the
+// storage-gb label (or created without --storage-opt) must still report its
+// RAM and CPU limits, so a missing or null StorageOpt is not an error.
+func containerLimits(out string) (ramMb int, cpu float64, storageGb int) {
+	lim := strings.SplitN(strings.TrimSpace(out), "|", 4)
+	if len(lim) >= 2 {
+		if m, err := strconv.ParseInt(strings.TrimSpace(lim[0]), 10, 64); err == nil && m > 0 {
+			ramMb = int(m / (1024 * 1024))
+		}
+		if n, err := strconv.ParseInt(strings.TrimSpace(lim[1]), 10, 64); err == nil && n > 0 {
+			cpu = float64(n) / 1_000_000_000.0
+		}
+	}
+	if len(lim) >= 3 {
+		if n, err := strconv.Atoi(strings.TrimSpace(lim[2])); err == nil && n > 0 {
+			storageGb = n
+		}
+	}
+	if storageGb == 0 && len(lim) == 4 {
+		// "40g" / "40G" → 40
+		var opts map[string]string
+		if json.Unmarshal([]byte(lim[3]), &opts) == nil {
+			storageGb = parseStorageOptSize(opts["size"])
+		}
+	}
+	return ramMb, cpu, storageGb
+}
+
+// parseStorageOptSize turns Docker's --storage-opt size value ("40g", "512m",
+// "1073741824") into whole gigabytes. Used for capacity accounting when an
+// older container predates the nairacloud.storage-gb label.
+func parseStorageOptSize(raw string) int {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return 0
+	}
+	mult := int64(1)
+	switch {
+	case strings.HasSuffix(v, "g"):
+		mult, v = 1024*1024*1024, strings.TrimSuffix(v, "g")
+	case strings.HasSuffix(v, "m"):
+		mult, v = 1024*1024, strings.TrimSuffix(v, "m")
+	case strings.HasSuffix(v, "k"):
+		mult, v = 1024, strings.TrimSuffix(v, "k")
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return int(n * mult / (1024 * 1024 * 1024))
+}
+
+func (d *DockerRuntime) mapImage(logical string) string {	switch logical {
 	case "ubuntu-24.04":
 		return d.cfg.ImageUbuntu2404
 	case "debian-12":
@@ -1978,6 +2406,16 @@ func (d *DockerRuntime) InspectRebuildState(id string) RebuildState {
 		`{{index .Config.Labels "nairacloud.storage-gb"}}`, name).Output(); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && n > 0 {
 			st.StorageGb = n
+		}
+	}
+	if st.StorageGb == 10 {
+		// Legacy container predating the label: fall back to the loop ext4 image
+		// it was built with, so a rebuild does not silently shrink the disk.
+		img := filepath.Join(d.secretsBase, "disks", id+".img")
+		if fi, err := os.Stat(img); err == nil && fi.Size() > 0 {
+			if gb := int(fi.Size() / (1024 * 1024 * 1024)); gb > 0 {
+				st.StorageGb = gb
+			}
 		}
 	}
 	return st

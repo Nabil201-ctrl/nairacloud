@@ -58,6 +58,24 @@ func main() {
 	runtime.EnsureBridgeNetfilter()
 	rt.EnforceSmtpPolicy()
 
+	// Docker restarts managed instances the moment it starts, which is before
+	// this agent loads the instance confinement profile. Anything the engine
+	// abandoned during that window is started again now that the profile (and
+	// with it the caps) is in place.
+	rt.RecoverStrandedInstances()
+
+	// The cross-tenant/host isolation rules live in the kernel's filter table,
+	// which a daemon restart or firewall reload can flush without restarting
+	// this agent. Re-apply them on a timer so a flushed rule set heals itself
+	// instead of leaving tenants able to reach each other until we next start.
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			rt.EnforceNetworkIsolation()
+		}
+	}()
+
 	// Live breakout detection: watch FORWARD DROP-rule counters for
 	// managed-instance egress to denied destinations and page the on-call
 	// admin via the control plane's HMAC-gated /internal endpoint.
