@@ -7,7 +7,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Audit, CurrentUser, PaginationQueryDto, type AuthenticatedUser } from '@nairacloud/common';
+import { Audit, CurrentUser, PaginationQueryDto, Roles, type AuthenticatedUser } from '@nairacloud/common';
 import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import {
   CreateInstanceDto,
@@ -231,5 +231,24 @@ export class InstancesController {
     @Body() dto: { otp: string; answer: string },
   ) {
     return this.instances.verifyRecovery(user.id, id, dto.otp, dto.answer);
+  }
+
+  @Post('password-reset-all')
+  @Roles('ADMIN')
+  @Audit({ action: 'instance.password_reset_all', resource: 'Instance' })
+  @ApiOperation({
+    summary:
+      'Initiate mass password reset for all instances. Sends an email OTP to each instance owner; owners verify via the per-instance recovery/verify endpoint.',
+  })
+  passwordResetAll(@CurrentUser() user: AuthenticatedUser) {
+    return this.instances.initiateMassPasswordReset(user.id);
+  }
+
+  @Post('restart-all')
+  @Roles('ADMIN')
+  @Audit({ action: 'instance.restart_all', resource: 'Instance' })
+  @ApiOperation({ summary: 'Restart all instances (cluster restart).' })
+  restartAll(@CurrentUser() user: AuthenticatedUser) {
+    return this.instances.restartAllInstances(user.id);
   }
 }

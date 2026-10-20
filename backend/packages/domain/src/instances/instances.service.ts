@@ -1301,8 +1301,12 @@ export class InstancesService {
     }
 
     const redis = await this.redis;
-    const otpKey = REDIS_KEYS.emailOtp(instance.ownerEmail ?? '');
-    const attemptsKey = REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? '');
+    // Look up OTP by the instance owner's email (the address the OTP was sent to).
+    // instance.ownerEmail is not a schema field — always resolve via UserModel.
+    const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
+    const ownerEmail = owner?.email ?? '';
+    const otpKey = REDIS_KEYS.emailOtp(ownerEmail);
+    const attemptsKey = REDIS_KEYS.emailOtpAttempts(ownerEmail);
     const storedOtp = await redis.get(otpKey);
     const attempts = parseInt((await redis.get(attemptsKey)) || '0', 10);
 
@@ -1323,7 +1327,7 @@ export class InstancesService {
     const answerNum = parseFloat(answer);
     if (Number.isNaN(ramGb) || Math.abs(ramGb - answerNum) > 0.5) {
       // wrong answer, penalize attempts but keep OTP valid for another try
-      await redis.incr(REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? ''));
+      await redis.incr(REDIS_KEYS.emailOtpAttempts(ownerEmail));
       throw new AppError(
         'INVALID_ANSWER',
         'Your answer does not match the plan resources. Try again.',
@@ -1375,8 +1379,7 @@ export class InstancesService {
     );
 
     // email the plain-text password to the user
-    const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
-    const recipient = owner?.email ?? instance.ownerEmail ?? '';
+    const recipient = ownerEmail ?? '';
     if (recipient) {
       await this.mail.send({
         to: recipient,
@@ -1387,9 +1390,144 @@ export class InstancesService {
     }
 
     // clear the OTP from Redis
-    const ownerEmail = owner?.email ?? instance.ownerEmail ?? '';
-    await redis.del(otpKey, REDIS_KEYS.emailOtpAttempts(ownerEmail ?? ''));
+    await redis.del(otpKey, REDIS_KEYS.emailOtpAttempts(ownerEmail));
 
     return { ok: true, password: strongPass, emailSent: !!recipient };
+  }
+
+  /** ---------------------------- mass password reset (all instances) ---------------------------- */
+
+  /** Initiate a mass password reset for every non-deleted instance.
+   *  Sends an email OTP to each instance owner. Owners then verify via
+   *  the per-instance recovery/verify endpoint (OTP + plan-knowledge answer)
+   *  to set a new root password. Admin-only.
+   */
+  async initiateMassPasswordReset(adminId: string): Promise<{
+    total: number;
+    sent: number;
+    failed: Array<{ instanceId: string; hostname: string; error: string }>;
+  }> {
+    const admin = await UserModel.findById(adminId);
+    if (!admin || admin.role !== Role.ADMIN) {
+      throw new AppError('FORBIDDEN', 'Mass password reset is admin-only', 403);
+    }
+
+    const instances = await InstanceModel.find({
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    }).lean();
+
+    const redis = await this.redis;
+    const failed: Array<{ instanceId: string; hostname: string; error: string }> = [];
+
+    for (const instance of instances) {
+      try {
+        const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
+        const recipientEmail = owner?.email ?? '';
+        if (!recipientEmail) {
+          failed.push({
+            instanceId: instance.id,
+            hostname: instance.hostname,
+            error: 'no email on file for instance owner',
+          });
+          continue;
+        }
+
+        // 6-digit OTP
+        const digits = '0123456789';
+        let otp = '';
+        for (let i = 0; i < 6; i++) otp += digits[Math.floor(Math.random() * 10)];
+
+        const otpKey = REDIS_KEYS.emailOtp(recipientEmail);
+        const attemptsKey = REDIS_KEYS.emailOtpAttempts(recipientEmail);
+        await redis.set(otpKey, otp, 'EX', OTP_TTL_SECONDS);
+        await redis.set(attemptsKey, '0', 'EX', OTP_TTL_SECONDS);
+
+        await this.mail.send({
+          to: recipientEmail,
+          subject: '[NairaCloud] Mass password reset — your OTP',
+          text: `A mass password reset has been initiated for all instances. Your OTP for instance ${instance.hostname} is: ${otp}\n\nVerify via the instance recovery page (OTP + your plan's RAM in GB). This code expires in 10 minutes. If you did not request this, contact support immediately.`,
+          html: `<p>A mass password reset has been initiated for all instances.</p><p>Your OTP for instance <b>${instance.hostname}</b> is: <b>${otp}</b></p><p>Verify via the instance recovery page (OTP + your plan's RAM in GB). This code expires in 10 minutes.</p><p>If you did not request this, contact support immediately.</p>`,
+        });
+      } catch (err: any) {
+        failed.push({
+          instanceId: instance.id,
+          hostname: instance.hostname,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    return {
+      total: instances.length,
+      sent: instances.length - failed.length,
+      failed,
+    };
+  }
+
+  /** Restart every non-deleted instance (cluster restart).
+   *  Best-effort: unreachable nodes are logged but the instance is still
+   *  counted as attempted. Admin-only.
+   */
+  async restartAllInstances(adminId: string): Promise<{
+    total: number;
+    restarted: number;
+    failed: Array<{ instanceId: string; hostname: string; error: string }>;
+  }> {
+    const admin = await UserModel.findById(adminId);
+    if (!admin || admin.role !== Role.ADMIN) {
+      throw new AppError('FORBIDDEN', 'Cluster restart is admin-only', 403);
+    }
+
+    const instances = await InstanceModel.find({
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    }).lean();
+
+    const failed: Array<{ instanceId: string; hostname: string; error: string }> = [];
+    let restarted = 0;
+
+    for (const instance of instances) {
+      if (!instance.nodeId) {
+        failed.push({ instanceId: instance.id, hostname: instance.hostname, error: 'no node assigned' });
+        continue;
+      }
+      const node = (await NodeModel.findOne({ _id: instance.nodeId }).lean()) as any;
+      if (!node) {
+        failed.push({ instanceId: instance.id, hostname: instance.hostname, error: 'node not found' });
+        continue;
+      }
+      try {
+        let hmacSecret: string | undefined;
+        if (node.agentHmacSecret) {
+          hmacSecret = aes256GcmDecrypt(
+            node.agentHmacSecret,
+            this.config.get<string>('ONBOARD_ENC_KEY', ''),
+          );
+        }
+        const adapter = this.adapters.forNode({
+          id: node.id,
+          provider: node.provider,
+          agentUrl: node.agentUrl ?? undefined,
+          hmacSecret,
+        });
+        const ref = {
+          instanceId: instance.id,
+          nodeId: instance.nodeId!,
+          provider: node.provider,
+          externalId: instance.providerRef ?? instance.id,
+        };
+        await adapter.restartInstance(ref);
+        restarted++;
+      } catch (err: any) {
+        failed.push({
+          instanceId: instance.id,
+          hostname: instance.hostname,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    return { total: instances.length, restarted, failed };
   }
 }
