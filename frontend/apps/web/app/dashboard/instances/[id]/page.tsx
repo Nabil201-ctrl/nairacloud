@@ -26,6 +26,16 @@ import {
   type ChartPoint,
 } from "@/components/dashboard";
 
+type SiteRoute = {
+  label: string;
+  originPort: number;
+  hostname: string;
+  url: string;
+  sslipHostname?: string | null;
+  sslipUrl?: string | null;
+  customDomains?: string[];
+};
+
 type Instance = {
   id: string;
   hostname: string;
@@ -39,6 +49,8 @@ type Instance = {
   customDomains?: string[] | undefined;
   websiteUrl?: string | undefined;
   webOriginPort?: number | undefined;
+  /** HTTP sites on this instance (label → Host + origin port). */
+  routes?: SiteRoute[] | undefined;
   node: string;
   region: string;
   os: string;
@@ -102,6 +114,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
       : [],
     websiteUrl: raw.websiteUrl ? String(raw.websiteUrl) : undefined,
     webOriginPort: typeof raw.webOriginPort === "number" ? raw.webOriginPort : 80,
+    routes: normalizeRoutes(raw.routes),
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? subscription?.nextBillingDate ?? ""),
     autoRenew: Boolean(raw.autoRenew ?? true),
@@ -139,6 +152,29 @@ function normalizePortMappings(raw: unknown): Instance["portMappings"] {
     if (!Number.isFinite(hostPort) || hostPort < 1 || hostPort > 65535) continue;
     if (!Number.isFinite(containerPort) || containerPort < 1 || containerPort > 65535) continue;
     out.push({ hostPort, containerPort });
+  }
+  return out;
+}
+
+function normalizeRoutes(raw: unknown): SiteRoute[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SiteRoute[] = [];
+  for (const entry of raw) {
+    const r = entry as Partial<SiteRoute>;
+    const label = String(r.label ?? "").trim().toLowerCase();
+    const originPort = Number(r.originPort);
+    if (!label || !Number.isInteger(originPort) || originPort < 1) continue;
+    out.push({
+      label,
+      originPort,
+      hostname: String(r.hostname ?? ""),
+      url: String(r.url ?? ""),
+      sslipHostname: r.sslipHostname ? String(r.sslipHostname) : null,
+      sslipUrl: r.sslipUrl ? String(r.sslipUrl) : null,
+      customDomains: Array.isArray(r.customDomains)
+        ? r.customDomains.map((d) => String(d)).filter(Boolean)
+        : [],
+    });
   }
   return out;
 }
@@ -961,17 +997,42 @@ function NetworkingTab({
   onChanged: () => Promise<void> | void;
 }) {
   const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
+  const routes =
+    instance.routes && instance.routes.length > 0
+      ? instance.routes
+      : [
+          {
+            label: "web",
+            originPort: instance.webOriginPort || 80,
+            hostname: "",
+            url: platformWebsiteUrl(instance) ?? "",
+            customDomains: instance.customDomains ?? [],
+          },
+        ];
   const [containerPort, setContainerPort] = useState("8080");
   const [domain, setDomain] = useState("");
-  const [originPort, setOriginPort] = useState(String(instance.webOriginPort || 80));
+  const [domainRoute, setDomainRoute] = useState(routes[0]?.label ?? "web");
+  const [newLabel, setNewLabel] = useState("");
+  const [newOrigin, setNewOrigin] = useState("3000");
+  const [originDrafts, setOriginDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const running = isRunningStatus(instance.status);
   const atCap = (instance.portMappings?.length ?? 1) >= 10;
-  const siteUrl = platformWebsiteUrl(instance);
+  const atSiteCap = routes.length >= 10;
 
   useEffect(() => {
-    setOriginPort(String(instance.webOriginPort || 80));
-  }, [instance.webOriginPort]);
+    setOriginDrafts((prev) => {
+      const next = { ...prev };
+      for (const r of routes) {
+        if (next[r.label] === undefined) next[r.label] = String(r.originPort);
+      }
+      return next;
+    });
+    if (!routes.some((r) => r.label === domainRoute)) {
+      setDomainRoute(routes[0]?.label ?? "web");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync when route set changes
+  }, [instance.routes, instance.webOriginPort, instance.customDomains]);
 
   async function publish() {
     const port = Number(containerPort);
@@ -1002,22 +1063,70 @@ function NetworkingTab({
     }
   }
 
-  async function saveOrigin() {
-    const port = Number(originPort);
+  async function saveOrigin(label: string) {
+    const port = Number(originDrafts[label] ?? "");
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       toast.error("Origin port must be 1–65535");
       return;
     }
     setBusy(true);
     try {
-      await api().patch(`/v1/instances/${instance.id}/web-origin`, { originPort: port });
-      toast.success(`Website origin set to :${port}`);
+      await api().patch(`/v1/instances/${instance.id}/routes/${encodeURIComponent(label)}`, {
+        originPort: port,
+      });
+      toast.success(`${label} origin set to :${port}`);
       await onChanged();
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
           ? String((err as { message?: string }).message)
           : "Failed to set origin port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addSite() {
+    const label = newLabel.trim().toLowerCase();
+    const originPort = Number(newOrigin);
+    if (!label) {
+      toast.error("Enter a site label like api or docs");
+      return;
+    }
+    if (!Number.isInteger(originPort) || originPort < 1 || originPort > 65535) {
+      toast.error("Origin port must be 1–65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().post(`/v1/instances/${instance.id}/routes`, { label, originPort });
+      toast.success(`Site ${label} added`);
+      setNewLabel("");
+      setNewOrigin("3000");
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to add site";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeSite(label: string) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/routes/${encodeURIComponent(label)}`);
+      toast.success(`Removed site ${label}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove site";
       toast.error(msg);
     } finally {
       setBusy(false);
@@ -1032,8 +1141,11 @@ function NetworkingTab({
     }
     setBusy(true);
     try {
-      await api().post(`/v1/instances/${instance.id}/domains`, { domain: host });
-      toast.success(`Attached ${host}`);
+      await api().post(`/v1/instances/${instance.id}/domains`, {
+        domain: host,
+        routeLabel: domainRoute,
+      });
+      toast.success(`Attached ${host} → ${domainRoute}`);
       setDomain("");
       await onChanged();
     } catch (err: unknown) {
@@ -1088,41 +1200,196 @@ function NetworkingTab({
       </div>
 
       <div>
-        <h2 className="text-sm font-medium text-white">Website</h2>
+        <h2 className="text-sm font-medium text-white">Sites</h2>
         <p className="mt-1 text-sm text-text-muted">
-          The node&apos;s Caddy edge owns ports 80/443 and routes by Host header, so many instances
-          on this node can serve different sites at once. Run your app on the origin port inside
-          this instance (default 80) and bind it to <span className="font-mono">0.0.0.0</span>.
-          TLS stops at the edge; the edge proxies plain HTTP to your app. Unknown hostnames 404.
+          Host several HTTP apps on this instance. Each site gets{" "}
+          <span className="font-mono">{"{label}-{hostname}.nairacloud.xyz"}</span> and an sslip.io
+          alias. Run each app on its origin port bound to{" "}
+          <span className="font-mono">0.0.0.0</span>. The node edge terminates TLS and proxies by
+          Host. Unknown hostnames 404.
         </p>
-        <div className="mt-3 max-w-xl min-w-0">
-          <CopyField value={siteUrl ?? "—"} label="HTTPS URL" />
+
+        <ul className="mt-4 space-y-4">
+          {routes.map((r) => {
+            const primary = r.url || platformWebsiteUrl(instance) || "—";
+            const sslip = r.sslipUrl || null;
+            return (
+              <li key={r.label}>
+                <DashCard className="min-w-0 space-y-3 overflow-hidden">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-sm font-medium text-white" title={r.label}>
+                        {r.label}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-xs text-text-muted" title={r.hostname}>
+                        {r.hostname || `${r.label}-${instance.hostname}.nairacloud.xyz`}
+                      </p>
+                    </div>
+                    {routes.length > 1 ? (
+                      <SecondaryButton
+                        onClick={() => void removeSite(r.label)}
+                        disabled={busy || !running}
+                        className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10"
+                      >
+                        Remove
+                      </SecondaryButton>
+                    ) : null}
+                  </div>
+                  <div className="min-w-0 max-w-xl">
+                    <CopyField value={primary} label="HTTPS URL" />
+                  </div>
+                  {sslip ? (
+                    <div className="min-w-0 max-w-xl">
+                      <CopyField value={sslip} label="sslip.io alias" />
+                    </div>
+                  ) : null}
+                  <div className="flex min-w-0 flex-wrap items-end gap-3">
+                    <label className="min-w-0">
+                      <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                        Origin port
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={originDrafts[r.label] ?? String(r.originPort)}
+                        onChange={(e) =>
+                          setOriginDrafts((prev) => ({ ...prev, [r.label]: e.target.value }))
+                        }
+                        disabled={busy || !running}
+                        className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                      />
+                    </label>
+                    <SecondaryButton
+                      onClick={() => void saveOrigin(r.label)}
+                      disabled={busy || !running}
+                      className="shrink-0"
+                    >
+                      Save origin
+                    </SecondaryButton>
+                  </div>
+                  {(r.customDomains ?? []).length > 0 ? (
+                    <ul className="space-y-2 border-t border-border-faint pt-3">
+                      {(r.customDomains ?? []).map((d) => (
+                        <li key={d} className="flex min-w-0 items-center justify-between gap-3">
+                          <span className="min-w-0 truncate font-mono text-sm text-white" title={d}>
+                            {d}
+                          </span>
+                          <SecondaryButton onClick={() => void detachDomain(d)} disabled={busy}>
+                            Remove
+                          </SecondaryButton>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </DashCard>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="mt-4">
+          <h3 className="text-sm font-medium text-white">Add a site</h3>
+          <p className="mt-1 text-sm text-text-muted">
+            Example: label <span className="font-mono">api</span> on port{" "}
+            <span className="font-mono">3000</span> →{" "}
+            <span className="font-mono">api-{instance.hostname || "host"}.nairacloud.xyz</span>
+          </p>
+          <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+            <label className="min-w-0">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                Label
+              </span>
+              <input
+                type="text"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value.toLowerCase())}
+                disabled={busy || !running || atSiteCap}
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                placeholder="api"
+              />
+            </label>
+            <label className="min-w-0">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                Origin port
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={newOrigin}
+                onChange={(e) => setNewOrigin(e.target.value)}
+                disabled={busy || !running || atSiteCap}
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              />
+            </label>
+            <PrimaryButton
+              onClick={() => void addSite()}
+              disabled={busy || !running || atSiteCap || !newLabel.trim()}
+              className="shrink-0"
+            >
+              Add site
+            </PrimaryButton>
+          </div>
+          {atSiteCap ? (
+            <p className="mt-2 text-xs text-warning">Site limit reached (max 10 per instance).</p>
+          ) : null}
         </div>
+      </div>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Custom domain</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Point an A record at{" "}
+          <span className="font-mono">{instance.sshHost || "the node IP"}</span>, then attach the
+          hostname to one of the sites above. Keep the record <strong>DNS-only</strong> if your
+          provider offers a proxy (Cloudflare orange cloud).
+        </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
-          <label className="min-w-0">
+          <label className="min-w-0 flex-1">
             <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
-              Origin port
+              Hostname
             </span>
             <input
-              type="number"
-              min={1}
-              max={65535}
-              value={originPort}
-              onChange={(e) => setOriginPort(e.target.value)}
+              type="text"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value.toLowerCase())}
               disabled={busy || !running}
-              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              className="w-full min-w-0 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              placeholder="app.example.com"
             />
           </label>
-          <SecondaryButton onClick={() => void saveOrigin()} disabled={busy || !running} className="shrink-0">
-            Save origin
-          </SecondaryButton>
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Site
+            </span>
+            <select
+              value={domainRoute}
+              onChange={(e) => setDomainRoute(e.target.value)}
+              disabled={busy || !running}
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+            >
+              {routes.map((r) => (
+                <option key={r.label} value={r.label}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <PrimaryButton
+            onClick={() => void attachDomain()}
+            disabled={busy || !running || domain.trim().length < 4}
+            className="shrink-0"
+          >
+            Attach
+          </PrimaryButton>
         </div>
       </div>
 
       <DashCard className="border-warning/30 bg-warning/5">
         <p className="text-sm text-text">
           Publish a TCP port only for databases, games, MQTT, or other non-HTTP traffic. Websites
-          use the HTTPS URL above — they do not need a public host port.
+          use the HTTPS URLs above — they do not need a public host port.
         </p>
       </DashCard>
 
@@ -1170,55 +1437,6 @@ function NetworkingTab({
         <p className="mt-1 text-sm text-text-muted">
           SSH stays on port {instance.sshPort || "—"}. Service ports below are reachable from the internet.
         </p>
-      </div>
-
-      <div>
-        <h2 className="text-sm font-medium text-white">Custom domain</h2>
-        <p className="mt-1 text-sm text-text-muted">
-          Point an A record at{" "}
-          <span className="font-mono">{instance.sshHost || "the node IP"}</span>, then attach the
-          hostname. Keep the record <strong>DNS-only</strong> if your provider offers a proxy
-          (Cloudflare orange cloud), then let the platform issue HTTPS automatically once DNS
-          matches. The same origin port is used for every hostname on this instance.
-        </p>
-        <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
-          <label className="min-w-0 flex-1">
-            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
-              Hostname
-            </span>
-            <input
-              type="text"
-              value={domain}
-              onChange={(e) => setDomain(e.target.value.toLowerCase())}
-              disabled={busy || !running}
-              className="w-full min-w-0 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
-              placeholder="app.example.com"
-            />
-          </label>
-          <PrimaryButton
-            onClick={() => void attachDomain()}
-            disabled={busy || !running || domain.trim().length < 4}
-            className="shrink-0"
-          >
-            Attach
-          </PrimaryButton>
-        </div>
-        {(instance.customDomains ?? []).length > 0 ? (
-          <ul className="mt-3 space-y-2">
-            {(instance.customDomains ?? []).map((d) => (
-              <li key={d} className="flex min-w-0 items-center justify-between gap-3">
-                <span className="min-w-0 truncate font-mono text-sm text-white" title={d}>
-                  {d}
-                </span>
-                <SecondaryButton onClick={() => void detachDomain(d)} disabled={busy}>
-                  Remove
-                </SecondaryButton>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-xs text-text-muted">No custom domains attached yet.</p>
-        )}
       </div>
 
       {servicePorts.length === 0 ? (

@@ -131,6 +131,13 @@ export class AgentClient {
     });
   }
 
+  async setInstanceRoutes(
+    ref: ProviderInstanceRef,
+    routes: Array<{ label: string; originPort: number; hosts: string[] }>,
+  ): Promise<void> {
+    await this.request('PUT', `/agent/v1/instances/${ref.instanceId}/routes`, { routes });
+  }
+
   async health(): Promise<{ ok: boolean; version?: string }> {
     const { data } = await this.request('GET', '/agent/v1/health');
     return data;

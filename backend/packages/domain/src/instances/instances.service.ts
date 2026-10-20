@@ -49,20 +49,20 @@ import { ReferralService } from '../referrals/referrals.service';
 import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
 import { promises as dns } from 'dns';
+import {
+  hostsForRoute,
+  MAX_ROUTES_PER_INSTANCE,
+  normalizeRoutes,
+  platformRouteUrl,
+  publicizeRoutes,
+  type SiteRoute,
+  validateOriginPort,
+  validateRouteLabel,
+} from './site-routes';
 
-/**
- * Public HTTPS name that needs no DNS we run: sslip.io points at the node IPv4.
- * The IP comes first because sslip.io reads the first four numeric labels:
- * `web-2.62.171.155.107.sslip.io` resolves to 2.62.171.155, while
- * `62.171.155.107.web-2.sslip.io` correctly resolves to 62.171.155.107.
- */
-export function platformWebsiteUrl(hostname?: string | null, nodeIp?: string | null): string | null {
-  const host = String(hostname ?? '').trim().toLowerCase();
-  const ip = String(nodeIp ?? '').trim();
-  if (!host || ip.includes(':') || host.includes('/') || /\s/.test(host)) return null;
-  // sslip.io is IPv4-only; an IPv6 node cannot use this name.
-  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
-  return `https://${ip}.${host}.sslip.io`;
+/** Primary public website URL (web route on nairacloud.xyz). */
+export function platformWebsiteUrl(hostname?: string | null, _nodeIp?: string | null): string | null {
+  return platformRouteUrl('web', hostname ?? '');
 }
 
 /**
@@ -71,12 +71,23 @@ export function platformWebsiteUrl(hostname?: string | null, nodeIp?: string | n
  * instance's public Host, so reserve both suffixes at the control plane. The
  * node edge still de-duplicates as a last line of defence.
  */
-const RESERVED_SITE_SUFFIXES = ['.sslip.io', '.nairacloud.app'];
+const RESERVED_SITE_SUFFIXES = ['.sslip.io', '.nairacloud.app', '.nairacloud.xyz'];
 
 function reservedSiteName(host: string): boolean {
   return RESERVED_SITE_SUFFIXES.some(
     (suffix) => host === suffix.slice(1) || host.endsWith(suffix),
   );
+}
+
+function instanceRoutesOf(instance: {
+  routes?: unknown;
+  webOriginPort?: number;
+  customDomains?: string[];
+}): SiteRoute[] {
+  return normalizeRoutes(instance.routes, {
+    webOriginPort: instance.webOriginPort,
+    customDomains: instance.customDomains,
+  });
 }
 
 function sanitizeInstance(doc: unknown): unknown {
@@ -503,13 +514,20 @@ export class InstancesService {
         delete row.rootPasswordEnc;
         const lifecycleStatus = row.status as string;
         const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
+        const routes = publicizeRoutes(
+          instanceRoutesOf(row),
+          row.hostname,
+          node?.ip,
+        );
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return {
           ...row,
           os: row.image,
           status: displayStatus,
           lifecycleStatus,
-          webOriginPort: Number(row.webOriginPort) > 0 ? Number(row.webOriginPort) : 80,
-          websiteUrl: platformWebsiteUrl(row.hostname, node?.ip),
+          routes,
+          webOriginPort: web?.originPort ?? 80,
+          websiteUrl: web?.url || platformWebsiteUrl(row.hostname, node?.ip),
           plan: plan?.toJSON() ?? null,
           node: node
             ? {
@@ -581,8 +599,17 @@ export class InstancesService {
       lifecycleStatus,
       rootPassword,
       uptimeSeconds,
-      webOriginPort: Number(json.webOriginPort) > 0 ? Number(json.webOriginPort) : 80,
-      websiteUrl: platformWebsiteUrl(json.hostname, node?.ip),
+      routes: publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip),
+      webOriginPort: (() => {
+        const routes = instanceRoutesOf(json as any);
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
+        return web?.originPort ?? 80;
+      })(),
+      websiteUrl: (() => {
+        const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip);
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
+        return web?.url || platformWebsiteUrl(json.hostname, node?.ip);
+      })(),
       plan: plan?.toJSON() ?? null,
       node: nodeJson,
       subscription: subscription?.toJSON() ?? null,
@@ -1050,7 +1077,7 @@ export class InstancesService {
     return { ok: true, portMappings: nextMappings };
   }
 
-  async attachDomain(userId: string, id: string, domain: string, role?: string) {
+  async attachDomain(userId: string, id: string, domain: string, role?: string, routeLabel = 'web') {
     const instance = await this.requireRunningCapable(userId, id, role, [
       InstanceStatus.RUNNING,
     ]);
@@ -1066,13 +1093,148 @@ export class InstancesService {
       (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
     if (!node?.ip) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     const nodeIp = String(node.ip);
-    // Two instances claiming the same Host is not just a routing ambiguity:
-    // Caddy rejects duplicate site addresses, so a second claim can take the
-    // whole node offline. Reserve the name once, platform-wide.
+    await this.assertHostAvailable(instance.id, host);
+    await this.assertDnsPointsAt(host, nodeIp);
+
+    const routes = instanceRoutesOf(instance as any);
+    const label = String(routeLabel || 'web').toLowerCase();
+    const idx = routes.findIndex((r) => r.label === label);
+    if (idx < 0) {
+      throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
+    }
+    const custom = [...(routes[idx].customDomains ?? [])];
+    if (!custom.includes(host)) custom.push(host);
+    routes[idx] = { ...routes[idx], customDomains: custom };
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const published = publicizeRoutes(routes, instance.hostname, nodeIp);
+    return {
+      ok: true,
+      domain: host,
+      routeLabel: label,
+      routes: published,
+      websiteUrl: published.find((r) => r.label === 'web')?.url ?? published[0]?.url,
+    };
+  }
+
+  async setWebOrigin(userId: string, id: string, originPort: number, role?: string) {
+    return this.updateRoute(userId, id, 'web', originPort, role);
+  }
+
+  async createRoute(
+    userId: string,
+    id: string,
+    label: string,
+    originPort: number,
+    role?: string,
+  ) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    const errLabel = validateRouteLabel(label);
+    if (errLabel) throw new AppError('ROUTE_LABEL', errLabel, 400);
+    const errPort = validateOriginPort(originPort);
+    if (errPort) throw new AppError('PORT_DENIED', errPort, 400);
+    if (!platformRouteUrl(label, instance.hostname)) {
+      throw new AppError(
+        'ROUTE_LABEL',
+        `label+hostname exceeds DNS label length (63): ${label}-${instance.hostname}`,
+        400,
+      );
+    }
+    const routes = instanceRoutesOf(instance as any);
+    if (routes.length >= MAX_ROUTES_PER_INSTANCE) {
+      throw new AppError(
+        'ROUTE_LIMIT',
+        `At most ${MAX_ROUTES_PER_INSTANCE} sites per instance`,
+        400,
+      );
+    }
+    if (routes.some((r) => r.label === label.toLowerCase())) {
+      throw new AppError('ROUTE_EXISTS', `Site "${label}" already exists on this instance`, 409);
+    }
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    routes.push({ label: label.toLowerCase(), originPort, customDomains: [] });
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const published = publicizeRoutes(routes, instance.hostname, node.ip);
+    return { ok: true, routes: published };
+  }
+
+  async updateRoute(
+    userId: string,
+    id: string,
+    label: string,
+    originPort: number,
+    role?: string,
+  ) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    const errPort = validateOriginPort(originPort);
+    if (errPort) throw new AppError('PORT_DENIED', errPort, 400);
+    const routes = instanceRoutesOf(instance as any);
+    const idx = routes.findIndex((r) => r.label === label.toLowerCase());
+    if (idx < 0) {
+      throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
+    }
+    routes[idx] = { ...routes[idx], originPort };
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const published = publicizeRoutes(routes, instance.hostname, node.ip);
+    return {
+      ok: true,
+      routes: published,
+      webOriginPort: published.find((r) => r.label === 'web')?.originPort ?? originPort,
+      websiteUrl: published.find((r) => r.label === 'web')?.url ?? published[0]?.url,
+    };
+  }
+
+  async deleteRoute(userId: string, id: string, label: string, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+      InstanceStatus.STOPPED,
+    ]);
+    const routes = instanceRoutesOf(instance as any);
+    if (routes.length <= 1) {
+      throw new AppError('ROUTE_REQUIRED', 'An instance must keep at least one site', 400);
+    }
+    const next = routes.filter((r) => r.label !== label.toLowerCase());
+    if (next.length === routes.length) {
+      throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
+    }
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    await this.persistAndPushRoutes(instance as any, node, next);
+    return { ok: true, routes: publicizeRoutes(next, instance.hostname, node.ip) };
+  }
+
+  async detachDomain(userId: string, id: string, domain: string, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+      InstanceStatus.STOPPED,
+    ]);
+    const host = decodeURIComponent(domain).trim().toLowerCase().replace(/\.$/, '');
+    const routes = instanceRoutesOf(instance as any).map((r) => ({
+      ...r,
+      customDomains: (r.customDomains ?? []).filter((d) => d !== host),
+    }));
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const flat = routes.flatMap((r) => r.customDomains ?? []);
+    return { ok: true, customDomains: flat, routes: publicizeRoutes(routes, instance.hostname, node.ip) };
+  }
+
+  private async assertHostAvailable(instanceId: string, host: string) {
     const clash = await InstanceModel.findOne({
-      _id: { $ne: instance.id },
+      _id: { $ne: instanceId },
       deletedAt: null,
-      customDomains: host,
+      $or: [{ customDomains: host }, { 'routes.customDomains': host }],
     })
       .select('id hostname')
       .lean();
@@ -1083,6 +1245,9 @@ export class InstancesService {
         409,
       );
     }
+  }
+
+  private async assertDnsPointsAt(host: string, nodeIp: string) {
     let resolved: string[] = [];
     try {
       const recs = await dns.lookup(host, { all: true });
@@ -1101,73 +1266,62 @@ export class InstancesService {
         400,
       );
     }
-    const current: string[] = Array.isArray((instance as any).customDomains)
-      ? [...((instance as any).customDomains as string[])]
-      : [];
-    if (!current.includes(host)) current.push(host);
-    await this.pushInstanceDomains(instance as any, node, current);
-    await InstanceModel.updateOne({ _id: instance.id }, { $set: { customDomains: current } });
-    return {
-      ok: true,
-      domain: host,
-      customDomains: current,
-      websiteUrl: platformWebsiteUrl(instance.hostname, nodeIp),
-    };
   }
 
-  async setWebOrigin(userId: string, id: string, originPort: number, role?: string) {
-    const instance = await this.requireRunningCapable(userId, id, role, [
-      InstanceStatus.RUNNING,
-    ]);
-    const port = Number(originPort);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new AppError('PORT_DENIED', 'originPort must be 1–65535', 400);
-    }
-    if ([22, 25, 53, 137, 138, 139, 445, 1900, 5353].includes(port)) {
-      throw new AppError('PORT_DENIED', `origin port ${port} is not allowed for websites`, 400);
-    }
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
-    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
-    const current: string[] = Array.isArray((instance as any).customDomains)
-      ? [...((instance as any).customDomains as string[])]
-      : [];
-    await this.pushInstanceDomains(instance as any, node, current, port);
-    await InstanceModel.updateOne({ _id: instance.id }, { $set: { webOriginPort: port } });
-    return {
-      ok: true,
-      webOriginPort: port,
-      websiteUrl: platformWebsiteUrl(instance.hostname, node.ip),
-    };
-  }
-
-  async detachDomain(userId: string, id: string, domain: string, role?: string) {
-    const instance = await this.requireRunningCapable(userId, id, role, [
-      InstanceStatus.RUNNING,
-      InstanceStatus.STOPPED,
-    ]);
-    const host = decodeURIComponent(domain).trim().toLowerCase().replace(/\.$/, '');
-    const current: string[] = Array.isArray((instance as any).customDomains)
-      ? ((instance as any).customDomains as string[]).filter((d) => d !== host)
-      : [];
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
-    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
-    await this.pushInstanceDomains(instance as any, node, current);
-    await InstanceModel.updateOne({ _id: instance.id }, { $set: { customDomains: current } });
-    return { ok: true, customDomains: current };
-  }
-
-  private async pushInstanceDomains(
+  private async persistAndPushRoutes(
     instance: {
       id: string;
+      hostname: string;
       nodeId: string | null;
       providerRef?: string | null;
-      webOriginPort?: number | null;
     },
-    node: { id: string; provider: string; agentUrl?: string; agentHmacSecret?: string },
-    domains: string[],
-    originPort?: number,
+    node: {
+      id: string;
+      provider: string;
+      ip?: string;
+      agentUrl?: string;
+      agentHmacSecret?: string;
+    },
+    routes: SiteRoute[],
+  ) {
+    const web = routes.find((r) => r.label === 'web') ?? routes[0];
+    const flatDomains = routes.flatMap((r) => r.customDomains ?? []);
+    await InstanceModel.updateOne(
+      { _id: instance.id },
+      {
+        $set: {
+          routes,
+          webOriginPort: web?.originPort ?? 80,
+          customDomains: flatDomains,
+        },
+      },
+    );
+    try {
+      await this.pushInstanceRoutes(instance, node, routes);
+    } catch (err) {
+      // Persist succeeded; agent may be mid-redeploy. Start/restart and HealEdge
+      // re-push, so do not roll back the customer's route change.
+      this.logger.warn(
+        `persistAndPushRoutes ${instance.id}: push failed (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+
+  private async pushInstanceRoutes(
+    instance: {
+      id: string;
+      hostname: string;
+      nodeId: string | null;
+      providerRef?: string | null;
+    },
+    node: {
+      id: string;
+      provider: string;
+      ip?: string;
+      agentUrl?: string;
+      agentHmacSecret?: string;
+    },
+    routes: SiteRoute[],
   ) {
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -1182,16 +1336,27 @@ export class InstancesService {
       agentUrl: node.agentUrl ?? undefined,
       hmacSecret,
     });
-    const port = originPort && originPort > 0 ? originPort : Number(instance.webOriginPort) || 80;
+    const ref = {
+      instanceId: instance.id,
+      nodeId: instance.nodeId!,
+      provider: node.provider,
+      externalId: instance.providerRef ?? instance.id,
+    };
+    const payload = routes.map((r) => ({
+      label: r.label,
+      originPort: r.originPort,
+      hosts: hostsForRoute(r, instance.hostname, node.ip),
+    }));
+    if (typeof adapter.setInstanceRoutes === 'function') {
+      await adapter.setInstanceRoutes(ref, payload);
+      return;
+    }
+    // Older adapters: collapse to the web route for a single origin.
+    const web = routes.find((r) => r.label === 'web') ?? routes[0];
     await adapter.setInstanceDomains(
-      {
-        instanceId: instance.id,
-        nodeId: instance.nodeId!,
-        provider: node.provider,
-        externalId: instance.providerRef ?? instance.id,
-      },
-      domains,
-      port,
+      ref,
+      hostsForRoute(web, instance.hostname, node.ip),
+      web?.originPort ?? 80,
     );
   }
 
@@ -1234,6 +1399,29 @@ export class InstancesService {
     if (op === 'stop') await adapter.stopInstance(ref);
     if (op === 'restart') await adapter.restartInstance(ref);
     await InstanceModel.updateOne({ _id: instance.id }, { $set: { status: next } });
+    // Re-push HTTP sites after start/restart so multi-route Caddy Hosts survive
+    // agent restarts or a domains.json that only had the legacy single-site shape.
+    if (op === 'start' || op === 'restart') {
+      try {
+        const fresh = await InstanceModel.findOne({ _id: instance.id }).lean();
+        if (fresh) {
+          await this.pushInstanceRoutes(
+            {
+              id: String((fresh as any)._id ?? (fresh as any).id ?? instance.id),
+              hostname: (fresh as any).hostname,
+              nodeId: (fresh as any).nodeId ?? instance.nodeId,
+              providerRef: (fresh as any).providerRef ?? instance.providerRef,
+            },
+            node,
+            instanceRoutesOf(fresh as any),
+          );
+        }
+      } catch (err) {
+        this.logger.warn(
+          `lifecycle ${op} ${instance.id}: push routes failed (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
+    }
     await this.notifications.instanceStatus(instance.id);
   }
 

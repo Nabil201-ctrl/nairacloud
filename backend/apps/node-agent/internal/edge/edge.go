@@ -251,7 +251,7 @@ func RenderCaddyfile(nodeIP string, sites []Site) string {
 	} else {
 		b.WriteString("# Multi-tenant: unknown Host must not leak a neighbour's site.\n")
 		b.WriteString(":80 {\n")
-		b.WriteString("	respond \"no site on this host\" 404\n")
+		b.WriteString("	respond \"No site configured\" 404\n")
 		b.WriteString("}\n\n")
 	}
 
@@ -265,7 +265,7 @@ func RenderCaddyfile(nodeIP string, sites []Site) string {
 	if singleSite {
 		b.WriteString("	reverse_proxy " + single + "\n")
 	} else {
-		b.WriteString("	respond \"no site on this host\" 404\n")
+		b.WriteString("	respond \"No site configured\" 404\n")
 	}
 	b.WriteString("}\n\n")
 
@@ -377,7 +377,7 @@ func writeHTTPSite(b *strings.Builder, matcher, upstream string, proxy bool) {
 	if proxy && upstream != "" {
 		b.WriteString("	reverse_proxy " + upstream + "\n")
 	} else {
-		b.WriteString("	respond \"no site on this host\" 404\n")
+		b.WriteString("	respond \"No site configured\" 404\n")
 	}
 	b.WriteString("}\n\n")
 }
@@ -496,25 +496,45 @@ func ListenAsk(addr string, allowed func(string) bool) error {
 	return srv.ListenAndServe()
 }
 
-// DefaultHosts returns the platform names that always map to an instance.
-// sslip.io resolves {ipv4}.{anything}.sslip.io to that IPv4 with no DNS we
-// run. The IP must come FIRST: sslip.io uses the first four numeric labels,
-// so a hostname like "web-2" would turn {name}.{ip}.sslip.io into 2.x.x.x.
-// Putting the IP first keeps every hostname safe, digits included, and every
-// guest gets a public HTTPS name the day it boots.
+// DefaultHosts returns fallback Hosts for the default "web" route when the
+// control plane has not pushed routes yet.
+//
+// Phase 1 platform name: web-{hostname}.nairacloud.xyz (suffix under wildcard).
+// sslip.io alias (IP first) keeps smoke tests green until the wildcard is live.
 func DefaultHosts(hostname, nodeIP string) []string {
 	h := strings.ToLower(strings.TrimSpace(hostname))
 	if h == "" || net.ParseIP(h) != nil {
 		return nil
 	}
 	out := []string{h}
-	if ip := net.ParseIP(strings.TrimSpace(nodeIP)); ip != nil {
-		if v4 := ip.To4(); v4 != nil {
-			out = append(out, v4.String()+"."+h+".sslip.io")
+	leaf := "web-" + h
+	if len(leaf) <= 63 {
+		out = append(out, leaf+".nairacloud.xyz")
+		if ip := net.ParseIP(strings.TrimSpace(nodeIP)); ip != nil {
+			if v4 := ip.To4(); v4 != nil {
+				out = append(out, v4.String()+"."+leaf+".sslip.io")
+			}
 		}
 	}
-	if !strings.Contains(h, ".") {
-		out = append(out, h+".nairacloud.app")
+	return out
+}
+
+// RouteHosts builds Hosts for one labeled site on an instance.
+func RouteHosts(label, hostname, nodeIP string) []string {
+	l := strings.ToLower(strings.TrimSpace(label))
+	h := strings.ToLower(strings.TrimSpace(hostname))
+	if l == "" || h == "" || net.ParseIP(h) != nil {
+		return nil
+	}
+	leaf := l + "-" + h
+	if len(leaf) > 63 {
+		return nil
+	}
+	out := []string{leaf + ".nairacloud.xyz"}
+	if ip := net.ParseIP(strings.TrimSpace(nodeIP)); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			out = append(out, v4.String()+"."+leaf+".sslip.io")
+		}
 	}
 	return out
 }

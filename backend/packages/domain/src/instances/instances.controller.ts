@@ -12,10 +12,12 @@ import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validato
 import {
   AttachDomainDto,
   CreateInstanceDto,
+  CreateSiteRouteDto,
   MetricsQueryDto,
   PublishPortDto,
   RebuildInstanceDto,
   SetWebOriginDto,
+  UpdateSiteRouteDto,
 } from './dto/instance.dto';
 import { InstancesService } from './instances.service';
 
@@ -167,7 +169,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() dto: AttachDomainDto,
   ) {
-    return this.instances.attachDomain(user.id, id, dto.domain, user.role);
+    return this.instances.attachDomain(user.id, id, dto.domain, user.role, dto.routeLabel ?? 'web');
   }
 
   @Delete(':id/domains/:domain')
@@ -182,10 +184,49 @@ export class InstancesController {
     return this.instances.detachDomain(user.id, id, domain, user.role);
   }
 
+  @Post(':id/routes')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.route.create', resource: 'Instance' })
+  @ApiOperation({
+    summary: 'Add an HTTP site on this instance (label-hostname.nairacloud.xyz → originPort)',
+  })
+  createRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: CreateSiteRouteDto,
+  ) {
+    return this.instances.createRoute(user.id, id, dto.label, dto.originPort, user.role);
+  }
+
+  @Patch(':id/routes/:label')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.route.update', resource: 'Instance' })
+  @ApiOperation({ summary: 'Change the in-guest origin port for a site' })
+  updateRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('label') label: string,
+    @Body() dto: UpdateSiteRouteDto,
+  ) {
+    return this.instances.updateRoute(user.id, id, label, dto.originPort, user.role);
+  }
+
+  @Delete(':id/routes/:label')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.route.delete', resource: 'Instance' })
+  @ApiOperation({ summary: 'Remove a site (instance must keep at least one)' })
+  deleteRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('label') label: string,
+  ) {
+    return this.instances.deleteRoute(user.id, id, label, user.role);
+  }
+
   @Patch(':id/web-origin')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.web.origin', resource: 'Instance' })
-  @ApiOperation({ summary: 'Set the in-guest port Caddy reverse-proxies for the website' })
+  @ApiOperation({ summary: 'Set origin port for the default web site (alias of PATCH .../routes/web)' })
   setWebOrigin(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

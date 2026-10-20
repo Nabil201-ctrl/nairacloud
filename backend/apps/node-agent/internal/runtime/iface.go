@@ -64,7 +64,10 @@ type Runtime interface {
 	// forwarded to the guest, on-demand TLS for DNS-correct names.
 	HealEdge()
 	// SetDomains replaces extra hostnames and optional origin port (0 = keep).
+	// Deprecated: prefer SetRoutes for multi-site instances.
 	SetDomains(instanceID string, domains []string, originPort int) error
+	// SetRoutes replaces all HTTP edge routes for an instance (label + port + hosts).
+	SetRoutes(instanceID string, routes []EdgeRoute) error
 	// TLSAskAllowed is Caddy on-demand TLS ask (loopback).
 	TLSAskAllowed(domain string) bool
 	InspectRebuildState(id string) RebuildState
@@ -79,4 +82,11 @@ type InstanceSnapshot struct {
 	SSHPort  int    `json:"sshPort,omitempty"`
 	Image    string `json:"image,omitempty"`
 	Hostname string `json:"hostname,omitempty"`
+}
+
+// EdgeRoute is one HTTP site on an instance (possibly many per guest).
+type EdgeRoute struct {
+	Label      string   `json:"label"`
+	OriginPort int      `json:"originPort"`
+	Hosts      []string `json:"hosts"`
 }

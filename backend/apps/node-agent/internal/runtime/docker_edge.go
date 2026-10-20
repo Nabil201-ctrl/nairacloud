@@ -121,8 +121,17 @@ func (d *DockerRuntime) TLSAskAllowed(domain string) bool {
 }
 
 type edgeRecord struct {
-	Hosts      []string `json:"hosts"`
+	// Legacy single-origin shape (pre multi-route).
+	Hosts      []string `json:"hosts,omitempty"`
 	OriginPort int      `json:"originPort,omitempty"`
+	// Routes is the multi-site shape: each entry may have its own origin port.
+	Routes []edgeRouteRec `json:"routes,omitempty"`
+}
+
+type edgeRouteRec struct {
+	Label      string   `json:"label"`
+	OriginPort int      `json:"originPort"`
+	Hosts      []string `json:"hosts"`
 }
 
 func (d *DockerRuntime) SetDomains(instanceID string, domains []string, originPort int) error {
@@ -136,16 +145,50 @@ func (d *DockerRuntime) SetDomains(instanceID string, domains []string, originPo
 		}
 		cleaned = append(cleaned, h)
 	}
-	all := d.loadEdge()
-	rec := all[instanceID]
-	rec.Hosts = cleaned
-	if p := clampOriginPort(originPort); p > 0 {
-		rec.OriginPort = p
+	port := clampOriginPort(originPort)
+	if port <= 0 {
+		port = 80
 	}
-	if len(rec.Hosts) == 0 && rec.OriginPort <= 0 {
+	return d.SetRoutes(instanceID, []EdgeRoute{{
+		Label:      "web",
+		OriginPort: port,
+		Hosts:      cleaned,
+	}})
+}
+
+func (d *DockerRuntime) SetRoutes(instanceID string, routes []EdgeRoute) error {
+	instanceID = normalizeInstanceID(instanceID)
+	cleaned := make([]edgeRouteRec, 0, len(routes))
+	for _, r := range routes {
+		label := strings.ToLower(strings.TrimSpace(r.Label))
+		if label == "" {
+			label = "web"
+		}
+		port := clampOriginPort(r.OriginPort)
+		if port <= 0 {
+			port = 80
+		}
+		hosts := make([]string, 0, len(r.Hosts))
+		seen := map[string]struct{}{}
+		for _, h := range r.Hosts {
+			h = strings.ToLower(strings.TrimSpace(h))
+			h = strings.TrimSuffix(h, ".")
+			if h == "" || net.ParseIP(h) != nil {
+				continue
+			}
+			if _, ok := seen[h]; ok {
+				continue
+			}
+			seen[h] = struct{}{}
+			hosts = append(hosts, h)
+		}
+		cleaned = append(cleaned, edgeRouteRec{Label: label, OriginPort: port, Hosts: hosts})
+	}
+	all := d.loadEdge()
+	if len(cleaned) == 0 {
 		delete(all, instanceID)
 	} else {
-		all[instanceID] = rec
+		all[instanceID] = edgeRecord{Routes: cleaned}
 	}
 	if err := d.saveEdge(all); err != nil {
 		return err
@@ -175,7 +218,8 @@ func (d *DockerRuntime) loadEdge() map[string]edgeRecord {
 	}
 	for id, blob := range raw {
 		var rec edgeRecord
-		if json.Unmarshal(blob, &rec) == nil && (len(rec.Hosts) > 0 || rec.OriginPort > 0) {
+		if json.Unmarshal(blob, &rec) == nil &&
+			(len(rec.Hosts) > 0 || rec.OriginPort > 0 || len(rec.Routes) > 0) {
 			out[id] = rec
 			continue
 		}
@@ -240,17 +284,34 @@ func (d *DockerRuntime) edgeSites(nodeIP string) []edge.Site {
 		}
 		hostname := inspectHostname(name)
 		rec := extras[id]
-		hosts := edge.DefaultHosts(hostname, nodeIP)
-		hosts = append(hosts, rec.Hosts...)
-		origin := rec.OriginPort
-		if origin <= 0 {
-			origin = 80
+		routes := rec.Routes
+		if len(routes) == 0 {
+			// Legacy record or nothing pushed yet: one default web route.
+			hosts := append([]string{}, rec.Hosts...)
+			if len(hosts) == 0 {
+				hosts = edge.DefaultHosts(hostname, nodeIP)
+			}
+			origin := rec.OriginPort
+			if origin <= 0 {
+				origin = 80
+			}
+			routes = []edgeRouteRec{{Label: "web", OriginPort: origin, Hosts: hosts}}
 		}
-		sites = append(sites, edge.Site{
-			InstanceID: id,
-			Upstream:   fmt.Sprintf("%s:%d", ip, origin),
-			Hosts:      hosts,
-		})
+		for _, r := range routes {
+			hosts := r.Hosts
+			if len(hosts) == 0 {
+				hosts = edge.RouteHosts(r.Label, hostname, nodeIP)
+			}
+			origin := r.OriginPort
+			if origin <= 0 {
+				origin = 80
+			}
+			sites = append(sites, edge.Site{
+				InstanceID: id,
+				Upstream:   fmt.Sprintf("%s:%d", ip, origin),
+				Hosts:      hosts,
+			})
+		}
 	}
 	return sites
 }

@@ -147,6 +147,7 @@ export interface Instance {
   image: string;
   customDomains?: string[];
   webOriginPort?: number;
+  routes?: Array<{ label: string; originPort: number; customDomains?: string[] }>;
   sshKeyId?: string | null;
   authMethod?: 'ssh-key' | 'password';
   rootPasswordEnc?: string | null;

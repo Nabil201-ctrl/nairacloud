@@ -17,6 +17,7 @@ import { AdapterRegistry, type InstanceSpec } from '@nairacloud/provider-adapter
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
+import { hostsForRoute, normalizeRoutes } from '../instances/site-routes';
 
 @Injectable()
 export class ProvisioningService {
@@ -165,6 +166,7 @@ export class ProvisioningService {
           },
         },
       );
+      await this.pushSiteRoutes(instance as any, selected.node as any, adapter, ref.externalId);
       await WaitlistEntryModel.updateMany(
         { instanceId: instance.id },
         { $set: { status: 'fulfilled', fulfilledAt: new Date() } },
@@ -331,7 +333,55 @@ export class ProvisioningService {
         },
       },
     );
+    await this.pushSiteRoutes(instance as any, node as any, adapter, ref.externalId || instance.providerRef);
     await this.notifications.instanceStatus(instance.id);
+  }
+
+  /** Push HTTP site routes (label → Hosts + origin) to the node edge. */
+  private async pushSiteRoutes(
+    instance: {
+      id: string;
+      hostname: string;
+      nodeId?: string | null;
+      routes?: unknown;
+      webOriginPort?: number;
+      customDomains?: string[];
+    },
+    node: { id: string; provider: string; ip?: string },
+    adapter: ReturnType<AdapterRegistry['forNode']>,
+    externalId?: string | null,
+  ) {
+    try {
+      const routes = normalizeRoutes(instance.routes, {
+        webOriginPort: instance.webOriginPort,
+        customDomains: instance.customDomains,
+      });
+      const payload = routes.map((r) => ({
+        label: r.label,
+        originPort: r.originPort,
+        hosts: hostsForRoute(r, instance.hostname, node.ip),
+      }));
+      const ref = {
+        instanceId: instance.id,
+        nodeId: instance.nodeId ?? node.id,
+        provider: node.provider,
+        externalId: externalId ?? instance.id,
+      };
+      if (typeof adapter.setInstanceRoutes === 'function') {
+        await adapter.setInstanceRoutes(ref, payload);
+        return;
+      }
+      const web = routes.find((r) => r.label === 'web') ?? routes[0];
+      await adapter.setInstanceDomains(
+        ref,
+        hostsForRoute(web, instance.hostname, node.ip),
+        web?.originPort ?? 80,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `pushSiteRoutes ${instance.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   private async NodeById(id: string) {

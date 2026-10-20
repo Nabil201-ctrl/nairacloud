@@ -680,6 +680,7 @@ func (r *IncusRuntime) HealSwap() {
 func (r *IncusRuntime) HealCredentials()                       {}
 func (r *IncusRuntime) HealEdge()                              {}
 func (r *IncusRuntime) SetDomains(string, []string, int) error { return nil }
+func (r *IncusRuntime) SetRoutes(string, []EdgeRoute) error    { return nil }
 func (r *IncusRuntime) TLSAskAllowed(string) bool              { return false }
 func (r *IncusRuntime) Snapshot(id string) InstanceSnapshot {
 	id = normalizeInstanceID(id)

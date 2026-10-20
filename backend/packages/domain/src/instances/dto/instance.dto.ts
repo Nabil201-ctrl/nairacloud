@@ -96,6 +96,31 @@ export class SetWebOriginDto {
   originPort!: number;
 }
 
+export class CreateSiteRouteDto {
+  @ApiProperty({ example: 'api', description: 'Site label → api-{hostname}.nairacloud.xyz' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  @Matches(/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/, {
+    message: 'label must be lowercase alphanumeric and dashes',
+  })
+  label!: string;
+
+  @ApiProperty({ example: 3000, description: 'Port the app listens on inside the instance' })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  originPort!: number;
+}
+
+export class UpdateSiteRouteDto {
+  @ApiProperty({ example: 3000 })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  originPort!: number;
+}
+
 export class AttachDomainDto {
   @ApiProperty({ example: 'app.example.com' })
   @IsString()
@@ -105,6 +130,16 @@ export class AttachDomainDto {
     message: 'domain must be a DNS hostname (not an IP)',
   })
   domain!: string;
+
+  @ApiPropertyOptional({
+    example: 'web',
+    description: 'Which site on this instance receives the custom domain (default web)',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  routeLabel?: string;
 }
 
 export class PublishPortDto {

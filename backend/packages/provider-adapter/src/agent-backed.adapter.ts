@@ -70,6 +70,12 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   setInstanceDomains(ref: ProviderInstanceRef, domains: string[], originPort?: number): Promise<void> {
     return this.agent.setInstanceDomains(ref, domains, originPort);
   }
+  setInstanceRoutes(
+    ref: ProviderInstanceRef,
+    routes: Array<{ label: string; originPort: number; hosts: string[] }>,
+  ): Promise<void> {
+    return this.agent.setInstanceRoutes(ref, routes);
+  }
   listContainers(): Promise<ContainerInfo[]> {
     return this.agent.listContainers();
   }

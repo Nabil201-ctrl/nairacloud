@@ -272,6 +272,21 @@ const instanceSchema = new Schema(
     customDomains: { type: [String], default: [] },
     /** Guest port Caddy reverse-proxies for the website (default 80). */
     webOriginPort: { type: Number, default: 80 },
+    /**
+     * HTTP sites on this instance. Each route gets
+     * `{label}-{hostname}.nairacloud.xyz` → guest originPort via the node edge.
+     */
+    routes: {
+      type: [
+        {
+          label: { type: String },
+          originPort: { type: Number },
+          customDomains: { type: [String], default: [] },
+        },
+      ],
+      // Every instance starts with one "web" site on guest :80.
+      default: [{ label: 'web', originPort: 80, customDomains: [] }],
+    },
     sshKeyId: { type: String },
     authMethod: {
       type: String,

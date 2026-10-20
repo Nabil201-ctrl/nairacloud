@@ -42,7 +42,7 @@ func TestRenderCaddyfileMultiTenantNoCatchAll(t *testing.T) {
 	if strings.Contains(body, ":80 {\n	reverse_proxy") {
 		t.Fatal("multi-tenant must not catch-all :80 to a tenant")
 	}
-	if !strings.Contains(body, "respond \"no site on this host\" 404") {
+	if !strings.Contains(body, "respond \"No site configured\" 404") {
 		t.Fatal("unknown Host should 404")
 	}
 	if strings.Contains(body, "https:// {\n") {
@@ -79,7 +79,7 @@ func TestRenderCaddyfileManySitesOnOneNode(t *testing.T) {
 	if strings.Contains(body, "http://62.171.155.107 {\n\treverse_proxy") {
 		t.Fatal("node IP must not route to one tenant when several are hosted")
 	}
-	if !strings.Contains(body, "respond \"no site on this host\" 404") {
+	if !strings.Contains(body, "respond \"No site configured\" 404") {
 		t.Fatal("unknown Host must 404")
 	}
 }
@@ -163,8 +163,12 @@ func TestRenderCaddyfileOnDemandAskOnly(t *testing.T) {
 }
 
 func TestDefaultHosts(t *testing.T) {
-	got := DefaultHosts("web", "1.2.3.4")
-	want := map[string]bool{"web": true, "1.2.3.4.web.sslip.io": true, "web.nairacloud.app": true}
+	got := DefaultHosts("testednigga", "1.2.3.4")
+	want := map[string]bool{
+		"testednigga":                     true,
+		"web-testednigga.nairacloud.xyz":  true,
+		"1.2.3.4.web-testednigga.sslip.io": true,
+	}
 	if len(got) != 3 {
 		t.Fatalf("got %v", got)
 	}
@@ -176,11 +180,24 @@ func TestDefaultHosts(t *testing.T) {
 	// sslip.io reads the first four numeric labels. A hostname ending in a
 	// digit must not change the resolved address, so the IP has to come first.
 	digit := DefaultHosts("web-2", "62.171.155.107")
-	if !contains(digit, "62.171.155.107.web-2.sslip.io") {
+	if !contains(digit, "62.171.155.107.web-web-2.sslip.io") {
 		t.Fatalf("digit hostname lost the IP-first name: %v", digit)
+	}
+	if !contains(digit, "web-web-2.nairacloud.xyz") {
+		t.Fatalf("missing platform suffix name: %v", digit)
 	}
 	if DefaultHosts("1.2.3.4", "1.2.3.4") != nil {
 		t.Fatal("IP must not become a hostname")
+	}
+}
+
+func TestRouteHosts(t *testing.T) {
+	got := RouteHosts("api", "testednigga", "62.171.155.107")
+	if !contains(got, "api-testednigga.nairacloud.xyz") {
+		t.Fatalf("missing platform host: %v", got)
+	}
+	if !contains(got, "62.171.155.107.api-testednigga.sslip.io") {
+		t.Fatalf("missing sslip host: %v", got)
 	}
 }
 

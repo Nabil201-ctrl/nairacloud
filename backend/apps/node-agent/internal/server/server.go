@@ -178,11 +178,20 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	case action == "domains" && r.Method == http.MethodPut:
 		var body struct {
-			Domains    []string `json:"domains"`
-			OriginPort int      `json:"originPort"`
+			Domains    []string         `json:"domains"`
+			OriginPort int              `json:"originPort"`
+			Routes     []runtime.EdgeRoute `json:"routes"`
 		}
 		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
 			http.Error(w, "bad request", 400)
+			return
+		}
+		if len(body.Routes) > 0 {
+			if e := s.rt.SetRoutes(id, body.Routes); e != nil {
+				http.Error(w, e.Error(), 500)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "routes": body.Routes})
 			return
 		}
 		if e := s.rt.SetDomains(id, body.Domains, body.OriginPort); e != nil {
@@ -190,6 +199,20 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "domains": body.Domains, "originPort": body.OriginPort})
+		return
+	case action == "routes" && r.Method == http.MethodPut:
+		var body struct {
+			Routes []runtime.EdgeRoute `json:"routes"`
+		}
+		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		if e := s.rt.SetRoutes(id, body.Routes); e != nil {
+			http.Error(w, e.Error(), 500)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "routes": body.Routes})
 		return
 	case action == "ports" && r.Method == http.MethodDelete:
 		hostPort := 0
