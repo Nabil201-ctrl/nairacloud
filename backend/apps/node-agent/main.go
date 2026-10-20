@@ -70,6 +70,7 @@ func main() {
 	// directories share a project — this is the day-one "Invalid cross-device
 	// link" failure customers hit on apt install.
 	rt.HealDiskQuotas()
+	rt.HealPublishedPorts()
 
 	// The cross-tenant/host isolation rules live in the kernel's filter table,
 	// which a daemon restart or firewall reload can flush without restarting

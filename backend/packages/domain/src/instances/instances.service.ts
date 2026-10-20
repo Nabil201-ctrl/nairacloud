@@ -865,6 +865,155 @@ export class InstancesService {
     return instance;
   }
 
+  async publishPort(
+    userId: string,
+    id: string,
+    dto: { containerPort: number; protocol?: string },
+    role?: string,
+  ) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    this.governor.assertPublishableContainerPort(dto.containerPort);
+    const current = Array.isArray((instance as any).portMappings)
+      ? ((instance as any).portMappings as Array<{ hostPort: number; containerPort: number }>)
+      : [];
+    const already = current.find((m) => m.containerPort === dto.containerPort);
+    if (already) {
+      return {
+        hostPort: already.hostPort,
+        containerPort: already.containerPort,
+        portMappings: current,
+      };
+    }
+    this.governor.assertInstanceCanPublishMore(Math.max(current.length, 1));
+
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    let hmacSecret: string | undefined;
+    if (node.agentHmacSecret) {
+      hmacSecret = aes256GcmDecrypt(
+        node.agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
+    }
+    const adapter = this.adapters.forNode({
+      id: node.id,
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+      hmacSecret,
+    });
+    const ref = {
+      instanceId: instance.id,
+      nodeId: instance.nodeId!,
+      provider: (node as any).provider,
+      externalId: (instance as any).providerRef ?? instance.id,
+    };
+    let mapping: { hostPort: number; containerPort: number };
+    try {
+      mapping = await adapter.publishPort(ref, {
+        containerPort: dto.containerPort,
+        protocol: dto.protocol ?? 'tcp',
+      });
+    } catch (err: any) {
+      const msg = String(err?.response?.data ?? err?.message ?? err);
+      if (/limit exceeded/i.test(msg)) {
+        throw new AppError('PORT_LIMIT_EXCEEDED', msg, 400);
+      }
+      if (/not allowed|refusing|out of range|only tcp/i.test(msg)) {
+        throw new AppError('PORT_DENIED', msg, 400);
+      }
+      if (/no container IP|not running/i.test(msg)) {
+        throw new AppError('INSTANCE_NOT_RUNNING', msg, 409);
+      }
+      throw new AppError('PORT_PUBLISH_FAILED', msg.slice(0, 300), 502);
+    }
+
+    const sshEntry =
+      current.find((m) => m.containerPort === 22) ??
+      ((instance as any).sshPort
+        ? { hostPort: Number((instance as any).sshPort), containerPort: 22 }
+        : null);
+    const nextMappings = [
+      ...(sshEntry ? [sshEntry] : []),
+      ...current.filter((m) => m.containerPort !== 22 && m.containerPort !== mapping.containerPort),
+      { hostPort: mapping.hostPort, containerPort: mapping.containerPort },
+    ];
+    await InstanceModel.updateOne(
+      { _id: instance.id },
+      { $set: { portMappings: nextMappings } },
+    );
+    return {
+      hostPort: mapping.hostPort,
+      containerPort: mapping.containerPort,
+      publicUrl: node.ip ? `http://${node.ip}:${mapping.hostPort}` : undefined,
+      portMappings: nextMappings,
+    };
+  }
+
+  async unpublishPort(userId: string, id: string, hostPort: number, role?: string) {
+    if (!Number.isInteger(hostPort) || hostPort <= 0) {
+      throw new AppError('PORT_INVALID', 'hostPort must be a positive integer', 400);
+    }
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+      InstanceStatus.STOPPED,
+    ]);
+    const current = Array.isArray((instance as any).portMappings)
+      ? ((instance as any).portMappings as Array<{ hostPort: number; containerPort: number }>)
+      : [];
+    const victim = current.find((m) => m.hostPort === hostPort);
+    if (victim?.containerPort === 22 || Number((instance as any).sshPort) === hostPort) {
+      throw new AppError('PORT_DENIED', 'Refusing to unpublish the SSH mapping', 400);
+    }
+    if (!victim) {
+      throw new AppError('PORT_NOT_FOUND', `No published port on host port ${hostPort}`, 404);
+    }
+
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    let hmacSecret: string | undefined;
+    if (node.agentHmacSecret) {
+      hmacSecret = aes256GcmDecrypt(
+        node.agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
+    }
+    const adapter = this.adapters.forNode({
+      id: node.id,
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+      hmacSecret,
+    });
+    const ref = {
+      instanceId: instance.id,
+      nodeId: instance.nodeId!,
+      provider: (node as any).provider,
+      externalId: (instance as any).providerRef ?? instance.id,
+    };
+    try {
+      await adapter.unpublishPort(ref, hostPort);
+    } catch (err: any) {
+      const msg = String(err?.response?.data ?? err?.message ?? err);
+      if (/not found/i.test(msg)) {
+        // Agent already dropped it — still clear control-plane state.
+      } else if (/refusing|SSH/i.test(msg)) {
+        throw new AppError('PORT_DENIED', msg, 400);
+      } else {
+        throw new AppError('PORT_UNPUBLISH_FAILED', msg.slice(0, 300), 502);
+      }
+    }
+
+    const nextMappings = current.filter((m) => m.hostPort !== hostPort);
+    await InstanceModel.updateOne(
+      { _id: instance.id },
+      { $set: { portMappings: nextMappings } },
+    );
+    return { ok: true, portMappings: nextMappings };
+  }
+
   private async lifecycle(
     instance: {
       id: string;

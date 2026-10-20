@@ -66,6 +66,47 @@ export class ResourceGovernorService {
     }
   }
 
+  /** Deny-list + range check before hot-publishing a customer service port. */
+  assertPublishableContainerPort(containerPort: number): void {
+    if (!Number.isInteger(containerPort) || containerPort < 1 || containerPort > 65535) {
+      throw new AppError('PORT_INVALID', `Container port ${containerPort} is out of range`, 400);
+    }
+    if (containerPort === 22) {
+      throw new AppError(
+        'PORT_DENIED',
+        'SSH is published by the platform; choose another container port',
+        400,
+      );
+    }
+    const denied: Record<number, string> = {
+      25: 'SMTP',
+      137: 'NetBIOS',
+      138: 'NetBIOS',
+      139: 'NetBIOS',
+      445: 'SMB',
+      1900: 'SSDP',
+      5353: 'mDNS',
+    };
+    if (denied[containerPort]) {
+      throw new AppError(
+        'PORT_DENIED',
+        `Publishing container port ${containerPort} (${denied[containerPort]}) is not allowed`,
+        400,
+      );
+    }
+  }
+
+  /** Cap check for an instance that already has some published ports (SSH counts). */
+  assertInstanceCanPublishMore(currentPortCount: number): void {
+    if (currentPortCount >= this.maxPortsPerInstance) {
+      throw new AppError(
+        'PORT_LIMIT_EXCEEDED',
+        `Instance already has ${currentPortCount} published ports; the platform cap is ${this.maxPortsPerInstance}`,
+        400,
+      );
+    }
+  }
+
   assertResourceCeilings(plan: PlanResourceSpec): void {
     const maxCpu = Number(this.config.get<string | number>('NAIRACLOUD_MAX_CPU')) || Infinity;
     const maxRam = Number(this.config.get<string | number>('NAIRACLOUD_MAX_RAM_MB')) || Infinity;

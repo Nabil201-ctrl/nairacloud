@@ -9,7 +9,12 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { Audit, CurrentUser, PaginationQueryDto, type AuthenticatedUser } from '@nairacloud/common';
 import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { CreateInstanceDto, MetricsQueryDto, RebuildInstanceDto } from './dto/instance.dto';
+import {
+  CreateInstanceDto,
+  MetricsQueryDto,
+  PublishPortDto,
+  RebuildInstanceDto,
+} from './dto/instance.dto';
 import { InstancesService } from './instances.service';
 
 class InstanceActionDto {
@@ -122,6 +127,33 @@ export class InstancesController {
   @Audit({ action: 'instance.restart', resource: 'Instance' })
   restart(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.restart(user.id, id, user.role);
+  }
+
+  @Post(':id/ports')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.port.publish', resource: 'Instance' })
+  @ApiOperation({
+    summary:
+      'Publish a container port on the node public IP (platform allocates a high host port)',
+  })
+  publishPort(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: PublishPortDto,
+  ) {
+    return this.instances.publishPort(user.id, id, dto, user.role);
+  }
+
+  @Delete(':id/ports/:hostPort')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.port.unpublish', resource: 'Instance' })
+  @ApiOperation({ summary: 'Remove a previously published service port (not SSH)' })
+  unpublishPort(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('hostPort') hostPort: string,
+  ) {
+    return this.instances.unpublishPort(user.id, id, Number(hostPort), user.role);
   }
 
   @Post(':id/rebuild')

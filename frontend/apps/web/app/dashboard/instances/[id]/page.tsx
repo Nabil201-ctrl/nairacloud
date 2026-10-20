@@ -411,10 +411,19 @@ function InstanceDetailInner() {
       </div>
 
       <div className="pb-8">
-        {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} setShowRecovery={setShowRecovery} now={now} lastFetchAt={lastFetchAt.current} />}
+        {tab === "Overview" && (
+          <OverviewTab
+            instance={instance}
+            plan={plan ?? null}
+            setShowRecovery={setShowRecovery}
+            now={now}
+            lastFetchAt={lastFetchAt.current}
+            onManageNetworking={() => setTab("Networking")}
+          />
+        )}
         {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
         {tab === "Metrics" && <MetricsTab id={instance.id} planName={instance.plan} plan={plan ?? null} />}
-        {tab === "Networking" && <NetworkingTab instance={instance} />}
+        {tab === "Networking" && <NetworkingTab instance={instance} onChanged={refreshInstance} />}
         {tab === "Backups" && <BackupsTab planName={instance.plan} />}
         {tab === "Settings" && (
           <SettingsTab
@@ -450,33 +459,70 @@ function InstanceDetailInner() {
 }
 
 /** Ports customers can actually connect to: the SSH mapping plus any service
- *  ports the instance publishes. Rendered from the latest instance payload,
- *  so it also reflects host ports a rebuild assigned. */
-function PublishedPorts({ instance }: { instance: Instance }) {
+ *  ports the instance publishes. Rendered from the latest instance payload. */
+function PublishedPorts({
+  instance,
+  onManage,
+}: {
+  instance: Instance;
+  onManage?: () => void;
+}) {
   const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
   return (
-    <div className="flex-1 sm:col-span-2">
-      <div className="mb-1.5 text-xs font-medium uppercase tracking-wider text-text-muted">Published ports</div>
+    <div className="min-w-0 flex-1 sm:col-span-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="text-xs font-medium uppercase tracking-wider text-text-muted">Published ports</div>
+        {onManage ? (
+          <button
+            type="button"
+            onClick={onManage}
+            className="text-xs text-accent hover:text-accent/90"
+          >
+            Manage in Networking
+          </button>
+        ) : null}
+      </div>
       {servicePorts.length === 0 ? (
-        <p className="text-sm text-text-muted">Only SSH is published. Expose services with a rebuild.</p>
+        <p className="text-sm text-text-muted">
+          Only SSH is published. Open the Networking tab to expose an app port (for example 8080).
+        </p>
       ) : (
         <ul className="overflow-hidden rounded-md border border-border-faint">
-          {servicePorts.map((m) => (
-            <li
-              key={`${m.hostPort}:${m.containerPort}`}
-              className="flex items-center justify-between gap-3 border-b border-border-faint px-3 py-2 font-mono text-xs last:border-b-0"
-            >
-              <span className="text-text">{m.hostPort}</span>
-              <span className="text-text-muted">→ {m.containerPort}</span>
-            </li>
-          ))}
+          {servicePorts.map((m) => {
+            const url = instance.sshHost ? `http://${instance.sshHost}:${m.hostPort}` : String(m.hostPort);
+            return (
+              <li
+                key={`${m.hostPort}:${m.containerPort}`}
+                className="flex min-w-0 items-center justify-between gap-3 border-b border-border-faint px-3 py-2 font-mono text-xs last:border-b-0"
+              >
+                <span className="min-w-0 truncate text-text" title={url}>
+                  {url}
+                </span>
+                <span className="shrink-0 text-text-muted">→ :{m.containerPort}</span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
   );
 }
 
-function OverviewTab({ instance, plan, setShowRecovery, now, lastFetchAt }: { instance: Instance; plan: Plan | null; setShowRecovery: React.Dispatch<React.SetStateAction<boolean>>; now: number; lastFetchAt: number }) {
+function OverviewTab({
+  instance,
+  plan,
+  setShowRecovery,
+  now,
+  lastFetchAt,
+  onManageNetworking,
+}: {
+  instance: Instance;
+  plan: Plan | null;
+  setShowRecovery: React.Dispatch<React.SetStateAction<boolean>>;
+  now: number;
+  lastFetchAt: number;
+  onManageNetworking?: () => void;
+}) {
   const uptime = isRunningStatus(instance.status)
     ? formatUptime((instance.uptimeSeconds ?? 0) + Math.floor((now - lastFetchAt) / 1000))
     : null;
@@ -490,7 +536,10 @@ function OverviewTab({ instance, plan, setShowRecovery, now, lastFetchAt }: { in
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
-            <PublishedPorts instance={instance} />
+            <PublishedPorts
+              instance={instance}
+              {...(onManageNetworking ? { onManage: onManageNetworking } : {})}
+            />
             {instance.authMethod === "password" && instance.rootPassword ? (
               <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
             ) : null}
@@ -879,39 +928,161 @@ function MetricChartCard({
   );
 }
 
-function NetworkingTab({ instance }: { instance: Instance }) {
+function NetworkingTab({
+  instance,
+  onChanged,
+}: {
+  instance: Instance;
+  onChanged: () => Promise<void> | void;
+}) {
   const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
+  const [containerPort, setContainerPort] = useState("8080");
+  const [busy, setBusy] = useState(false);
+  const running = isRunningStatus(instance.status);
+  const atCap = (instance.portMappings?.length ?? 1) >= 10;
+
+  async function publish() {
+    const port = Number(containerPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      toast.error("Enter a container port between 1 and 65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = (await api().post(`/v1/instances/${instance.id}/ports`, {
+        containerPort: port,
+        protocol: "tcp",
+      })) as { hostPort?: number; publicUrl?: string };
+      toast.success(
+        res.publicUrl
+          ? `Published — open ${res.publicUrl}`
+          : `Published on host port ${res.hostPort ?? "?"}`,
+      );
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to publish port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unpublish(hostPort: number) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/ports/${hostPort}`);
+      toast.success(`Removed public port ${hostPort}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="max-w-4xl space-y-4">
-      <div className="max-w-sm">
+    <div className="max-w-4xl space-y-6">
+      <div className="max-w-sm min-w-0">
         <CopyField value={instance.sshHost || "—"} label="Public IP Address" />
+      </div>
+
+      <DashCard className="border-warning/30 bg-warning/5">
+        <p className="text-sm text-text">
+          Publishing a port exposes that service on your node IP to the public internet.
+          Only publish ports your app needs, and keep software patched.
+        </p>
+      </DashCard>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Publish a port</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Your app listens inside the instance (for example <span className="font-mono">8080</span>).
+          We assign a public host port on the node IP —{" "}
+          <span className="font-mono">http://{instance.sshHost || "NODE_IP"}:23080</span>.
+        </p>
+        <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Container port
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              value={containerPort}
+              onChange={(e) => setContainerPort(e.target.value)}
+              disabled={busy || !running || atCap}
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              placeholder="8080"
+            />
+          </label>
+          <PrimaryButton
+            onClick={() => void publish()}
+            disabled={busy || !running || atCap}
+            className="shrink-0"
+          >
+            {busy ? "Working…" : "Publish port"}
+          </PrimaryButton>
+        </div>
+        {!running ? (
+          <p className="mt-2 text-xs text-text-muted">Start the instance before publishing ports.</p>
+        ) : null}
+        {atCap ? (
+          <p className="mt-2 text-xs text-warning">Port limit reached (max 10 including SSH).</p>
+        ) : null}
       </div>
 
       <div>
         <h2 className="text-sm font-medium text-white">Published ports</h2>
-        <p className="mt-1 text-sm text-text-muted">Live port mappings from the instance payload. SSH is shown in the Overview tab.</p>
+        <p className="mt-1 text-sm text-text-muted">
+          SSH stays on port {instance.sshPort || "—"}. Service ports below are reachable from the internet.
+        </p>
       </div>
-      <div className="max-w-sm">
-        {servicePorts.length === 0 ? (
-          <p className="text-sm text-text-muted">Only SSH is published. Expose services with a rebuild.</p>
-        ) : (
-          <ul className="overflow-hidden rounded-md border border-border-faint">
-            {servicePorts.map((m) => (
-              <li
-                key={`${m.hostPort}:${m.containerPort}`}
-                className="flex items-center justify-between gap-3 border-b border-border-faint px-3 py-2 font-mono text-xs last:border-b-0"
-              >
-                <span className="text-text">{m.hostPort}</span>
-                <span className="text-text-muted">→ {m.containerPort}</span>
-              </li>
-            ))}
+
+      {servicePorts.length === 0 ? (
+        <p className="text-sm text-text-muted">No app ports published yet.</p>
+      ) : (
+        <DashCard padding={false} className="overflow-hidden">
+          <ul className="divide-y divide-border-faint">
+            {servicePorts.map((m) => {
+              const url = instance.sshHost ? `http://${instance.sshHost}:${m.hostPort}` : `:${m.hostPort}`;
+              return (
+                <li
+                  key={`${m.hostPort}:${m.containerPort}`}
+                  className="flex min-w-0 flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <CopyField value={url} label="Public URL" />
+                    <p className="font-mono text-xs text-text-muted">
+                      host {m.hostPort} → container {m.containerPort}
+                    </p>
+                  </div>
+                  <SecondaryButton
+                    onClick={() => void unpublish(m.hostPort)}
+                    disabled={busy}
+                    className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10"
+                  >
+                    Remove
+                  </SecondaryButton>
+                </li>
+              );
+            })}
           </ul>
-        )}
-      </div>
+        </DashCard>
+      )}
 
       <div>
         <h2 className="text-sm font-medium text-white">Platform network defaults</h2>
-        <p className="mt-1 text-sm text-text-muted">These are documented platform defaults for all instances — not live per-instance firewall rules.</p>
+        <p className="mt-1 text-sm text-text-muted">
+          Documented platform defaults — not editable per-instance firewall rules.
+        </p>
       </div>
 
       <DashCard padding={false} className="overflow-x-auto">
@@ -927,10 +1098,10 @@ function NetworkingTab({ instance }: { instance: Instance }) {
           <tbody className="divide-y divide-border-faint">
             <FirewallRow p="TCP" port="22" rule="Allow" note="SSH access (platform default)" />
             <FirewallRow p="TCP" port="25" rule="Block" note="Outbound SMTP blocked (anti-spam)" block />
+            <FirewallRow p="TCP" port="published" rule="Allow" note="Customer-published app ports on high host ports" />
           </tbody>
         </table>
       </DashCard>
-      <p className="text-sm text-text-muted">Per-instance firewall management is not available yet. Custom rules cannot be edited from this panel.</p>
     </div>
   );
 }

@@ -58,6 +58,15 @@ export abstract class AgentBackedAdapter implements ProviderAdapter {
   getConsole(ref: ProviderInstanceRef): Promise<ConsoleStream> {
     return this.agent.getConsole(ref);
   }
+  publishPort(
+    ref: ProviderInstanceRef,
+    body: { containerPort: number; protocol?: string },
+  ): Promise<{ hostPort: number; containerPort: number }> {
+    return this.agent.publishPort(ref, body);
+  }
+  unpublishPort(ref: ProviderInstanceRef, hostPort: number): Promise<void> {
+    return this.agent.unpublishPort(ref, hostPort);
+  }
   listContainers(): Promise<ContainerInfo[]> {
     return this.agent.listContainers();
   }

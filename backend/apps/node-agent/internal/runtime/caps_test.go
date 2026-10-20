@@ -1,6 +1,9 @@
 package runtime
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSpecValidateCapsRejectsUnboundedSpecs(t *testing.T) {
 	cases := []struct {
@@ -55,6 +58,36 @@ func TestParseStorageOptSize(t *testing.T) {
 		if got := parseStorageOptSize(in); got != want {
 			t.Errorf("parseStorageOptSize(%q) = %d, want %d", in, got, want)
 		}
+	}
+}
+
+func TestValidatePublishContainerPort(t *testing.T) {
+	if err := ValidatePublishContainerPort(8080); err != nil {
+		t.Fatalf("8080 should be allowed: %v", err)
+	}
+	if err := ValidatePublishContainerPort(22); err == nil {
+		t.Fatal("port 22 must be rejected")
+	}
+	if err := ValidatePublishContainerPort(25); err == nil {
+		t.Fatal("SMTP port 25 must be rejected")
+	}
+	if err := ValidatePublishContainerPort(0); err == nil {
+		t.Fatal("port 0 must be rejected")
+	}
+}
+
+func TestDnatRuleArgsScopeOutputToLocal(t *testing.T) {
+	pre, out := dnatRuleArgs("172.17.0.2", 23080, 8080)
+	preJoined := strings.Join(pre, " ")
+	outJoined := strings.Join(out, " ")
+	if !strings.Contains(preJoined, "PREROUTING") || !strings.Contains(preJoined, "--to-destination 172.17.0.2:8080") {
+		t.Fatalf("unexpected prerouting args: %v", pre)
+	}
+	if !strings.Contains(outJoined, "--dst-type LOCAL") {
+		t.Fatalf("OUTPUT DNAT must be scoped to LOCAL destinations: %v", out)
+	}
+	if strings.Contains(outJoined, "PREROUTING") {
+		t.Fatalf("output args leaked prerouting: %v", out)
 	}
 }
 

@@ -33,6 +33,12 @@ export interface ProviderAdapter {
   getNodeCapacity(nodeId: string): Promise<NodeCapacity>;
   listContainers(): Promise<ContainerInfo[]>;
   getConsole(ref: ProviderInstanceRef): Promise<ConsoleStream>;
+  /** Hot-publish containerPort on the node IP (DNAT). */
+  publishPort(
+    ref: ProviderInstanceRef,
+    body: { containerPort: number; protocol?: string },
+  ): Promise<{ hostPort: number; containerPort: number }>;
+  unpublishPort(ref: ProviderInstanceRef, hostPort: number): Promise<void>;
 
   /**
    * Roll the node agent forward to a new release. The agent downloads,

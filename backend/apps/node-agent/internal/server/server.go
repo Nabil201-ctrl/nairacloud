@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,6 +159,37 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	case action == "console" && r.Method == http.MethodPost:
 		writeJSON(w, 200, map[string]string{"url": "ws://127.0.0.1/agent/v1/console/" + id, "token": "local"})
+		return
+	case action == "ports" && r.Method == http.MethodPost:
+		var body struct {
+			ContainerPort int    `json:"containerPort"`
+			Protocol      string `json:"protocol"`
+		}
+		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		m, e := s.rt.PublishPort(id, body.ContainerPort, body.Protocol)
+		if e != nil {
+			http.Error(w, e.Error(), 400)
+			return
+		}
+		writeJSON(w, 200, m)
+		return
+	case action == "ports" && r.Method == http.MethodDelete:
+		hostPort := 0
+		if len(parts) > 2 {
+			hostPort, _ = strconv.Atoi(parts[2])
+		}
+		if hostPort <= 0 {
+			http.Error(w, "hostPort required", 400)
+			return
+		}
+		if e := s.rt.UnpublishPort(id, hostPort); e != nil {
+			http.Error(w, e.Error(), 400)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	default:
 		http.Error(w, "not found", 404)

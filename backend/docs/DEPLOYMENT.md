@@ -52,6 +52,20 @@ The agent enforces the **SMTP port-25 egress block** at container create/start (
 
 The first agent binary on a host still has to be pushed by SSH (onboarding does this automatically); every update after that is a button press in the admin app. Verify a swap with `tail -f /opt/nairacloud/agent.log` (expect `verified … bytes`, `self-check ok`, `installed <version>`, `exec …`, `agent swap confirmed (ready)`) and `docker ps` showing untouched container uptimes.
 
+### Customer port publish (shared-IP HTTP apps)
+
+Shared-plan instances share the node's public IPv4. SSH is on a high host port
+(`SSH_PORT_START`, default 22000). Customers publish app ports from the dashboard
+**Networking** tab (`POST /v1/instances/:id/ports`):
+
+- The agent allocates a host port from `APP_PORT_START` (default 23000) and installs
+  an iptables DNAT to the container IP — **no guest recreate**, disk untouched.
+- Deny list: container ports 25, 137–139, 445, 1900, 5353 (and SSH 22).
+- Cap: `NAIRACLOUD_MAX_PORTS_PER_INSTANCE` (default 10, includes SSH).
+- Customers never choose the host port; public URL is `http://<node-ip>:<hostPort>`.
+
+Roll the node agent after this change so `HealPublishedPorts` and the ports API exist.
+
 ### Node storage model: XFS project quotas (one pool = plan GB)
 
 Each node's container writable layers live on a single XFS filesystem mounted with

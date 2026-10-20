@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { ALLOWED_IMAGES, ALL_IMAGES } from '@nairacloud/common';
 
 export class CreateInstanceDto {
@@ -76,4 +86,17 @@ export class MetricsQueryDto {
   @IsOptional()
   @IsIn(['1h', '24h', '7d'])
   range?: '1h' | '24h' | '7d' = '1h';
+}
+
+export class PublishPortDto {
+  @ApiProperty({ example: 8080, description: 'Port the app listens on inside the instance' })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  containerPort!: number;
+
+  @ApiPropertyOptional({ enum: ['tcp'], default: 'tcp' })
+  @IsOptional()
+  @IsIn(['tcp'])
+  protocol?: 'tcp' = 'tcp';
 }

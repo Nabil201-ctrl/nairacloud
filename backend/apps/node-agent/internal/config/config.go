@@ -31,6 +31,12 @@ type Config struct {
 	ImageDebian12     string
 	ImageAlma9        string
 	SSHPortStart      int
+	// AppPortStart is the first host port allocated for customer-published
+	// service ports (HTTP apps etc.). Kept above the SSH range so the two
+	// pools never collide. Customers never choose the host port.
+	AppPortStart int
+	// MaxPortsPerInstance caps SSH + published service ports on one guest.
+	MaxPortsPerInstance int
 	AgentVersion      string
 	// InstanceCapSet controls how restrictive created instances are.
 	//   "minimal"  = strict baseline caps only.
@@ -76,8 +82,10 @@ func Load() Config {
 		ImageUbuntu2404:   env("IMAGE_UBUNTU_2404", "nairacloud/bootstrap:ubuntu-24.04"),
 		ImageDebian12:     env("IMAGE_DEBIAN_12", "nairacloud/bootstrap:debian-12"),
 		ImageAlma9:        env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
-		SSHPortStart:      envInt("SSH_PORT_START", 22000),
-		AgentVersion:      agentVersion(),
+		SSHPortStart:        envInt("SSH_PORT_START", 22000),
+		AppPortStart:        envInt("APP_PORT_START", 23000),
+		MaxPortsPerInstance: envInt("NAIRACLOUD_MAX_PORTS_PER_INSTANCE", 10),
+		AgentVersion:        agentVersion(),
 		// Shared clusters default to minimal; DinD nodes set NAIRACLOUD_INSTANCE_CAP_SET=docker.
 		InstanceCapSet: env("NAIRACLOUD_INSTANCE_CAP_SET", "minimal"),
 		Dedicated:      envBool("NAIRACLOUD_DEDICATED", false),

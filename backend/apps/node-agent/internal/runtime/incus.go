@@ -648,6 +648,17 @@ func (r *IncusRuntime) RecoverStrandedInstances() {}
 // storage driver (ZFS/dir), not XFS project quotas on an overlay workdir.
 func (r *IncusRuntime) HealDiskQuotas() {}
 
+// PublishPort / UnpublishPort / HealPublishedPorts: Docker shared-IP nodes are
+// the path that needs DNAT hot-publish today. Incus nodes use proxy devices in
+// a follow-up; fail closed so the control plane does not record a fake mapping.
+func (r *IncusRuntime) PublishPort(instanceID string, containerPort int, proto string) (PortMapping, error) {
+	return PortMapping{}, fmt.Errorf("port publish is not supported on the incus runtime yet")
+}
+func (r *IncusRuntime) UnpublishPort(instanceID string, hostPort int) error {
+	return fmt.Errorf("port unpublish is not supported on the incus runtime yet")
+}
+func (r *IncusRuntime) HealPublishedPorts() {}
+
 // EnforceNetworkIsolation is a no-op for Incus: the Docker bridge isolation
 // rules do not apply to the Incus bridge.
 func (r *IncusRuntime) EnforceNetworkIsolation() {}

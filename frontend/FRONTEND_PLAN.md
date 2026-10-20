@@ -7,7 +7,7 @@
 > - Backups did **not** ship — the Backups tab is an honest "not available yet" empty state; no ₦500 snapshot add-on. The pricing FAQ says snapshots are on the roadmap.
 > - Invoices are an HTML page (print to PDF); there is no generated-PDF download.
 > - Plan changes apply immediately with no mid-cycle proration; stop does not pause billing.
-> - Instances share the node's public IP with a private SSH port; there is no Networking/firewall UI and no public port mapping yet.
+> - Instances share the node's public IP with a private SSH port. Networking tab can hot-publish app ports (DNAT to high host ports); per-instance firewall editing is still not available.
 
 ---
 

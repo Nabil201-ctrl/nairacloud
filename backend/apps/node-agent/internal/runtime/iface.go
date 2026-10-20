@@ -44,5 +44,11 @@ type Runtime interface {
 	InstanceIDs() []string
 	Name(id string) string
 	GetPortMappings(instanceID string) []PortMapping
+	// PublishPort DNATs a high host port to containerPort on a running guest.
+	PublishPort(instanceID string, containerPort int, proto string) (PortMapping, error)
+	// UnpublishPort removes a previously published service port (not SSH).
+	UnpublishPort(instanceID string, hostPort int) error
+	// HealPublishedPorts re-installs DNAT rules after agent restart / nat flush.
+	HealPublishedPorts()
 	InspectRebuildState(id string) RebuildState
 }

@@ -124,15 +124,20 @@ type DockerRuntime struct {
 	mu    sync.Mutex
 	ports map[string]int
 	next  int
+	// extras holds DNAT-published service ports per instance (not docker -p).
+	// SSH stays in ports/docker -p; extras survive without recreating the guest.
+	extras map[string][]PortMapping
+	// appNext is the next host port candidate for PublishPort (APP_PORT_START+).
+	appNext int
 	// secretsBase is the host directory that holds per-instance credential
 	// files. Each instance writes <secretsBase>/<instanceId>/credentials.conf
 	// (mode 0600) which is mounted read-only into the container as
 	// /run/nairacloud/credentials.conf so ssh keys and root passwords never
 	// appear in `docker inspect` or the process environment.
 	secretsBase string
-	// portsFile persists the instance->sshHostPort map so a rebuild or agent
-	// restart reuses the instance's original public port instead of handing
-	// out a new one (a customer's IPv4 address must not change on rebuild).
+	// portsFile persists SSH + extra published ports so rebuilds and agent
+	// restarts reuse the same public host ports (customer bookmarks must not
+	// break).
 	portsFile string
 	// breakout reports observed egress attempts from managed instances to
 	// denied destinations. Nil unless the operator configured a webhook.
@@ -165,11 +170,12 @@ func New(cfg config.Config) *DockerRuntime {
 		nodeIDPtr:   &nodeID,
 	}
 	d.portsFile = filepath.Join(d.secretsBase, "ports.json")
-	if p, err := d.loadPorts(); err == nil {
-		d.ports = p
-	} else {
-		d.ports = map[string]int{}
+	ssh, extras, err := d.loadPortsFile()
+	if err != nil {
+		ssh, extras = map[string]int{}, map[string][]PortMapping{}
 	}
+	d.ports = ssh
+	d.extras = extras
 	next := cfg.SSHPortStart
 	for _, port := range d.ports {
 		if port >= next {
@@ -177,30 +183,63 @@ func New(cfg config.Config) *DockerRuntime {
 		}
 	}
 	d.next = next
+	appNext := cfg.AppPortStart
+	if appNext < 1024 {
+		appNext = 23000
+	}
+	for _, list := range d.extras {
+		for _, m := range list {
+			if m.HostPort >= appNext {
+				appNext = m.HostPort + 1
+			}
+		}
+	}
+	d.appNext = appNext
 	return d
 }
 
-// loadPorts restores the persisted instance->port map. Missing or corrupt
-// files degrade to an empty map; live container ports are still guarded at
-// allocation time via portTakenHost so a stale file cannot cause collisions.
-func (d *DockerRuntime) loadPorts() (map[string]int, error) {
+// portsFileV2 is the on-disk shape for SSH + DNAT-published extras.
+type portsFileV2 struct {
+	Version int                       `json:"version"`
+	SSH     map[string]int            `json:"ssh"`
+	Extras  map[string][]PortMapping  `json:"extras"`
+}
+
+// loadPortsFile restores SSH and extra published ports. Accepts the legacy
+// flat map[string]int (SSH only) and the v2 object form.
+func (d *DockerRuntime) loadPortsFile() (map[string]int, map[string][]PortMapping, error) {
 	b, err := os.ReadFile(d.portsFile)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return map[string]int{}, nil
+			return map[string]int{}, map[string][]PortMapping{}, nil
 		}
-		return map[string]int{}, err
+		return nil, nil, err
 	}
+	var v2 portsFileV2
+	if err := json.Unmarshal(b, &v2); err == nil && v2.Version >= 2 && v2.SSH != nil {
+		if v2.Extras == nil {
+			v2.Extras = map[string][]PortMapping{}
+		}
+		return v2.SSH, v2.Extras, nil
+	}
+	// Legacy: {"instanceId": 22001, ...}
 	m := map[string]int{}
 	if err := json.Unmarshal(b, &m); err != nil {
-		return map[string]int{}, err
+		return map[string]int{}, map[string][]PortMapping{}, err
 	}
-	return m, nil
+	return m, map[string][]PortMapping{}, nil
 }
 
-// savePorts atomically writes the reservation file.
+// savePorts atomically writes SSH + extras.
 func (d *DockerRuntime) savePorts() error {
-	b, err := json.Marshal(d.ports)
+	doc := portsFileV2{Version: 2, SSH: d.ports, Extras: d.extras}
+	if doc.SSH == nil {
+		doc.SSH = map[string]int{}
+	}
+	if doc.Extras == nil {
+		doc.Extras = map[string][]PortMapping{}
+	}
+	b, err := json.Marshal(doc)
 	if err != nil {
 		return err
 	}
@@ -234,26 +273,42 @@ func (d *DockerRuntime) reservePort(instanceID string) int {
 }
 
 // reserveExtraPorts allocates and returns persistent host ports for each
-// additional PortMapping (non-SSH). Like reservePort, the mapping is persisted
-// so rebuilds reuse the same host port. The caller must supply the full
-// PortMappings slice (including the SSH port at index 0) or [] if only SSH.
+// additional PortMapping (non-SSH). Reuses an existing extras entry for the
+// same containerPort when present so rebuilds keep customer bookmarks.
 func (d *DockerRuntime) reserveExtraPorts(instanceID string, mappings []PortMapping) []PortMapping {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	existingByContainer := map[int]int{}
+	for _, m := range d.extras[instanceID] {
+		existingByContainer[m.ContainerPort] = m.HostPort
+	}
 	var result []PortMapping
+	var extras []PortMapping
 	for _, m := range mappings {
 		if m.ContainerPort == 22 {
-			// SSH port — use the existing reservation mechanism.
 			sshPort := d.reservePortLocked(instanceID)
 			result = append(result, PortMapping{HostPort: sshPort, ContainerPort: 22})
 			continue
 		}
-		port := d.next
-		for d.portTakenHost(port) {
-			port++
+		hostPort := m.HostPort
+		if prev, ok := existingByContainer[m.ContainerPort]; ok {
+			hostPort = prev
+		} else if hostPort <= 0 {
+			hostPort = d.appNext
+			if hostPort < 1024 {
+				hostPort = 23000
+			}
+			for d.portTakenHost(hostPort) || d.hostPortReservedLocked(hostPort) {
+				hostPort++
+			}
+			d.appNext = hostPort + 1
 		}
-		d.next = port + 1
-		result = append(result, PortMapping{HostPort: port, ContainerPort: m.ContainerPort})
+		pm := PortMapping{HostPort: hostPort, ContainerPort: m.ContainerPort}
+		result = append(result, pm)
+		extras = append(extras, pm)
+	}
+	if len(extras) > 0 {
+		d.extras[instanceID] = extras
 	}
 	_ = d.savePorts()
 	return result
@@ -1131,16 +1186,37 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	// container name must all be derived from the bare id, never a prefixed
 	// one, or rebuilds fork into nc-nc-<id> duplicates with empty data.
 	spec.InstanceID = normalizeInstanceID(spec.InstanceID)
-	// Resolve port mappings: if the caller provides none, default to SSH-only.
+	// Resolve port mappings. SSH is published via docker -p (stable host port).
+	// Extra service ports are DNAT-published (hot-addable without wiping disk)
+	// and must not go through -p here.
 	mappings := spec.PortMappings
 	if len(mappings) == 0 {
 		sshPort := d.reservePort(spec.InstanceID)
 		mappings = []PortMapping{{HostPort: sshPort, ContainerPort: 22}}
 	} else {
-		// For rebuilds with existing mappings, reuse the persisted SSH port
-		// and any previously allocated extra ports.
 		mappings = d.reserveExtraPorts(spec.InstanceID, mappings)
 	}
+	var sshMappings, extraMappings []PortMapping
+	for _, m := range mappings {
+		if m.ContainerPort == 22 {
+			sshMappings = append(sshMappings, m)
+		} else if m.ContainerPort > 0 && m.HostPort > 0 {
+			extraMappings = append(extraMappings, m)
+		}
+	}
+	if len(sshMappings) == 0 {
+		sshPort := d.reservePort(spec.InstanceID)
+		sshMappings = []PortMapping{{HostPort: sshPort, ContainerPort: 22}}
+	}
+	d.mu.Lock()
+	if len(extraMappings) > 0 {
+		d.extras[spec.InstanceID] = append([]PortMapping(nil), extraMappings...)
+	} else if existing := d.extras[spec.InstanceID]; len(existing) > 0 {
+		extraMappings = append([]PortMapping(nil), existing...)
+	}
+	_ = d.savePorts()
+	d.mu.Unlock()
+	mappings = append(append([]PortMapping{}, sshMappings...), extraMappings...)
 
 	image := d.mapImage(spec.Image)
 	name := d.Name(spec.InstanceID)
@@ -1197,8 +1273,9 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--label", "nairacloud.cap-set=" + d.effectiveCapSet(spec),
 	}
 
-	// Publish each port mapping: -p host:container for every entry (SSH + extras).
-	for _, pm := range mappings {
+	// Publish SSH only via docker -p. Service ports use iptables DNAT so they
+	// can be added/removed without recreating (and wiping) the guest.
+	for _, pm := range sshMappings {
 		args = append(args, "-p", fmt.Sprintf("%d:%d", pm.HostPort, pm.ContainerPort))
 	}
 
@@ -1264,6 +1341,10 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	cid := strings.TrimSpace(string(out))
 	ip := inspectIP(name)
 	d.blockSmtp(ip)
+	// Re-install DNAT for any persisted/requested service ports now that the
+	// container has an IP. Failure here is non-fatal for create (SSH still
+	// works); PublishPort / HealPublishedPorts can retry.
+	d.applyExtraDnats(spec.InstanceID, ip, extraMappings)
 	// Prove the caps we sold are actually in force before handing the instance
 	// over. A silently ignored limit — the classic case being --storage-opt on a
 	// data-root without project quotas — would hand the tenant more than they
@@ -1271,19 +1352,13 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	if err := d.verifyCaps(name, spec); err != nil {
 		_ = exec.Command("docker", "rm", "-f", name).Run()
 		d.removeCredentials(spec.InstanceID)
-		d.mu.Lock()
-		delete(d.ports, spec.InstanceID)
-		_ = d.savePorts()
-		d.mu.Unlock()
+		d.clearPublishedPorts(spec.InstanceID, ip)
 		return Ref{}, fmt.Errorf("cap verification failed for %s: %w", spec.InstanceID, err)
 	}
 	if err := d.enforceDiskQuota(name, spec.InstanceID, spec.StorageGb); err != nil {
 		_ = exec.Command("docker", "rm", "-f", name).Run()
 		d.removeCredentials(spec.InstanceID)
-		d.mu.Lock()
-		delete(d.ports, spec.InstanceID)
-		_ = d.savePorts()
-		d.mu.Unlock()
+		d.clearPublishedPorts(spec.InstanceID, ip)
 		return Ref{}, fmt.Errorf("cap verification failed for %s: %w", spec.InstanceID, err)
 	}
 	// Instances created before the single-pool change kept their Docker storage
@@ -1924,14 +1999,12 @@ func (d *DockerRuntime) EnforceNetworkIsolation() {
 }
 
 func (d *DockerRuntime) Delete(id string) error {
-	d.unblockSmtp(inspectIP(d.Name(id)))
+	ip := inspectIP(d.Name(id))
+	d.unblockSmtp(ip)
+	d.clearPublishedPorts(id, ip)
 	err := run("docker", "rm", "-f", d.Name(id))
 	d.removeCredentials(id)
 	d.removeDiskImage(id)
-	d.mu.Lock()
-	delete(d.ports, id)
-	_ = d.savePorts()
-	d.mu.Unlock()
 	return err
 }
 
@@ -1950,7 +2023,12 @@ func (d *DockerRuntime) Start(id string) error {
 		return err
 	}
 	// A host reboot flushes iptables; re-apply the SMTP block on every start.
-	d.blockSmtp(inspectIP(d.Name(id)))
+	ip := inspectIP(d.Name(id))
+	d.blockSmtp(ip)
+	d.mu.Lock()
+	extras := append([]PortMapping(nil), d.extras[id]...)
+	d.mu.Unlock()
+	d.applyExtraDnats(id, ip, extras)
 	// Re-tag overlay dirs after start: a recreate/restart can leave workdir on
 	// a different XFS project than upperdir (Docker size= only tags upperdir).
 	st := d.InspectRebuildState(id)
@@ -2475,43 +2553,200 @@ func (d *DockerRuntime) InspectRebuildState(id string) RebuildState {
 	return st
 }
 
-// GetPortMappings introspects a running container's port bindings and returns
-// the host→container port pairs so Rebuild can preserve them across re-images.
+// GetPortMappings returns SSH (from docker -p / reserved port) plus any
+// DNAT-published service ports so Rebuild and the control plane see the full set.
 func (d *DockerRuntime) GetPortMappings(instanceID string) []PortMapping {
+	var mappings []PortMapping
 	name := d.Name(instanceID)
 	out, err := exec.Command("docker", "inspect", "-f",
-		`{{range $hp, $bps := .NetworkSettings.Ports}}{{range $bp := $bps}}{{$hp}}|{{$bp.HostPort}}{{"\n"}}{{end}}{{end}}`,
+		`{{range $p, $bps := .NetworkSettings.Ports}}{{range $bp := $bps}}{{$p}}|{{$bp.HostPort}}{{"\n"}}{{end}}{{end}}`,
 		name).Output()
-	if err != nil {
-		return nil
+	if err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, "|", 2)
+			if len(parts) < 2 {
+				continue
+			}
+			hostPort, _ := strconv.Atoi(parts[1])
+			binding := parts[0]
+			binding = strings.TrimSuffix(binding, "/tcp")
+			binding = strings.TrimSuffix(binding, "/udp")
+			if idx := strings.LastIndex(binding, ":"); idx >= 0 {
+				binding = binding[idx+1:]
+			}
+			containerPort, _ := strconv.Atoi(binding)
+			if hostPort > 0 && containerPort > 0 {
+				mappings = append(mappings, PortMapping{HostPort: hostPort, ContainerPort: containerPort})
+			}
+		}
 	}
-	var mappings []PortMapping
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line == "" {
+	d.mu.Lock()
+	if len(mappings) == 0 {
+		if ssh := d.ports[instanceID]; ssh > 0 {
+			mappings = append(mappings, PortMapping{HostPort: ssh, ContainerPort: 22})
+		}
+	}
+	extras := append([]PortMapping(nil), d.extras[instanceID]...)
+	d.mu.Unlock()
+	seenHost := map[int]struct{}{}
+	for _, m := range mappings {
+		seenHost[m.HostPort] = struct{}{}
+	}
+	for _, m := range extras {
+		if _, ok := seenHost[m.HostPort]; ok {
 			continue
 		}
-		parts := strings.SplitN(line, "|", 2)
-		if len(parts) < 2 {
-			continue
-		}
-		// parts[0] is like "0.0.0.0:22098/tcp" or ":::22098/tcp"
-		// parts[1] is the HostPort
-		hostPort, _ := strconv.Atoi(parts[1])
-		// Parse container port from the binding key
-		binding := parts[0]
-		// Strip protocol suffix
-		binding = strings.TrimSuffix(binding, "/tcp")
-		binding = strings.TrimSuffix(binding, "/udp")
-		// Strip IP prefix (e.g., 0.0.0.0: or :::)
-		if idx := strings.LastIndex(binding, ":"); idx >= 0 {
-			binding = binding[idx+1:]
-		}
-		containerPort, _ := strconv.Atoi(binding)
-		if hostPort > 0 && containerPort > 0 {
-			mappings = append(mappings, PortMapping{HostPort: hostPort, ContainerPort: containerPort})
-		}
+		mappings = append(mappings, m)
 	}
 	return mappings
+}
+
+func (d *DockerRuntime) applyExtraDnats(instanceID, containerIP string, extras []PortMapping) {
+	if containerIP == "" || net.ParseIP(containerIP) == nil {
+		return
+	}
+	for _, m := range extras {
+		if m.HostPort <= 0 || m.ContainerPort <= 0 {
+			continue
+		}
+		if err := ensureDnat(containerIP, m.HostPort, m.ContainerPort); err != nil {
+			log.Printf("publish-port: DNAT %s %d→%s:%d: %v", instanceID, m.HostPort, containerIP, m.ContainerPort, err)
+		}
+	}
+}
+
+func (d *DockerRuntime) clearPublishedPorts(instanceID, containerIP string) {
+	d.mu.Lock()
+	extras := append([]PortMapping(nil), d.extras[instanceID]...)
+	delete(d.extras, instanceID)
+	delete(d.ports, instanceID)
+	_ = d.savePorts()
+	d.mu.Unlock()
+	for _, m := range extras {
+		deleteDnat(containerIP, m.HostPort, m.ContainerPort)
+	}
+}
+
+// PublishPort allocates a high host port and DNATs it to containerPort inside
+// the running guest. No container recreate — disk is untouched.
+func (d *DockerRuntime) PublishPort(instanceID string, containerPort int, proto string) (PortMapping, error) {
+	instanceID = normalizeInstanceID(instanceID)
+	if proto == "" {
+		proto = "tcp"
+	}
+	if !strings.EqualFold(proto, "tcp") {
+		return PortMapping{}, fmt.Errorf("only tcp publish is supported")
+	}
+	if err := ValidatePublishContainerPort(containerPort); err != nil {
+		return PortMapping{}, err
+	}
+	name := d.Name(instanceID)
+	ip := inspectIP(name)
+	if ip == "" || net.ParseIP(ip) == nil {
+		return PortMapping{}, fmt.Errorf("instance %s has no container IP (is it running?)", instanceID)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, m := range d.extras[instanceID] {
+		if m.ContainerPort == containerPort {
+			return m, nil // idempotent
+		}
+	}
+	maxPorts := d.cfg.MaxPortsPerInstance
+	if maxPorts <= 0 {
+		maxPorts = 10
+	}
+	// SSH counts as one published port.
+	n := 1 + len(d.extras[instanceID])
+	if n >= maxPorts {
+		return PortMapping{}, fmt.Errorf("port limit exceeded: max %d ports per instance", maxPorts)
+	}
+	hostPort := d.appNext
+	if hostPort < 1024 {
+		hostPort = 23000
+	}
+	for d.portTakenHost(hostPort) || d.hostPortReservedLocked(hostPort) {
+		hostPort++
+		if hostPort > 65535 {
+			return PortMapping{}, fmt.Errorf("no free host ports for publish")
+		}
+	}
+	d.appNext = hostPort + 1
+	m := PortMapping{HostPort: hostPort, ContainerPort: containerPort}
+	if err := ensureDnat(ip, m.HostPort, m.ContainerPort); err != nil {
+		return PortMapping{}, err
+	}
+	d.extras[instanceID] = append(d.extras[instanceID], m)
+	_ = d.savePorts()
+	return m, nil
+}
+
+// UnpublishPort removes a DNAT-published service port. Refuses the SSH mapping.
+func (d *DockerRuntime) UnpublishPort(instanceID string, hostPort int) error {
+	instanceID = normalizeInstanceID(instanceID)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ssh, ok := d.ports[instanceID]; ok && ssh == hostPort {
+		return fmt.Errorf("refusing to unpublish SSH host port %d", hostPort)
+	}
+	list := d.extras[instanceID]
+	idx := -1
+	var victim PortMapping
+	for i, m := range list {
+		if m.HostPort == hostPort {
+			idx = i
+			victim = m
+			break
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("published host port %d not found", hostPort)
+	}
+	ip := inspectIP(d.Name(instanceID))
+	deleteDnat(ip, victim.HostPort, victim.ContainerPort)
+	d.extras[instanceID] = append(list[:idx], list[idx+1:]...)
+	if len(d.extras[instanceID]) == 0 {
+		delete(d.extras, instanceID)
+	}
+	_ = d.savePorts()
+	return nil
+}
+
+func (d *DockerRuntime) hostPortReservedLocked(hostPort int) bool {
+	for _, p := range d.ports {
+		if p == hostPort {
+			return true
+		}
+	}
+	for _, list := range d.extras {
+		for _, m := range list {
+			if m.HostPort == hostPort {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HealPublishedPorts re-installs DNAT rules for every running managed instance
+// after an agent restart or filter/nat table flush.
+func (d *DockerRuntime) HealPublishedPorts() {
+	for _, id := range d.InstanceIDs() {
+		name := d.Name(id)
+		running, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", name).Output()
+		if err != nil || strings.TrimSpace(string(running)) != "true" {
+			continue
+		}
+		ip := inspectIP(name)
+		d.mu.Lock()
+		extras := append([]PortMapping(nil), d.extras[id]...)
+		d.mu.Unlock()
+		d.applyExtraDnats(id, ip, extras)
+	}
 }
 
 func run(name string, args ...string) error {

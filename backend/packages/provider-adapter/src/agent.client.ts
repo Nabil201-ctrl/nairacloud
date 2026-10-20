@@ -107,6 +107,19 @@ export class AgentClient {
     return data as ConsoleStream;
   }
 
+  /** Hot-publish a container port via host DNAT (no guest recreate). */
+  async publishPort(
+    ref: ProviderInstanceRef,
+    body: { containerPort: number; protocol?: string },
+  ): Promise<{ hostPort: number; containerPort: number }> {
+    const { data } = await this.request('POST', `/agent/v1/instances/${ref.instanceId}/ports`, body);
+    return data as { hostPort: number; containerPort: number };
+  }
+
+  async unpublishPort(ref: ProviderInstanceRef, hostPort: number): Promise<void> {
+    await this.request('DELETE', `/agent/v1/instances/${ref.instanceId}/ports/${hostPort}`);
+  }
+
   async health(): Promise<{ ok: boolean; version?: string }> {
     const { data } = await this.request('GET', '/agent/v1/health');
     return data;
