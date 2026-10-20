@@ -70,6 +70,11 @@ otherwise breaks every write that touches a lower-layer file — `apt`, `dpkg`,
 (`enforceDiskQuota`), and `validateResourceCaps()` proves enforcement by writing
 48 MiB into a 16 MiB-capped directory.
 
+`upperdir=` / `workdir=` are comma-glued inside one mountinfo field — the agent
+must split on commas (not only whitespace) or it never sees `workdir` and every
+guest breaks `apt` on day one. On agent start, `HealDiskQuotas` re-tags every
+running instance so already-provisioned guests recover without a rebuild.
+
 Node requirements: `xfsprogs` installed, the snapshotter store on an XFS mount
 with `pquota` (a loop file works: `mkfs.xfs` + `mount -o loop,pquota`), and
 `br_netfilter` loaded. systemd's fstab generator strips quota options for the

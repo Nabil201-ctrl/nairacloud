@@ -30,6 +30,10 @@ type Runtime interface {
 	// RecoverStrandedInstances brings back instances an engine restart abandoned
 	// before the runtime's confinement profile was in place (boot-order race).
 	RecoverStrandedInstances()
+	// HealDiskQuotas re-tags each running instance's overlay upperdir and
+	// workdir with the same XFS project so apt/dpkg/pip stop failing with
+	// "Invalid cross-device link" on guests that only got an upperdir tag.
+	HealDiskQuotas()
 	// EnforceNetworkIsolation re-asserts the host-wide rules that keep instances
 	// off each other and off the host. Self-healing: anything that flushes the
 	// filter table (a daemon restart, a firewall reload) must not silently

@@ -644,6 +644,10 @@ func (r *IncusRuntime) ValidateCapabilities() error {
 // engine restart policy, so the Docker boot race cannot strand them here.
 func (r *IncusRuntime) RecoverStrandedInstances() {}
 
+// HealDiskQuotas is a no-op for Incus: root disk size is enforced by the
+// storage driver (ZFS/dir), not XFS project quotas on an overlay workdir.
+func (r *IncusRuntime) HealDiskQuotas() {}
+
 // EnforceNetworkIsolation is a no-op for Incus: the Docker bridge isolation
 // rules do not apply to the Incus bridge.
 func (r *IncusRuntime) EnforceNetworkIsolation() {}

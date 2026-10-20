@@ -144,8 +144,10 @@ Container: writable layer (incl. /var/lib/docker) lives inside that quota
   fails closed if it cannot be applied
 - The **workdir must share the upperdir's project ID**: overlayfs hard-links
   copy-up temp files from the workdir into the upperdir, and XFS refuses
-  cross-project hard links (`EXDEV`) — without this, `apt`/`dpkg`/`pip` and even
-  `ls /proc` fail with "Invalid cross-device link"
+  cross-project hard links (`EXDEV`) — without this, `apt`/`dpkg`/`pip` fail
+  with "Invalid cross-device link". mountinfo glues `upperdir=`/`workdir=` into
+  one comma-separated field; the agent must split on commas. `HealDiskQuotas`
+  on agent start repairs already-running guests.
 - Quota is kernel-enforced and survives rebuild/restart; the image layers stay
   shared on the pool (only the writable layer is capped)
 

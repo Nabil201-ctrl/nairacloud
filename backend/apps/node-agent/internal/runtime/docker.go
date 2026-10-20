@@ -1547,24 +1547,42 @@ func overlayRootOptions(name string) (upperdir, workdir string, err error) {
 	if err != nil {
 		return "", "", fmt.Errorf("read mountinfo: %w", err)
 	}
-	for _, line := range strings.Split(string(mi), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 5 || f[4] != "/" {
-			continue // field 5 is the mount point seen inside the container
-		}
-		for _, opt := range strings.Fields(line) {
-			if strings.HasPrefix(opt, "upperdir=") {
-				upperdir = strings.TrimPrefix(opt, "upperdir=")
-			}
-			if strings.HasPrefix(opt, "workdir=") {
-				workdir = strings.TrimPrefix(opt, "workdir=")
-			}
-		}
-	}
+	upperdir, workdir = parseOverlayMountinfo(string(mi))
 	if upperdir == "" {
 		return "", "", fmt.Errorf("no overlay upperdir found for %s", name)
 	}
+	if workdir == "" {
+		// Refusing to proceed with only upperdir: Docker's --storage-opt size=
+		// (classic overlay2) tags the upperdir alone, and XFS then rejects the
+		// workdir→upperdir hard link overlayfs needs for copy-up. That surfaces
+		// inside the guest as apt/dpkg "Invalid cross-device link".
+		return "", "", fmt.Errorf("no overlay workdir found for %s (refusing upperdir-only quota; apt would break with EXDEV)", name)
+	}
 	return upperdir, workdir, nil
+}
+
+// parseOverlayMountinfo extracts upperdir and workdir from a /proc/PID/mountinfo
+// blob for the container's root mount. Superblock options are a single
+// comma-separated field (`rw,lowerdir=...,upperdir=...,workdir=...`); splitting
+// only on whitespace never sees the upperdir=/workdir= keys.
+func parseOverlayMountinfo(mountinfo string) (upperdir, workdir string) {
+	for _, line := range strings.Split(mountinfo, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 || f[4] != "/" {
+			continue // field 5 (1-based) is the mount point inside the container
+		}
+		for _, tok := range f {
+			for _, opt := range strings.Split(tok, ",") {
+				switch {
+				case strings.HasPrefix(opt, "upperdir="):
+					upperdir = strings.TrimPrefix(opt, "upperdir=")
+				case strings.HasPrefix(opt, "workdir="):
+					workdir = strings.TrimPrefix(opt, "workdir=")
+				}
+			}
+		}
+	}
+	return upperdir, workdir
 }
 
 func (d *DockerRuntime) writableLayerPath(name string) (string, error) {
@@ -1628,16 +1646,17 @@ func (d *DockerRuntime) enforceDiskQuota(name, instanceID string, storageGb int)
 		return fmt.Errorf("disk cap: %w", err)
 	}
 	projid := diskQuotaProjectID(instanceID)
-	cmds := []string{fmt.Sprintf("project -s -p %s %d", upperdir, projid)}
-	if workdir != "" {
-		cmds = append(cmds, fmt.Sprintf("project -s -p %s %d", workdir, projid))
+	// Always tag both directories. workdir is a sibling of upperdir (…/diff vs
+	// …/work, or …/fs vs …/work), so tagging only the upperdir tree leaves
+	// copy-up temp files in a different XFS project and every apt/dpkg write
+	// that touches a lower-layer file fails with EXDEV.
+	args := []string{
+		"-x",
+		"-c", fmt.Sprintf("project -s -p %s %d", upperdir, projid),
+		"-c", fmt.Sprintf("project -s -p %s %d", workdir, projid),
+		"-c", fmt.Sprintf("limit -p bhard=%dg %d", storageGb, projid),
+		mnt,
 	}
-	cmds = append(cmds, fmt.Sprintf("limit -p bhard=%dg %d", storageGb, projid))
-	args := []string{"-x"}
-	for _, c := range cmds {
-		args = append(args, "-c", c)
-	}
-	args = append(args, mnt)
 	if out, err := exec.Command("xfs_quota", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("disk cap: xfs_quota on %s: %s: %w", mnt, strings.TrimSpace(string(out)), err)
 	}
@@ -1653,6 +1672,31 @@ func (d *DockerRuntime) enforceDiskQuota(name, instanceID string, storageGb int)
 	d.quotaMnt = mnt
 	d.mu.Unlock()
 	return nil
+}
+
+// HealDiskQuotas re-applies the upperdir+workdir project tag on every running
+// managed instance. Existing guests that only got an upperdir tag (Docker's
+// --storage-opt size= on classic overlay2, or an agent that failed to parse
+// workdir out of mountinfo) cannot run apt/dpkg until both directories share a
+// project. Safe to call on every agent start; idempotent.
+func (d *DockerRuntime) HealDiskQuotas() {
+	for _, id := range d.InstanceIDs() {
+		name := d.Name(id)
+		running, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", name).Output()
+		if err != nil || strings.TrimSpace(string(running)) != "true" {
+			continue
+		}
+		st := d.InspectRebuildState(id)
+		storageGb := st.StorageGb
+		if storageGb <= 0 {
+			storageGb = 10
+		}
+		if err := d.enforceDiskQuota(name, id, storageGb); err != nil {
+			log.Printf("disk quota heal %s: %v", id, err)
+			continue
+		}
+		log.Printf("disk quota heal %s: upperdir+workdir tagged (project %d, %dG)", id, diskQuotaProjectID(id), storageGb)
+	}
 }
 
 // quotaMount resolves (once) the filesystem that holds container writable
@@ -1907,6 +1951,16 @@ func (d *DockerRuntime) Start(id string) error {
 	}
 	// A host reboot flushes iptables; re-apply the SMTP block on every start.
 	d.blockSmtp(inspectIP(d.Name(id)))
+	// Re-tag overlay dirs after start: a recreate/restart can leave workdir on
+	// a different XFS project than upperdir (Docker size= only tags upperdir).
+	st := d.InspectRebuildState(id)
+	storageGb := st.StorageGb
+	if storageGb <= 0 {
+		storageGb = 10
+	}
+	if err := d.enforceDiskQuota(d.Name(id), id, storageGb); err != nil {
+		log.Printf("disk quota on start %s: %v", id, err)
+	}
 	return nil
 }
 func (d *DockerRuntime) Stop(id string) error {

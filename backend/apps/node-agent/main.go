@@ -64,6 +64,13 @@ func main() {
 	// with it the caps) is in place.
 	rt.RecoverStrandedInstances()
 
+	// Re-tag overlay upperdir+workdir with the same XFS project on every
+	// running guest. Guests that only got an upperdir tag (Docker size=, or a
+	// prior agent that missed workdir in mountinfo) cannot run apt until both
+	// directories share a project — this is the day-one "Invalid cross-device
+	// link" failure customers hit on apt install.
+	rt.HealDiskQuotas()
+
 	// The cross-tenant/host isolation rules live in the kernel's filter table,
 	// which a daemon restart or firewall reload can flush without restarting
 	// this agent. Re-apply them on a timer so a flushed rule set heals itself
