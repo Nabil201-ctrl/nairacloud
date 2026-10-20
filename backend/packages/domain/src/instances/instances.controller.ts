@@ -15,6 +15,7 @@ import {
   MetricsQueryDto,
   PublishPortDto,
   RebuildInstanceDto,
+  SetWebOriginDto,
 } from './dto/instance.dto';
 import { InstancesService } from './instances.service';
 
@@ -179,6 +180,18 @@ export class InstancesController {
     @Param('domain') domain: string,
   ) {
     return this.instances.detachDomain(user.id, id, domain, user.role);
+  }
+
+  @Patch(':id/web-origin')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.web.origin', resource: 'Instance' })
+  @ApiOperation({ summary: 'Set the in-guest port Caddy reverse-proxies for the website' })
+  setWebOrigin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: SetWebOriginDto,
+  ) {
+    return this.instances.setWebOrigin(user.id, id, dto.originPort, user.role);
   }
 
   @Post(':id/rebuild')

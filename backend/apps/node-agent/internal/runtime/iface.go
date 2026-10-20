@@ -63,8 +63,8 @@ type Runtime interface {
 	// HealEdge rewrites the host Caddyfile: Host→instance routing, ACME
 	// forwarded to the guest, on-demand TLS for DNS-correct names.
 	HealEdge()
-	// SetDomains replaces the extra hostnames routed to an instance.
-	SetDomains(instanceID string, domains []string) error
+	// SetDomains replaces extra hostnames and optional origin port (0 = keep).
+	SetDomains(instanceID string, domains []string, originPort int) error
 	// TLSAskAllowed is Caddy on-demand TLS ask (loopback).
 	TLSAskAllowed(domain string) bool
 	InspectRebuildState(id string) RebuildState

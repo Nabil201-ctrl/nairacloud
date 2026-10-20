@@ -1,89 +1,74 @@
 # WebSocket Deployment on NairaCloud
 
-> **TL;DR** — Provision an instance with port 443 (WSS) published (~30 s), SSH in, run your WebSocket server in a container (~2 min) behind Caddy for TLS termination. Total: **~5 minutes**.
+> **TL;DR** — Run your WebSocket server on a port inside the instance, set that port
+> as the website origin, and connect with `wss://` to the platform HTTPS URL. No
+> Caddy, certbot, or published 80/443 is required.
 
 ---
 
-## Overview
+## How it works
 
-WebSockets on NairaCloud run inside a Docker container on your instance. Because NairaCloud blocks port 25 egress and cloud metadata, the instance is secure-by-default. TLS (WSS) is handled by Caddy, which auto-provisions Let's Encrypt certificates.
+The node edge terminates TLS and proxies WebSocket upgrades, so clients use WSS on
+the same HTTPS hostname as any other site. The edge forwards the `Host`, `Origin`,
+and upgrade headers to your origin port.
+
+```
+wss://<node-ip>.<hostname>.sslip.io/ws
+  │
+  ▼
+Node edge (:443, TLS + WebSocket proxy)
+  │
+  ▼
+Instance origin (:8080) → your WebSocket server
+```
 
 ---
 
 ## Prerequisites
 
-- An instance with ports 80 and 443 published (or at least 443).
-- A domain name pointed at your server's public IP.
-- Your WebSocket server container image.
+- An instance with the `docker` capability profile (or `minimal` for a static binary).
+- A WebSocket server image or binary.
+- Optional: a custom domain whose A record points at the node IP.
+
+No domain is needed for the platform URL.
 
 ---
 
-## Step 1 — Provision an Instance (30 seconds)
-
-Use the dashboard or API:
+## Step 1 — Provision an Instance
 
 ```bash
-# Via API — use a plan with portMappings for 443
-curl -X POST https://api.nairacloud.com/v1/instances \
+curl -X POST https://api.nairacloud.xyz/v1/instances \
   -H "Content-Type: application/json" \
-  -b "access-cookie=..." \
+  -H "Authorization: Bearer nc_live_..." \
   -d '{
-    "planId": "plan_websocket_1gb",
+    "planId": "plan_starter",
     "hostname": "ws-server",
     "image": "ubuntu-24.04",
-    "imageType": "os",
     "authMethod": "ssh-key",
     "sshKeyId": "key_abc123"
   }'
 ```
 
-Poll until `status` is `RUNNING`, note the IP and SSH port — you'll also see the assigned host port for 443 in `portMappings`.
-
----
-
-## Step 2 — SSH Into Your Instance
+Poll until `instanceStatus` is `RUNNING`, then SSH in:
 
 ```bash
-ssh -p <sshPort> root@<ip>
+ssh -p <sshPort> root@<node-ip>
 ```
 
 ---
 
-## Step 3 — Deploy Your WebSocket Server
-
-### Example: Node.js WebSocket server
-
-```bash
-mkdir -p ~/apps/ws && cd ~/apps/ws
-```
-
-**docker-compose.yml:**
+## Step 2 — Deploy the WebSocket Server
 
 ```yaml
-version: "3.9"
-
 services:
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-      - caddy_data:/data
-    depends_on:
-      - ws
-
   ws:
     image: ghcr.io/yourorg/ws-server:latest
     restart: unless-stopped
+    ports:
+      - "8080:8080"
     environment:
-      - REDIS_URL=redis://redis:6379
-      - NODE_ENV=production
-    networks:
-      - wsnet
-
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: production
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -91,111 +76,119 @@ services:
       - redis_data:/data
 
 volumes:
-  caddy_data:
   redis_data:
-
-networks:
-  wsnet:
 ```
-
-**Caddyfile:**
-
-```
-ws.your-domain.com {
-    reverse_proxy ws:8080 {
-        transport http {
-            response_header Connection ""
-        }
-    }
-}
-```
-
-> **TLS note:** Publish port 80 (PublishPort / DNAT) so ACME HTTP-01 reaches the guest. Do not 308-redirect `/.well-known/acme-challenge/*`. If port 80 is taken, use TLS-ALPN — see [Caddy Guide](CADDY_GUIDE.md).
-
-### Launch
 
 ```bash
 docker compose up -d
 ```
 
----
-
-## Step 4 — Point Your Domain
-
-At your DNS registrar, create an **A record** for `ws.your-domain.com` pointing at your server's public IP. DNS typically propagates within minutes.
+The server must bind `0.0.0.0`, not `127.0.0.1`.
 
 ---
 
-## Step 5 — Verify
+## Step 3 — Set the Origin Port
+
+In the dashboard:
+
+1. Open the instance → **Networking**.
+2. Set **Website origin port** to `8080`.
+3. Save.
+4. Copy the **HTTPS URL** and use the WebSocket path, for example
+   `wss://<node-ip>.<hostname>.sslip.io/ws`.
+
+Or via the API:
 
 ```bash
-# Check Caddy TLS status
-curl -sI https://ws.your-domain.com
-
-# Test WebSocket connection (inside the instance)
-apt install -y websocat 2>/dev/null || true
-curl -s -i -N -H "Connection: Upgrade" \
-  -H "Upgrade: websocket" \
-  -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
-  https://ws.your-domain.com/
+curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" \
+  -H "Authorization: Bearer nc_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"originPort":8080}'
 ```
 
 ---
 
-## Common WebSocket + Caddy Configurations
+## Step 4 — Verify
 
-### WSS-only (no port 80)
+From inside the instance:
 
-If you can't publish port 80, use the TLS-ALPN ACME challenge in Caddy:
-
-```
-ws.your-domain.com {
-    reverse_proxy ws:8080
-    tls you@example.com  # TLS-ALPN challenge on port 443
-}
+```bash
+curl -s http://127.0.0.1:8080/health
 ```
 
-### Path-based routing
+From your laptop:
 
-```
-your-domain.com/ws/ {
-    reverse_proxy ws:8080
-}
-your-domain.com/ {
-    file_server
-}
+```bash
+websocat wss://<node-ip>.<hostname>.sslip.io/ws
+# or, for a quick HTTP upgrade check:
+curl -s -i -N \
+  -H "Connection: Upgrade" \
+  -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
+  -H "Sec-WebSocket-Version: 13" \
+  https://<node-ip>.<hostname>.sslip.io/ws
 ```
 
-### Sticky sessions (load-balanced WebSocket)
+---
 
-```
-ws.your-domain.com {
-    reverse_proxy {
-        to ws1:8080 ws2:8080
-        transport http {
-            response_header Connection ""
-        }
+## Step 5 — Optional: Custom Domain
+
+1. Add an **A record** for `ws.example.com` pointing at the node IP.
+2. Keep it **DNS-only** if your provider proxies traffic.
+3. Attach `ws.example.com` under **Custom domain**.
+4. Connect to `wss://ws.example.com/ws`.
+
+The same origin port serves every hostname on the instance.
+
+---
+
+## Common configurations
+
+### WebSocket and HTTP on the same server
+
+Run one process on the origin port and route inside it. The edge does not require a
+separate WebSocket hostname.
+
+### Several WebSocket containers behind one origin
+
+Run a small Caddy/nginx proxy on port `8080` inside the instance and route by path:
+
+```text
+:8080 {
+    handle /ws/* {
+        reverse_proxy ws:8080
+    }
+    handle {
+        reverse_proxy frontend:3000
     }
 }
 ```
+
+### Sticky sessions
+
+If you run multiple WebSocket backends, use a load balancer inside the instance with
+sticky sessions. The platform edge routes each connection to the instance; it does
+not load-balance between nodes.
 
 ---
 
 ## Troubleshooting
 
-| Problem                  | Solution                                                              |
-| ------------------------ | --------------------------------------------------------------------- |
-| WS connection fails over 443 | Check Caddy logs: `docker logs <caddy-container>`. Verify ACME succeeded. |
-| "Connection reset"       | Ensure Caddy sets `Connection ""` in the transport header.            |
-| ACME challenge fails     | Confirm port 80 or 443 is published and DNS A record resolves.        |
-| CORS error on WS         | Set `Origin` allowed origins in your WS server config.                |
-| Rate limited by ACME     | Let's Encrypt limits to 5 duplicate certs per week per domain.        |
+| Problem | Check |
+| --- | --- |
+| **502 on the upgrade** | The origin port is wrong or the server is not listening on `0.0.0.0`. |
+| **404 no site on this host** | Use the exact HTTPS URL, not the bare node IP. |
+| **Connection resets immediately** | Check server logs. A proxy inside the instance must forward the `Upgrade`/`Connection` headers. |
+| **CORS / origin rejected** | Validate the `Origin` header against your allowed frontend origins. |
+| **TLS not ready** | Wait a few seconds on the platform URL. For a custom domain, check DNS and use DNS-only mode. |
+| **Works locally, fails publicly** | Confirm the origin port matches and the server is bound to all interfaces. |
 
 ---
 
-## Security Notes
+## Security notes
 
-- WebSocket servers should validate the `Origin` header to prevent unauthorized cross-origin connections.
-- Use WSS (WebSocket Secure) — never plain WS on port 80 in production.
-- Enable authentication tokens for WebSocket handshake if your app requires it.
-- Monitor connection counts via `docker stats` to detect abuse.
+- Validate the `Origin` header to prevent cross-site WebSocket hijacking.
+- Use `wss://` in production; the platform URL is already TLS.
+- Authenticate the WebSocket handshake with a token or cookie.
+- Monitor connection counts and per-IP limits in your server.
+- Do not publish 80/443 from the instance; the edge owns them.

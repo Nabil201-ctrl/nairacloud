@@ -39,7 +39,7 @@ export interface ProviderAdapter {
     body: { containerPort: number; protocol?: string },
   ): Promise<{ hostPort: number; containerPort: number }>;
   unpublishPort(ref: ProviderInstanceRef, hostPort: number): Promise<void>;
-  setInstanceDomains(ref: ProviderInstanceRef, domains: string[]): Promise<void>;
+  setInstanceDomains(ref: ProviderInstanceRef, domains: string[], originPort?: number): Promise<void>;
 
   /**
    * Roll the node agent forward to a new release. The agent downloads,

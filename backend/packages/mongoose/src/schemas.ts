@@ -270,6 +270,8 @@ const instanceSchema = new Schema(
     image: { type: String },
     /** Extra hostnames this instance claims on the node edge (Caddy Host match). */
     customDomains: { type: [String], default: [] },
+    /** Guest port Caddy reverse-proxies for the website (default 80). */
+    webOriginPort: { type: Number, default: 80 },
     sshKeyId: { type: String },
     authMethod: {
       type: String,

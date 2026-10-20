@@ -30,36 +30,47 @@ POST /v1/admin/nodes/onboard
 ### Node-edge helpers (every onboard)
 
 Onboarding uploads `/opt/nairacloud/scripts/node-edge-caddy.sh` and
-`/opt/nairacloud/scripts/ensure-swap.sh`, and opens UFW **80/443/8443** when UFW
-is active. **Caddy is not started** by default — binding `*:80`/`*:443` would
-steal DNATed tenant PublishPort traffic. Ops opt in:
+`/opt/nairacloud/scripts/ensure-swap.sh`, opens UFW **80/443/8443** when UFW is
+active, then runs the helper in **idle mode** (`--install-only`). Caddy is
+installed, enabled and listening on `:80`/`:443` with a 404 fallback. The node
+agent's `HealEdge` loop rewrites the Caddyfile and adds one Host route per
+instance on its first tick, so a freshly-onboarded node can host a site without
+a manual step. Customer `PublishPort` allocations start at 23000 and do not
+compete with the edge.
+
+To repair or bootstrap a node manually:
 
 ```bash
-# Auto-detect the first running nc-* container (its IP:80):
-/opt/nairacloud/scripts/node-edge-caddy.sh
+# Install + start the idle edge (no tenant routed yet):
+/opt/nairacloud/scripts/node-edge-caddy.sh --install-only
 
-# Or pin the tenant explicitly:
+# Or pin a default upstream explicitly:
 /opt/nairacloud/scripts/node-edge-caddy.sh 172.17.0.3:80
 
 # Or add a DNS-correct named site (catch-all still auto-detects):
 /opt/nairacloud/scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
 ```
 
-The helper **forwards** `:80` and `:443` to that upstream. It no longer answers
-with the old "NairaCloud node" placeholder. HTTPS for the node IP uses Caddy's
-automatic Let's Encrypt **short-lived IP certificate** (Caddy >= 2.11,
-TLS-ALPN-01), so `curl -v https://<node-ip>/` must show a Let's Encrypt issuer.
-`/.well-known/acme-challenge/` is forwarded to the instance; Caddy uses TLS-ALPN for the IP cert. Custom domains get on-demand TLS once DNS A/AAAA points here.
-because the catch-all owns port 80. Only add named sites whose DNS A/AAAA points
-at **this** node.
+The agent owns the generated Caddyfile. It Host-routes every running instance,
+never picks a winner for the node IP when more than one site exists, and drops
+duplicate Host claims instead of letting Caddy reject the whole config. HTTPS
+for the node IP uses Caddy's automatic Let's Encrypt **short-lived IP
+certificate** (Caddy >= 2.11, TLS-ALPN-01). Custom domains get on-demand TLS
+once DNS A/AAAA points here. Only add named sites whose DNS A/AAAA points at
+**this** node.
 
 Verify after running it:
 
 ```bash
-curl -sS http://<node-ip>/            # tenant content, not a placeholder
-curl -sSI https://<node-ip>/          # 200, trusted certificate
+# Multi-tenant: unknown Host on the node IP is 404; use the site's Host.
+curl -sS -H 'Host: <ip>.<hostname>.sslip.io' http://<node-ip>/   # tenant content
+curl -sSI https://<node-ip>/                                     # 404 once >1 site
 echo | openssl s_client -connect <node-ip>:443 2>/dev/null | openssl x509 -noout -issuer
 ```
+
+The sslip.io name is **IP-first** (`<ip>.<hostname>.sslip.io`): sslip.io reads
+the first four numeric labels, so a hostname such as `web-2` must not appear
+before the IP.
 
 ### Swap (every onboard)
 
@@ -276,10 +287,14 @@ node as:
 
 - `/opt/nairacloud/metys-dnat-accept.sh` + `/etc/iptables.rules.nairacloud-metys`
 - `/etc/network/if-pre-up.d/nairacloud-metys-ports`
-- Host `/etc/caddy/Caddyfile` for DNS-correct hostnames only
+- `/etc/caddy/sites/api.metysai.xyz.caddy` for the hostname and its origin port
 
-Onboarding does not reconcile those Metys-specific files. Prefer
-`node-edge-caddy.sh` + agent PublishPort for new work.
+Onboarding does not reconcile those Metys-specific files. The edge now owns
+`:80`/`:443`, so remove any legacy DNAT for those two ports — the agent's
+Caddy route is the replacement. Operator-managed names should live in
+`/etc/caddy/sites/*.caddy` (the agent preserves their upstream and also adds
+the matching HTTP route). Use `node-edge-caddy.sh` + agent PublishPort for new
+work.
 
 ### Falco loads the stock ruleset alongside the NairaCloud one
 

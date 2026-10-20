@@ -9,7 +9,7 @@ import (
 )
 
 // defaultAgentVersion is the fallback when no env override or install stamp exists.
-const defaultAgentVersion = "0.2.9"
+const defaultAgentVersion = "0.2.12"
 
 type Config struct {
 	ListenAddr        string
@@ -37,7 +37,7 @@ type Config struct {
 	AppPortStart int
 	// MaxPortsPerInstance caps SSH + published service ports on one guest.
 	MaxPortsPerInstance int
-	AgentVersion      string
+	AgentVersion        string
 	// InstanceCapSet controls how restrictive created instances are.
 	//   "minimal"  = strict baseline caps only.
 	//   "docker"   = baseline + Docker-in-Docker caps (DinD nodes only).
@@ -66,24 +66,24 @@ func Load() Config {
 	cpURL := env("CONTROL_PLANE_URL", "http://localhost:3000")
 	nodeID := env("NODE_ID", "")
 	cfg := Config{
-		ListenAddr:        env("AGENT_LISTEN", ":8443"),
-		ControlPlaneURL:   cpURL,
-		NodeName:          env("NODE_NAME", "NODE-01"),
-		NodeID:            nodeID,
-		Provider:          env("NODE_PROVIDER", "interserver"),
-		Region:            env("NODE_REGION", "us-east"),
-		HMACSecret:        env("AGENT_HMAC_SECRET", "change-me-agent-hmac-secret-min-32"),
-		HeartbeatEvery:    time.Duration(envInt("HEARTBEAT_SECONDS", 15)) * time.Second,
-		TotalCPU:          envFloat("TOTAL_CPU", 8),
-		TotalRAMMb:        envInt("TOTAL_RAM_MB", 32768),
-		TotalStorageGb:    envInt("TOTAL_STORAGE_GB", 500),
-		ReservedCPU:       envFloat("RESERVED_CPU", 1),
-		ReservedRAMMb:     envInt("RESERVED_RAM_MB", 4096),
-		ReservedStorageGb: envInt("RESERVED_STORAGE_GB", 50),
-		ImageUbuntu2204:   env("IMAGE_UBUNTU_2204", "nairacloud/bootstrap:ubuntu-22.04"),
-		ImageUbuntu2404:   env("IMAGE_UBUNTU_2404", "nairacloud/bootstrap:ubuntu-24.04"),
-		ImageDebian12:     env("IMAGE_DEBIAN_12", "nairacloud/bootstrap:debian-12"),
-		ImageAlma9:        env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
+		ListenAddr:          env("AGENT_LISTEN", ":8443"),
+		ControlPlaneURL:     cpURL,
+		NodeName:            env("NODE_NAME", "NODE-01"),
+		NodeID:              nodeID,
+		Provider:            env("NODE_PROVIDER", "interserver"),
+		Region:              env("NODE_REGION", "us-east"),
+		HMACSecret:          env("AGENT_HMAC_SECRET", "change-me-agent-hmac-secret-min-32"),
+		HeartbeatEvery:      time.Duration(envInt("HEARTBEAT_SECONDS", 15)) * time.Second,
+		TotalCPU:            envFloat("TOTAL_CPU", 8),
+		TotalRAMMb:          envInt("TOTAL_RAM_MB", 32768),
+		TotalStorageGb:      envInt("TOTAL_STORAGE_GB", 500),
+		ReservedCPU:         envFloat("RESERVED_CPU", 1),
+		ReservedRAMMb:       envInt("RESERVED_RAM_MB", 4096),
+		ReservedStorageGb:   envInt("RESERVED_STORAGE_GB", 50),
+		ImageUbuntu2204:     env("IMAGE_UBUNTU_2204", "nairacloud/bootstrap:ubuntu-22.04"),
+		ImageUbuntu2404:     env("IMAGE_UBUNTU_2404", "nairacloud/bootstrap:ubuntu-24.04"),
+		ImageDebian12:       env("IMAGE_DEBIAN_12", "nairacloud/bootstrap:debian-12"),
+		ImageAlma9:          env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
 		SSHPortStart:        envInt("SSH_PORT_START", 22000),
 		AppPortStart:        envInt("APP_PORT_START", 23000),
 		MaxPortsPerInstance: envInt("NAIRACLOUD_MAX_PORTS_PER_INSTANCE", 10),

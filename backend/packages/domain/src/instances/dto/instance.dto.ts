@@ -88,6 +88,14 @@ export class MetricsQueryDto {
   range?: '1h' | '24h' | '7d' = '1h';
 }
 
+export class SetWebOriginDto {
+  @ApiProperty({ example: 80, description: 'Port the website listens on inside the instance' })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  originPort!: number;
+}
+
 export class AttachDomainDto {
   @ApiProperty({ example: 'app.example.com' })
   @IsString()

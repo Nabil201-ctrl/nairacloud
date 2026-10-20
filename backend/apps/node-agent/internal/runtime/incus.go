@@ -677,10 +677,10 @@ func (r *IncusRuntime) HealSwap() {
 		_ = exec.Command("incus", "config", "set", name, "limits.memory.swap=true").Run()
 	}
 }
-func (r *IncusRuntime) HealCredentials() {}
-func (r *IncusRuntime) HealEdge()        {}
-func (r *IncusRuntime) SetDomains(string, []string) error { return nil }
-func (r *IncusRuntime) TLSAskAllowed(string) bool         { return false }
+func (r *IncusRuntime) HealCredentials()                       {}
+func (r *IncusRuntime) HealEdge()                              {}
+func (r *IncusRuntime) SetDomains(string, []string, int) error { return nil }
+func (r *IncusRuntime) TLSAskAllowed(string) bool              { return false }
 func (r *IncusRuntime) Snapshot(id string) InstanceSnapshot {
 	id = normalizeInstanceID(id)
 	s := InstanceSnapshot{ID: id, Hostname: r.readMeta(id).Hostname, Image: r.readMeta(id).Image}

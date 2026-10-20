@@ -13,6 +13,9 @@ HMAC: `X-Timestamp` (unix seconds, ±300s) and `X-Signature` = hex(HMAC-SHA256(s
 | POST   | `/agent/v1/instances/:id/start\|stop\|restart\|rebuild` | lifecycle          |
 | GET    | `/agent/v1/instances/:id/metrics`                       | docker stats       |
 | POST   | `/agent/v1/instances/:id/console`                       | console ticket     |
+| PUT    | `/agent/v1/instances/:id/domains`                       | custom domains + website origin port |
+| POST   | `/agent/v1/instances/:id/ports`                          | publish a raw TCP port |
+| DELETE | `/agent/v1/instances/:id/ports/:hostPort`                | remove a published TCP port |
 | GET    | `/agent/v1/capacity`                                    | host snapshot      |
 | GET    | `/agent/v1/health`                                      | liveness (no HMAC) |
 
@@ -56,7 +59,11 @@ Beyond SSH, customers can hot-publish container ports via the control plane (das
 - Inserts `DOCKER-USER` ACCEPT so bridge isolation does not drop the flow
 - Refuses SMTP/NetBIOS/SMB/SSDP/mDNS and remapping of port 22
 
-Preferred customer URL shape: `http://<node-or-instance-ip>:<hostPort>`. Host Caddy on `*:80`/`*:443` competes with DNAT for those ports — see [`CADDY_GUIDE.md`](./CADDY_GUIDE.md).
+These ports are for **non-HTTP** traffic only; the public address is
+`tcp://<node-ip>:<hostPort>`. Websites use the node edge on `:80`/`:443`
+(`https://<node-ip>.<hostname>.sslip.io`) and never publish a host port. Customer
+TCP allocations start at 23000 and do not overlap the edge — see
+[`CADDY_GUIDE.md`](./CADDY_GUIDE.md).
 
 ## In-place agent redeploy
 

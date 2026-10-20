@@ -15,7 +15,7 @@ import { pushCommandLog, type CommandLogEntry } from './command-log';
 
 type OnboardJob = { nodeId: string };
 
-const AGENT_VERSION = '0.1.0';
+const AGENT_VERSION = '0.2.12';
 
 type BootstrapImage = {
   logical: string;
@@ -1231,10 +1231,12 @@ export class NodeOnboardingProcessor extends WorkerHost {
 
   /**
    * Install /opt/nairacloud/scripts/node-edge-caddy.sh + ensure-swap.sh and
-   * ensure UFW allows 80/443/agent-port when UFW is active. Caddy is not started
-   * by default (DNAT may own 80/443); ops opt in by running the helper with an
-   * upstream, and the helper now proxies to that tenant instead of responding
-   * with a placeholder.
+   * ensure UFW allows 80/443/agent-port when UFW is active.
+   *
+   * The edge is installed AND started in idle mode: the node agent owns
+   * 80/443 and Host-routes every instance, so a freshly-onboarded node can
+   * host a site as soon as its agent starts. (PublishPort uses 23000+ and no
+   * longer competes with the edge for 80/443.)
    */
   private async installNodeEdgeHelpers(
     session: SshSession,
@@ -1261,6 +1263,21 @@ export class NodeOnboardingProcessor extends WorkerHost {
     await session.writeFile('/opt/nairacloud/scripts/node-edge-caddy.sh', body);
     await mustExec('chmod +x /opt/nairacloud/scripts/node-edge-caddy.sh', 15_000);
 
+    // Idle edge: caddy is installed, enabled and listening on :80/:443 with a
+    // 404 fallback. The agent's HealEdge rewrites the Caddyfile and adds the
+    // per-instance Host routes on its next tick, so no manual step is needed.
+    const edge = await exec(
+      '/opt/nairacloud/scripts/node-edge-caddy.sh --install-only',
+      240_000,
+    );
+    if (edge.code !== 0) {
+      this.logger.warn(
+        `node edge install failed (${edge.code}); sites will not be served until Caddy is installed: ${edge.out
+          .trim()
+          .slice(-500)}`,
+      );
+    }
+
     const swapScriptPath = [
       join(process.cwd(), 'scripts/ensure-swap.sh'),
       join(process.cwd(), 'backend/scripts/ensure-swap.sh'),
@@ -1281,7 +1298,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
       );
     }
     this.logger.log(
-      'node edge helpers installed (/opt/nairacloud/scripts/node-edge-caddy.sh + ensure-swap.sh); Caddy not started (run the helper with <host:port> when host-level proxying is wanted)',
+      'node edge installed (Caddy enabled on :80/:443 in idle 404 mode; the agent Host-routes instances)',
     );
   }
 

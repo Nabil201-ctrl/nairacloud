@@ -50,6 +50,35 @@ import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
 import { promises as dns } from 'dns';
 
+/**
+ * Public HTTPS name that needs no DNS we run: sslip.io points at the node IPv4.
+ * The IP comes first because sslip.io reads the first four numeric labels:
+ * `web-2.62.171.155.107.sslip.io` resolves to 2.62.171.155, while
+ * `62.171.155.107.web-2.sslip.io` correctly resolves to 62.171.155.107.
+ */
+export function platformWebsiteUrl(hostname?: string | null, nodeIp?: string | null): string | null {
+  const host = String(hostname ?? '').trim().toLowerCase();
+  const ip = String(nodeIp ?? '').trim();
+  if (!host || ip.includes(':') || host.includes('/') || /\s/.test(host)) return null;
+  // sslip.io is IPv4-only; an IPv6 node cannot use this name.
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
+  return `https://${ip}.${host}.sslip.io`;
+}
+
+/**
+ * Names the platform generates and routes itself. Allowing a customer to
+ * attach one as a *custom* domain would let a later instance claim an earlier
+ * instance's public Host, so reserve both suffixes at the control plane. The
+ * node edge still de-duplicates as a last line of defence.
+ */
+const RESERVED_SITE_SUFFIXES = ['.sslip.io', '.nairacloud.app'];
+
+function reservedSiteName(host: string): boolean {
+  return RESERVED_SITE_SUFFIXES.some(
+    (suffix) => host === suffix.slice(1) || host.endsWith(suffix),
+  );
+}
+
 function sanitizeInstance(doc: unknown): unknown {
   const json = (doc as any)?.toJSON ? (doc as any).toJSON() : doc;
   const out = { ...(json as Record<string, unknown>) };
@@ -479,6 +508,8 @@ export class InstancesService {
           os: row.image,
           status: displayStatus,
           lifecycleStatus,
+          webOriginPort: Number(row.webOriginPort) > 0 ? Number(row.webOriginPort) : 80,
+          websiteUrl: platformWebsiteUrl(row.hostname, node?.ip),
           plan: plan?.toJSON() ?? null,
           node: node
             ? {
@@ -550,6 +581,8 @@ export class InstancesService {
       lifecycleStatus,
       rootPassword,
       uptimeSeconds,
+      webOriginPort: Number(json.webOriginPort) > 0 ? Number(json.webOriginPort) : 80,
+      websiteUrl: platformWebsiteUrl(json.hostname, node?.ip),
       plan: plan?.toJSON() ?? null,
       node: nodeJson,
       subscription: subscription?.toJSON() ?? null,
@@ -1022,10 +1055,34 @@ export class InstancesService {
       InstanceStatus.RUNNING,
     ]);
     const host = domain.trim().toLowerCase().replace(/\.$/, '');
+    if (reservedSiteName(host)) {
+      throw new AppError(
+        'DOMAIN_RESERVED',
+        `${host} is a NairaCloud-managed hostname. Attach a domain you control instead.`,
+        400,
+      );
+    }
     const node =
       (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
     if (!node?.ip) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     const nodeIp = String(node.ip);
+    // Two instances claiming the same Host is not just a routing ambiguity:
+    // Caddy rejects duplicate site addresses, so a second claim can take the
+    // whole node offline. Reserve the name once, platform-wide.
+    const clash = await InstanceModel.findOne({
+      _id: { $ne: instance.id },
+      deletedAt: null,
+      customDomains: host,
+    })
+      .select('id hostname')
+      .lean();
+    if (clash) {
+      throw new AppError(
+        'DOMAIN_IN_USE',
+        `${host} is already attached to another instance`,
+        409,
+      );
+    }
     let resolved: string[] = [];
     try {
       const recs = await dns.lookup(host, { all: true });
@@ -1050,7 +1107,38 @@ export class InstancesService {
     if (!current.includes(host)) current.push(host);
     await this.pushInstanceDomains(instance as any, node, current);
     await InstanceModel.updateOne({ _id: instance.id }, { $set: { customDomains: current } });
-    return { ok: true, domain: host, customDomains: current };
+    return {
+      ok: true,
+      domain: host,
+      customDomains: current,
+      websiteUrl: platformWebsiteUrl(instance.hostname, nodeIp),
+    };
+  }
+
+  async setWebOrigin(userId: string, id: string, originPort: number, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    const port = Number(originPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new AppError('PORT_DENIED', 'originPort must be 1–65535', 400);
+    }
+    if ([22, 25, 53, 137, 138, 139, 445, 1900, 5353].includes(port)) {
+      throw new AppError('PORT_DENIED', `origin port ${port} is not allowed for websites`, 400);
+    }
+    const node =
+      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    const current: string[] = Array.isArray((instance as any).customDomains)
+      ? [...((instance as any).customDomains as string[])]
+      : [];
+    await this.pushInstanceDomains(instance as any, node, current, port);
+    await InstanceModel.updateOne({ _id: instance.id }, { $set: { webOriginPort: port } });
+    return {
+      ok: true,
+      webOriginPort: port,
+      websiteUrl: platformWebsiteUrl(instance.hostname, node.ip),
+    };
   }
 
   async detachDomain(userId: string, id: string, domain: string, role?: string) {
@@ -1071,9 +1159,15 @@ export class InstancesService {
   }
 
   private async pushInstanceDomains(
-    instance: { id: string; nodeId: string | null; providerRef?: string | null },
+    instance: {
+      id: string;
+      nodeId: string | null;
+      providerRef?: string | null;
+      webOriginPort?: number | null;
+    },
     node: { id: string; provider: string; agentUrl?: string; agentHmacSecret?: string },
     domains: string[],
+    originPort?: number,
   ) {
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -1088,6 +1182,7 @@ export class InstancesService {
       agentUrl: node.agentUrl ?? undefined,
       hmacSecret,
     });
+    const port = originPort && originPort > 0 ? originPort : Number(instance.webOriginPort) || 80;
     await adapter.setInstanceDomains(
       {
         instanceId: instance.id,
@@ -1096,6 +1191,7 @@ export class InstancesService {
         externalId: instance.providerRef ?? instance.id,
       },
       domains,
+      port,
     );
   }
 

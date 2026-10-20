@@ -120,7 +120,12 @@ func (d *DockerRuntime) TLSAskAllowed(domain string) bool {
 	return d.edge.Allowed(domain)
 }
 
-func (d *DockerRuntime) SetDomains(instanceID string, domains []string) error {
+type edgeRecord struct {
+	Hosts      []string `json:"hosts"`
+	OriginPort int      `json:"originPort,omitempty"`
+}
+
+func (d *DockerRuntime) SetDomains(instanceID string, domains []string, originPort int) error {
 	instanceID = normalizeInstanceID(instanceID)
 	cleaned := make([]string, 0, len(domains))
 	for _, h := range domains {
@@ -131,13 +136,18 @@ func (d *DockerRuntime) SetDomains(instanceID string, domains []string) error {
 		}
 		cleaned = append(cleaned, h)
 	}
-	all := d.loadDomains()
-	if len(cleaned) == 0 {
+	all := d.loadEdge()
+	rec := all[instanceID]
+	rec.Hosts = cleaned
+	if p := clampOriginPort(originPort); p > 0 {
+		rec.OriginPort = p
+	}
+	if len(rec.Hosts) == 0 && rec.OriginPort <= 0 {
 		delete(all, instanceID)
 	} else {
-		all[instanceID] = cleaned
+		all[instanceID] = rec
 	}
-	if err := d.saveDomains(all); err != nil {
+	if err := d.saveEdge(all); err != nil {
 		return err
 	}
 	d.HealEdge()
@@ -145,28 +155,39 @@ func (d *DockerRuntime) SetDomains(instanceID string, domains []string) error {
 }
 
 func (d *DockerRuntime) dropInstanceDomains(id string) {
-	all := d.loadDomains()
+	all := d.loadEdge()
 	if _, ok := all[id]; !ok {
 		return
 	}
 	delete(all, id)
-	_ = d.saveDomains(all)
+	_ = d.saveEdge(all)
 }
 
-func (d *DockerRuntime) loadDomains() map[string][]string {
-	out := map[string][]string{}
+func (d *DockerRuntime) loadEdge() map[string]edgeRecord {
+	out := map[string]edgeRecord{}
 	b, err := os.ReadFile(d.domainsFile)
 	if err != nil {
 		return out
 	}
-	_ = json.Unmarshal(b, &out)
-	if out == nil {
-		out = map[string][]string{}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(b, &raw) != nil || raw == nil {
+		return out
+	}
+	for id, blob := range raw {
+		var rec edgeRecord
+		if json.Unmarshal(blob, &rec) == nil && (len(rec.Hosts) > 0 || rec.OriginPort > 0) {
+			out[id] = rec
+			continue
+		}
+		var hosts []string
+		if json.Unmarshal(blob, &hosts) == nil && len(hosts) > 0 {
+			out[id] = edgeRecord{Hosts: hosts}
+		}
 	}
 	return out
 }
 
-func (d *DockerRuntime) saveDomains(m map[string][]string) error {
+func (d *DockerRuntime) saveEdge(m map[string]edgeRecord) error {
 	if err := os.MkdirAll(filepath.Dir(d.domainsFile), 0o700); err != nil {
 		return err
 	}
@@ -179,6 +200,19 @@ func (d *DockerRuntime) saveDomains(m map[string][]string) error {
 		return err
 	}
 	return os.Rename(tmp, d.domainsFile)
+}
+
+func clampOriginPort(port int) int {
+	switch port {
+	case 0:
+		return 0
+	case 22, 25, 53, 137, 138, 139, 445, 1900, 5353:
+		return 0
+	}
+	if port < 1 || port > 65535 {
+		return 0
+	}
+	return port
 }
 
 func (d *DockerRuntime) HealEdge() {
@@ -196,8 +230,7 @@ func (d *DockerRuntime) HealEdge() {
 }
 
 func (d *DockerRuntime) edgeSites(nodeIP string) []edge.Site {
-	_ = nodeIP
-	extras := d.loadDomains()
+	extras := d.loadEdge()
 	var sites []edge.Site
 	for _, id := range d.InstanceIDs() {
 		name := d.Name(id)
@@ -206,72 +239,20 @@ func (d *DockerRuntime) edgeSites(nodeIP string) []edge.Site {
 			continue
 		}
 		hostname := inspectHostname(name)
-		hosts := edge.DefaultHosts(hostname)
-		hosts = append(hosts, extras[id]...)
+		rec := extras[id]
+		hosts := edge.DefaultHosts(hostname, nodeIP)
+		hosts = append(hosts, rec.Hosts...)
+		origin := rec.OriginPort
+		if origin <= 0 {
+			origin = 80
+		}
 		sites = append(sites, edge.Site{
 			InstanceID: id,
-			Upstream:   ip + ":80",
+			Upstream:   fmt.Sprintf("%s:%d", ip, origin),
 			Hosts:      hosts,
 		})
 	}
-	return mergeImportedSiteHosts(sites)
-}
-
-// mergeImportedSiteHosts attaches leftover /etc/caddy/sites/*.caddy names to
-// the instance whose container IP matches that file's reverse_proxy target,
-// so HTTP-01 for those domains is forwarded even when domains.json is empty.
-func mergeImportedSiteHosts(sites []edge.Site) []edge.Site {
-	matches, err := filepath.Glob("/etc/caddy/sites/*.caddy")
-	if err != nil || len(matches) == 0 {
-		return sites
-	}
-	byIP := map[string]int{}
-	for i, s := range sites {
-		ip, _, _ := net.SplitHostPort(s.Upstream)
-		if ip != "" {
-			byIP[ip] = i
-		}
-	}
-	for _, p := range matches {
-		host := strings.ToLower(strings.TrimSuffix(filepath.Base(p), ".caddy"))
-		if host == "" {
-			continue
-		}
-		body, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		proxyIP := proxyIPFromCaddy(string(body))
-		idx, ok := byIP[proxyIP]
-		if !ok {
-			continue
-		}
-		sites[idx].Hosts = append(sites[idx].Hosts, host)
-	}
 	return sites
-}
-
-func proxyIPFromCaddy(body string) string {
-	for _, line := range strings.Split(body, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "reverse_proxy ") {
-			continue
-		}
-		target := strings.TrimSpace(strings.TrimPrefix(line, "reverse_proxy "))
-		fields := strings.Fields(target)
-		if len(fields) == 0 {
-			continue
-		}
-		target = fields[0]
-		host, _, err := net.SplitHostPort(target)
-		if err != nil {
-			host = target
-		}
-		if net.ParseIP(host) != nil {
-			return host
-		}
-	}
-	return ""
 }
 
 func (d *DockerRuntime) nodePublicIP() string {

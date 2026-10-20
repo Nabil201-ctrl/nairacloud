@@ -1,200 +1,252 @@
 # Deploying an API Service on NairaCloud
 
-> **TL;DR** — Provision an instance with an exposed port (~30 s), SSH in, run your API container on the published port (~2 min). Total: **~5 minutes** for a basic deploy.
+> **TL;DR** — Provision an instance (~30 s), SSH in, run your HTTP API on a port
+> inside the instance (~2 min), set that port as the website origin, and call the
+> public HTTPS URL. Total: **~5 minutes**. No Caddy, DNS, or published port is needed
+> for the platform URL.
 
 ---
 
 ## Overview
 
-An **API service** is a single HTTP/REST/gRPC process exposed on one (or more) published port(s). Unlike a full web app, there is no separate frontend or reverse proxy at the instance level — the API listens directly on its published port.
+An **API service** is an HTTP/REST process exposed on one port. The node edge
+terminates TLS and forwards requests to that origin port, so many APIs can share one
+node without competing for ports 80/443.
 
-This guide covers:
-- Provisioning an instance with a pre-exposed port
-- Deploying your API container
-- Verifying and updating
+Use this guide for HTTP APIs. For raw TCP, gRPC without an HTTP gateway, databases,
+or game servers, use **Publish a TCP port** instead (see the end of this guide).
 
 ---
 
 ## Prerequisites
 
-| What         | How to get it                                                          |
-| ------------ | ---------------------------------------------------------------------- |
-| NairaCloud account | Sign up at `https://api.nairacloud.com`.                           |
-| SSH key      | `ssh-keygen -t ed25519` → upload public key in the dashboard.          |
-| API image    | Pushed to Docker Hub, GitHub Container Registry, or another registry.|
-
-**Choose a plan with `capSet: docker` and the correct `portMappings` for your API port.**
+| What | How to get it |
+| --- | --- |
+| NairaCloud account | Sign up at `https://www.nairacloud.xyz`. |
+| SSH key | `ssh-keygen -t ed25519`, then upload the public key. |
+| API image | Pushed to a registry (Docker Hub, GHCR, etc.). |
+| Capability profile | `docker` for containers, or `minimal` for a static binary. |
 
 ---
 
-## Step 1 — Provision an Instance (30 seconds)
+## Step 1 — Provision an Instance
 
-### Via Dashboard
+### Via dashboard
 
 1. Go to **Instances → Create**.
-2. Choose a plan with `portMappings` for your API port (e.g., 80, 443, 8080, 3000).
-3. Set hostname, e.g. `my-api`.
-4. Select your SSH key.
-5. Click **Create**.
+2. Pick a plan with the `docker` capability profile if you are using a container.
+3. Set a hostname, for example `my-api`.
+4. Select your SSH key and create the instance.
 
 ### Via API
 
 ```bash
-curl -X POST https://api.nairacloud.com/v1/instances \
+curl -X POST https://api.nairacloud.xyz/v1/instances \
   -H "Content-Type: application/json" \
-  -b "access-cookie=..." \
+  -H "Authorization: Bearer nc_live_..." \
   -d '{
-    "planId": "plan_api_1gb",
+    "planId": "plan_starter",
     "hostname": "my-api",
     "image": "ubuntu-24.04",
-    "imageType": "os",
     "authMethod": "ssh-key",
     "sshKeyId": "key_abc123"
   }'
 ```
 
-Wait for `status` to become `RUNNING` (use **payment-status** endpoint):
+Poll for readiness:
 
 ```bash
 INSTANCE_ID="<instance-id>"
 while :; do
-  status=$(curl -sb "access-cookie=..." \
-    "https://api.nairacloud.com/v1/instances/$INSTANCE_ID/payment-status" \
+  status=$(curl -s -H "Authorization: Bearer nc_live_..." \
+    "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/payment-status" \
     | jq -r '.instanceStatus')
   echo "$status"; [ "$status" = "RUNNING" ] && break || sleep 5
 done
 ```
 
-### Note the published ports
-
-```bash
-curl -sb "access-cookie=..." \
-  "https://api.nairacloud.com/v1/instances/$INSTANCE_ID" \
-  | jq '.portMappings, .capSet, .networkMode'
-```
-
-You'll get something like:
-
-```json
-[
-  {"hostPort": 22054, "containerPort": 22},
-  {"hostPort": 30081, "containerPort": 8080}
-]
-```
-
-- **SSH port**: `22054` (always the first entry with `containerPort: 22`)
-- **API port**: `30081` (your API on the host)
-
 ---
 
-## Step 2 — SSH Into Your Instance
+## Step 2 — SSH Into the Instance
 
-**Routed plans (dedicated public IP):**
 ```bash
-ssh root@<ip>
-```
-
-**Shared plans (host port):**
-```bash
-ssh -p <sshPort> root@<ip>
-# Example: ssh -p 22054 root@62.171.155.107
+ssh -p <sshPort> root@<node-ip>
 ```
 
 ---
 
-## Step 3 — Deploy Your API Container
+## Step 3 — Deploy the API Container
 
 ```bash
-# Pull your image
-docker pull ghcr.io/yourorg/your-api:latest
-
-# Run on the published container port (from portMappings)
 docker run -d \
   --name my-api \
   --restart unless-stopped \
   -p 8080:8080 \
-  -e DATABASE_URL=postgresql://user:pass@host.docker.internal:5432/db \
+  -e DATABASE_URL=postgresql://user:pass@db:5432/app \
+  -e NODE_ENV=production \
   ghcr.io/yourorg/your-api:latest
 ```
 
-**Note:** The host port is already mapped by the platform. Inside the container, your API listens on the `containerPort` (e.g., 8080). The platform handles the host-side DNAT.
+Or with Compose:
 
----
+```yaml
+services:
+  api:
+    image: ghcr.io/yourorg/your-api:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: postgresql://user:pass@db:5432/app
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
 
-## Step 4 — Verify & Update
-
-### Health check
-
-```bash
-curl http://<ip>:<hostPort>/health
-# Routed: curl http://<instance-ip>:8080/health
-# Shared: curl http://<host-ip>:30081/health
+volumes:
+  pg_data:
 ```
 
-### Update
+The `ports` mapping here is **inside the instance**. It is not a public host port;
+the platform edge reaches it through the instance's container IP. Do not publish
+`80`/`443`.
+
+Test locally inside the instance:
 
 ```bash
-docker pull ghcr.io/yourorg/your-api:latest
-docker stop my-api && docker rm my-api
-docker run -d --name my-api --restart unless-stopped -p 8080:8080 ghcr.io/yourorg/your-api:latest
+curl -s http://127.0.0.1:8080/health
+```
+
+The API must bind `0.0.0.0`, not `127.0.0.1`.
+
+---
+
+## Step 4 — Set the Origin Port and Call the API
+
+In the dashboard:
+
+1. Open the instance → **Networking**.
+2. Set **Website origin port** to `8080`.
+3. Save.
+4. Use the **HTTPS URL** shown there.
+
+Or via the API:
+
+```bash
+curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" \
+  -H "Authorization: Bearer nc_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"originPort":8080}'
+```
+
+Verify from anywhere:
+
+```bash
+curl -s https://<node-ip>.<hostname>.sslip.io/health
+```
+
+The edge sets `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto`.
+Enable your framework's trust-proxy setting if it generates absolute URLs or reads
+client IPs.
+
+---
+
+## Step 5 — Optional: Custom Domain
+
+1. Add an **A record** for the API hostname pointing at the node's public IPv4.
+2. Keep the record **DNS-only** if your provider offers a proxy.
+3. Attach the hostname under **Custom domain** in Networking.
+4. The platform issues TLS automatically.
+
+```
+https://api.example.com → node edge (:443) → instance origin (:8080)
 ```
 
 ---
 
-## Routing Modes
+## Raw TCP, gRPC, and non-HTTP services
 
-| Mode | `networkMode` | Public Access | API Access |
-|------|---------------|---------------|------------|
-| **Routed** | `routed` | `http://<instance-ip>:8080` | Direct on instance IP |
-| **Shared** | `shared` | `http://<host-ip>:<hostPort>` | Via host port DNAT |
+The website edge speaks HTTP. For a database, game server, MQTT broker, or raw
+gRPC without an HTTP gateway, publish a TCP port instead:
 
----
+1. Start the service on a container port, for example `5432`.
+2. In **Networking**, use **Publish a TCP port** with `5432`.
+3. Connect to `tcp://<node-ip>:<hostPort>`.
 
-## Capability Profile
-
-| CapSet | Use Case |
-|--------|----------|
-| `minimal` | No Docker access; static binaries only |
-| `docker` | **Recommended** — full Docker, Docker Compose, DinD |
-| `full` | Dedicated plans only — KVM, GPU, privileged |
+Published ports start at `23000` and are separate from the website edge.
 
 ---
 
-## Monitoring & Maintenance
+## Routing summary
 
-| Task                      | Command                                                    |
-| ------------------------- | ---------------------------------------------------------- |
-| View logs                 | `docker logs -f my-api`                                    |
-| Restart                   | `docker restart my-api`                                    |
-| Update image              | `docker pull ... && docker stop my-api && docker rm my-api && docker run ...` |
-| Check health              | `docker ps` / dashboard health indicator                   |
-| Resource usage            | Dashboard → Metrics or `df -h /var/lib/docker`             |
+| Traffic | Address | Notes |
+| --- | --- | --- |
+| HTTP API | `https://<node-ip>.<hostname>.sslip.io` | TLS at the edge; origin port inside the instance. |
+| Custom domain | `https://api.example.com` | A record + attach. |
+| Raw TCP | `tcp://<node-ip>:<hostPort>` | Publish a TCP port. |
+| SSH | `ssh -p <sshPort> root@<node-ip>` | Unique port per instance. |
+
+The bare node IP returns 404 when the node hosts multiple sites; always use the
+explicit Host or a custom domain.
+
+---
+
+## Capability profile
+
+| CapSet | Use case |
+| --- | --- |
+| `minimal` | Static binary, no Docker. |
+| `docker` | **Recommended** — containers and Compose. |
+| `full` | Dedicated plans only (KVM, GPU, privileged). |
+
+---
+
+## Monitoring & maintenance
+
+| Task | Command |
+| --- | --- |
+| View logs | `docker logs -f my-api` |
+| Restart | `docker restart my-api` |
+| Update image | `docker pull ... && docker compose up -d` |
+| Check health | `docker ps` / dashboard health indicator |
+| Resource usage | Dashboard → Metrics or `df -h /var/lib/docker` |
 
 ---
 
 ## Troubleshooting
 
-### "Connection refused"
+### `502 Bad Gateway`
 
-1. Confirm `docker ps` shows your container running.
-2. Check `docker logs my-api` for startup errors.
-3. Verify the container listens on the **containerPort** (e.g., 8080), not the hostPort.
-4. Check host DNAT: `iptables -t nat -L -n | grep <hostPort>` on the node.
+1. Confirm the container is running.
+2. Confirm the app listens on the origin port: `curl http://127.0.0.1:8080`.
+3. Confirm it binds `0.0.0.0`.
+4. Re-save the origin port if you changed it.
 
-### "Permission denied" on Docker
+### `404 no site on this host`
 
-Your instance must use `docker` or `full` capSet plan.
+Use the exact HTTPS URL from the dashboard. The bare node IP is not a site address
+when the node hosts more than one instance.
+
+### Connection refused on a published port
+
+1. Confirm `docker ps` shows the container.
+2. Check the **Published ports** table for the actual host port.
+3. Check host DNAT: `iptables -t nat -L -n | grep <hostPort>` on the node.
+
+### Permission denied on Docker
+
+Use a plan with the `docker` or `full` capability profile.
 
 ---
 
-## Payment Verification
+## Payment verification
 
 ```bash
-# Check payment + provisioning status
-curl -sb "access-cookie=..." \
-  https://api.nairacloud.com/v1/instances/<id>/payment-status
-
-# Manual payment re-verification
-curl -X POST -b "access-cookie=..." \
-  https://api.nairacloud.com/v1/instances/<id>/verify-payment
+curl -s -H "Authorization: Bearer nc_live_..." \
+  https://api.nairacloud.xyz/v1/instances/<id>/payment-status
 ```

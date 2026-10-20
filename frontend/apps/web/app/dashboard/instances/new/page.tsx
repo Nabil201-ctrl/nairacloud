@@ -63,7 +63,7 @@ const PROVISION_STEPS: ProvisionStep[] = [
   {
     id: "network",
     title: "Network & Security",
-    description: "Opening SSH port 22, assigning public IPv4, and configuring host firewall rules.",
+    description: "Allocating a public HTTPS hostname, a unique SSH port, and host firewall rules.",
     showActions: true,
   },
   {

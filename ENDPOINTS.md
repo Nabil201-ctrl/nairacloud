@@ -62,13 +62,26 @@
 |--------|----------|-------------|
 | `POST` | `/v1/instances` | Create instance |
 | `GET` | `/v1/instances` | List instances |
+| `GET` | `/v1/instances/health` | Fleet health: instance + nested service status |
 | `GET` | `/v1/instances/:id` | Get instance details |
-| `POST` | `/v1/instances/:id/action` | Perform action |
-| `PATCH` | `/v1/instances/:id` | Update instance |
+| `GET` | `/v1/instances/:id/health` | Live health of one instance and its nested services |
+| `POST` | `/v1/instances/:id/action` | Perform power action: START, STOP, REBOOT, REBUILD |
+| `PATCH` | `/v1/instances/:id` | Update instance metadata (hostname, autoRenew) |
 | `POST` | `/v1/instances/:id/start` | Start instance |
 | `POST` | `/v1/instances/:id/stop` | Stop instance |
 | `POST` | `/v1/instances/:id/restart` | Restart instance |
-| `POST` | `/v1/instances/:id/rebuild` | Rebuild instance |
+| `POST` | `/v1/instances/:id/ports` | Publish a container port on the node public IP (high host port) |
+| `DELETE` | `/v1/instances/:id/ports/:hostPort` | Remove a published service port |
+| `POST` | `/v1/instances/:id/domains` | Attach a custom hostname (DNS must point at the node IP) |
+| `DELETE` | `/v1/instances/:id/domains/:domain` | Detach a custom hostname |
+| `PATCH` | `/v1/instances/:id/web-origin` | Set the in-guest port the edge reverse-proxies for the website |
+| `POST` | `/v1/instances/:id/rebuild` | Rebuild instance with a new image |
+| `GET` | `/v1/instances/:id/payment-status` | Poll payment status while CREATING |
+| `POST` | `/v1/instances/:id/verify-payment` | Manual payment verification |
+| `POST` | `/v1/instances/:id/recovery/start` | Start cluster password recovery (OTP + cluster question) |
+| `POST` | `/v1/instances/:id/recovery/verify` | Verify OTP and set a new root password |
+| `POST` | `/v1/instances/password-reset-all` | Admin: mass password reset for all instances |
+| `POST` | `/v1/instances/restart-all` | Admin: restart all instances |
 | `DELETE` | `/v1/instances/:id` | Delete instance |
 | `GET` | `/v1/instances/:id/metrics` | Instance metrics |
 | `GET` | `/v1/instances/:id/console-token` | Get console WebSocket token |

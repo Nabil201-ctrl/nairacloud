@@ -1,6 +1,8 @@
 package edge
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"net"
@@ -47,16 +49,30 @@ func (m *Manager) Snapshot() (nodeIP string, sites []Site) {
 
 func (m *Manager) Update(nodeIP string, sites []Site) {
 	cleaned := make([]Site, 0, len(sites))
+	// One Host can only have one upstream. If two instances claim the same
+	// name, keep the first and drop the duplicate. Letting both through makes
+	// Caddy reject the whole Caddyfile ("duplicate site address"), which takes
+	// every site on the node offline — including ones that were already fine.
+	claimed := make(map[string]string, len(sites))
 	for _, s := range sites {
 		if strings.TrimSpace(s.Upstream) == "" {
 			continue
 		}
 		hosts := uniqueHosts(s.Hosts)
-		if len(hosts) == 0 && len(sites) > 1 {
-			// Multi-tenant: a site with no hostname cannot be routed by Host.
+		kept := make([]string, 0, len(hosts))
+		for _, h := range hosts {
+			if owner, ok := claimed[h]; ok {
+				log.Printf("edge: host %s already routed to %s; ignoring duplicate on %s", h, owner, s.InstanceID)
+				continue
+			}
+			claimed[h] = s.InstanceID
+			kept = append(kept, h)
+		}
+		if len(kept) == 0 && len(sites) > 1 {
+			// Multi-tenant: a site with no unique hostname cannot be routed by Host.
 			continue
 		}
-		s.Hosts = hosts
+		s.Hosts = kept
 		cleaned = append(cleaned, s)
 	}
 	m.mu.Lock()
@@ -105,7 +121,14 @@ func (m *Manager) Render() string {
 }
 
 // WriteAndReload validates a new Caddyfile then atomically replaces the live
-// config. No-op (aside from writing) when caddy is not installed.
+// config. Caddy is started if it is installed but stopped, so onboarding only
+// has to install the package; the agent takes over routing on its first heal.
+//
+// The applied-config marker matters: if a reload fails after the new file has
+// been written, a plain "file unchanged" check would skip every future reload
+// and leave Caddy serving the previous routing table until a manual restart.
+// Keep the marker in sync only after a successful start/reload so the next
+// heal retries a failed reload.
 func (m *Manager) WriteAndReload(path string) error {
 	if path == "" {
 		path = DefaultCaddyfile
@@ -114,40 +137,55 @@ func (m *Manager) WriteAndReload(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if prev, err := os.ReadFile(path); err == nil && string(prev) == body {
-		return nil
-	}
-	tmp := path + ".new"
-	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
-		return err
-	}
-	if _, err := exec.LookPath("caddy"); err != nil {
+	sum := sha256.Sum256([]byte(body))
+	applied := hex.EncodeToString(sum[:])
+	marker := path + ".nairacloud-applied"
+	prev, readErr := os.ReadFile(path)
+	changed := readErr != nil || string(prev) != body
+	if changed {
+		tmp := path + ".new"
+		if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+			return err
+		}
+		if _, err := exec.LookPath("caddy"); err == nil {
+			validate := exec.Command("caddy", "validate", "--config", tmp, "--adapter", "caddyfile")
+			validate.Env = append(os.Environ(),
+				"HOME=/var/lib/caddy",
+				"XDG_CONFIG_HOME=/var/lib/caddy",
+				"XDG_DATA_HOME=/var/lib/caddy",
+			)
+			if out, err := validate.CombinedOutput(); err != nil {
+				_ = os.Remove(tmp)
+				return fmt.Errorf("caddy validate: %s: %w", strings.TrimSpace(string(out)), err)
+			}
+		}
 		if err := os.Rename(tmp, path); err != nil {
 			_ = os.Remove(tmp)
 			return err
 		}
+	}
+
+	if _, err := exec.LookPath("caddy"); err != nil {
+		log.Printf("edge: caddy is not installed; wrote %s but no site can be served", path)
 		return nil
 	}
-	validate := exec.Command("caddy", "validate", "--config", tmp, "--adapter", "caddyfile")
-	validate.Env = append(os.Environ(),
-		"HOME=/var/lib/caddy",
-		"XDG_CONFIG_HOME=/var/lib/caddy",
-		"XDG_DATA_HOME=/var/lib/caddy",
-	)
-	if out, err := validate.CombinedOutput(); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("caddy validate: %s: %w", strings.TrimSpace(string(out)), err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
+
 	if exec.Command("systemctl", "is-active", "--quiet", "caddy").Run() != nil {
-		log.Printf("edge: wrote %s; caddy is not active", path)
+		if out, err := exec.Command("systemctl", "enable", "--now", "caddy").CombinedOutput(); err != nil {
+			return fmt.Errorf("caddy start: %s: %w", strings.TrimSpace(string(out)), err)
+		}
+		log.Printf("edge: caddy was stopped; started it")
+		_ = os.WriteFile(marker, []byte(applied), 0o644)
+		return nil
+	}
+	if prevApplied, _ := os.ReadFile(marker); !changed && strings.TrimSpace(string(prevApplied)) == applied {
 		return nil
 	}
 	if out, err := exec.Command("caddy", "reload", "--config", path, "--adapter", "caddyfile").CombinedOutput(); err != nil {
 		return fmt.Errorf("caddy reload: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	if err := os.WriteFile(marker, []byte(applied), 0o644); err != nil {
+		log.Printf("edge: warn: could not write applied marker %s: %v", marker, err)
 	}
 	return nil
 }
@@ -176,16 +214,36 @@ func RenderCaddyfile(nodeIP string, sites []Site) string {
 	b.WriteString("}\n\n")
 
 	single := firstUpstream(sites)
+	singleSite := single != "" && len(sites) <= 1
+	imported := importedSiteRoutes()
 
-	writeHTTPSite(&b, "http://"+nodeIP, single, single != "")
+	// The node IP has no tenant Host header. With one tenant it is a handy
+	// alias; with several it must not silently pick a winner, or the first
+	// site looks "tied" to the cluster IP while every other site is invisible.
+	writeHTTPSite(&b, "http://"+nodeIP, single, singleSite)
 	for _, s := range sites {
-		hosts := httpHosts(s.Hosts)
+		hosts := httpHosts(dropImported(s.Hosts, imported))
 		if len(hosts) == 0 {
 			continue
 		}
 		writeHTTPSite(&b, strings.Join(hosts, ", "), s.Upstream, true)
 	}
-	if single != "" && len(sites) <= 1 {
+	// Operator-managed site files only emit an HTTPS route: with automatic
+	// redirects disabled Caddy does not create the matching :80 route, so the
+	// catch-all would answer them with 404. Reuse their declared upstream.
+	importedHosts := make([]string, 0, len(imported))
+	for host := range imported {
+		importedHosts = append(importedHosts, host)
+	}
+	sort.Strings(importedHosts)
+	for _, host := range importedHosts {
+		if imported[host] == "" {
+			// file_server / named upstream: let the imported block handle it.
+			continue
+		}
+		writeHTTPSite(&b, "http://"+host, imported[host], true)
+	}
+	if singleSite {
 		b.WriteString("# Single tenant: any Host (including ACME) reaches the instance.\n")
 		b.WriteString(":80 {\n")
 		b.WriteString("	reverse_proxy " + single + "\n")
@@ -204,27 +262,15 @@ func RenderCaddyfile(nodeIP string, sites []Site) string {
 	b.WriteString("			disable_http_challenge\n")
 	b.WriteString("		}\n")
 	b.WriteString("	}\n")
-	if single != "" && len(sites) <= 1 {
+	if singleSite {
 		b.WriteString("	reverse_proxy " + single + "\n")
 	} else {
 		b.WriteString("	respond \"no site on this host\" 404\n")
 	}
 	b.WriteString("}\n\n")
 
-	imported := importedSiteHosts()
 	for _, s := range sites {
-		hosts := httpsHosts(s.Hosts)
-		if len(imported) > 0 {
-			filtered := make([]string, 0, len(hosts))
-			for _, h := range hosts {
-				name := strings.TrimPrefix(h, "https://")
-				if _, skip := imported[name]; skip {
-					continue
-				}
-				filtered = append(filtered, h)
-			}
-			hosts = filtered
-		}
+		hosts := httpsHosts(dropImported(s.Hosts, imported))
 		if len(hosts) == 0 {
 			continue
 		}
@@ -239,7 +285,7 @@ func RenderCaddyfile(nodeIP string, sites []Site) string {
 		b.WriteString("}\n\n")
 	}
 
-	if single != "" && len(sites) <= 1 {
+	if singleSite {
 		b.WriteString("# Single tenant: on-demand certs for any DNS-correct name (ask enforces DNS).\n")
 		b.WriteString("https:// {\n")
 		b.WriteString("	tls {\n")
@@ -258,19 +304,72 @@ func RenderCaddyfile(nodeIP string, sites []Site) string {
 	return b.String()
 }
 
-func importedSiteHosts() map[string]struct{} {
-	out := map[string]struct{}{}
+// dropImported removes names owned by an explicit /etc/caddy/sites/*.caddy
+// file. Those files are operator-managed (they can pin their own upstream and
+// port); generating a second block for the same address would either shadow
+// them on :80 or make Caddy reject the whole config.
+func dropImported(hosts []string, imported map[string]string) []string {
+	if len(imported) == 0 {
+		return hosts
+	}
+	out := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+		if _, skip := imported[name]; skip {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// importedSiteRoutes maps each operator-managed /etc/caddy/sites/*.caddy file
+// to the upstream it declares. The file name is the host; the first
+// reverse_proxy target is the origin. Files that only use file_server or a
+// named upstream block are left to Caddy's own HTTPS site.
+func importedSiteRoutes() map[string]string {
+	out := map[string]string{}
 	matches, err := filepath.Glob("/etc/caddy/sites/*.caddy")
 	if err != nil {
 		return out
 	}
 	for _, p := range matches {
 		host := strings.ToLower(strings.TrimSuffix(filepath.Base(p), ".caddy"))
-		if validHost(host) && strings.Contains(host, ".") {
-			out[host] = struct{}{}
+		if !validHost(host) || !strings.Contains(host, ".") {
+			continue
+		}
+		body, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		if upstream := reverseProxyTarget(string(body)); upstream != "" {
+			out[host] = upstream
+		} else {
+			// Keep the name so the file is still imported and generated
+			// blocks cannot shadow it; there is just no HTTP route to add.
+			out[host] = ""
 		}
 	}
 	return out
+}
+
+func reverseProxyTarget(body string) string {
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || !strings.HasPrefix(line, "reverse_proxy ") {
+			continue
+		}
+		fields := strings.Fields(strings.TrimPrefix(line, "reverse_proxy "))
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "{") {
+			continue
+		}
+		target := fields[0]
+		if !strings.Contains(target, ":") {
+			target += ":80"
+		}
+		return target
+	}
+	return ""
 }
 
 func writeHTTPSite(b *strings.Builder, matcher, upstream string, proxy bool) {
@@ -340,13 +439,21 @@ func validHost(h string) bool {
 	if net.ParseIP(h) != nil {
 		return true
 	}
-	for _, r := range h {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' {
-			continue
+	for _, label := range strings.Split(h, ".") {
+		if label == "" || len(label) > 63 {
+			return false
 		}
-		return false
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' {
+				continue
+			}
+			return false
+		}
 	}
-	return strings.Contains(h, ".") || !strings.ContainsAny(h, " \t")
+	return true
 }
 
 func dnsPointsAt(domain, nodeIP string) bool {
@@ -390,12 +497,22 @@ func ListenAsk(addr string, allowed func(string) bool) error {
 }
 
 // DefaultHosts returns the platform names that always map to an instance.
-func DefaultHosts(hostname string) []string {
+// sslip.io resolves {ipv4}.{anything}.sslip.io to that IPv4 with no DNS we
+// run. The IP must come FIRST: sslip.io uses the first four numeric labels,
+// so a hostname like "web-2" would turn {name}.{ip}.sslip.io into 2.x.x.x.
+// Putting the IP first keeps every hostname safe, digits included, and every
+// guest gets a public HTTPS name the day it boots.
+func DefaultHosts(hostname, nodeIP string) []string {
 	h := strings.ToLower(strings.TrimSpace(hostname))
 	if h == "" || net.ParseIP(h) != nil {
 		return nil
 	}
 	out := []string{h}
+	if ip := net.ParseIP(strings.TrimSpace(nodeIP)); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			out = append(out, v4.String()+"."+h+".sslip.io")
+		}
+	}
 	if !strings.Contains(h, ".") {
 		out = append(out, h+".nairacloud.app")
 	}

@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 
 const INCLUDES = [
   { icon: TerminalWindow, title: "Root SSH access", body: "Full control over your box from day one. Your key is authorized the moment we provision." },
-  { icon: GlobeHemisphereWest, title: "A public address", body: "Every instance is reachable on a public IPv4 through its own SSH port — and that port never changes, even across rebuilds." },
+  { icon: GlobeHemisphereWest, title: "A public address", body: "Every instance shares its node's public IPv4, gets its own SSH port, and a public HTTPS website URL — so many instances on one node can each host a different site." },
   { icon: Clock, title: "Always on", body: "Your server stays running and reachable around the clock. The status page shows real-time platform health." },
   { icon: HardDrives, title: "Your own OS", body: "Pick Ubuntu 22.04, Ubuntu 24.04, or Debian 12 when you deploy. Rebuild any time with the same connection details." },
   { icon: CurrencyNgn, title: "Naira billing", body: "Paystack checkout in naira with an invoice for every charge. No dollar conversion games." },
@@ -36,12 +36,12 @@ const STEPS = [
   { n: "01", title: "Join the waitlist", body: "Drop your email on the waitlist. We'll invite you when early access opens." },
   { n: "02", title: "Deploy an instance", body: "Pick a plan, name your server, choose an OS. Free plans need no payment, so provisioning starts the moment you confirm." },
   { n: "03", title: "SSH in", body: "Use the exact connection string from the dashboard. Root access, right away." },
-  { n: "04", title: "Make it yours", body: "Install software, point your domain at it, and start shipping." },
+  { n: "04", title: "Make it yours", body: "Install software, open the HTTPS website URL, attach your own domain, and start shipping." },
 ];
 
 const OPS = [
   { icon: Key, title: "Switch to SSH keys", body: "Keys beat passwords. Paste your public key under SSH Keys — after that, even the dashboard uses it." },
-  { icon: ShieldCheck, title: "Lock the firewall", body: "Run ufw and allow only the ports you need — usually 22 and 80/443. One command, big payoff." },
+  { icon: ShieldCheck, title: "Lock the firewall", body: "Allow only the ports your app actually needs. Websites are served through the platform edge, so you do not need to open 80/443 inside the instance." },
   { icon: HardDrives, title: "Back up yourself", body: "Automated snapshots aren't here yet, so schedule your own: a cron script that tars your data and copies it elsewhere (object storage, another server, your laptop)." },
   { icon: ChartLineUp, title: "Watch the metrics", body: "CPU and memory charts on the dashboard catch problems before your users do." },
 ];
@@ -190,11 +190,11 @@ export default function FirstVpsPage() {
           </Reveal>
           <Reveal delay={150}>
             <p className="mt-6 text-base leading-relaxed text-text-muted">
-              nginx is up on the instance. To open it in your browser now, forward the port with an SSH tunnel. When
-              you are ready for a public domain, point an A record at your node IP and open a support ticket to publish
-              ports <span className="font-mono text-text">80</span>/<span className="font-mono text-text">443</span> —
-              then drop your app in <span className="font-mono text-text">/var/www</span>, or swap nginx for Node,
-              Python, Go, or Docker Compose with Caddy.
+              nginx is up on the instance. Open your instance in the dashboard and copy the{" "}
+              <span className="font-mono text-text">HTTPS URL</span> from the Networking tab — the platform edge
+              already routes that hostname to port <span className="font-mono text-text">80</span> inside your
+              instance. No DNS record, published port, or support ticket is needed. When you want your own name,
+              point an A record at the node IP, attach it in the same tab, and the platform issues HTTPS for it.
             </p>
           </Reveal>
         </div>

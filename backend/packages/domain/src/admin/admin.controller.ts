@@ -49,7 +49,7 @@ import { NodesService } from '../nodes/nodes.service';
 import { NodeOnboardingService } from '../nodes/onboarding/node-onboarding.service';
 import { OnboardNodeDto } from '../nodes/onboarding/onboard-node.dto';
 import { ProbeNodeDto } from '../nodes/onboarding/probe-node.dto';
-import { InstancesService } from '../instances/instances.service';
+import { InstancesService, platformWebsiteUrl } from '../instances/instances.service';
 import { PlansService } from '../plans/plans.service';
 import { BillingService } from '../billing/billing.service';
 import { WalletService } from '../billing/wallet.service';
@@ -683,6 +683,8 @@ export class AdminController {
         return {
           ...i,
           id: String(i._id),
+          webOriginPort: Number(i.webOriginPort) > 0 ? Number(i.webOriginPort) : 80,
+          websiteUrl: platformWebsiteUrl(i.hostname, node?.ip),
           plan: plan ? { ...plan, id: String(plan._id) } : null,
           user: user ? { email: user.email } : null,
           node: node ? { ...node, id: String(node._id) } : null,

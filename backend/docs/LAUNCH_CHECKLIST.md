@@ -40,8 +40,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] **Instance lifecycle/rolling updates.** Existing instances don't pick up
       entrypoint/agent changes without a rebuild (banners were patched by hand).
       Add a managed migration/rebuild path.
-- [ ] **First-class networking.** Replace the manual DNAT workaround for
-      host ports 80/443 with multi-port publish + a node-managed reverse proxy.
+- [x] **First-class website routing.** One node-managed Caddy edge owns 80/443,
+      routes by Host header to each instance origin, returns 404 for the bare
+      node IP in multi-tenant mode, and de-duplicates Host claims. Customer
+      ports remain separate DNAT allocations starting at 23000.
+- [ ] **Cluster ingress / failover.** A site is still pinned to one node; its
+      sslip.io URL changes if the instance moves. Add health-based evacuation
+      or a stable ingress tier before claiming HA.
 - [ ] **Quarantine false-positive telemetry.** Run dry-run for a measured
       period, tag false positives, then promote individual rules to enforce.
 - [ ] **Load/fault tests in CI or a staging env** for the provisioning engine
@@ -76,6 +81,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] Paystack live keys + webhook URL `https://api.nairacloud.xyz/v1/billing/webhooks/paystack` verified
 - [ ] Seed admin password changed
 - [ ] NODE-01 and NODE-02 agents registered, heartbeats green
+- [ ] Caddy edge active on every compute node (`systemctl is-active caddy`)
+- [ ] Two sites on one node reachable over distinct HTTPS Hosts; bare node IP returns 404
 - [ ] Scheduler `NO_CAPACITY` path tested (waitlist, not silent queue)
 - [ ] Free plan and paid checkout both provision
 - [ ] Failed renewal enters GRACE then SUSPENDED (instance stopped)

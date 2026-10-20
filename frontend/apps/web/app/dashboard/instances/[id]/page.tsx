@@ -37,6 +37,8 @@ type Instance = {
   /** Ports this instance publishes: `{ hostPort, containerPort }`. First entry is the SSH mapping. */
   portMappings?: Array<{ hostPort: number; containerPort: number }> | undefined;
   customDomains?: string[] | undefined;
+  websiteUrl?: string | undefined;
+  webOriginPort?: number | undefined;
   node: string;
   region: string;
   os: string;
@@ -98,6 +100,8 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     customDomains: Array.isArray(raw.customDomains)
       ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
       : [],
+    websiteUrl: raw.websiteUrl ? String(raw.websiteUrl) : undefined,
+    webOriginPort: typeof raw.webOriginPort === "number" ? raw.webOriginPort : 80,
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? subscription?.nextBillingDate ?? ""),
     autoRenew: Boolean(raw.autoRenew ?? true),
@@ -488,12 +492,13 @@ function PublishedPorts({
       </div>
       {servicePorts.length === 0 ? (
         <p className="text-sm text-text-muted">
-          Only SSH is published. Open the Networking tab to expose an app port (for example 8080).
+          Only SSH is published. Websites use the HTTPS URL above; use Networking to publish raw TCP
+          ports for databases, games, or MQTT.
         </p>
       ) : (
         <ul className="overflow-hidden rounded-md border border-border-faint">
           {servicePorts.map((m) => {
-            const url = instance.sshHost ? `http://${instance.sshHost}:${m.hostPort}` : String(m.hostPort);
+            const url = instance.sshHost ? `tcp://${instance.sshHost}:${m.hostPort}` : String(m.hostPort);
             return (
               <li
                 key={`${m.hostPort}:${m.containerPort}`}
@@ -540,6 +545,12 @@ function OverviewTab({
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
+            <div className="flex-1 sm:col-span-2">
+              <CopyField
+                value={platformWebsiteUrl(instance) ?? "—"}
+                label="Website (HTTPS)"
+              />
+            </div>
             <PublishedPorts
               instance={instance}
               {...(onManageNetworking ? { onManage: onManageNetworking } : {})}
@@ -932,6 +943,16 @@ function MetricChartCard({
   );
 }
 
+function platformWebsiteUrl(instance: Instance): string | null {
+  if (instance.websiteUrl) return instance.websiteUrl;
+  const host = instance.hostname?.trim();
+  const ip = instance.sshHost?.trim();
+  if (!host || !ip || ip.includes(':') || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
+  // IP first: sslip.io reads the first four numeric labels, so a hostname
+  // ending in a digit (e.g. web-2) must not come before the node IP.
+  return `https://${ip}.${host}.sslip.io`;
+}
+
 function NetworkingTab({
   instance,
   onChanged,
@@ -942,9 +963,15 @@ function NetworkingTab({
   const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
   const [containerPort, setContainerPort] = useState("8080");
   const [domain, setDomain] = useState("");
+  const [originPort, setOriginPort] = useState(String(instance.webOriginPort || 80));
   const [busy, setBusy] = useState(false);
   const running = isRunningStatus(instance.status);
   const atCap = (instance.portMappings?.length ?? 1) >= 10;
+  const siteUrl = platformWebsiteUrl(instance);
+
+  useEffect(() => {
+    setOriginPort(String(instance.webOriginPort || 80));
+  }, [instance.webOriginPort]);
 
   async function publish() {
     const port = Number(containerPort);
@@ -969,6 +996,28 @@ function NetworkingTab({
         err && typeof err === "object" && "message" in err
           ? String((err as { message?: string }).message)
           : "Failed to publish port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveOrigin() {
+    const port = Number(originPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      toast.error("Origin port must be 1–65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().patch(`/v1/instances/${instance.id}/web-origin`, { originPort: port });
+      toast.success(`Website origin set to :${port}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to set origin port";
       toast.error(msg);
     } finally {
       setBusy(false);
@@ -1038,19 +1087,51 @@ function NetworkingTab({
         <CopyField value={instance.sshHost || "—"} label="Public IP Address" />
       </div>
 
+      <div>
+        <h2 className="text-sm font-medium text-white">Website</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          The node&apos;s Caddy edge owns ports 80/443 and routes by Host header, so many instances
+          on this node can serve different sites at once. Run your app on the origin port inside
+          this instance (default 80) and bind it to <span className="font-mono">0.0.0.0</span>.
+          TLS stops at the edge; the edge proxies plain HTTP to your app. Unknown hostnames 404.
+        </p>
+        <div className="mt-3 max-w-xl min-w-0">
+          <CopyField value={siteUrl ?? "—"} label="HTTPS URL" />
+        </div>
+        <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Origin port
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              value={originPort}
+              onChange={(e) => setOriginPort(e.target.value)}
+              disabled={busy || !running}
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+            />
+          </label>
+          <SecondaryButton onClick={() => void saveOrigin()} disabled={busy || !running} className="shrink-0">
+            Save origin
+          </SecondaryButton>
+        </div>
+      </div>
+
       <DashCard className="border-warning/30 bg-warning/5">
         <p className="text-sm text-text">
-          Publishing a port exposes that service on your node IP to the public internet.
-          Only publish ports your app needs, and keep software patched.
+          Publish a TCP port only for databases, games, MQTT, or other non-HTTP traffic. Websites
+          use the HTTPS URL above — they do not need a public host port.
         </p>
       </DashCard>
 
       <div>
-        <h2 className="text-sm font-medium text-white">Publish a port</h2>
+        <h2 className="text-sm font-medium text-white">Publish a TCP port</h2>
         <p className="mt-1 text-sm text-text-muted">
-          Your app listens inside the instance (for example <span className="font-mono">8080</span>).
+          Your service listens inside the instance (for example <span className="font-mono">5432</span>).
           We assign a public host port on the node IP —{" "}
-          <span className="font-mono">http://{instance.sshHost || "NODE_IP"}:23080</span>.
+          <span className="font-mono">tcp://{instance.sshHost || "NODE_IP"}:23080</span>.
         </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
           <label className="min-w-0">
@@ -1096,7 +1177,9 @@ function NetworkingTab({
         <p className="mt-1 text-sm text-text-muted">
           Point an A record at{" "}
           <span className="font-mono">{instance.sshHost || "the node IP"}</span>, then attach the
-          hostname. HTTPS is issued automatically (Let&apos;s Encrypt) once DNS matches.
+          hostname. Keep the record <strong>DNS-only</strong> if your provider offers a proxy
+          (Cloudflare orange cloud), then let the platform issue HTTPS automatically once DNS
+          matches. The same origin port is used for every hostname on this instance.
         </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
           <label className="min-w-0 flex-1">
@@ -1144,7 +1227,7 @@ function NetworkingTab({
         <DashCard padding={false} className="overflow-hidden">
           <ul className="divide-y divide-border-faint">
             {servicePorts.map((m) => {
-              const url = instance.sshHost ? `http://${instance.sshHost}:${m.hostPort}` : `:${m.hostPort}`;
+              const url = instance.sshHost ? `tcp://${instance.sshHost}:${m.hostPort}` : `:${m.hostPort}`;
               return (
                 <li
                   key={`${m.hostPort}:${m.containerPort}`}
@@ -1189,8 +1272,9 @@ function NetworkingTab({
           </thead>
           <tbody className="divide-y divide-border-faint">
             <FirewallRow p="TCP" port="22" rule="Allow" note="SSH access (platform default)" />
+            <FirewallRow p="TCP" port="80 / 443" rule="Allow" note="Node edge — Host routing + Let's Encrypt" />
             <FirewallRow p="TCP" port="25" rule="Block" note="Outbound SMTP blocked (anti-spam)" block />
-            <FirewallRow p="TCP" port="published" rule="Allow" note="Customer-published app ports on high host ports" />
+            <FirewallRow p="TCP" port="published" rule="Allow" note="Non-HTTP TCP on high host ports" />
           </tbody>
         </table>
       </DashCard>

@@ -1,180 +1,185 @@
 # Deploying a Web App on NairaCloud
 
-> **TL;DR** — Provision an instance (~30 s), SSH in, deploy a compose stack with a reverse proxy + frontend + backend (~5 min), point your domain at the host IP. Total first-time deploy: **~35 minutes** (including DNS propagation).
+> **TL;DR** — Provision an instance (~30 s), SSH in, run your frontend/backend stack
+> behind one internal port (~5 min), set that port as the website origin, and open the
+> HTTPS URL. No DNS record or public TLS setup is required for the platform name.
 
 ---
 
 ## Prerequisites
 
-| What                          | How to get it                                                        |
-| ----------------------------- | -------------------------------------------------------------------- |
-| NairaCloud account            | Sign up at `https://api.nairacloud.com` (or your platform endpoint). |
-| SSH key pair                  | `ssh-keygen -t ed25519` → upload the public key in the dashboard.    |
-| Domain name                   | Register via Namecheap, Cloudflare, etc.                             |
-| Docker Hub / GitHub account   | To push your app image (or use a public image).                      |
+| What | How to get it |
+| --- | --- |
+| NairaCloud account | Sign up at `https://www.nairacloud.xyz`. |
+| SSH key pair | `ssh-keygen -t ed25519`, then upload the public key in the dashboard. |
+| Container images | Pushed to Docker Hub, GitHub Container Registry, or another registry. |
+| Capability profile | `docker` if you want Docker Compose / DinD. |
 
-**Choose a plan with `capSet: docker` (Docker-in-Docker support) and `networkMode: routed` for a dedicated public IPv4, or `shared` for port-based access.**
+A custom domain is optional. Every instance gets a public HTTPS URL on creation.
 
 ---
 
-## Step 1 — Provision an Instance (30 seconds)
+## Step 1 — Provision an Instance
 
-### Via Dashboard (GUI)
+### Via dashboard
 
 1. Go to **Instances → Create**.
-2. Choose a plan (recommended: **Docker** / `capSet: docker` for DinD support, `networkMode: routed` for dedicated public IPv4).
-3. Set hostname, e.g. `my-webapp`.
-4. Select your uploaded SSH key.
-5. Click **Create**.
+2. Pick a plan with the `docker` capability profile.
+3. Set a hostname, for example `my-webapp`.
+4. Select your SSH key and create the instance.
 
 ### Via API
 
 ```bash
-curl -X POST https://api.nairacloud.com/v1/instances \
+curl -X POST https://api.nairacloud.xyz/v1/instances \
   -H "Content-Type: application/json" \
-  -b "access-cookie=..." \
+  -H "Authorization: Bearer nc_live_..." \
   -d '{
-    "planId": "plan_docker_2gb",
+    "planId": "plan_standard",
     "hostname": "my-webapp",
     "image": "ubuntu-24.04",
-    "imageType": "os",
     "authMethod": "ssh-key",
     "sshKeyId": "key_abc123"
   }'
 ```
 
-Poll until `status` becomes `RUNNING` (use the new **payment-status** endpoint):
+Poll until `instanceStatus` is `RUNNING`:
 
 ```bash
 INSTANCE_ID="<instance-id>"
 while :; do
-  result=$(curl -sb "access-cookie=..." \
-    https://api.nairacloud.com/v1/instances/$INSTANCE_ID/payment-status 2>/dev/null)
+  result=$(curl -s -H "Authorization: Bearer nc_live_..." \
+    "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/payment-status")
   status=$(echo "$result" | jq -r '.instanceStatus')
   echo "$status"
   [ "$status" = "RUNNING" ] && break || sleep 5
 done
-
-# Get instance details including public IP and port mappings
-curl -sb "access-cookie=..." \
-  https://api.nairacloud.com/v1/instances/$INSTANCE_ID \
-  | jq '.ip, .sshPort, .portMappings, .capSet, .networkMode'
 ```
 
-**Key response fields:**
+Useful response fields:
 
-| Field        | Description                                           |
-| ------------ | ----------------------------------------------------- |
-| `ip`         | **Routed plans**: instance's public IPv4. **Shared plans**: host node public IP. |
-| `sshPort`    | Published SSH port on the host (e.g., `22003`).       |
-| `portMappings` | Array of `{hostPort, containerPort}` for extra ports. |
-| `capSet`     | `minimal` / `docker` / `full` — capability profile.   |
-| `networkMode`| `routed` (dedicated public IP) or `shared` (host port). |
+| Field | Meaning |
+| --- | --- |
+| `hostname` | Instance name; part of the public website host. |
+| `websiteUrl` | `https://<node-ip>.<hostname>.sslip.io` |
+| `webOriginPort` | In-instance port the edge proxies (default 80). |
+| `sshPort` | Unique host port mapped to guest SSH. |
+| `node.ip` | Public IPv4 of the node. |
+| `portMappings` | Extra published TCP ports (SSH is the first entry). |
+| `capSet` | `minimal` / `docker` / `full`. |
 
 ---
 
-## Step 2 — SSH Into Your Instance
+## Step 2 — SSH Into the Instance
 
-**Routed plans (dedicated public IP):**
 ```bash
-ssh root@<ip>
-# Example: ssh root@185.0.0.11
-# SSH runs on port 22 directly on your instance's public IP
+ssh -p <sshPort> root@<node-ip>
 ```
 
-**Shared plans (host port):**
-```bash
-ssh -p <sshPort> root@<ip>
-# Example: ssh -p 22003 root@62.171.155.107
-```
-
-The instance boots with Docker-in-Docker (DinD) already running. Verify:
+The dashboard's connect line already has the exact address and port. Verify Docker
+if your plan uses the `docker` profile:
 
 ```bash
-docker info     # should show server version
-docker ps       # should be empty
+docker info
+docker ps
 ```
 
 ---
 
-## Step 3 — Deploy Your Stack with Docker Compose
+## Step 3 — Deploy the Stack
 
-### Project layout
+The node edge owns public ports 80/443. Inside the instance, run one HTTP listener
+on a high port (for example `8080`) and let the platform route to it.
 
-```
-/root/webapp/
-  ├── docker-compose.yml
-  └── .env
-```
+### Option A — one container, one origin
 
-### docker-compose.yml (recommended layout)
+If your app already serves both frontend and API on one port, skip the guest proxy:
 
 ```yaml
-version: "3.9"
-
 services:
-  caddy:
-    image: caddy:2
+  app:
+    image: ghcr.io/yourorg/app:latest
     restart: unless-stopped
     ports:
-      - 80:80
-      - 443:443
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - frontend
-      - backend
-    networks:
-      - web
-
-  frontend:
-    image: ghcr.io/yourorg/your-frontend:latest
-    restart: unless-stopped
-    networks:
-      - web
-
-  backend:
-    image: ghcr.io/yourorg/your-backend:latest
+      - "8080:3000"
     environment:
-      - DATABASE_URL=postgresql://user:pass@db:5432/app
-      - NEXT_PUBLIC_API_URL=http://backend:3000
-    networks:
-      - web
-
+      DATABASE_URL: postgresql://user:pass@db:5432/app
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    volumes:
+      - pg_data:/var/lib/postgresql/data
     environment:
       POSTGRES_DB: app
       POSTGRES_USER: user
       POSTGRES_PASSWORD: pass
+
+volumes:
+  pg_data:
+```
+
+Set the website origin port to `8080`.
+
+### Option B — frontend + backend behind an internal Caddy
+
+Use this when the frontend and API are separate images. Caddy listens on `:8080`
+inside the instance; the platform edge terminates public TLS.
+
+```yaml
+services:
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - frontend
+      - backend
+
+  frontend:
+    image: ghcr.io/yourorg/frontend:latest
+    restart: unless-stopped
+
+  backend:
+    image: ghcr.io/yourorg/backend:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://user:pass@db:5432/app
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
     volumes:
       - pg_data:/var/lib/postgresql/data
-    networks:
-      - web
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
 
 volumes:
   caddy_data:
-  caddy_config:
   pg_data:
-
-networks:
-  web:
 ```
 
-### Caddyfile
+`Caddyfile`:
 
-```
-your-domain.com {
+```text
+:8080 {
     encode gzip
-    reverse_proxy frontend:3000
-    @api {
+    handle /api/* {
         reverse_proxy backend:3000
+    }
+    handle {
+        reverse_proxy frontend:3000
     }
 }
 ```
+
+Do **not** map `80:80` or `443:443` in the compose file. Those ports belong to the
+node edge, and publishing them inside the guest serves no purpose.
 
 ### Launch
 
@@ -183,201 +188,138 @@ cd /root/webapp
 docker compose up -d --build
 ```
 
----
-
-## Step 4 — Map Your Domain
-
-### Routed Plans (Dedicated Public IP)
-
-Point your DNS **directly at the instance's public IP** (`ip` field from instance response):
-
-| Record | Name            | Value       |
-| ------ | --------------- | ----------- |
-| A      | `@`             | `<instance-ip>` |
-| A      | `www`           | `<instance-ip>` |
-
-The instance listens on **its own IP:80/443**. No host-level DNAT needed.
-
-### Shared Plans (Host Port)
-
-Point DNS at the **host node IP** (`ip` field from instance response):
-
-| Record | Name            | Value       |
-| ------ | --------------- | ----------- |
-| A      | `@`             | `<host-ip>` |
-| A      | `www`           | `<host-ip>` |
-
-The host DNATs ports 80/443 to the instance's host ports.
-
-### Host-level DNAT (if your plan did not pre-publish 80/443)
-
-If your plan's `portMappings` did not include ports 80 and 443, add them via **rebuild**:
+Check the origin locally:
 
 ```bash
-curl -X POST "https://api.nairacloud.com/v1/instances/<id>/action" \
-  -b "access-cookie=..." \
-  -d '{"action":"REBUILD","portMappings":[
-    {"hostPort":0,"containerPort":80},
-    {"hostPort":0,"containerPort":443},
-    {"hostPort":0,"containerPort":22}
-  ]}'
+curl -s http://127.0.0.1:8080/health
 ```
-
-The returned `portMappings` give you the actual host ports for DNS/DNAT.
 
 ---
 
-## Routing Modes Explained
+## Step 4 — Set the Origin Port
 
-| Mode | `networkMode` | Public IP | SSH Access | Service Ports | Use Case |
-|------|---------------|-----------|------------|---------------|----------|
-| **Routed** | `routed` | **Dedicated IPv4** (e.g., `185.0.0.11`) | `ssh root@185.0.0.11` (port 22) | Instance IP:80/443 directly | Production apps, dedicated IP |
-| **Shared** | `shared` | Host node IP (e.g., `62.171.155.107`) | `ssh -p 22003 root@62.171.155.107` | Host port (e.g., `62.171.155.107:30081`) | Cost-optimized, IPv4 conservation |
+In the dashboard:
 
----
+1. Open the instance → **Networking**.
+2. Set **Website origin port** to `8080`.
+3. Save.
+4. Open the **HTTPS URL**.
 
-## Caddyfile for Routed vs Shared
-
-**Routed (instance IP:80/443):**
-```
-your-domain.com {
-    encode gzip
-    reverse_proxy frontend:3000
-    @api {
-        reverse_proxy backend:3000
-    }
-}
-```
-
-**Shared (host port):**
-```
-your-domain.com {
-    encode gzip
-    reverse_proxy frontend:3000
-    @api {
-        reverse_proxy backend:3000
-    }
-}
-# Caddy config is identical — it binds to 80/443 inside the container.
-# The platform handles the routing difference at the host level.
-```
-
-### Launch
+Or via the API:
 
 ```bash
-cd /root/webapp
-docker compose up -d --build
+curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" \
+  -H "Authorization: Bearer nc_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"originPort":8080}'
 ```
 
----
+Verify from anywhere:
 
-## Timing Summary
+```bash
+curl -s https://<node-ip>.<hostname>.sslip.io/health
+```
 
-| Step                  | Duration                    |
-| --------------------- | --------------------------- |
-| Instance provisioning | ~30 seconds                 |
-| SSH + DinD check      | ~5 seconds                  |
-| Pull images + start   | ~1–5 minutes (first deploy)   |
-| DNS propagation       | ~5 – 45 minutes (TTL-based) |
-| TLS via ACME          | ~10 seconds (after DNS)     |
-| **Total (first deploy)| **~35 minutes**             |
-
-Subsequent deploys (image updates only): **~1 minute** (pull + restart).
+The app receives `Host`, `X-Forwarded-For`, `X-Forwarded-Host`, and
+`X-Forwarded-Proto`. Enable your framework's "trust proxy" setting so generated
+URLs and client IPs are correct.
 
 ---
 
-## Capability Profile & Security
+## Step 5 — Optional: Custom Domain
 
-Your instance's security profile is determined by the plan's `capSet`:
+1. Point an **A record** at the node's public IPv4 (`node.ip`).
+2. Keep it **DNS-only** if your provider proxies traffic (Cloudflare orange cloud).
+3. Attach the hostname under **Custom domain** in the Networking tab.
+4. The platform issues TLS automatically.
 
-| CapSet | Rootfs | AppArmor | no-new-privileges | DinD | Use Case |
-|--------|--------|----------|-------------------|------|----------|
-| `minimal` | Read-only | Custom profile | Yes | No | Untrusted, CI, shared |
-| `docker` | Writable | unconfined (seccomp) | No | **Yes** | Apps, Docker Compose, DinD |
-| `full` | Writable | unconfined | No | Yes | KVM, GPU, dedicated |
+```
+Internet → node edge (:80/:443, TLS) → instance origin (:8080) → your proxy/app
+```
 
-See **[Security Model](SECURITY_MODEL.md)** for full details.
+You can attach multiple custom domains to one instance. They all reach the same
+origin port.
 
 ---
 
-## Monitoring & Maintenance
+## Routing model
 
-| Task                      | Command                                                    |
-| ------------------------- | ---------------------------------------------------------- |
-| View service logs         | `docker compose logs -f`                                   |
-| Restart all services      | `docker compose restart`                                   |
-| Update to latest images   | `docker compose pull && docker compose up -d`              |
-| Rebuild instance image    | Dashboard → Rebuild → select new OS image                    |
-| Check instance health     | `docker ps` / dashboard health indicator                     |
-| View resource usage       | Instance → Metrics tab (or Usage → Instance metrics), or SSH `df -h /var/lib/docker` |
+| Access | Address | Notes |
+| --- | --- | --- |
+| Website | `https://<node-ip>.<hostname>.sslip.io` | No DNS setup; Host-routed by the edge. |
+| Custom domain | `https://your-domain.com` | A record to node IP + attach in dashboard. |
+| SSH | `ssh -p <sshPort> root@<node-ip>` | Unique port per instance. |
+| Raw TCP | `tcp://<node-ip>:<hostPort>` | **Publish a TCP port**; not for websites. |
+
+Many instances on one node can each host a site. The bare node IP returns 404 when
+more than one site exists, so traffic always goes to an explicit Host.
+
+---
+
+## Timing summary
+
+| Step | Duration |
+| --- | --- |
+| Instance provisioning | ~30 s |
+| SSH + compose launch | ~1–5 min (first image pull) |
+| Origin port + route | ~5 s |
+| First TLS certificate | a few seconds |
+| Custom domain DNS | 5–45 min |
+
+Subsequent deploys are usually a pull + restart (~1 minute).
+
+---
+
+## Capability profile & security
+
+| CapSet | Rootfs | DinD | Use case |
+| --- | --- | --- | --- |
+| `minimal` | Read-only | No | Static files, single binaries |
+| `docker` | Writable | Yes | Compose, app containers |
+| `full` | Writable | Yes | KVM/GPU/dedicated only |
+
+See [SECURITY_MODEL.md](./SECURITY_MODEL.md) for the full model.
 
 ---
 
 ## Troubleshooting
 
-### "Connection refused" on port 80/443
+### `502 Bad Gateway`
 
-1. Confirm `docker compose ps` shows Caddy running.
-2. Check `docker logs <caddy>` for ACME errors.
-3. Verify DNS A record resolves to the **instance IP (routed)** or **host IP (shared)** (`dig +short your-domain.com`).
-4. Check host-level iptables DNAT rules: `iptables -t nat -L -n` on the node.
+1. Confirm the container is running: `docker compose ps`.
+2. Confirm something listens on the origin port: `curl -s http://127.0.0.1:8080`.
+3. Confirm the app binds `0.0.0.0`, not `127.0.0.1`.
+4. Re-save the origin port in **Networking** if you changed it.
 
-### "Permission denied" on Docker commands
+### `404 no site on this host`
 
-Your instance must use a `docker` or `full` capSet plan. Re-provision with a plan that supports Docker-in-Docker.
+Use the exact HTTPS URL from the dashboard. The bare node IP is not a site address
+when the node hosts multiple instances.
 
-### TLS stuck in staging
+### TLS / custom domain
 
-Caddy uses Let's Encrypt by default. If DNS is not yet propagated, ACME will fail. Wait for TTL expiry, then `docker compose restart caddy`.
+- `dig +short your-domain.com` must include the node IP.
+- Remove proxy mode (Cloudflare orange cloud) until the certificate is issued.
+- The platform edge handles certificates; do not run certbot or Caddy on 80/443 in
+  the guest.
+
+### Docker permission denied
+
+Use a plan with the `docker` or `full` capability profile.
 
 ### Read-only filesystem errors
 
-On `minimal` capSet plans, the root filesystem is **read-only**. Persistent data **must** go in:
-- Named volumes (`volumes:` in docker-compose.yml)
-- `/var/lib/docker` (the instance's dedicated disk image)
-- tmpfs mounts: `/tmp`, `/dev/shm`, `/run`, `/var/run`
+On `minimal`, the root filesystem is read-only. Put persistent data in a named
+volume, `/var/lib/docker`, or a tmpfs mount.
 
 ---
 
-## Payment Verification & Instance Status
+## Security notes for customers
 
-New endpoints for tracking provisioning:
-
-```bash
-# Check payment + provisioning status
-curl -sb "access-cookie=..." \
-  https://api.nairacloud.com/v1/instances/<id>/payment-status
-
-# Response:
-# {
-#   "instanceStatus": "RUNNING|PROVISIONING|WAITLISTED|ERROR",
-#   "paymentStatus": "PENDING|SUCCESS|FAILED",
-#   "verified": true,
-#   "provisioned": true
-# }
-
-# Manual payment re-verification (if stuck)
-curl -X POST -b "access-cookie=..." \
-  https://api.nairacloud.com/v1/instances/<id>/verify-payment
-
-# Polling example (every 5s)
-while :; do
-  curl -sb "access-cookie=..." \
-    https://api.nairacloud.com/v1/instances/$INSTANCE_ID/payment-status \
-    | jq '.instanceStatus, .verified, .provisioned'
-  sleep 5
-done
-```
-
----
-
-## Security Notes for Customers
-
-- **SMTP (port 25) egress is blocked** — use your provider's SMTP relay (port 587/465).
-- **Cloud metadata (169.254.169.254) is blocked** — no IMDS access.
-- **Control plane IP is blocked** — instance cannot reach platform APIs directly.
-- **Root filesystem is read-only** on `minimal` capSet plans — persistent data **must** go in volumes or `/var/lib/docker`.
-- **SSH is keys-only** — root password set only for break-glass console access.
-- **Egress to control plane is restricted** — use platform DNS for service discovery.
-
-See **[Security Model](SECURITY_MODEL.md)** for complete details.
+- **SMTP (port 25) egress is blocked** — use a relay on 587/465.
+- **Cloud metadata (169.254.169.254) is blocked.**
+- **Control plane is unreachable from instances.**
+- **Inter-instance traffic is blocked.**
+- **Public TLS terminates at the node edge**, not in your container.
+- **Never publish 80/443 from the guest** — the edge owns them.
+- **The sslip.io URL is public**, not an authentication secret.
