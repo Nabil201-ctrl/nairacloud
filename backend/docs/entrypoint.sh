@@ -23,10 +23,47 @@ else
     echo "WARNING: No SSH_PUBLIC_KEY provided"
 fi
 
-# Set root password if provided (for break-glass console access)
+# Guest sshd policy. OpenSSH is first-match-wins; put overrides in
+# sshd_config.d and keep them consistent with whether a root password exists.
+mkdir -p /etc/ssh/sshd_config.d
 if [ -n "$ROOT_PASSWORD" ]; then
     echo "root:$ROOT_PASSWORD" | chpasswd
-    echo "Root password set"
+    printf '%s\n' \
+      'Port 22' \
+      'PermitRootLogin yes' \
+      'PasswordAuthentication yes' \
+      'PubkeyAuthentication yes' \
+      'KbdInteractiveAuthentication no' \
+      'UsePAM yes' \
+      'MaxAuthTries 6' \
+      'LoginGraceTime 30' \
+      'X11Forwarding no' \
+      'AllowTcpForwarding yes' \
+      'ClientAliveInterval 60' \
+      'ClientAliveCountMax 60' \
+      > /etc/ssh/sshd_config.d/10-nairacloud.conf
+    # Main file may still say PasswordAuthentication no (image default); force yes.
+    if [ -f /etc/ssh/sshd_config ]; then
+        sed -i -E 's/^#?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config || true
+        sed -i -E 's/^#?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config || true
+    fi
+    echo "Root password set; PasswordAuthentication enabled"
+else
+    printf '%s\n' \
+      'Port 22' \
+      'PermitRootLogin prohibit-password' \
+      'PasswordAuthentication no' \
+      'PubkeyAuthentication yes' \
+      'KbdInteractiveAuthentication no' \
+      'UsePAM yes' \
+      'MaxAuthTries 4' \
+      'LoginGraceTime 20' \
+      'X11Forwarding no' \
+      'AllowTcpForwarding yes' \
+      'ClientAliveInterval 60' \
+      'ClientAliveCountMax 60' \
+      > /etc/ssh/sshd_config.d/10-nairacloud.conf
+    echo "WARNING: No ROOT_PASSWORD — password login disabled (pubkey only)"
 fi
 
 # Overlay EXDEV heal for apt/dpkg (containerd overlay + nouserxattr).

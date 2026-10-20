@@ -267,11 +267,11 @@ if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ ! -f /etc/ssh/ssh_host_rsa_key ];
 fi
 if [ -n "$ROOT_PASSWORD" ]; then
   printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
-  printf 'Port 22\\nPermitRootLogin yes\\nPasswordAuthentication yes\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
+  printf 'Port 22\\nPermitRootLogin yes\\nPasswordAuthentication yes\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 else
-  printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
+  printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
 fi
-printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
+printf 'MaxAuthTries 6\\nLoginGraceTime 30\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
 # Keepalive policy: the server probes an idle client every 60s (this keeps NAT
 # mappings warm) but only disconnects after 60 unanswered probes (~1 hour).
 # The previous ClientAliveCountMax 3 gave up after ~180s, so every idle SSH

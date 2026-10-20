@@ -34,30 +34,53 @@ if ! command -v caddy >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
 fi
 
-mkdir -p /etc/caddy /etc/caddy/sites
+mkdir -p /etc/caddy /etc/caddy/sites /etc/caddy/certs
+
+# Self-signed default cert so IP / empty / unknown SNI complete a handshake
+# instead of tlsv1 alert internal error. Named sites still use Let's Encrypt.
+NODE_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+NODE_IP="${NODE_IP:-127.0.0.1}"
+if [ ! -f /etc/caddy/certs/node.crt ] || [ ! -f /etc/caddy/certs/node.key ]; then
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 825 -nodes \
+    -keyout /etc/caddy/certs/node.key -out /etc/caddy/certs/node.crt \
+    -subj "/CN=${NODE_IP}" \
+    -addext "subjectAltName=IP:${NODE_IP},DNS:localhost,DNS:nairacloud.local"
+  chown -R caddy:caddy /etc/caddy/certs 2>/dev/null || true
+  chmod 640 /etc/caddy/certs/node.key
+  chmod 644 /etc/caddy/certs/node.crt
+  log "Wrote self-signed default cert for ${NODE_IP}"
+fi
 
 # Global options: never 308 ACME challenges into a TLS dead-end.
+# default_sni / fallback_sni present the node cert for IP and unknown hosts.
 # Site blocks live in /etc/caddy/sites/*.caddy so onboarding / ops can drop
 # files without rewriting the whole Caddyfile.
-cat > /etc/caddy/Caddyfile <<'EOF'
+cat > /etc/caddy/Caddyfile <<EOF
 # NairaCloud node edge
 # - auto_https disable_redirects: HTTP→HTTPS is explicit per site so
 #   /.well-known/acme-challenge is never redirected before issuance.
 # - Only add hostnames whose DNS points at THIS node.
+# - default/fallback SNI → self-signed node cert (handshake OK on bare IP).
 {
 	auto_https disable_redirects
+	default_sni ${NODE_IP}
+	fallback_sni ${NODE_IP}
 }
 
-# Catch-all HTTP: serve ACME challenges; everything else 404 (do not steal
-# DNATed tenant traffic with a blanket redirect when no site matches).
-http:// {
+# Catch-all HTTP: serve ACME challenges; everything else 200 probe (audit).
+:80 {
 	@acme path /.well-known/acme-challenge/*
 	handle @acme {
-		respond "nairacloud-acme" 404
+		respond "nairacloud-acme" 200
 	}
 	handle {
-		respond "NairaCloud node — configure a site in /etc/caddy/sites" 404
+		respond "NairaCloud node" 200
 	}
+}
+
+${NODE_IP}, localhost, nairacloud.local {
+	tls /etc/caddy/certs/node.crt /etc/caddy/certs/node.key
+	respond "NairaCloud node HTTPS OK" 200
 }
 
 import sites/*.caddy

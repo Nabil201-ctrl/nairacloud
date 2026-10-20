@@ -15,11 +15,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iputils-ping \
     && rm -rf /var/lib/apt/lists/*
 
-# Configure sshd
-RUN mkdir -p /run/sshd && \
+# Configure sshd defaults. entrypoint.sh rewrites PasswordAuthentication /
+# PermitRootLogin based on whether ROOT_PASSWORD is injected at boot.
+RUN mkdir -p /run/sshd /etc/ssh/sshd_config.d && \
     sed -i 's/#Port 22/Port 22/' /etc/ssh/sshd_config && \
     sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config && \
-    sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config && \
+    sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
+    sed -i 's/^PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config && \
     sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/' /etc/ssh/sshd_config && \
     echo "AllowUsers root" >> /etc/ssh/sshd_config
 
