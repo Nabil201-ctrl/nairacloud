@@ -28,6 +28,12 @@ export function PricingGrid({ plans }: { plans: Plan[] }) {
           `${p.cpu} vCPU ${p.cpu === 1 ? "core" : "cores"}`,
           `${ram(p.ramMb)} memory`,
           `${p.storageGb} GB NVMe storage`,
+          ...(p.includedActiveUsers
+            ? [`${p.includedActiveUsers.toLocaleString("en-US")} active users included`]
+            : []),
+          ...(p.includedTrafficGb
+            ? [`${p.includedTrafficGb.toLocaleString("en-US")} GB traffic included`]
+            : []),
           "Root SSH access",
         ];
         return (

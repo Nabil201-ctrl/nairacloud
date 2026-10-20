@@ -8,6 +8,16 @@ import { PageHead, Pill, RTable, Field, TableSkeleton, inputCls, selectCls, btnG
 import { Modal } from "@/components/modal";
 import { api } from "@/lib/api";
 
+type Metering = {
+  includedActiveUsers: number;
+  perActiveUserNgn: number;
+  includedTrafficGb: number;
+  perTrafficGbNgn: number;
+  perExtraCpuNgn: number;
+  perExtraRamGbNgn: number;
+  perExtraStorageGbNgn: number;
+};
+
 type Plan = {
   id: string;
   slug: string;
@@ -18,7 +28,7 @@ type Plan = {
   storageGb: number;
   priceNgn: number;
   status: "ACTIVE" | "LIMITED" | "DISABLED" | string;
-};
+} & Metering;
 
 type NewPlan = {
   name: string;
@@ -29,7 +39,80 @@ type NewPlan = {
   storageGb: number;
   priceNgn: number;
   status: Plan["status"];
+} & Metering;
+
+const ZERO_METERING: Metering = {
+  includedActiveUsers: 0,
+  perActiveUserNgn: 0,
+  includedTrafficGb: 0,
+  perTrafficGbNgn: 0,
+  perExtraCpuNgn: 0,
+  perExtraRamGbNgn: 0,
+  perExtraStorageGbNgn: 0,
 };
+
+function meterPlan<T extends Record<string, unknown>>(plan: T): T & Metering {
+  return {
+    ...plan,
+    includedActiveUsers: Number(plan.includedActiveUsers) || 0,
+    perActiveUserNgn: Number(plan.perActiveUserNgn) || 0,
+    includedTrafficGb: Number(plan.includedTrafficGb) || 0,
+    perTrafficGbNgn: Number(plan.perTrafficGbNgn) || 0,
+    perExtraCpuNgn: Number(plan.perExtraCpuNgn) || 0,
+    perExtraRamGbNgn: Number(plan.perExtraRamGbNgn) || 0,
+    perExtraStorageGbNgn: Number(plan.perExtraStorageGbNgn) || 0,
+  };
+}
+
+function MeteringFields({
+  value,
+  onChange,
+}: {
+  value: Metering;
+  onChange: (patch: Partial<Metering>) => void;
+}) {
+  const number = (key: keyof Metering) => (
+    <input
+      type="number"
+      min={0}
+      step="any"
+      value={value[key]}
+      onChange={(e) => onChange({ [key]: Number(e.target.value) || 0 })}
+      className={inputCls}
+    />
+  );
+
+  return (
+    <div className="rounded-lg border border-border/70 bg-surface/20 p-4">
+      <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-text-muted">
+        Usage pricing · 0 disables a meter
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-4">
+        <Field label="Users included / month">
+          {number("includedActiveUsers")}
+        </Field>
+        <Field label="₦ per extra active user">
+          {number("perActiveUserNgn")}
+        </Field>
+        <Field label="Traffic included (GB / month)">
+          {number("includedTrafficGb")}
+        </Field>
+        <Field label="₦ per extra GB traffic">
+          {number("perTrafficGbNgn")}
+        </Field>
+        <Field label="₦ per extra vCPU">
+          {number("perExtraCpuNgn")}
+        </Field>
+        <Field label="₦ per extra GB RAM">
+          {number("perExtraRamGbNgn")}
+        </Field>
+        <Field label="₦ per extra GB storage">
+          {number("perExtraStorageGbNgn")}
+        </Field>
+      </div>
+    </div>
+  );
+}
 
 export default function PlansPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -46,12 +129,13 @@ export default function PlansPage() {
     storageGb: 25,
     priceNgn: 5000,
     status: "ACTIVE",
+    ...ZERO_METERING,
   });
 
   const loadPlans = async () => {
     try {
       const data = (await api().get("/v1/admin/plans")) as Plan[];
-      setPlans(data ?? []);
+      setPlans((data ?? []).map((plan) => meterPlan(plan)));
     } catch (err) {
       toast.error("Failed to load plan matrix");
     } finally {
@@ -65,7 +149,7 @@ export default function PlansPage() {
 
   const openEdit = (p: Plan) => {
     setEdit(p);
-    setDraft({ ...p });
+    setDraft({ ...meterPlan(p) });
   };
 
   const savePlan = async () => {
@@ -77,6 +161,13 @@ export default function PlansPage() {
         ramMb: Number(draft.ramMb) || 1024,
         storageGb: Number(draft.storageGb) || 10,
         status: draft.status,
+        includedActiveUsers: Number(draft.includedActiveUsers) || 0,
+        perActiveUserNgn: Number(draft.perActiveUserNgn) || 0,
+        includedTrafficGb: Number(draft.includedTrafficGb) || 0,
+        perTrafficGbNgn: Number(draft.perTrafficGbNgn) || 0,
+        perExtraCpuNgn: Number(draft.perExtraCpuNgn) || 0,
+        perExtraRamGbNgn: Number(draft.perExtraRamGbNgn) || 0,
+        perExtraStorageGbNgn: Number(draft.perExtraStorageGbNgn) || 0,
       });
       toast.success(`${draft.name} plan updated`, {
         description: "New pricing and specs apply to future deploys.",
@@ -101,6 +192,13 @@ export default function PlansPage() {
         storageGb: Number(createDraft.storageGb) || 10,
         priceNgn: Number(createDraft.priceNgn) || 0,
         status: createDraft.status,
+        includedActiveUsers: Number(createDraft.includedActiveUsers) || 0,
+        perActiveUserNgn: Number(createDraft.perActiveUserNgn) || 0,
+        includedTrafficGb: Number(createDraft.includedTrafficGb) || 0,
+        perTrafficGbNgn: Number(createDraft.perTrafficGbNgn) || 0,
+        perExtraCpuNgn: Number(createDraft.perExtraCpuNgn) || 0,
+        perExtraRamGbNgn: Number(createDraft.perExtraRamGbNgn) || 0,
+        perExtraStorageGbNgn: Number(createDraft.perExtraStorageGbNgn) || 0,
       });
       toast.success(`${createDraft.name} created`, {
         description: "It now appears on pricing and the customer deploy wizard.",
@@ -115,6 +213,7 @@ export default function PlansPage() {
         storageGb: 25,
         priceNgn: 5000,
         status: "ACTIVE",
+        ...ZERO_METERING,
       });
       await loadPlans();
     } catch (err) {
@@ -183,9 +282,17 @@ export default function PlansPage() {
               },
               {
                 v: (
-                  <span className="font-mono text-sm font-bold tabular-nums text-text">
-                    {p.priceNgn === 0 ? "Free Tier" : `${formatNaira(p.priceNgn)}/mo`}
-                  </span>
+                  <div>
+                    <span className="font-mono text-sm font-bold tabular-nums text-text">
+                      {p.priceNgn === 0 ? "Free Tier" : `${formatNaira(p.priceNgn)}/mo`}
+                    </span>
+                    <p className="mt-0.5 font-mono text-[10px] text-text-muted">
+                      {p.includedActiveUsers > 0
+                        ? `${p.includedActiveUsers.toLocaleString("en-NG")} users incl.`
+                        : "No user allowance"}
+                      {p.perActiveUserNgn > 0 ? ` · ${formatNaira(p.perActiveUserNgn)}/extra` : ""}
+                    </p>
+                  </div>
                 ),
               },
               {
@@ -284,6 +391,10 @@ export default function PlansPage() {
                 <input type="number" min={5} value={createDraft.storageGb} onChange={(e) => setCreateDraft({ ...createDraft, storageGb: Number(e.target.value) })} className={inputCls} />
               </Field>
             </div>
+            <MeteringFields
+              value={createDraft}
+              onChange={(patch) => setCreateDraft((current) => ({ ...current, ...patch }))}
+            />
             <Field label="Availability State">
               <select value={createDraft.status} onChange={(e) => setCreateDraft({ ...createDraft, status: e.target.value as Plan["status"] })} className={selectCls}>
                 <option value="ACTIVE">ACTIVE (Open for provisioning)</option>
@@ -355,6 +466,11 @@ export default function PlansPage() {
                 />
               </Field>
             </div>
+
+            <MeteringFields
+              value={draft}
+              onChange={(patch) => setDraft((current) => (current ? { ...current, ...patch } : current))}
+            />
 
             <Field label="Availability State">
               <select

@@ -24,6 +24,7 @@ import { NodeOnboardingModule } from './nodes/onboarding/node-onboarding.module'
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PlansModule } from './plans/plans.module';
+import { PricingModule } from './pricing/pricing.module';
 import { ProvisioningModule } from './provisioning/provisioning.module';
 import { QueueModule } from './queues/queue.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -77,6 +78,7 @@ import { SecurityModule } from './security/security.module';
     OrganizationsModule,
     SshKeysModule,
     PlansModule,
+    PricingModule,
     InstancesModule,
     NodesModule,
     NodeOnboardingModule,

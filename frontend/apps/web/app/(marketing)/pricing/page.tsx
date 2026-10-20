@@ -7,6 +7,7 @@ import { CtaOrbit } from "@/components/marketing/cta-orbit";
 import { FAQ_ITEMS } from "@/components/marketing/faq-data";
 import { FadeIn, Stagger, StaggerItem } from "@/components/marketing/motion";
 import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketing/primitives";
+import { PricingCalculator } from "@/components/marketing/pricing-calculator";
 import { PricingGrid } from "@/components/marketing/pricing-grid";
 import { getPlans } from "@/lib/public";
 import { WAITLIST_URL } from "@/lib/site";
@@ -58,7 +59,19 @@ export default async function PricingPage() {
         </FadeIn>
       </FrameSection>
 
-      <FrameSection label={<SectionLabel n={1} total={2}>Every plan</SectionLabel>}>
+      <FrameSection label={<SectionLabel n={1} total={3}>Estimate</SectionLabel>}>
+        <FadeIn>
+          <SectionHeading
+            title="Pay for the users you serve, not the server you guess"
+            description="Every plan includes an active-user allowance, compute, and traffic. Size the workload below and see the plan that fits, plus exactly what overage would cost."
+          />
+        </FadeIn>
+        <FadeIn delay={0.1} className="mt-10">
+          <PricingCalculator />
+        </FadeIn>
+      </FrameSection>
+
+      <FrameSection label={<SectionLabel n={2} total={3}>Every plan</SectionLabel>}>
         <FadeIn>
           <SectionHeading title="Included in every plan" description="No add-ons to unlock the basics." />
         </FadeIn>
@@ -72,7 +85,7 @@ export default async function PricingPage() {
         </Stagger>
       </FrameSection>
 
-      <FrameSection label={<SectionLabel n={2} total={2}>FAQ</SectionLabel>}>
+      <FrameSection label={<SectionLabel n={3} total={3}>FAQ</SectionLabel>}>
         <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20">
           <FadeIn className="lg:sticky lg:top-28 lg:self-start">
             <SectionHeading title="Questions, answered" />

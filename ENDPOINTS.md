@@ -84,6 +84,14 @@
 
 ---
 
+## Pricing (`/v1/pricing`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/v1/pricing/quote` | Public estimate from active users, traffic, and compute; recommends the cheapest fitting plan |
+
+---
+
 ## SSH Keys (`/v1/ssh-keys`)
 
 | Method | Endpoint | Description |

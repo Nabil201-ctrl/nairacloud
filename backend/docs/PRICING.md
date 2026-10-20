@@ -1,0 +1,135 @@
+# Usage-Aware Pricing
+
+NairaCloud plans stay provisioned units: each plan owns a vCPU, RAM and
+storage cap. The base monthly price now also carries allowances for the two
+things that grow with a real workload — **active users** and **traffic** —
+plus unit rates for anything used above the plan.
+
+This keeps the price predictable for a customer inside the plan and makes the
+bill track the resources a growing app actually consumes.
+
+## What a plan price includes
+
+| Field | Meaning |
+| --- | --- |
+| `priceNgn` | Base monthly price |
+| `cpu`, `ramMb`, `storageGb` | Hard compute caps, included in the base |
+| `includedActiveUsers` | Monthly active users included in the base |
+| `includedTrafficGb` | GB of network traffic included in the base |
+| `perActiveUserNgn` | NGN per active user above the allowance, per month |
+| `perTrafficGbNgn` | NGN per GB above the traffic allowance |
+| `perExtraCpuNgn` | NGN per vCPU above the compute cap, per month |
+| `perExtraRamGbNgn` | NGN per GB of RAM above the cap, per month |
+| `perExtraStorageGbNgn` | NGN per GB of storage above the cap, per month |
+
+**A zero rate disables that meter.** A plan with `perTrafficGbNgn = 0` is
+unmetered for traffic; a plan with `perActiveUserNgn = 0` does not charge for
+extra users. This is how plans that predate metering keep behaving exactly as
+they did: base price only.
+
+## Formula
+
+```text
+base       = priceNgn
+users      = max(0, activeUsers      - includedActiveUsers)  × perActiveUserNgn
+traffic    = max(0, trafficGb        - includedTrafficGb)    × perTrafficGbNgn
+cpu        = max(0, requestedCpu     - planCpu)              × perExtraCpuNgn
+ram        = max(0, requestedRamGb   - planRamGb)            × perExtraRamGbNgn
+storage    = max(0, requestedStorage - planStorageGb)        × perExtraStorageGbNgn
+total      = base + users + traffic + cpu + ram + storage
+```
+
+All amounts are in naira and rounded to kobo at the line level. The quote also
+returns `effectivePerUserNgn = total / activeUsers`, which is the number to
+watch when comparing plans.
+
+### Worked example
+
+Take a plan at ₦3,500 with 25 active users, 100 GB traffic, 1 vCPU, 1 GB RAM
+and 25 GB storage included, plus these rates: ₦50/extra user, ₦20/extra GB,
+₦1,000/extra vCPU, ₦500/extra GB RAM, ₦50/extra GB storage.
+
+A workload with **30 users, 120 GB traffic, 1.5 vCPU, 1.5 GB RAM and 30 GB
+storage** prices as:
+
+| Line | Calculation | Amount |
+| --- | --- | ---: |
+| Base | — | ₦3,500 |
+| Users | 5 × ₦50 | ₦250 |
+| Traffic | 20 × ₦20 | ₦400 |
+| vCPU | 0.5 × ₦1,000 | ₦500 |
+| RAM | 0.5 × ₦500 | ₦250 |
+| Storage | 5 × ₦50 | ₦250 |
+| **Total** | | **₦5,150** |
+
+The customer can see every line before choosing a plan, and the
+`effectivePerUserNgn` is ₦171.67 for this workload.
+
+## Recommendation
+
+`GET /v1/pricing/quote` without `planId` evaluates every non-disabled plan and
+recommends the cheapest one that:
+
+1. has an allowance for the requested active users (or leaves users unmetered), and
+2. has enough vCPU, RAM and storage to provision the workload.
+
+If no plan fits, the cheapest metered quote is returned with
+`fits.provisionable = false` and a warning. That is intentional: a calculator
+should still give an answer for an unusually large workload, but the UI must
+make clear that the customer needs a custom size.
+
+Traffic is allowed to overflow without changing the recommendation — it is
+metered, not a provisioning constraint.
+
+## Requesting a quote
+
+```http
+GET /v1/pricing/quote?activeUsers=100&trafficGb=250&cpu=2&ramGb=2&storageGb=40
+```
+
+Pin a plan by id or slug:
+
+```http
+GET /v1/pricing/quote?planId=starter&activeUsers=100&trafficGb=250
+```
+
+The response contains:
+
+- `plan` — the recommended or pinned plan,
+- `requested` and `included` — the two sides of every allowance,
+- `overage` — quantities above the allowances,
+- `lines` — base plus each billable overage, with unit price and amount,
+- `totalNgn`, `effectivePerUserNgn`,
+- `fits` — per-dimension fit and an overall `provisionable` flag,
+- `warnings` — plain-language explanations,
+- `alternatives` — the next cheapest plans for the same workload.
+
+## Setting rates
+
+The admin **Plan Matrix** (`/admin/plans`) edits every field above. A simple
+way to pick numbers:
+
+1. Decide the user allowance for a plan from the load it can serve (for
+   example, 25 users on the smallest paid plan).
+2. Set `perActiveUserNgn` to the value of the extra compute and support that
+   one user needs. Keep it above your marginal cost.
+3. Set `includedTrafficGb` to a generous monthly allowance and
+   `perTrafficGbNgn` above the host's egress cost plus margin.
+4. Set compute overage rates above the next plan's effective rate per unit,
+   so the calculator naturally recommends an upgrade instead of endless
+   overage.
+
+Keep overage prices transparent. A customer should be able to predict the next
+invoice from the line items the quote returns.
+
+## Scope
+
+This first pass is quoting and catalog configuration. It does **not** yet:
+
+- meter active users automatically (there is no app-level user collector),
+- add overage line items to renewal invoices,
+- enforce a spend cap or suspend on unpaid overage.
+
+Metered invoicing should build on the existing `UsageMetric` / `UsageRollup`
+pipeline: traffic and compute are already sampled by the node agent. Active
+users need an application-level reporter or an integration with the hosted app.

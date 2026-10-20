@@ -28,6 +28,28 @@ function assertBillableResources(input: { cpu: number; ramMb: number; storageGb:
   }
 }
 
+/** Metering fields are all "0 = off", so reject negatives and non-numbers. */
+function assertPricingFields(input: {
+  includedActiveUsers?: number;
+  perActiveUserNgn?: number;
+  includedTrafficGb?: number;
+  perTrafficGbNgn?: number;
+  perExtraCpuNgn?: number;
+  perExtraRamGbNgn?: number;
+  perExtraStorageGbNgn?: number;
+}): void {
+  for (const [field, value] of Object.entries(input)) {
+    if (value === undefined || value === null) continue;
+    if (!Number.isFinite(value) || value < 0) {
+      throw new AppError('VALIDATION_ERROR', `${field} must be a number greater than or equal to 0`, 400);
+    }
+  }
+}
+
+function numberOrZero(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
 @Injectable()
 export class PlansService {
   private async catalogExtras() {
@@ -51,6 +73,15 @@ export class PlansService {
   ) {
     return {
       ...plan,
+      // Old plan documents predate metering. Normalise them so the public
+      // contract always carries the full pricing shape (0 = not metered).
+      includedActiveUsers: numberOrZero(plan.includedActiveUsers),
+      perActiveUserNgn: numberOrZero(plan.perActiveUserNgn),
+      includedTrafficGb: numberOrZero(plan.includedTrafficGb),
+      perTrafficGbNgn: numberOrZero(plan.perTrafficGbNgn),
+      perExtraCpuNgn: numberOrZero(plan.perExtraCpuNgn),
+      perExtraRamGbNgn: numberOrZero(plan.perExtraRamGbNgn),
+      perExtraStorageGbNgn: numberOrZero(plan.perExtraStorageGbNgn),
       ...extras,
     };
   }
@@ -85,10 +116,18 @@ export class PlansService {
     storageGb: number;
     priceNgn: number;
     status?: PlanStatus;
+    includedActiveUsers?: number;
+    perActiveUserNgn?: number;
+    includedTrafficGb?: number;
+    perTrafficGbNgn?: number;
+    perExtraCpuNgn?: number;
+    perExtraRamGbNgn?: number;
+    perExtraStorageGbNgn?: number;
   }) {
     const name = input.name.trim();
     if (name.length < 2) throw new AppError('VALIDATION_ERROR', 'Plan name is required', 400);
     assertBillableResources(input);
+    assertPricingFields(input);
     const slug = (input.slug?.trim() || slugify(name)).toLowerCase();
     if (!/^[a-z0-9-]{2,48}$/.test(slug)) {
       throw new AppError('VALIDATION_ERROR', 'Slug must be 2-48 chars of a-z, 0-9, and -', 400);
@@ -107,6 +146,13 @@ export class PlansService {
       priceNgn: input.priceNgn,
       status: input.status ?? PlanStatus.ACTIVE,
       sortOrder: (max?.sortOrder ?? 0) + 10,
+      includedActiveUsers: input.includedActiveUsers ?? 0,
+      perActiveUserNgn: input.perActiveUserNgn ?? 0,
+      includedTrafficGb: input.includedTrafficGb ?? 0,
+      perTrafficGbNgn: input.perTrafficGbNgn ?? 0,
+      perExtraCpuNgn: input.perExtraCpuNgn ?? 0,
+      perExtraRamGbNgn: input.perExtraRamGbNgn ?? 0,
+      perExtraStorageGbNgn: input.perExtraStorageGbNgn ?? 0,
     });
   }
 
@@ -120,6 +166,13 @@ export class PlansService {
       priceNgn: number;
       status: PlanStatus;
       description: string;
+      includedActiveUsers: number;
+      perActiveUserNgn: number;
+      includedTrafficGb: number;
+      perTrafficGbNgn: number;
+      perExtraCpuNgn: number;
+      perExtraRamGbNgn: number;
+      perExtraStorageGbNgn: number;
     }>,
   ) {
     const plan = await PlanModel.findById(id);
@@ -129,6 +182,7 @@ export class PlansService {
       ramMb: patch.ramMb ?? plan.ramMb,
       storageGb: patch.storageGb ?? plan.storageGb,
     });
+    assertPricingFields(patch);
     await PlanModel.updateOne({ _id: id }, patch);
     return PlanModel.findById(id);
   }

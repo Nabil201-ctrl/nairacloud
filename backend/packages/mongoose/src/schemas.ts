@@ -158,6 +158,21 @@ const planSchema = new Schema(
     ramMb: { type: Number },
     storageGb: { type: Number },
     priceNgn: { type: Number },
+    /**
+     * Usage-aware pricing.
+     *
+     * The base price includes the provisioned compute plus the allowances
+     * below. Anything above an allowance is billed at the matching unit rate
+     * per month. A zero rate means "do not meter this dimension" — legacy
+     * plans therefore keep today's flat-price behaviour.
+     */
+    includedActiveUsers: { type: Number, default: 0 },
+    perActiveUserNgn: { type: Number, default: 0 },
+    includedTrafficGb: { type: Number, default: 0 },
+    perTrafficGbNgn: { type: Number, default: 0 },
+    perExtraCpuNgn: { type: Number, default: 0 },
+    perExtraRamGbNgn: { type: Number, default: 0 },
+    perExtraStorageGbNgn: { type: Number, default: 0 },
     status: { type: String, enum: Object.values(PlanStatus), default: PlanStatus.ACTIVE },
     sortOrder: { type: Number, default: 0 },
     /**
