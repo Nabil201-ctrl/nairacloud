@@ -82,6 +82,12 @@ func main() {
 		defer ticker.Stop()
 		for range ticker.C {
 			rt.EnforceNetworkIsolation()
+			// Same for published service ports: iptables nat flushes remove
+			// the DNAT rules that map host:port → container:port. Re-applying
+			// them on the same timer keeps services reachable without an agent
+			// restart (Docker -p SSH mappings survive nat flushes; DNAT rules
+			// do not).
+			rt.HealPublishedPorts()
 		}
 	}()
 
