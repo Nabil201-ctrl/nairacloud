@@ -16,7 +16,26 @@ HMAC: `X-Timestamp` (unix seconds, ±300s) and `X-Signature` = hex(HMAC-SHA256(s
 | GET    | `/agent/v1/capacity`                                    | host snapshot      |
 | GET    | `/agent/v1/health`                                      | liveness (no HMAC) |
 
-Logical images (`ubuntu-22.04`, …) map to `nairacloud/bootstrap:*` tags. Those images should run sshd as PID 1, inject `SSH_PUBLIC_KEY`, and drop port 25.
+Logical images (`ubuntu-22.04`, …) map to `nairacloud/bootstrap:*` tags. Those images run sshd as PID 1 via `/entrypoint.sh`, inject `SSH_PUBLIC_KEY` / `ROOT_PASSWORD` from `/run/nairacloud/credentials.conf`, show the MOTD, heal apt/dpkg overlay EXDEV on boot, and never touch host `:22`.
+
+Bootstrap images must ship `/etc/apt/apt.conf.d/99-nairacloud-overlay` and omit `/var/lib/dpkg/status-old` so first-boot `apt` works under containerd overlay (`nouserxattr`). Rebuild tags on the node after onboard script changes:
+
+```bash
+# on the compute node
+cd /opt/nairacloud/bootstrap && docker build -t nairacloud/bootstrap:ubuntu-22.04 ./ubuntu-22.04
+```
+
+## Heals on agent start
+
+Every agent boot (and after create) re-applies host-side fixes so a flushed iptables table or a pre-fix guest does not stay broken:
+
+| Heal | What it does |
+|------|----------------|
+| `HealDiskQuotas` | Tags overlay **upperdir + workdir** with the same XFS project ID (plan storageGb). Mismatched projects → apt/pip EXDEV on copy-up hard links. |
+| `HealDpkgOverlay` | Force copy-up of `/var/lib/dpkg/status`, moves `status-old` / `eipp.log.xz` to guest `/tmp`, installs the apt Pre-Invoke hook. Fixes `error removing old backup file status-old: Invalid cross-device link`. |
+| `HealPublishedPorts` | Re-installs DNAT + `DOCKER-USER` ACCEPT rules for customer PublishPort mappings. |
+| `EnforceNetworkIsolation` | Timer (15s): re-asserts docker0→docker0 DROP and host INPUT DROP. |
+| `remountProcSysReadOnly` | After create: bind-remount `/proc/sys` RO inside the guest mount ns. |
 
 ## Port allocation & rebuild
 
@@ -25,6 +44,20 @@ SSH host ports are **persistent**, not pick-an-unused-port at each lifecycle cal
 - The agent keeps an instance → port map at `/var/lib/nairacloud/ports.json`. On start it loads the file and resumes the counter above the highest existing port.
 - `POST /agent/v1/instances/:id/rebuild` **reuses** the instance's reserved port (and its SSH credentials) instead of allocating a new one, and creates the container with `--publish <reserved>:22`.
 - The JSON response to create/rebuild contains the full runtime ref: `{ externalId, ip, sshPort }`. The control plane persists this on the instance so the public IP and SSH port survive rebuilds.
+
+## Customer service ports (PublishPort)
+
+Beyond SSH, customers can hot-publish container ports via the control plane (dashboard Networking). The agent:
+
+- DNATs a high host port → `containerIP:containerPort` (PREROUTING + LOCAL-scoped OUTPUT)
+- Inserts `DOCKER-USER` ACCEPT so bridge isolation does not drop the flow
+- Refuses SMTP/NetBIOS/SMB/SSDP/mDNS and remapping of port 22
+
+Preferred customer URL shape: `http://<node-or-instance-ip>:<hostPort>`. Host Caddy on `*:80`/`*:443` competes with DNAT for those ports — see [`CADDY_GUIDE.md`](./CADDY_GUIDE.md).
+
+## In-place agent redeploy
+
+`POST /v1/admin/nodes/:id/restart-agent` with `{ releaseId }` streams a stored release binary to the node. The agent verifies sha256, swaps `/usr/local/bin/nairacloud-node-agent`, and re-execs in place (running guests untouched). Rollback via `agent.prev` if the new binary never confirms ready.
 
 ## Agent → control plane
 

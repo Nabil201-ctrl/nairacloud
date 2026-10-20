@@ -276,18 +276,31 @@ docker logs caddy
 
 ---
 
-## Caddy vs. The NairaCloud Host DNAT Workaround
+## Caddy vs host DNAT (PublishPort)
 
-On shared host nodes, NairaCloud uses an **iptables DNAT rule** to forward host ports 80/443 to your instance's container IP. Caddy runs **inside** your instance and binds to the container's ports 80/443. The flow:
+Two supported patterns — pick one per hostname:
+
+### A) Caddy inside the instance (recommended for most customers)
+
+Publish ports 80/443 (or a high host port) via dashboard Networking. Run Caddy in the guest. Flow:
 
 ```
-Internet → Host DNAT (80/443) → Instance container IP:80/443 → Caddy → Backend
+Internet → Host DNAT (PublishPort) → Instance :80/:443 → guest Caddy → Backend
 ```
 
-This means:
-- You need port 80 published on your instance (or at least 443 for TLS-ALPN).
-- The host DNAT must be configured by the control plane. Contact support if 80/443 is not forwarded to your instance.
-- See also: `backend/docs/METYS_SCOUTBEE.md` for the host-level DNAT workaround used for `api.metysai.xyz`.
+ACME HTTP-01 needs the published HTTP port to reach the guest without a host proxy stealing the challenge. Use `{ auto_https disable_redirects }` + an explicit `http://` block if you customize redirects (see node-edge section above).
+
+### B) Caddy on the compute node (ops / multi-hostname edge)
+
+Use only for hostnames whose DNS A/AAAA points at the **node**. Install with:
+
+```bash
+/opt/nairacloud/scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
+```
+
+Do **not** add domains that resolve to Vercel/Cloudflare/etc. — ACME will fail on this host and TLS for that name breaks. Leaving Caddy with no sites keeps `*:80`/`*:443` free for tenant DNAT.
+
+See also: `backend/docs/METYS_SCOUTBEE.md` for the `api.metysai.xyz` host-edge case.
 
 ---
 
@@ -298,3 +311,4 @@ This means:
 - Set appropriate CORS headers for API endpoints.
 - Never expose databases or internal services directly — proxy through Caddy with auth or IP allowlisting.
 - The `caddy_data` volume must persist across container restarts for TLS session resumption.
+- Never 308-redirect `/.well-known/acme-challenge/*` — that permanently blocks HTTP-01 issuance.

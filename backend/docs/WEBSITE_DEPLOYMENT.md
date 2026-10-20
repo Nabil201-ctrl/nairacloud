@@ -92,20 +92,41 @@ docker run -d \
   caddy:2-alpine
 ```
 
-### Caddyfile (auto-HTTPS)
+### Caddyfile (auto-HTTPS, ACME-safe)
+
+Publish **80 and 443** (or a high host port mapped to guest 80/443) via dashboard
+Networking **before** expecting Let's Encrypt to succeed. Do not 308-redirect
+`/.well-known/acme-challenge/*`.
 
 ```bash
 cat > /etc/caddy/Caddyfile <<'EOF'
+{
+	auto_https disable_redirects
+}
+
+http://your-domain.com {
+	@acme path /.well-known/acme-challenge/*
+	handle @acme {
+		# Caddy's ACME solver intercepts real tokens
+		respond "ok" 200
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
 your-domain.com {
-    root * /usr/share/caddy
-    encode gzip
-    file_server
-    try_files {path} {path}/ /index.html
+	root * /usr/share/caddy
+	encode gzip
+	file_server
+	try_files {path} {path}/ /index.html
 }
 EOF
 
 docker restart caddy
 ```
+
+Full patterns: [`CADDY_GUIDE.md`](./CADDY_GUIDE.md).
 
 ---
 
@@ -123,7 +144,8 @@ docker restart caddy
 | A      | `@`  | `<host-ip>` |
 | A      | `www`| `<host-ip>` |
 
-Caddy auto-provisions TLS via Let's Encrypt (ACME HTTP-01).
+Point DNS at the address that actually receives PublishPort / DNAT traffic.
+Caddy auto-provisions TLS via Let's Encrypt (ACME HTTP-01) once HTTP reaches the guest.
 
 ---
 

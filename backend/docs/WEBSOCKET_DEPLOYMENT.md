@@ -110,7 +110,7 @@ ws.your-domain.com {
 }
 ```
 
-> **TLS note:** Caddy requires port 80 to be available for the ACME HTTP-01 challenge. Ensure port 80 is published and not in use by another service. If port 80 is taken, use the DNS challenge variant — see [Caddy Guide](CADDY_GUIDE.md).
+> **TLS note:** Publish port 80 (PublishPort / DNAT) so ACME HTTP-01 reaches the guest. Do not 308-redirect `/.well-known/acme-challenge/*`. If port 80 is taken, use TLS-ALPN — see [Caddy Guide](CADDY_GUIDE.md).
 
 ### Launch
 

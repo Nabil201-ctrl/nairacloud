@@ -18,13 +18,40 @@ POST /v1/admin/nodes/onboard
                                        queues JOBS.NODE_ONBOARD
   └─ NodeOnboardingProcessor           (worker) SSHes in and runs:
        runtime=docker (default):
-         probe → prereqs (docker) → falco bundle + install.sh
-         → bootstrap image builds → pickAgentPort → start agent → health check
+         probe → prereqs (docker) → node-edge helpers (Caddy script + UFW 80/443/8443)
+         → falco bundle + install.sh → bootstrap image builds → pickAgentPort
+         → start agent → health check
        runtime=incus:
          assert Ubuntu 22.04|24.04 → harden.sh (UFW/Fail2Ban/unattended-upgrades)
-         → Incus install.sh (ZFS|dir + ubuntu/22.04|24.04) → falco + watchdog
-         → agent with NAIRACLOUD_RUNTIME=incus → health check
+         → Incus install.sh (ZFS|dir + ubuntu/22.04|24.04) → node-edge helpers
+         → falco + watchdog → agent with NAIRACLOUD_RUNTIME=incus → health check
 ```
+
+### Node-edge helpers (every onboard)
+
+Onboarding uploads `/opt/nairacloud/scripts/node-edge-caddy.sh` (ACME-safe Caddy
+scaffold with `auto_https disable_redirects`) and opens UFW **80/443/8443** when
+UFW is active. **Caddy is not started** by default — binding `*:80`/`*:443` would
+steal DNATed tenant PublishPort traffic. Ops opt in:
+
+```bash
+/opt/nairacloud/scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
+```
+
+Only add hostnames whose DNS A/AAAA points at **this** node.
+
+### Bootstrap images (apt/dpkg overlay heal)
+
+Built tags (`nairacloud/bootstrap:ubuntu-22.04|ubuntu-24.04|debian-12|…`) include:
+
+- `/etc/apt/apt.conf.d/99-nairacloud-overlay` — Pre-Invoke moves `status-old` off
+  the overlay before dpkg rotates (avoids EXDEV under containerd `nouserxattr`)
+- `/entrypoint.sh` with `heal_dpkg_overlay` on every boot
+- No `/var/lib/dpkg/status-old` left in the image layer
+
+After changing the onboard entrypoint/Dockerfile, rebuild tags on the node (or
+re-run onboard with `NODE_ONBOARD_BUILD_IMAGES=true`). The agent’s
+`HealDpkgOverlay` still repairs running guests that predate the image bake.
 
 **Capacity is never inferred.** The DTO defaults to `DEFAULT_CAPACITY`
 (8 CPU / 32768 MB / 500 GB). On a smaller node that silently overwrites real
@@ -210,13 +237,16 @@ callers of the bundle reader.
 
 ### Hand-maintained node config is outside onboarding
 
-On `Main-node-1` the operator additionally maintains, by hand:
+Customer PublishPort DNAT is now agent-managed (`HealPublishedPorts`). Legacy
+hand-maintained host DNAT for special sites (e.g. Metys) may still exist on a
+node as:
 
 - `/opt/nairacloud/metys-dnat-accept.sh` + `/etc/iptables.rules.nairacloud-metys`
 - `/etc/network/if-pre-up.d/nairacloud-metys-ports`
+- Host `/etc/caddy/Caddyfile` for DNS-correct hostnames only
 
-Onboarding does not create or reconcile these. A node relying on host DNAT for
-customer-facing ports must keep them outside the control plane.
+Onboarding does not reconcile those Metys-specific files. Prefer
+`node-edge-caddy.sh` + agent PublishPort for new work.
 
 ### Falco loads the stock ruleset alongside the NairaCloud one
 

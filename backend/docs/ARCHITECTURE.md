@@ -178,9 +178,13 @@ Runtime-agnostic orchestration core:
 
 | Profile | Runtime Flags | Use Case |
 |---------|---------------|----------|
-| `minimal` | `--read-only`, AppArmor, `no-new-privileges`, baseline caps | Untrusted, CI, shared |
-| `docker` | Custom seccomp, `systempaths=unconfined`, `cgroupns=host`, DinD caps | Apps, Docker Compose, DinD |
-| `full` | `--privileged` | KVM, GPU, dedicated |
+| `minimal` | AppArmor, `no-new-privileges`, baseline caps **with MKNOD, without NET_RAW**, `/proc/sys` RO, memory-swap=memory | Untrusted, CI, shared (default) |
+| `docker` | Custom seccomp, `systempaths=unconfined`, `cgroupns=host`, + `NET_ADMIN`/`SYS_ADMIN`/`SETFCAP`/`NET_RAW` (dedicated nodes only) | Apps, Docker Compose, DinD |
+| `full` | `--privileged` (dedicated nodes only) | KVM, GPU, dedicated |
+
+Disk: XFS project quota on overlay upperdir+workdir; guest apt healed for
+overlay whiteout EXDEV (`HealDpkgOverlay` + bootstrap hook). See
+[`SECURITY_MODEL.md`](./SECURITY_MODEL.md) and [`AGENT.md`](./AGENT.md).
 
 ---
 

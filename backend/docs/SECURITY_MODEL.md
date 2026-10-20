@@ -27,9 +27,10 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 --security-opt apparmor=nairacloud-instance  # Custom AppArmor profile
 --security-opt no-new-privileges    # Prevents privilege escalation
 --cap-drop ALL
---cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,NET_RAW,SYS_CHROOT,MKNOD,AUDIT_WRITE
+--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,SYS_CHROOT,MKNOD,AUDIT_WRITE
 --pids-limit 1024
 --memory <plan-ram>
+--memory-swap <plan-ram>             # equal to --memory: no extra host swap
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -47,8 +48,14 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
   AppArmor, seccomp and the iptables policy — not a read-only root
 - AppArmor profile blocks: `/sys/** w`, `/proc/sys/** w`, `/boot/** w`,
   ptrace (cross-process), syslog; **allows** mount/umount for nested Docker
-- No `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_PTRACE`, `CAP_SETFCAP`
+- No `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_PTRACE`, `CAP_SETFCAP`,
+  `CAP_NET_RAW` (raw sockets are an audit surface; DinD still gets `NET_RAW`
+  via the `docker` profile)
+- `CAP_MKNOD` **is** granted: containerd overlay with `nouserxattr` creates
+  whiteouts as char devices; without MKNOD, `unlink()` of image-layer files
+  (e.g. `/var/lib/dpkg/status-old`) fails with EXDEV and apt exits 2
 - No Docker daemon access (no DinD)
+- `/proc/sys` is remounted read-only from the host after start
 
 **Best for:** Untrusted customer code, CI/CD runners, shared multi-tenant workloads.
 
@@ -59,10 +66,11 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 ```
 --security-opt apparmor=unconfined
 --cap-drop ALL
---cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,NET_RAW,SYS_CHROOT,MKNOD,AUDIT_WRITE
---cap-add NET_ADMIN,SYS_ADMIN,MKNOD,SETFCAP
+--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,SYS_CHROOT,MKNOD,AUDIT_WRITE
+--cap-add NET_ADMIN,SYS_ADMIN,SETFCAP,NET_RAW
 --pids-limit 1024
 --memory <plan-ram>
+--memory-swap <plan-ram>
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -202,5 +210,11 @@ Or from dashboard/API: check instance's `capSet` field.
 - **Cloud metadata (169.254.169.254) is blocked** — no IMDS access.
 - **Control plane IP is blocked** — instance cannot reach platform APIs directly.
 - **Root filesystem is read-only** (minimal) or writable (docker/full) — persistent data **must** go in volumes or `/var/lib/docker`.
-- **SSH is keys-only** — root password set only for break-glass console access.
+- **SSH is keys-only by default** — root password is set only for break-glass
+  console access. Passwords are **random per instance** (`randomPassword()`),
+  stored as `rootPasswordEnc` (`v1.` AES-GCM). Never reuse a template password
+  across tenants.
+- **Agent `:8443`** (or the port in `Node.agentUrl`) is the host control plane
+  (HMAC). It is not a tenant service; firewall it to the control plane if you
+  do not want it on the public internet.
 - **Egress to control plane is restricted** — use platform DNS for service discovery.
