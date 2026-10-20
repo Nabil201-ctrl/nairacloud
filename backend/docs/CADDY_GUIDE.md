@@ -2,6 +2,28 @@
 
 > **TL;DR** — Caddy is a production-grade reverse proxy with automatic HTTPS (Let's Encrypt). On NairaCloud, it handles TLS termination for your services so you never manage certificates manually.
 
+## Node edge (compute hosts) — ACME-safe defaults
+
+On a NairaCloud **compute node**, prefer the helper script so HTTP-01 is never
+308-redirected into a TLS dead-end, and so only DNS-correct hostnames get sites:
+
+```bash
+# On the node (as root), from the nairacloud checkout or /opt/nairacloud/scripts:
+./scripts/node-edge-caddy.sh
+# Optional: add one site whose DNS A/AAAA already points at this node
+./scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
+```
+
+Critical rules:
+
+1. Use `{ auto_https disable_redirects }` and an explicit `http://` block so
+   `/.well-known/acme-challenge/*` is never redirected to HTTPS before a cert exists.
+2. Only add hostnames whose DNS points at **this** node. Domains that resolve to
+   Vercel/Cloudflare/etc. will fail ACME here and break TLS for that name.
+3. Customer DNAT port mapping (PublishPort) and a host Caddy that binds `*:80` /
+   `*:443` share the same ports — prefer one model per hostname. Leave Caddy
+   with no sites if tenants own 80/443 via DNAT.
+
 ---
 
 ## Why Caddy

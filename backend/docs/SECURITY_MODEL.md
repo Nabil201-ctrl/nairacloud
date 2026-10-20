@@ -148,6 +148,12 @@ Container: writable layer (incl. /var/lib/docker) lives inside that quota
   with "Invalid cross-device link". mountinfo glues `upperdir=`/`workdir=` into
   one comma-separated field; the agent must split on commas. `HealDiskQuotas`
   on agent start repairs already-running guests.
+- A second EXDEV path hits `dpkg` status rotation under containerd overlay with
+  `nouserxattr`: unlink of an *image-layer* `status-old` cannot create a
+  whiteout. Bootstrap images and the guest entrypoint install
+  `/etc/apt/apt.conf.d/99-nairacloud-overlay`; the agent’s `HealDpkgOverlay`
+  re-applies the same heal on start. Minimal instances also get `CAP_MKNOD` so
+  overlay whiteouts can be created.
 - Quota is kernel-enforced and survives rebuild/restart; the image layers stay
   shared on the pool (only the writable layer is capped)
 

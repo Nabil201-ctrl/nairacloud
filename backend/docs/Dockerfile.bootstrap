@@ -23,6 +23,13 @@ RUN mkdir -p /run/sshd && \
     sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/' /etc/ssh/sshd_config && \
     echo "AllowUsers root" >> /etc/ssh/sshd_config
 
+# Bake apt overlay EXDEV heal into the image so first-boot apt works under
+# containerd overlay (nouserxattr) without waiting for the node-agent heal.
+RUN mkdir -p /etc/apt/apt.conf.d \
+    && printf '%s\n' 'DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};' \
+       > /etc/apt/apt.conf.d/99-nairacloud-overlay \
+    && rm -f /var/lib/dpkg/status-old /var/lib/dpkg/status-new /var/log/apt/eipp.log.xz
+
 # Create entrypoint script
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

@@ -29,6 +29,33 @@ if [ -n "$ROOT_PASSWORD" ]; then
     echo "Root password set"
 fi
 
+# Overlay EXDEV heal for apt/dpkg (containerd overlay + nouserxattr).
+# unlink() of image-layer files like status-old fails with
+# "Invalid cross-device link"; move backups to tmpfs and install a Pre-Invoke hook.
+heal_dpkg_overlay() {
+    command -v apt-get >/dev/null 2>&1 || return 0
+    mkdir -p /etc/apt/apt.conf.d /var/log/apt /var/lib/dpkg/updates
+    cat > /etc/apt/apt.conf.d/99-nairacloud-overlay <<'EOF'
+DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};
+EOF
+    for f in /var/lib/dpkg/status-old /var/lib/dpkg/status-new; do
+        if [ -e "$f" ]; then
+            mv -f "$f" "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+            rm -f "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+        fi
+    done
+    if [ -e /var/log/apt/eipp.log.xz ]; then
+        mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true
+        rm -f /tmp/nc-eipp 2>/dev/null || true
+    fi
+    rm -f /var/lib/dpkg/updates/* 2>/dev/null || true
+    if [ -f /var/lib/dpkg/status ]; then
+        cp -a /var/lib/dpkg/status /var/lib/dpkg/status.__nc 2>/dev/null && \
+            mv -f /var/lib/dpkg/status.__nc /var/lib/dpkg/status 2>/dev/null || true
+    fi
+}
+heal_dpkg_overlay || true
+
 # Ensure openssh-server is present (Alpine snapshots / custom images).
 if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ] && [ ! -x /usr/bin/sshd ]; then
     echo "sshd missing — installing openssh-server inside the instance"

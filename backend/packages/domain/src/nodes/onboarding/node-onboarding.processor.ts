@@ -207,6 +207,35 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
 fi
 NAIRACLOUD_MOTD
 chmod 644 /etc/profile.d/nairacloud-motd.sh
+# Overlay EXDEV heal for apt/dpkg. containerd overlay mounts with nouserxattr
+# cannot whiteout image-layer files, so unlink(/var/lib/dpkg/status-old) fails
+# with "Invalid cross-device link" and every apt install exits 2. Move backups
+# onto the guest tmpfs and install a persistent Pre-Invoke hook. The node agent
+# also runs this on heal, but baking it into the entrypoint covers first boot
+# before the agent goroutine fires (and any image that skips the agent heal).
+heal_dpkg_overlay() {
+  command -v apt-get >/dev/null 2>&1 || return 0
+  mkdir -p /etc/apt/apt.conf.d /var/log/apt /var/lib/dpkg/updates
+  cat > /etc/apt/apt.conf.d/99-nairacloud-overlay <<'NC_DPKG_HOOK'
+DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};
+NC_DPKG_HOOK
+  for f in /var/lib/dpkg/status-old /var/lib/dpkg/status-new; do
+    if [ -e "$f" ]; then
+      mv -f "$f" "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+      rm -f "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+    fi
+  done
+  if [ -e /var/log/apt/eipp.log.xz ]; then
+    mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true
+    rm -f /tmp/nc-eipp 2>/dev/null || true
+  fi
+  rm -f /var/lib/dpkg/updates/* 2>/dev/null || true
+  if [ -f /var/lib/dpkg/status ]; then
+    cp -a /var/lib/dpkg/status /var/lib/dpkg/status.__nc 2>/dev/null && \
+      mv -f /var/lib/dpkg/status.__nc /var/lib/dpkg/status 2>/dev/null || true
+  fi
+}
+heal_dpkg_overlay || true
 # Ensure openssh-server is present. Snapshots (especially Alpine) and custom
 # images may lack sshd even when the bootstrap Dockerfile installed it.
 # Guest sshd listens on container :22 only. The node agent publishes a high
@@ -337,10 +366,17 @@ function bootstrapDockerfile(img: BootstrapImage): string {
     img.install === 'dnf'
       ? 'RUN dnf -y install dnf-plugins-core && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo && dnf -y install docker-ce docker-ce-cli containerd.io && dnf clean all'
       : `RUN install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'}/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'} ${img.dockerSuite ?? 'noble'} stable" > /etc/apt/sources.list.d/docker.list && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io && rm -rf /var/lib/apt/lists/*`;
+  // Bake the apt Pre-Invoke hook into the image and drop status-old so the
+  // first guest apt run never hits the overlay whiteout EXDEV on status-old.
+  const dpkgOverlayHeal =
+    img.install === 'dnf'
+      ? ''
+      : `RUN mkdir -p /etc/apt/apt.conf.d && printf '%s\\n' 'DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};' > /etc/apt/apt.conf.d/99-nairacloud-overlay && rm -f /var/lib/dpkg/status-old /var/lib/dpkg/status-new /var/log/apt/eipp.log.xz`;
   return [
     `FROM ${img.base}`,
     pkg,
     dockerInstall,
+    ...(dpkgOverlayHeal ? [dpkgOverlayHeal] : []),
     'COPY entrypoint.sh /entrypoint.sh',
     'RUN chmod +x /entrypoint.sh',
     'EXPOSE 22',
@@ -604,6 +640,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
       } else {
         await this.installPrereqs(exec, mustExec);
       }
+      // ACME-safe Caddy helper + open 80/443/8443 when UFW is active (Docker + Incus).
+      await this.installNodeEdgeHelpers(session, exec, mustExec);
       const binary = this.resolveAgentBinary();
       await mustExec('mkdir -p /opt/nairacloud /var/lib/nairacloud');
       await mustExec(`printf '%s\n' '${runtime}' > /var/lib/nairacloud/runtime`);
@@ -1148,6 +1186,47 @@ export class NodeOnboardingProcessor extends WorkerHost {
     // That script is the single authoritative installer: it also builds the
     // legacy eBPF probe and self-tests the driver. A second, inline installer
     // used to run first and had drifted out of sync with the bundle.
+  }
+
+  /**
+   * Install /opt/nairacloud/scripts/node-edge-caddy.sh and ensure UFW allows
+   * 80/443/agent-port when UFW is active. Does not start Caddy by default —
+   * binding *:80/:443 would steal DNATed tenant ports. Ops opt in with the script.
+   */
+  private async installNodeEdgeHelpers(
+    session: SshSession,
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    const candidates = [
+      join(process.cwd(), 'scripts/node-edge-caddy.sh'),
+      join(process.cwd(), 'backend/scripts/node-edge-caddy.sh'),
+    ];
+    const scriptPath = candidates.find((p) => existsSync(p));
+    if (!scriptPath) {
+      this.logger.warn(
+        `node-edge-caddy.sh not found (tried: ${candidates.join(', ')}) — skipping edge helper upload`,
+      );
+      return;
+    }
+    const body = readFileSync(scriptPath, 'utf8');
+    if (!body.includes('auto_https disable_redirects')) {
+      this.logger.warn('node-edge-caddy.sh missing ACME-safe marker — refusing to upload');
+      return;
+    }
+    await mustExec('mkdir -p /opt/nairacloud/scripts', 15_000);
+    await session.writeFile('/opt/nairacloud/scripts/node-edge-caddy.sh', body);
+    await mustExec('chmod +x /opt/nairacloud/scripts/node-edge-caddy.sh', 15_000);
+    // Open customer-facing + agent ports when UFW is in use (idempotent).
+    for (const port of [80, 443, 8443]) {
+      await exec(
+        `(ufw status 2>/dev/null | grep -q 'Status: active') && ufw allow ${port}/tcp || true`,
+        30_000,
+      );
+    }
+    this.logger.log(
+      'node edge helpers installed (/opt/nairacloud/scripts/node-edge-caddy.sh); Caddy not started (DNAT owns 80/443 by default)',
+    );
   }
 
   private async getFalcoRules(): Promise<string> {
