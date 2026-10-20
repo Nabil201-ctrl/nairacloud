@@ -29,6 +29,14 @@ fi
 log "OS: $PRETTY_NAME ($(uname -r))"
 
 # ---------------------------------------------------------------------------
+# 0.5 Standard toolkit on every host (sudo, nodejs, python3, golang, curl)
+# ---------------------------------------------------------------------------
+log "Installing standard toolkit..."
+DEBIAN_FRONTEND=noninteractive apt-get update -qq 2>&1 | tail -1
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo nodejs python3 golang-go curl ca-certificates 2>&1 | tail -3
+log "Toolkit: $(command -v sudo) $(command -v node) $(command -v python3) $(command -v go) $(command -v curl)"
+
+# ---------------------------------------------------------------------------
 # 1. Remove Docker (no more Docker on the host)
 # ---------------------------------------------------------------------------
 log "Removing Docker..."

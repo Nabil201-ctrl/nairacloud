@@ -1096,13 +1096,33 @@ export class NodeOnboardingProcessor extends WorkerHost {
     await mustExec(`bash ${remoteDir}/install.sh`, 900_000);
   }
 
+  /** Standard toolkit installed on every onboarded host so operators and the
+   *  node agent never depend on a minimal base image missing basic tools:
+   *  sudo (privilege delegation), nodejs (JS tooling), python3 (scripting),
+   *  golang (Go toolchain), curl (HTTP probes / downloads).
+   *  Idempotent — re-running is a no-op when packages are already present.
+   */
+  private async installStandardToolkit(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+    isDnf: boolean,
+  ): Promise<void> {
+    const pkgs = isDnf
+      ? 'sudo nodejs python3 golang curl'
+      : 'sudo nodejs python3 golang-go curl ca-certificates';
+    const installCmd = isDnf
+      ? `dnf -y install ${pkgs}`
+      : `apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs}`;
+    await mustExec(installCmd, 600_000);
+  }
+
   private async installPrereqs(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
   ): Promise<void> {
     // Check internet connectivity before attempting downloads.
     if (!(await this.hasInternet(exec))) {
-      this.logger.warn('node has no internet — skipping Docker install');
+      this.logger.warn('node has no internet — skipping standard toolkit and Docker install');
       return;
     }
 
@@ -1111,17 +1131,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
     const isDnf =
       id === 'centos' || id === 'rhel' || id === 'rocky' || id === 'almalinux' || id === 'fedora';
 
-    const curlCheck = await exec('curl --version');
-    if (curlCheck.code !== 0) {
-      if (isDnf) {
-        await mustExec('dnf -y install curl', 300_000);
-      } else {
-        await mustExec(
-          'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates',
-          300_000,
-        );
-      }
-    }
+    // Standard toolkit on every node (sudo, nodejs, python3, golang, curl).
+    await this.installStandardToolkit(exec, mustExec, isDnf);
 
     const dockerCheck = await exec('docker --version');
     if (dockerCheck.code !== 0) {
