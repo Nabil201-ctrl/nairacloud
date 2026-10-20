@@ -52,6 +52,48 @@ The agent enforces the **SMTP port-25 egress block** at container create/start (
 
 The first agent binary on a host still has to be pushed by SSH (onboarding does this automatically); every update after that is a button press in the admin app. Verify a swap with `tail -f /opt/nairacloud/agent.log` (expect `verified … bytes`, `self-check ok`, `installed <version>`, `exec …`, `agent swap confirmed (ready)`) and `docker ps` showing untouched container uptimes.
 
+### Node storage model: XFS project quotas (one pool = plan GB)
+
+Each node's container writable layers live on a single XFS filesystem mounted with
+`pquota` (project quotas). The plan's GB is a **hard project quota** on the
+instance's overlay `upperdir` — the instance's total footprint, including its
+Docker data (`/var/lib/docker`). Docker's containerd image store accepts
+`--storage-opt size=` and silently ignores it, so the project quota is the cap
+that actually holds; `Spec.ValidateCaps()` + `verifyCaps()` fail provisioning if
+it cannot be applied.
+
+**The overlay `workdir` must be tagged with the same project as the `upperdir`.**
+overlayfs stages copy-up temp files in the `workdir` and then **hard-links** them
+into the `upperdir`; XFS refuses hard links across projects (`EXDEV`), which
+otherwise breaks every write that touches a lower-layer file — `apt`, `dpkg`,
+`pip`, `ls /proc` all fail with "Invalid cross-device link". The agent tags both
+(`enforceDiskQuota`), and `validateResourceCaps()` proves enforcement by writing
+48 MiB into a 16 MiB-capped directory.
+
+Node requirements: `xfsprogs` installed, the snapshotter store on an XFS mount
+with `pquota` (a loop file works: `mkfs.xfs` + `mount -o loop,pquota`), and
+`br_netfilter` loaded. systemd's fstab generator strips quota options for the
+**root** filesystem — enable them with `rootflags=prjquota` in
+`/etc/default/grub` + `update-grub` and reboot.
+
+### Node isolation and confinement
+
+- **Cross-tenant / host isolation** — host-wide iptables invariants in `FORWARD`
+  (`docker0→docker0 DROP`) and `INPUT` (`docker0 NEW DROP`). These are **not**
+  per-instance rules; the agent re-applies them on a 15 s timer
+  (`EnforceNetworkIsolation`) because a daemon restart or firewall reload can
+  flush the filter table and silently reopen lateral movement.
+- **Per-instance egress** — SMTP/25, link-local metadata (169.254.169.254) and
+  the control-plane IP are dropped for `ctstate NEW` from each instance IP.
+- **AppArmor** — the embedded `nairacloud-instance` profile is installed to
+  `/etc/apparmor.d/nairacloud-instance` so it loads at boot (before Docker
+  restarts containers). It allows `mount`/`umount` for nested Docker, and lists
+  `/proc{,/**}` + `/sys{,/**}` (the `{,/**}` form covers the directory itself —
+  without it `ls /proc` and `ps aux` fail with EACCES).
+- **Boot-order recovery** — Docker restarts `unless-stopped` containers before
+  the agent loads the AppArmor profile; containers abandoned by that race are
+  started again at agent startup (`RecoverStrandedInstances`).
+
 ## Nightly MongoDB backup
 
 ```bash

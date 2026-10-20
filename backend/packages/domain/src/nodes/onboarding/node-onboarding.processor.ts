@@ -329,8 +329,8 @@ function bootstrapDockerfile(img: BootstrapImage): string {
   // minimal variant and only fall back to full curl.
   const pkg =
     img.install === 'dnf'
-      ? 'RUN dnf -y install openssh-server ca-certificates && (dnf -y install curl-minimal || dnf -y install curl) && dnf clean all'
-      : 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server ca-certificates curl && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd';
+      ? 'RUN dnf -y install openssh-server ca-certificates iproute && (dnf -y install curl-minimal || dnf -y install curl) && dnf clean all'
+      : 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server ca-certificates curl iproute2 iputils-ping && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd';
   // Install Docker CE so instances with the "full" capability profile can run
   // Docker-in-Docker. The entrypoint starts dockerd on boot if present.
   const dockerInstall =

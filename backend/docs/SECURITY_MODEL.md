@@ -42,8 +42,11 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 ```
 
 **Restrictions:**
-- Root filesystem **read-only** — all state in volumes/tmpfs
-- AppArmor profile blocks: `/sys/** w`, `/proc/** w`, `/boot/** w`, `/root/** w`, mount/umount/ptrace/syslog
+- Root filesystem **writable** (the entrypoint writes `/root/.ssh`, `/etc/ssh`,
+  `/etc/docker`, `/etc/shadow`); isolation comes from the capability set,
+  AppArmor, seccomp and the iptables policy — not a read-only root
+- AppArmor profile blocks: `/sys/** w`, `/proc/sys/** w`, `/boot/** w`,
+  ptrace (cross-process), syslog; **allows** mount/umount for nested Docker
 - No `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_PTRACE`, `CAP_SETFCAP`
 - No Docker daemon access (no DinD)
 
@@ -115,7 +118,7 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 |---------|----------------|
 | **Per-instance firewall** | iptables chain `NAIRACLOUD-<instanceId>` in FORWARD, scoped to instance public IP |
 | **Egress deny** | SMTP (25), cloud metadata (169.254.169.254), control plane IP blocked |
-| **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP — no lateral movement, including via published-port DNAT |
+| **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP — no lateral movement, including via published-port DNAT. Host-wide invariant, re-applied on a 15 s timer so a filter-table flush cannot silently reopen it |
 | **Host isolation** | `docker0 → host` INPUT DROP (NEW only) — an instance cannot reach host SSH/HTTP/HTTPS or the agent |
 | **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing |
 | **Routed IPs** (plans with public IP) | `ip route add <publicIp>/32 via <privateIp>` + per-instance iptables chain |
@@ -124,16 +127,27 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 ## Disk Isolation (All Plans)
 
-Each instance gets a **dedicated ext4 disk image** (sized to plan's `storageGb`):
+Each instance's writable layer is capped by a **hard XFS project quota** on the
+node's single storage pool — the plan's `storageGb` is the instance's total
+footprint, including its Docker data:
 
 ```
-Host: /var/lib/nairacloud/disks/<instanceId>.img  (sparse, loop-mounted)
-Container: bind-mounted at /var/lib/docker
+Host:    /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/<n>/fs   (upperdir)
+         /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/<n>/work  (workdir)
+         both tagged with the same XFS project ID, hard limit = plan storageGb
+Container: writable layer (incl. /var/lib/docker) lives inside that quota
 ```
 
-- Instance sees only its allocated GB (e.g., 10 GB) — not the host's 100+ GB disk
-- Disk image survives rebuild/restart; destroyed on instance delete
-- No quota enforcement needed — physical limit enforced by image size
+- The instance sees only its allocated GB — not the host's full disk
+- Docker's containerd image store accepts `--storage-opt size=` and silently
+  ignores it, so the project quota is the cap that actually holds; provisioning
+  fails closed if it cannot be applied
+- The **workdir must share the upperdir's project ID**: overlayfs hard-links
+  copy-up temp files from the workdir into the upperdir, and XFS refuses
+  cross-project hard links (`EXDEV`) — without this, `apt`/`dpkg`/`pip` and even
+  `ls /proc` fail with "Invalid cross-device link"
+- Quota is kernel-enforced and survives rebuild/restart; the image layers stay
+  shared on the pool (only the writable layer is capped)
 
 ---
 
