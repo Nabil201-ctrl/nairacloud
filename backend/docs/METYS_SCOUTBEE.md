@@ -147,7 +147,11 @@ curl -sS https://api.metysai.xyz/health
 
 1. **Nest DI** — `AdminController` had `@UseGuards(JwtAuthGuard)` while `JwtAuthGuard` is already a global `APP_GUARD`. Nest tried to construct it inside `AdminModule` without `ApiKeysService`. Removed the controller-level decorator; image rebuilt.
 2. **Port conflict** — do not run a second native `node dist/main` alongside compose; it binds `:3000` and blocks `metis-backend` publish.
-3. **Public HTTP/S** — DNS A for `api.metysai.xyz` → node IP; host DNAT 80/443 into nested Caddy; ACME HTTP-01/TLS-ALPN succeeded.
+3. **Public HTTP/S** — DNS A for `api.metysai.xyz` → node IP. Prefer host Caddy
+   (`/etc/caddy/Caddyfile` → `reverse_proxy <metys-container-ip>:3000`) with
+   ACME-safe redirects (`auto_https disable_redirects`), **or** PublishPort DNAT
+   into nested Caddy — not both fighting for `*:80`/`*:443`. Apex/www
+   `metysai.xyz` resolve to Vercel; do not ask this node's Caddy for their certs.
 
 ## Host DNAT (workaround until Phase B)
 
