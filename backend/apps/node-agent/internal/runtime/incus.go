@@ -648,6 +648,10 @@ func (r *IncusRuntime) RecoverStrandedInstances() {}
 // storage driver (ZFS/dir), not XFS project quotas on an overlay workdir.
 func (r *IncusRuntime) HealDiskQuotas() {}
 
+// HealDpkgOverlay is a no-op for Incus: guests use a real block/filesystem
+// device, not containerd overlay with nouserxattr whiteouts.
+func (r *IncusRuntime) HealDpkgOverlay() {}
+
 // PublishPort / UnpublishPort / HealPublishedPorts: Docker shared-IP nodes are
 // the path that needs DNAT hot-publish today. Incus nodes use proxy devices in
 // a follow-up; fail closed so the control plane does not record a fake mapping.

@@ -345,22 +345,32 @@ func (d *DockerRuntime) portTakenHost(port int) bool {
 
 // platformCapSet is the long-standing baseline of caps granted to every
 // managed instance; it stays in place regardless of the profile.
+//
+// MKNOD is required: containerd overlay mounts with nouserxattr create
+// whiteouts as char devices (0,0). Without MKNOD, unlink() of an image-layer
+// file (e.g. /var/lib/dpkg/status-old) fails with EXDEV ("Invalid cross-device
+// link") and every apt/dpkg install exits 2. Docker's own default set includes
+// MKNOD for the same reason.
+//
+// NET_RAW is deliberately omitted: raw sockets are an audit surface and are
+// not needed for SSH, HTTP, or package management. Nested DinD gets NET_RAW
+// via dockerExtraCaps when the plan asks for the docker profile.
 var platformCapSet = []string{
 	"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID",
-	"SETPCAP", "SETUID", "NET_BIND_SERVICE", "NET_RAW", "SYS_CHROOT",
+	"SETPCAP", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "MKNOD",
 	"AUDIT_WRITE",
 }
 
 // dockerExtraCaps grants what inner dockerd/runc need without --privileged:
-// NET_ADMIN for bridge/iptables, SYS_ADMIN for mounts/namespaces, MKNOD for
-// device nodes, and SETFCAP so nested containers can apply Docker's default
-// capability set (CapBnd must include it).
+// NET_ADMIN for bridge/iptables, SYS_ADMIN for mounts/namespaces, SETFCAP so
+// nested containers can apply Docker's default capability set (CapBnd must
+// include it), and NET_RAW for nested bridge diagnostics.
 //
 // CAP_DAC_READ_SEARCH is deliberately omitted: it lets a process bypass file
 // read and directory search/execute permission checks, and nested dockerd does
 // not need it — Docker's own default capability set excludes it too.
 var dockerExtraCaps = []string{
-	"NET_ADMIN", "SYS_ADMIN", "MKNOD", "SETFCAP",
+	"NET_ADMIN", "SYS_ADMIN", "SETFCAP", "NET_RAW",
 }
 
 // clampCapSet enforces the node's tenancy boundary on a resolved profile.
@@ -1378,6 +1388,9 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		if err := ensureGuestSshd(containerName); err != nil {
 			log.Printf("ensureGuestSshd %s: %v", containerName, err)
 		}
+		if err := healGuestDpkgOverlay(containerName); err != nil {
+			log.Printf("healGuestDpkgOverlay %s: %v", containerName, err)
+		}
 	}(name)
 	sshPort := 0
 	for _, pm := range mappings {
@@ -1772,6 +1785,73 @@ func (d *DockerRuntime) HealDiskQuotas() {
 		}
 		log.Printf("disk quota heal %s: upperdir+workdir tagged (project %d, %dG)", id, diskQuotaProjectID(id), storageGb)
 	}
+}
+
+// dpkgOverlayHook is installed into every guest so dpkg's status-old rotation
+// never calls unlink() on an image-layer inode. Moving the file onto the
+// guest's /tmp tmpfs is a copy+unlink that works even when overlay whiteouts
+// are broken (containerd overlay + nouserxattr + XFS project quotas).
+const dpkgOverlayHook = `DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};
+`
+
+// HealDpkgOverlay installs the apt Pre-Invoke hook and force-copy-ups the
+// dpkg status file into the overlay upperdir on every running guest. Without
+// this, the first `apt-get install` after boot often exits 2 with
+// "error removing old backup file status-old: Invalid cross-device link"
+// because status-old still lives in a lower (image) layer and overlay cannot
+// white it out. Idempotent; safe on every agent start and after Create.
+func (d *DockerRuntime) HealDpkgOverlay() {
+	for _, id := range d.InstanceIDs() {
+		name := d.Name(id)
+		running, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", name).Output()
+		if err != nil || strings.TrimSpace(string(running)) != "true" {
+			continue
+		}
+		if err := healGuestDpkgOverlay(name); err != nil {
+			log.Printf("dpkg overlay heal %s: %v", id, err)
+			continue
+		}
+		log.Printf("dpkg overlay heal %s: status copy-up + apt Pre-Invoke hook", id)
+	}
+}
+
+// healGuestDpkgOverlay runs inside one guest. It moves any lower-layer
+// status-old off the overlay, rewrites status so the inode lives in the
+// upperdir, clears interrupted dpkg updates, and installs the apt hook.
+func healGuestDpkgOverlay(container string) error {
+	script := `
+set +e
+mkdir -p /etc/apt/apt.conf.d /var/log/apt /var/lib/dpkg/updates
+# Persistent hook — must exist before the next apt/dpkg run.
+cat > /etc/apt/apt.conf.d/99-nairacloud-overlay <<'EOF'
+` + dpkgOverlayHook + `
+EOF
+# Move image-layer backups onto tmpfs so unlink does not need a whiteout.
+for f in /var/lib/dpkg/status-old /var/lib/dpkg/status-new; do
+  if [ -e "$f" ]; then
+    mv -f "$f" "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+    rm -f "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+  fi
+done
+if [ -e /var/log/apt/eipp.log.xz ]; then
+  mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true
+  rm -f /tmp/nc-eipp 2>/dev/null || true
+fi
+rm -f /var/lib/dpkg/updates/* 2>/dev/null || true
+# Force copy-up of status into the upperdir (rewrite via temp file on same FS).
+if [ -f /var/lib/dpkg/status ]; then
+  cp -a /var/lib/dpkg/status /var/lib/dpkg/status.__nc 2>/dev/null && \
+    mv -f /var/lib/dpkg/status.__nc /var/lib/dpkg/status 2>/dev/null || true
+fi
+# Finish any interrupted configure from a previous EXDEV failure.
+dpkg --configure -a >/dev/null 2>&1 || true
+exit 0
+`
+	out, err := exec.Command("docker", "exec", container, "bash", "-c", script).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return nil
 }
 
 // quotaMount resolves (once) the filesystem that holds container writable
