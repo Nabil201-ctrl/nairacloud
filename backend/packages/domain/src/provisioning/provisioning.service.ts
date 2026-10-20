@@ -261,14 +261,21 @@ export class ProvisioningService {
       throw new AppError('NOT_PROVISIONED', 'Instance is not provisioned', 409);
     }
     const plan = await PlanModel.findOne({ _id: instance.planId });
+    if (!plan) {
+      // Rebuilding without the plan would mean inventing limits (the old code
+      // fell back to 512 MB / 10 GB) and silently resizing a paid instance.
+      throw new AppError('PLAN_MISSING', 'Cannot rebuild: the instance plan no longer exists', 409);
+    }
     const adapter = this.adapterFor(node as any);
 
     // Recreate through the full-spec create path instead of the agent's
     // inspect-derived rebuild. When the container no longer exists (deleted or
     // quarantined) `docker inspect` returns nothing and the agent falls back to
     // 512 MB with the instance id as hostname — silently shrinking the instance.
-    // Supplying the persisted identity + plan limits keeps a rebuild lossless;
-    // the agent reuses the existing disk image, so instance data is preserved.
+    // Supplying the persisted identity + plan limits keeps a rebuild at exactly
+    // the shape the customer pays for; a REBUILD is a re-image, so the root
+    // filesystem is replaced (the previous loop-image data is carried into the
+    // new writable layer by the agent on the next create).
     const sshKey = instance.sshKeyId
       ? await SshKeyModel.findOne({ _id: instance.sshKeyId })
       : null;
@@ -298,9 +305,9 @@ export class ProvisioningService {
       instanceId: instance.id,
       hostname: instance.hostname,
       image,
-      cpu: plan?.cpu ?? 1,
-      ramMb: plan?.ramMb ?? 512,
-      storageGb: plan?.storageGb ?? 10,
+      cpu: plan.cpu,
+      ramMb: plan.ramMb,
+      storageGb: plan.storageGb,
       sshPublicKey: instance.authMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
       nodeId: node.id,
       ...(rootPassword !== undefined ? { rootPassword } : {}),

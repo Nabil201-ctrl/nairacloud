@@ -10,6 +10,24 @@ function slugify(name: string): string {
     .slice(0, 48);
 }
 
+/**
+ * A plan is the contract for the hard caps an instance runs under. Docker and
+ * Incus both read a missing/zero value as "no limit", so a plan row without
+ * these fields would sell an uncapped instance. Validate here instead of
+ * letting a gap reach provisioning.
+ */
+function assertBillableResources(input: { cpu: number; ramMb: number; storageGb: number }): void {
+  if (!Number.isFinite(input.cpu) || input.cpu <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'cpu must be greater than 0 (a zero limit means unlimited)', 400);
+  }
+  if (!Number.isFinite(input.ramMb) || input.ramMb < 256) {
+    throw new AppError('VALIDATION_ERROR', 'ramMb must be at least 256', 400);
+  }
+  if (!Number.isFinite(input.storageGb) || input.storageGb < 1) {
+    throw new AppError('VALIDATION_ERROR', 'storageGb must be at least 1', 400);
+  }
+}
+
 @Injectable()
 export class PlansService {
   private async catalogExtras() {
@@ -70,6 +88,7 @@ export class PlansService {
   }) {
     const name = input.name.trim();
     if (name.length < 2) throw new AppError('VALIDATION_ERROR', 'Plan name is required', 400);
+    assertBillableResources(input);
     const slug = (input.slug?.trim() || slugify(name)).toLowerCase();
     if (!/^[a-z0-9-]{2,48}$/.test(slug)) {
       throw new AppError('VALIDATION_ERROR', 'Slug must be 2-48 chars of a-z, 0-9, and -', 400);
@@ -105,6 +124,11 @@ export class PlansService {
   ) {
     const plan = await PlanModel.findById(id);
     if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
+    assertBillableResources({
+      cpu: patch.cpu ?? plan.cpu,
+      ramMb: patch.ramMb ?? plan.ramMb,
+      storageGb: patch.storageGb ?? plan.storageGb,
+    });
     await PlanModel.updateOne({ _id: id }, patch);
     return PlanModel.findById(id);
   }
