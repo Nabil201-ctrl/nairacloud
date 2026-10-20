@@ -37,6 +37,22 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo n
 log "Toolkit: $(command -v sudo) $(command -v node) $(command -v python3) $(command -v go) $(command -v curl)"
 
 # ---------------------------------------------------------------------------
+# 0.6 Swap: 512MB instance plans need headroom for npm/MySQL.
+# ---------------------------------------------------------------------------
+log "Ensuring 2G swap..."
+if ! swapon --show=NAME --noheadings 2>/dev/null | awk '{print $1}' | grep -qx /swapfile; then
+    if [ ! -f /swapfile ]; then
+        fallocate -l 2G /swapfile 2>/dev/null \
+            || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+        chmod 600 /swapfile
+        mkswap /swapfile >/dev/null
+    fi
+    swapon /swapfile
+fi
+grep -qE '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+log "Swap: $(free -h | awk '/^Swap:/{print $2}')"
+
+# ---------------------------------------------------------------------------
 # 1. Remove Docker (no more Docker on the host)
 # ---------------------------------------------------------------------------
 log "Removing Docker..."

@@ -640,6 +640,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
       } else {
         await this.installPrereqs(exec, mustExec);
       }
+      // Minimum 2G swap: 512MB plans OOM instantly without it.
+      await this.ensureSwap(exec, mustExec);
       // ACME-safe Caddy helper + open 80/443/8443 when UFW is active (Docker + Incus).
       await this.installNodeEdgeHelpers(session, exec, mustExec);
       const binary = this.resolveAgentBinary();
@@ -949,7 +951,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
       this.config.get<string>('NAIRACLOUD_MFA_SECRET') ??
       this.config.get<string>('MFA_SECRET') ??
       randomBase32Seed();
-    if (!this.config.get<string>('NAIRACLOUD_MFA_SECRET') && !this.config.get<string>('MFA_SECRET')) {
+    if (
+      !this.config.get<string>('NAIRACLOUD_MFA_SECRET') &&
+      !this.config.get<string>('MFA_SECRET')
+    ) {
       this.logger.warn(
         `NAIRACLOUD_MFA_SECRET is not configured: generated a random per-node seed for ${node.name}. ` +
           `Set NAIRACLOUD_MFA_SECRET on the control plane, or read the seed from ` +
@@ -1116,6 +1121,29 @@ export class NodeOnboardingProcessor extends WorkerHost {
     await mustExec(installCmd, 600_000);
   }
 
+  /** Ensure a 2 GiB swapfile. Idempotent; safe on every onboard. */
+  private async ensureSwap(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    const active = await exec(
+      "swapon --show=NAME --noheadings 2>/dev/null | awk '{print $1}' | grep -qx /swapfile",
+    );
+    if (active.code === 0) {
+      this.logger.log('swapfile already active (/swapfile)');
+      return;
+    }
+    await mustExec(
+      'if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none; chmod 600 /swapfile; mkswap /swapfile >/dev/null; fi; swapon /swapfile',
+      180_000,
+    );
+    await exec(
+      "grep -qE '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab",
+      15_000,
+    );
+    this.logger.log('swapfile enabled (/swapfile, 2G)');
+  }
+
   private async installPrereqs(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
@@ -1200,9 +1228,11 @@ export class NodeOnboardingProcessor extends WorkerHost {
   }
 
   /**
-   * Install /opt/nairacloud/scripts/node-edge-caddy.sh and ensure UFW allows
-   * 80/443/agent-port when UFW is active. Does not start Caddy by default —
-   * binding *:80/:443 would steal DNATed tenant ports. Ops opt in with the script.
+   * Install /opt/nairacloud/scripts/node-edge-caddy.sh + ensure-swap.sh and
+   * ensure UFW allows 80/443/agent-port when UFW is active. Caddy is not started
+   * by default (DNAT may own 80/443); ops opt in by running the helper with an
+   * upstream, and the helper now proxies to that tenant instead of responding
+   * with a placeholder.
    */
   private async installNodeEdgeHelpers(
     session: SshSession,
@@ -1228,6 +1258,19 @@ export class NodeOnboardingProcessor extends WorkerHost {
     await mustExec('mkdir -p /opt/nairacloud/scripts', 15_000);
     await session.writeFile('/opt/nairacloud/scripts/node-edge-caddy.sh', body);
     await mustExec('chmod +x /opt/nairacloud/scripts/node-edge-caddy.sh', 15_000);
+
+    const swapScriptPath = [
+      join(process.cwd(), 'scripts/ensure-swap.sh'),
+      join(process.cwd(), 'backend/scripts/ensure-swap.sh'),
+    ].find((p) => existsSync(p));
+    if (swapScriptPath) {
+      await session.writeFile(
+        '/opt/nairacloud/scripts/ensure-swap.sh',
+        readFileSync(swapScriptPath),
+      );
+      await mustExec('chmod +x /opt/nairacloud/scripts/ensure-swap.sh', 15_000);
+    }
+
     // Open customer-facing + agent ports when UFW is in use (idempotent).
     for (const port of [80, 443, 8443]) {
       await exec(
@@ -1236,7 +1279,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
       );
     }
     this.logger.log(
-      'node edge helpers installed (/opt/nairacloud/scripts/node-edge-caddy.sh); Caddy not started (DNAT owns 80/443 by default)',
+      'node edge helpers installed (/opt/nairacloud/scripts/node-edge-caddy.sh + ensure-swap.sh); Caddy not started (run the helper with <host:port> when host-level proxying is wanted)',
     );
   }
 

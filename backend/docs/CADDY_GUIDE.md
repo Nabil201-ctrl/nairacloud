@@ -2,27 +2,42 @@
 
 > **TL;DR** — Caddy is a production-grade reverse proxy with automatic HTTPS (Let's Encrypt). On NairaCloud, it handles TLS termination for your services so you never manage certificates manually.
 
-## Node edge (compute hosts) — ACME-safe defaults
+## Node edge (compute hosts) — real TLS + tenant proxying
 
-On a NairaCloud **compute node**, prefer the helper script so HTTP-01 is never
-308-redirected into a TLS dead-end, and so only DNS-correct hostnames get sites:
+On a NairaCloud **compute node**, the helper makes public `:80`/`:443` reach the
+tenant instance instead of answering a placeholder, and gives the node IP a
+trusted Let's Encrypt certificate:
 
 ```bash
 # On the node (as root), from the nairacloud checkout or /opt/nairacloud/scripts:
-./scripts/node-edge-caddy.sh
-# Optional: add one site whose DNS A/AAAA already points at this node
+./scripts/node-edge-caddy.sh                    # auto-detect first nc-* container:80
+./scripts/node-edge-caddy.sh 172.17.0.3:80      # explicit catch-all upstream
 ./scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
+                                                 # catch-all + named site
 ```
 
 Critical rules:
 
-1. Use `{ auto_https disable_redirects }` and an explicit `http://` block so
-   `/.well-known/acme-challenge/*` is never redirected to HTTPS before a cert exists.
-2. Only add hostnames whose DNS points at **this** node. Domains that resolve to
+1. The catch-all `:80` and the IP `:443` site both `reverse_proxy` the tenant
+   upstream. Never answer public traffic locally — that is the old placeholder
+   regression.
+2. The node IP certificate is a Let's Encrypt **short-lived IP certificate**
+   (Caddy >= 2.11) obtained with TLS-ALPN-01. HTTP-01 is disabled for that site
+   because the catch-all owns port 80; `/.well-known/acme-challenge/` is kept
+   local.
+3. Only add hostnames whose DNS points at **this** node. Domains that resolve to
    Vercel/Cloudflare/etc. will fail ACME here and break TLS for that name.
-3. Customer DNAT port mapping (PublishPort) and a host Caddy that binds `*:80` /
-   `*:443` share the same ports — prefer one model per hostname. Leave Caddy
-   with no sites if tenants own 80/443 via DNAT.
+4. Customer DNAT port mapping (PublishPort) and a host Caddy that binds `*:80` /
+   `*:443` share the same ports — prefer one model per hostname. If Caddy is
+   active, its upstream is the source of truth for that port; do not also DNAT
+   the same port to a different container.
+5. Verify from the host and from outside — both must return the tenant body:
+
+```bash
+curl -sS http://<node-ip>/
+curl -sS https://<node-ip>/          # trusted; issuer below must be Let's Encrypt
+echo | openssl s_client -connect <node-ip>:443 2>/dev/null | openssl x509 -noout -issuer
+```
 
 ---
 
@@ -295,10 +310,18 @@ ACME HTTP-01 needs the published HTTP port to reach the guest without a host pro
 Use only for hostnames whose DNS A/AAAA points at the **node**. Install with:
 
 ```bash
+# Forward :80/:443 to the tenant; auto-detect the first nc-* container.
+/opt/nairacloud/scripts/node-edge-caddy.sh
+# Optional named site (catch-all still proxies the detected tenant):
 /opt/nairacloud/scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
 ```
 
-Do **not** add domains that resolve to Vercel/Cloudflare/etc. — ACME will fail on this host and TLS for that name breaks. Leaving Caddy with no sites keeps `*:80`/`*:443` free for tenant DNAT.
+The helper binds `*:80`/`*:443` and forwards to the tenant, so **do not also
+DNAT those ports to a different container** on the same node. The node IP gets a
+Let's Encrypt short-lived IP certificate automatically; named sites get normal
+automatic HTTPS. Do **not** add domains that resolve to Vercel/Cloudflare/etc. —
+ACME will fail on this host and TLS for that name breaks. If a tenant owns
+80/443 via DNAT instead, do not start host Caddy.
 
 See also: `backend/docs/METYS_SCOUTBEE.md` for the `api.metysai.xyz` host-edge case.
 

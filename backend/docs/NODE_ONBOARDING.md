@@ -29,16 +29,49 @@ POST /v1/admin/nodes/onboard
 
 ### Node-edge helpers (every onboard)
 
-Onboarding uploads `/opt/nairacloud/scripts/node-edge-caddy.sh` (ACME-safe Caddy
-scaffold with `auto_https disable_redirects`) and opens UFW **80/443/8443** when
-UFW is active. **Caddy is not started** by default — binding `*:80`/`*:443` would
+Onboarding uploads `/opt/nairacloud/scripts/node-edge-caddy.sh` and
+`/opt/nairacloud/scripts/ensure-swap.sh`, and opens UFW **80/443/8443** when UFW
+is active. **Caddy is not started** by default — binding `*:80`/`*:443` would
 steal DNATed tenant PublishPort traffic. Ops opt in:
 
 ```bash
+# Auto-detect the first running nc-* container (its IP:80):
+/opt/nairacloud/scripts/node-edge-caddy.sh
+
+# Or pin the tenant explicitly:
+/opt/nairacloud/scripts/node-edge-caddy.sh 172.17.0.3:80
+
+# Or add a DNS-correct named site (catch-all still auto-detects):
 /opt/nairacloud/scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
 ```
 
-Only add hostnames whose DNS A/AAAA points at **this** node.
+The helper **forwards** `:80` and `:443` to that upstream. It no longer answers
+with the old "NairaCloud node" placeholder. HTTPS for the node IP uses Caddy's
+automatic Let's Encrypt **short-lived IP certificate** (Caddy >= 2.11,
+TLS-ALPN-01), so `curl -v https://<node-ip>/` must show a Let's Encrypt issuer.
+`/.well-known/acme-challenge/` stays local; HTTP-01 is disabled for the IP site
+because the catch-all owns port 80. Only add named sites whose DNS A/AAAA points
+at **this** node.
+
+Verify after running it:
+
+```bash
+curl -sS http://<node-ip>/            # tenant content, not a placeholder
+curl -sSI https://<node-ip>/          # 200, trusted certificate
+echo | openssl s_client -connect <node-ip>:443 2>/dev/null | openssl x509 -noout -issuer
+```
+
+### Swap (every onboard)
+
+Onboarding also ensures a **2 GiB `/swapfile`** (idempotent, added to
+`/etc/fstab`). 512MB instance plans otherwise OOM instantly on `npm install`,
+MySQL, or a build. Manual/older nodes:
+
+```bash
+/opt/nairacloud/scripts/ensure-swap.sh        # 2G by default
+# or: /opt/nairacloud/scripts/ensure-swap.sh 4G
+free -h                                       # Swap: 2.0Gi
+```
 
 ### Bootstrap images (apt/dpkg overlay heal)
 

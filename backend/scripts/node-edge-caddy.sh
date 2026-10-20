@@ -1,26 +1,48 @@
 #!/bin/bash
-# NairaCloud compute-node edge (Caddy) — ACME-safe defaults
+# NairaCloud compute-node edge (Caddy) — real TLS + tenant proxying
 #
-# Use on Docker compute nodes when you want host-level TLS termination for
-# hostnames whose DNS A/AAAA points at THIS node. Do NOT add domains that
-# resolve elsewhere (e.g. Vercel) — ACME will fail and break TLS for those
-# names on this host.
-#
-# Defaults leave an empty site list so :80/:443 stay free for customer DNAT
-# port mapping until you add real hostnames.
+# Public :80/:443 must reach the tenant instance, not a placeholder. This helper
+# writes an ACME-safe Caddyfile that:
+#   - reverse-proxies the HTTP catch-all to the instance (default: first nc-*
+#     container, port 80),
+#   - serves the node IP over HTTPS with a Let's Encrypt short-lived IP
+#     certificate (Caddy >= 2.11, TLS-ALPN-01),
+#   - keeps /.well-known/acme-challenge/ local instead of forwarding it,
+#   - imports named sites from /etc/caddy/sites/*.caddy.
 #
 # Usage (as root on the node):
-#   ./scripts/node-edge-caddy.sh
+#   ./scripts/node-edge-caddy.sh                     # auto-detect first nc-* container:80
+#   ./scripts/node-edge-caddy.sh 172.17.0.3:80       # explicit default upstream
 #   ./scripts/node-edge-caddy.sh api.example.com 172.17.0.2:3000
+#                                                    # default upstream + named site
 #
+# Environment:
+#   DEFAULT_UPSTREAM   override the catch-all upstream (host:port)
+#   NODE_IP            public IP for the certificate / default SNI
+#
+# Only add named sites whose DNS A/AAAA points at THIS node. A domain that
+# resolves elsewhere will fail ACME and can break TLS for that name.
 set -euo pipefail
 
 [ "$EUID" -eq 0 ] || { echo "must run as root"; exit 1; }
 
 log() { echo "[node-edge-caddy] $*"; }
 
-DOMAIN="${1:-}"
-UPSTREAM="${2:-}"
+ARG1="${1:-}"
+ARG2="${2:-}"
+DOMAIN=""
+UPSTREAM=""
+DEFAULT_UPSTREAM="${DEFAULT_UPSTREAM:-${NAIRACLOUD_DEFAULT_UPSTREAM:-}}"
+
+# Backwards-compatible argument forms:
+#   <upstream>              -> default catch-all upstream
+#   <domain> <upstream>     -> named site (catch-all is still auto-detected)
+if [ -n "$ARG2" ]; then
+  DOMAIN="$ARG1"
+  UPSTREAM="$ARG2"
+elif [ -n "$ARG1" ]; then
+  DEFAULT_UPSTREAM="$ARG1"
+fi
 
 if ! command -v caddy >/dev/null 2>&1; then
   log "Installing Caddy..."
@@ -34,60 +56,87 @@ if ! command -v caddy >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy
 fi
 
-mkdir -p /etc/caddy /etc/caddy/sites /etc/caddy/certs
+mkdir -p /etc/caddy /etc/caddy/sites
 
-# Self-signed default cert so IP / empty / unknown SNI complete a handshake
-# instead of tlsv1 alert internal error. Named sites still use Let's Encrypt.
-NODE_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+# Resolve the public IP clients use. Prefer an explicit override, then the
+# public egress IP, then the first local address (works without internet).
+if [ -z "${NODE_IP:-}" ]; then
+  NODE_IP="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
+fi
+NODE_IP="${NODE_IP:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 NODE_IP="${NODE_IP:-127.0.0.1}"
-if [ ! -f /etc/caddy/certs/node.crt ] || [ ! -f /etc/caddy/certs/node.key ]; then
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 825 -nodes \
-    -keyout /etc/caddy/certs/node.key -out /etc/caddy/certs/node.crt \
-    -subj "/CN=${NODE_IP}" \
-    -addext "subjectAltName=IP:${NODE_IP},DNS:localhost,DNS:nairacloud.local"
-  chown -R caddy:caddy /etc/caddy/certs 2>/dev/null || true
-  chmod 640 /etc/caddy/certs/node.key
-  chmod 644 /etc/caddy/certs/node.crt
-  log "Wrote self-signed default cert for ${NODE_IP}"
+
+# Auto-detect the default tenant when no upstream was supplied.
+if [ -z "$DEFAULT_UPSTREAM" ]; then
+  CONTAINER="$(docker ps --filter 'name=^/nc-' --format '{{.Names}}' 2>/dev/null | head -n1 || true)"
+  if [ -n "$CONTAINER" ]; then
+    CONTAINER_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER" 2>/dev/null | head -n1)"
+    if [ -n "$CONTAINER_IP" ]; then
+      DEFAULT_UPSTREAM="${CONTAINER_IP}:80"
+      log "Detected default upstream ${DEFAULT_UPSTREAM} (${CONTAINER})"
+    fi
+  fi
+fi
+if [ -z "$DEFAULT_UPSTREAM" ] && [ -n "$UPSTREAM" ]; then
+  DEFAULT_UPSTREAM="$UPSTREAM"
+fi
+if [ -z "$DEFAULT_UPSTREAM" ]; then
+  echo "No upstream: pass <host:port>, set DEFAULT_UPSTREAM, or start an nc-* container" >&2
+  exit 1
 fi
 
-# Global options: never 308 ACME challenges into a TLS dead-end.
-# default_sni / fallback_sni present the node cert for IP and unknown hosts.
-# Site blocks live in /etc/caddy/sites/*.caddy so onboarding / ops can drop
-# files without rewriting the whole Caddyfile.
+# Accept a bare host for the common single-port case.
+case "$DEFAULT_UPSTREAM" in
+  *:*) ;;
+  *) DEFAULT_UPSTREAM="${DEFAULT_UPSTREAM}:80" ;;
+esac
+
+CADDY_VERSION="$(caddy version 2>/dev/null | awk '{print $1}')"
+case "$CADDY_VERSION" in
+  v2.[0-9].*|v2.10.*)
+    log "WARNING: Caddy ${CADDY_VERSION} cannot issue public IP certificates; install Caddy >= 2.11"
+    ;;
+esac
+
 cat > /etc/caddy/Caddyfile <<EOF
-# NairaCloud node edge
-# - auto_https disable_redirects: HTTP→HTTPS is explicit per site so
-#   /.well-known/acme-challenge is never redirected before issuance.
-# - Only add hostnames whose DNS points at THIS node.
-# - default/fallback SNI → self-signed node cert (handshake OK on bare IP).
+# NairaCloud node edge — generated by node-edge-caddy.sh
+# Public :80/:443 forward to the tenant instead of answering a placeholder.
 {
 	auto_https disable_redirects
 	default_sni ${NODE_IP}
 	fallback_sni ${NODE_IP}
 }
 
-# Catch-all HTTP: serve ACME challenges; everything else 200 probe (audit).
+# HTTP edge: keep ACME local, forward everything else to the instance.
 :80 {
 	@acme path /.well-known/acme-challenge/*
 	handle @acme {
-		respond "nairacloud-acme" 200
+		respond "" 404
 	}
 	handle {
-		respond "NairaCloud node" 200
+		reverse_proxy ${DEFAULT_UPSTREAM}
 	}
 }
 
-${NODE_IP}, localhost, nairacloud.local {
-	tls /etc/caddy/certs/node.crt /etc/caddy/certs/node.key
-	respond "NairaCloud node HTTPS OK" 200
+# Public HTTPS on the node IP. Caddy >= 2.11 obtains a Let's Encrypt
+# short-lived IP certificate via TLS-ALPN-01. HTTP-01 is disabled because the
+# catch-all above owns port 80.
+https://${NODE_IP} {
+	tls {
+		issuer acme {
+			profile shortlived
+			disable_http_challenge
+		}
+	}
+	reverse_proxy ${DEFAULT_UPSTREAM}
 }
 
+# Named sites (DNS must point at this node). Add files under sites/.
 import sites/*.caddy
 EOF
 
 if [ -n "$DOMAIN" ] && [ -n "$UPSTREAM" ]; then
-  # Basic sanity: refuse obvious IPs-as-domains for LE
+  # Basic sanity: refuse obvious IPs-as-domains for LE.
   case "$DOMAIN" in
     *[a-zA-Z]*) ;;
     *)
@@ -96,27 +145,32 @@ if [ -n "$DOMAIN" ] && [ -n "$UPSTREAM" ]; then
       ;;
   esac
   cat > "/etc/caddy/sites/${DOMAIN}.caddy" <<EOF
-http://${DOMAIN} {
-	@acme path /.well-known/acme-challenge/*
-	handle @acme {
-		# Caddy's internal ACME solver intercepts real tokens; this is a fallback.
-		respond "ok" 200
-	}
-	handle {
-		redir https://{host}{uri} 308
-	}
-}
-
 ${DOMAIN} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
 	reverse_proxy ${UPSTREAM}
 }
+
+http://${DOMAIN} {
+	redir https://{host}{uri} 308
+}
 EOF
-  log "Wrote /etc/caddy/sites/${DOMAIN}.caddy → ${UPSTREAM}"
+  log "Wrote /etc/caddy/sites/${DOMAIN}.caddy -> ${UPSTREAM}"
 fi
 
 caddy fmt --overwrite /etc/caddy/Caddyfile
+for site in /etc/caddy/sites/*.caddy; do
+  [ -f "$site" ] || continue
+  caddy fmt --overwrite "$site"
+done
 caddy validate --config /etc/caddy/Caddyfile
 systemctl enable caddy
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
-log "Caddy active=$(systemctl is-active caddy) — add sites under /etc/caddy/sites/"
-log "Verify ACME path: curl -sI http://127.0.0.1/.well-known/acme-challenge/test"
+
+log "Caddy active=$(systemctl is-active caddy)"
+log "Upstream: ${DEFAULT_UPSTREAM} (HTTP :80 + HTTPS ${NODE_IP}:443)"
+log "Verify HTTP : curl -sS http://${NODE_IP}/"
+log "Verify HTTPS: curl -sSI https://${NODE_IP}/   # issuer must be Let's Encrypt"
