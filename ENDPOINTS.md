@@ -72,9 +72,12 @@
 | `POST` | `/v1/instances/:id/restart` | Restart instance |
 | `POST` | `/v1/instances/:id/ports` | Publish a container port on the node public IP (high host port) |
 | `DELETE` | `/v1/instances/:id/ports/:hostPort` | Remove a published service port |
-| `POST` | `/v1/instances/:id/domains` | Attach a custom hostname (DNS must point at the node IP) |
+| `POST` | `/v1/instances/:id/routes` | Add an HTTP site `{label, originPort}` → `{label}-{hostname}.nairacloud.xyz` |
+| `PATCH` | `/v1/instances/:id/routes/:label` | Change a site's origin port |
+| `DELETE` | `/v1/instances/:id/routes/:label` | Remove a site (instance must keep ≥1) |
+| `POST` | `/v1/instances/:id/domains` | Attach a custom hostname (optional `routeLabel`; DNS must point at the node IP) |
 | `DELETE` | `/v1/instances/:id/domains/:domain` | Detach a custom hostname |
-| `PATCH` | `/v1/instances/:id/web-origin` | Set the in-guest port the edge reverse-proxies for the website |
+| `PATCH` | `/v1/instances/:id/web-origin` | Alias: set origin port for the default `web` site |
 | `POST` | `/v1/instances/:id/rebuild` | Rebuild instance with a new image |
 | `GET` | `/v1/instances/:id/payment-status` | Poll payment status while CREATING |
 | `POST` | `/v1/instances/:id/verify-payment` | Manual payment verification |

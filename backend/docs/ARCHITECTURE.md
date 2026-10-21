@@ -31,7 +31,7 @@ COMPUTE NODE (node-agent on the port recorded in `Node.agentUrl`)
 INSTANCE (isolated container)
   ├── Private IP (10.20.0.x)
   ├── Shared node IPv4 + unique SSH host port
-  ├── Public HTTPS host: <node-ip>.<hostname>.sslip.io
+  ├── Public HTTPS hosts: {label}-{hostname}.nairacloud.xyz (+ sslip aliases); multi-site per instance
   ├── Disk quota sized to plan
   ├── Capability profile (minimal/docker/full) — DinD/full on Docker nodes only
   └── Customer workloads
@@ -113,10 +113,10 @@ Key rules:
 
 1. **One Host maps to one origin.** Duplicate Host claims are dropped before rendering; Caddy would otherwise reject the entire config and take every site offline.
 2. **Unknown Hosts return 404.** A tenant never falls through to another tenant.
-3. **The bare node IP returns 404 in multi-tenant mode.** With a single instance it is a convenience alias.
-4. **Platform URL is IP-first:** `<node-ip>.<hostname>.sslip.io`. sslip.io reads the first four numeric labels, so a hostname-first URL breaks names that end in a digit.
-5. **TLS terminates at the edge.** The edge proxies plain HTTP to the instance origin port. Customer Caddy is optional and runs on an internal port such as `8080`.
-6. **Custom domains use on-demand TLS** after DNS points at the node and the name is attached to an instance.
+3. **An instance may have many sites** (`routes[]`: label + originPort, max 10). Each gets `{label}-{hostname}.nairacloud.xyz`.
+4. **sslip alias is IP-first:** `<node-ip>.{label}-{hostname}.sslip.io`. sslip.io reads the first four numeric labels, so a hostname-first URL breaks names that end in a digit.
+5. **TLS terminates at the edge.** The edge proxies plain HTTP to each site's origin port. Customer Caddy is optional (path routing on an internal port such as `8080`).
+6. **Custom domains use on-demand TLS** after DNS points at the node and the name is attached to a site (`routeLabel`).
 7. **Reloads are retried.** The agent records the applied config hash; a failed reload stays pending and is retried on the next heal.
 
 ---
@@ -136,16 +136,17 @@ Key rules:
 3. Node agent (via ProviderAdapterBridge)
    ├── DockerRuntime.Create(spec) → Ref {privateIp, sshPort}
    ├── allocate unique SSH host port + optional published app ports
-   ├── derive website hosts: <hostname>, <node-ip>.<hostname>.sslip.io,
-   │   optional <hostname>.nairacloud.app
+   ├── seed routes: [{label: web, originPort: 80}] → SetRoutes Hosts
+   │   web-<hostname>.nairacloud.xyz + <node-ip>.web-<hostname>.sslip.io
    └── InstanceStore.setNetworking(instanceId, {privateIp, sshPort, portMappings})
 
 4. Instance status → RUNNING
    Customer connects: ssh -p <sshPort> root@<node-ip>
-   Website: https://<node-ip>.<hostname>.sslip.io
+   Website: https://web-<hostname>.nairacloud.xyz
 ```
 
-The control plane can also ask the node to attach domains or change the website origin port; the node re-renders the edge config and reloads Caddy.
+The control plane pushes `SetRoutes` (or legacy `SetDomains`) when sites change;
+the node re-renders the edge config and reloads Caddy.
 
 ---
 
@@ -183,9 +184,9 @@ The control plane can also ask the node to attach domains or change the website 
 
 ### Data Plane (Customer ↔ Instance)
 - **SSH**: `ssh -p <sshPort> root@<node-ip>` → DNAT to instance port 22.
-- **HTTP(S)**: `https://<node-ip>.<hostname>.sslip.io` → node edge → instance origin port.
+- **HTTP(S)**: `https://{label}-{hostname}.nairacloud.xyz` → node edge → site origin port.
 - **Raw TCP**: `tcp://<node-ip>:<hostPort>` → DNAT to the published container port.
-- **Custom domains**: A record to node IP → edge Host match → same instance origin.
+- **Custom domains**: A record to node IP → edge Host match → chosen site origin.
 - Inter-instance traffic: **blocked** (`FORWARD DROP docker0→docker0`).
 - Egress: deny-by-default (SMTP, metadata, control plane).
 
@@ -217,8 +218,8 @@ overlay whiteout EXDEV (`HealDpkgOverlay` + bootstrap hook). See
 | Public IPv4 | Shared node IP |
 | Private IP | Reassigned on rebuild; node routes edge traffic to the new address |
 | SSH port | Persisted across rebuild |
-| Website host | `<node-ip>.<hostname>.sslip.io`; custom domains persist separately |
-| Website origin port | Persisted; default 80 |
+| Website hosts | `routes[]` → `{label}-{hostname}.nairacloud.xyz`; custom domains per site |
+| Website origin ports | Persisted per route; default `web` → 80 |
 | Service ports | Persisted via `portMappings` |
 
 ---

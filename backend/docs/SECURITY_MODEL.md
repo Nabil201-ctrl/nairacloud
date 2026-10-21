@@ -124,13 +124,13 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 | Control | Implementation |
 |---------|----------------|
-| **Public HTTP(S)** | One Caddy edge per node on `:80`/`:443`; Host header selects the instance origin, unknown Hosts and the bare node IP (multi-tenant) return 404 |
+| **Public HTTP(S)** | One Caddy edge per node on `:80`/`:443`; Host selects an instance **site** (label + origin port); unknown Hosts return 404 |
 | **Per-instance firewall** | iptables chain `NAIRACLOUD-<instanceId>` in FORWARD, scoped to the instance's traffic |
 | **Egress deny** | SMTP (25), cloud metadata (169.254.169.254), control plane IP blocked |
 | **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP — no lateral movement, including via published-port DNAT. Host-wide invariant, re-applied on a 15 s timer so a filter-table flush cannot silently reopen it |
 | **Host isolation** | `docker0 → host` INPUT DROP (NEW only) — an instance cannot reach host SSH/HTTP/HTTPS or the agent |
 | **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing. Customer port allocations start at 23000; ports 80/443 belong to the edge |
-| **Custom domains** | Attached per instance after DNS points at the node; platform-managed `.sslip.io`/`.nairacloud.app` names cannot be attached as customer domains |
+| **Custom domains** | Attached to a site (`routeLabel`) after DNS points at the node; platform-managed `.sslip.io`/`.nairacloud.app`/`.nairacloud.xyz` names cannot be attached as customer domains |
 
 ---
 
@@ -176,8 +176,8 @@ Container: writable layer (incl. /var/lib/docker) lives inside that quota
 | **Public IPv4** | The node's IP; shared by instances on that node |
 | **Private IP** | 10.20.0.x on the node's data network |
 | **SSH port** | Unique published host port (auto-allocated if 0) |
-| **Website host** | `<node-ip>.<hostname>.sslip.io`, routed by the node edge |
-| **Website origin port** | In-instance port the edge proxies (default 80) |
+| **Website host** | `{label}-{hostname}.nairacloud.xyz` (+ sslip alias); up to 10 sites per instance |
+| **Website origin port** | Per-site in-guest port the edge proxies (default `web` → 80) |
 | **Service ports** | Published via plan `portMappings` or rebuild |
 
 ---

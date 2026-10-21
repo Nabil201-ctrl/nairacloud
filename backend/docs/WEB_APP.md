@@ -61,7 +61,7 @@ Useful response fields:
 | Field | Meaning |
 | --- | --- |
 | `hostname` | Instance name; part of the public website host. |
-| `websiteUrl` | `https://<node-ip>.<hostname>.sslip.io` |
+| `websiteUrl` / `routes[]` | `https://web-<hostname>.nairacloud.xyz` (plus other labeled sites) |
 | `webOriginPort` | In-instance port the edge proxies (default 80). |
 | `sshPort` | Unique host port mapped to guest SSH. |
 | `node.ip` | Public IPv4 of the node. |
@@ -201,7 +201,7 @@ curl -s http://127.0.0.1:8080/health
 In the dashboard:
 
 1. Open the instance → **Networking**.
-2. Set **Website origin port** to `8080`.
+2. In **Networking → Sites**, set the `web` origin to `8080` (or add a labeled site).
 3. Save.
 4. Open the **HTTPS URL**.
 
@@ -217,7 +217,7 @@ curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" 
 Verify from anywhere:
 
 ```bash
-curl -s https://<node-ip>.<hostname>.sslip.io/health
+curl -s https://web-<hostname>.nairacloud.xyz/health
 ```
 
 The app receives `Host`, `X-Forwarded-For`, `X-Forwarded-Host`, and
@@ -246,7 +246,7 @@ origin port.
 
 | Access | Address | Notes |
 | --- | --- | --- |
-| Website | `https://<node-ip>.<hostname>.sslip.io` | No DNS setup; Host-routed by the edge. |
+| Website | `https://{label}-{hostname}.nairacloud.xyz` | Default `web`; multi-site supported. |
 | Custom domain | `https://your-domain.com` | A record to node IP + attach in dashboard. |
 | SSH | `ssh -p <sshPort> root@<node-ip>` | Unique port per instance. |
 | Raw TCP | `tcp://<node-ip>:<hostPort>` | **Publish a TCP port**; not for websites. |

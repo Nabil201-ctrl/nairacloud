@@ -50,7 +50,7 @@ export const DOCS: DocSection[] = [
         <ul>
           <li>Your server (we call it an <em>instance</em>) runs Ubuntu 22.04, Ubuntu 24.04, or Debian 12.</li>
           <li>Every instance shares its node&apos;s public IPv4 and gets a unique SSH port, so root access works immediately.</li>
-          <li>Every instance also gets a public HTTPS website URL. Run your site on a port inside the instance and the node edge routes it by hostname -- many instances on one node can each host a different site.</li>
+          <li>Every instance gets HTTPS sites routed by hostname. One instance can host several apps (up to 10 sites); many instances share one node without fighting for ports 80/443.</li>
           <li><strong>Capability profiles:</strong> <code className="font-mono">minimal</code> (max isolation, read-only rootfs), <code className="font-mono">docker</code> (Docker-in-Docker, default for apps), <code className="font-mono">full</code> (privileged, dedicated plans only).</li>
           <li>You pay per server, per month, in naira. A plan change takes effect immediately; your next invoice uses the new price.</li>
         </ul>
@@ -74,9 +74,9 @@ export const DOCS: DocSection[] = [
             "$ cd ~/site && python3 -m http.server 8080 --bind 0.0.0.0",
           ]} />
           <p>
-            In the dashboard, open <strong>Networking</strong>, set the website origin port to{" "}
-            <span className="font-mono">8080</span>, and open the HTTPS URL. No DNS record or published port is
-            needed.
+            In the dashboard, open <strong>Networking → Sites</strong>, set the <span className="font-mono">web</span>{" "}
+            site origin to <span className="font-mono">8080</span> (or add a new site label), and open the HTTPS URL.
+            No DNS record or published port is needed.
           </p>
         </TryIt>
       </>
@@ -157,9 +157,9 @@ export const DOCS: DocSection[] = [
           </thead>
           <tbody>
             <tr><td>SSH</td><td><code className="font-mono">ssh -p &lt;sshPort&gt; root@&lt;node-ip&gt;</code></td><td>Unique host port mapped to guest port 22</td></tr>
-            <tr><td>Website</td><td><code className="font-mono">https://&lt;node-ip&gt;.&lt;hostname&gt;.sslip.io</code></td><td>Node edge routes by Host header to the instance origin port</td></tr>
+            <tr><td>Website</td><td><code className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code></td><td>Default label <code className="font-mono">web</code>; sslip alias also works</td></tr>
             <tr><td>Raw TCP</td><td><code className="font-mono">tcp://&lt;node-ip&gt;:&lt;host-port&gt;</code></td><td>Publish a port for databases, games, MQTT, or other non-HTTP services</td></tr>
-            <tr><td>Custom domain</td><td><code className="font-mono">https://your-domain.com</code></td><td>Point an A record at the node IP and attach it in Networking</td></tr>
+            <tr><td>Custom domain</td><td><code className="font-mono">https://your-domain.com</code></td><td>Point an A record at the node IP and attach it to a site in Networking</td></tr>
           </tbody>
         </table>
         <h2>What provisioning means</h2>
@@ -267,15 +267,14 @@ export const DOCS: DocSection[] = [
           </thead>
           <tbody>
             <tr><td><strong>SSH</strong></td><td><code className="font-mono">ssh -p &lt;sshPort&gt; root@&lt;node-ip&gt;</code></td><td>The port never changes across rebuild/restart.</td></tr>
-            <tr><td><strong>Website</strong></td><td><code className="font-mono">https://&lt;node-ip&gt;.&lt;hostname&gt;.sslip.io</code></td><td>Ports 80/443 are owned by the node edge and routed by Host header.</td></tr>
+            <tr><td><strong>Website</strong></td><td><code className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code></td><td>Default <code className="font-mono">web</code>; up to 10 sites per instance. sslip.io alias also works.</td></tr>
             <tr><td><strong>Raw TCP</strong></td><td><code className="font-mono">tcp://&lt;node-ip&gt;:&lt;host-port&gt;</code></td><td>Use <strong>Publish a TCP port</strong> for non-HTTP services.</td></tr>
-            <tr><td><strong>Custom domain</strong></td><td><code className="font-mono">https://your-domain.com</code></td><td>Point an A record at the node IP, then attach it in Networking.</td></tr>
+            <tr><td><strong>Custom domain</strong></td><td><code className="font-mono">https://your-domain.com</code></td><td>Point an A record at the node IP, then attach it to a site in Networking.</td></tr>
           </tbody>
         </table>
         <p>
-          The node IP itself returns <strong>404</strong> when the node hosts more than one site. That is deliberate:
-          it prevents the first tenant from silently receiving everyone else&apos;s traffic. Always use the
-          instance&apos;s exact HTTPS URL or a custom domain.
+          Unknown Hosts and the bare node IP return <strong>404</strong>. That is deliberate: one tenant never
+          receives another&apos;s traffic. Always use a site&apos;s exact HTTPS URL or a custom domain attached to that site.
         </p>
         <h2>Per-instance firewall</h2>
         <p>
@@ -446,7 +445,7 @@ export const DOCS: DocSection[] = [
           <li>Public IP: the node&apos;s IPv4, shared by instances on that node</li>
           <li>Private IP: 10.20.0.x on the node&apos;s data network</li>
           <li>SSH port: persisted across rebuild</li>
-          <li>Website host: <code className="font-mono">&lt;node-ip&gt;.&lt;hostname&gt;.sslip.io</code>, routed by the node edge</li>
+          <li>Website host: <code className="font-mono">&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code> (default label <code className="font-mono">web</code>), routed by the node edge</li>
         </ul>
         <TryIt title="Check your instance's profile">
           <ol className="list-decimal space-y-1 pl-1">
@@ -519,14 +518,17 @@ export const DOCS: DocSection[] = [
         <h2>Lifecycle</h2>
         <ul>
           <li><span className="font-mono">POST /v1/instances</span> -- deploy (plan, os, key, name).</li>
-          <li><span className="font-mono">GET /v1/instances</span> -- list. Each server includes id, hostname, status, node, sshPort, plan, <span className="font-mono">websiteUrl</span>, and <span className="font-mono">webOriginPort</span>.</li>
-          <li><span className="font-mono">POST /v1/instances/:id/start | /stop | /rebuild</span> -- lifecycle. Rebuild keeps the same SSH port and website host.</li>
+          <li><span className="font-mono">GET /v1/instances</span> -- list. Each server includes id, hostname, status, node, sshPort, plan, <span className="font-mono">routes[]</span>, <span className="font-mono">websiteUrl</span>, and <span className="font-mono">webOriginPort</span>.</li>
+          <li><span className="font-mono">POST /v1/instances/:id/start | /stop | /rebuild</span> -- lifecycle. Rebuild keeps the same SSH port and site Hosts.</li>
           <li><span className="font-mono">DELETE /v1/instances/:id</span> -- delete after confirmation.</li>
         </ul>
         <h2>Website & networking</h2>
         <ul>
-          <li><span className="font-mono">PATCH /v1/instances/:id/web-origin</span> -- set the in-instance port the edge proxies (body: <span className="font-mono">{`{ "originPort": 8080 }`}</span>).</li>
-          <li><span className="font-mono">POST /v1/instances/:id/domains</span> -- attach a custom domain after its A record points at the node IP.</li>
+          <li><span className="font-mono">POST /v1/instances/:id/routes</span> -- add a site (body: <span className="font-mono">{`{ "label": "api", "originPort": 3000 }`}</span>). Host becomes <span className="font-mono">api-&lt;hostname&gt;.nairacloud.xyz</span>.</li>
+          <li><span className="font-mono">PATCH /v1/instances/:id/routes/:label</span> -- change that site&apos;s origin port.</li>
+          <li><span className="font-mono">DELETE /v1/instances/:id/routes/:label</span> -- remove a site (at least one must remain).</li>
+          <li><span className="font-mono">PATCH /v1/instances/:id/web-origin</span> -- alias for updating the default <span className="font-mono">web</span> site origin.</li>
+          <li><span className="font-mono">POST /v1/instances/:id/domains</span> -- attach a custom domain (optional <span className="font-mono">routeLabel</span>) after its A record points at the node IP.</li>
           <li><span className="font-mono">DELETE /v1/instances/:id/domains/:domain</span> -- detach a custom domain.</li>
           <li><span className="font-mono">POST /v1/instances/:id/ports</span> -- publish a raw TCP port for non-HTTP services.</li>
         </ul>
@@ -586,7 +588,7 @@ export const DOCS: DocSection[] = [
             <li className="pl-2">mkdir -p ~/apps/hello &amp;&amp; cd ~/apps/hello</li>
             <li className="pl-2">Create docker-compose.yml and Caddyfile.</li>
             <li className="pl-2">Run: docker compose up -d --build</li>
-            <li className="pl-2">Set the website origin port to 8080 and open the platform HTTPS URL.</li>
+            <li className="pl-2">In Sites, set the web origin to 8080 (or add a site) and open the HTTPS URL.</li>
           </ol>
         </TryIt>
       </>
@@ -605,26 +607,31 @@ export const DOCS: DocSection[] = [
         <p>
           Every compute node runs one Caddy edge on ports <span className="font-mono">80</span> and{" "}
           <span className="font-mono">443</span>. The edge reads the incoming <strong>Host header</strong> and
-          forwards the request to the right instance, so <strong>many instances on the same node can each host a
-          different site at the same time</strong>.
+          forwards to the matching site. <strong>Many instances share a node</strong>, and{" "}
+          <strong>one instance can host several apps</strong> (up to 10 sites), each on its own origin port.
         </p>
         <ul>
           <li>You do not install Caddy or publish ports 80/443 to run a website.</li>
-          <li>Each instance gets its own public URL: <span className="font-mono">https://&lt;node-ip&gt;.&lt;hostname&gt;.sslip.io</span>.</li>
-          <li>Your app listens on a port inside the instance. The edge proxies plain HTTP to that <strong>origin port</strong> (default 80).</li>
+          <li>
+            Each site gets <span className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</span>{" "}
+            plus an sslip.io alias: <span className="font-mono">https://&lt;node-ip&gt;.&lt;label&gt;-&lt;hostname&gt;.sslip.io</span>.
+          </li>
+          <li>Default site label is <span className="font-mono">web</span> on origin port 80. Add labels like <span className="font-mono">api</span> or <span className="font-mono">docs</span> for more apps.</li>
           <li>Unknown hostnames return 404, so one tenant cannot see another tenant&apos;s site.</li>
         </ul>
         <p>
-          Example: an instance called <span className="font-mono">my-site</span> on a node at{" "}
+          Example: instance <span className="font-mono">my-site</span> on node{" "}
           <span className="font-mono">62.171.155.107</span> gets{" "}
-          <span className="font-mono">https://62.171.155.107.my-site.sslip.io</span>. The IP comes first because
-          sslip.io treats the first four numeric labels as the address.
+          <span className="font-mono">https://web-my-site.nairacloud.xyz</span> and{" "}
+          <span className="font-mono">https://62.171.155.107.web-my-site.sslip.io</span>. An{" "}
+          <span className="font-mono">api</span> site on port 3000 becomes{" "}
+          <span className="font-mono">https://api-my-site.nairacloud.xyz</span>.
         </p>
         <h2>Quick start: a site in three steps</h2>
         <ol>
           <li><strong>Run something on a port inside the instance.</strong> Port 80 is the default; 8080 is a safe alternative.</li>
-          <li><strong>Set the origin port.</strong> Open the instance in the dashboard, go to <strong>Networking</strong>, enter the port under <strong>Website</strong>, and click <strong>Save origin</strong>.</li>
-          <li><strong>Open the HTTPS URL.</strong> Copy it from the same tab. The first request may take a few seconds while the edge obtains a certificate.</li>
+          <li><strong>Set the origin (or add a site).</strong> Open <strong>Networking → Sites</strong>, save the origin for <span className="font-mono">web</span>, or <strong>Add a site</strong> with a new label and port.</li>
+          <li><strong>Open the HTTPS URL.</strong> Copy it from the same card. The first request may take a few seconds while the edge obtains a certificate.</li>
         </ol>
         <TerminalPreview showLineNumbers lines={[
           "$ # Inside the instance: serve a static file on port 8080",
@@ -644,7 +651,7 @@ export const DOCS: DocSection[] = [
         <ol>
           <li>Copy the node&apos;s public IP from the instance&apos;s <strong>Networking</strong> tab.</li>
           <li>At your DNS provider, create an <strong>A record</strong> for the hostname (for example <span className="font-mono">www</span> or <span className="font-mono">@</span>) pointing at that IP.</li>
-          <li>In the dashboard, attach the hostname under <strong>Custom domain</strong>. The platform checks DNS and issues TLS automatically.</li>
+          <li>In the dashboard under <strong>Custom domain</strong>, pick which site receives it and attach the hostname. The platform checks DNS and issues TLS automatically.</li>
         </ol>
         <p>
           If your DNS provider offers a proxy (Cloudflare&apos;s orange cloud, for example), keep the record{" "}
@@ -653,12 +660,15 @@ export const DOCS: DocSection[] = [
         </p>
         <h2>Multiple apps on one instance</h2>
         <p>
-          The simplest model is <strong>one site per instance</strong>: each gets its own origin port, its own
-          hostname, and a separate failure boundary. If you want several containers behind one instance, run your
-          own reverse proxy on a single port (for example 8080) and set that as the platform origin port. The edge
-          passes the original Host header through, so your proxy can route by name or path.
+          Prefer <strong>one platform site per app</strong>: add labels such as <span className="font-mono">web</span>,{" "}
+          <span className="font-mono">api</span>, and <span className="font-mono">docs</span>, each with its own origin
+          port (max 10). That gives each app its own Host and certificate without an in-guest proxy.
         </p>
-        <TerminalPreview showLineNumbers language="text" title="guest Caddyfile on :8080" lines={[
+        <p>
+          If several containers must share <strong>one</strong> Host (path-based routing), run a reverse proxy on a
+          single origin port instead. The edge passes the original Host header through.
+        </p>
+        <TerminalPreview showLineNumbers language="text" title="guest Caddyfile on :8080 (path routing)" lines={[
           ":8080 {",
           "    encode gzip",
           "    handle /api/* {",
@@ -691,18 +701,18 @@ export const DOCS: DocSection[] = [
             <tr><th>Symptom</th><th>Check</th></tr>
           </thead>
           <tbody>
-            <tr><td><strong>404 &ldquo;no site on this host&rdquo;</strong></td><td>Use the exact HTTPS URL from the dashboard. A bare node IP returns 404 when the node hosts more than one site.</td></tr>
-            <tr><td><strong>502 Bad Gateway</strong></td><td>Nothing is listening on the origin port, the app is bound to 127.0.0.1, or the port is wrong. Test <span className="font-mono">curl http://127.0.0.1:&lt;port&gt;</span> inside the instance.</td></tr>
+            <tr><td><strong>404 &ldquo;No site configured&rdquo;</strong></td><td>Use the exact HTTPS URL from the Sites card. Unknown Hosts and the bare node IP return 404.</td></tr>
+            <tr><td><strong>502 Bad Gateway</strong></td><td>Nothing is listening on that site&apos;s origin port, the app is bound to 127.0.0.1, or the port is wrong. Test <span className="font-mono">curl http://127.0.0.1:&lt;port&gt;</span> inside the instance.</td></tr>
             <tr><td><strong>403 Forbidden</strong></td><td>Your app or its own firewall is rejecting the request. The platform edge does not add authentication.</td></tr>
-            <tr><td><strong>Certificate not ready</strong></td><td>Wait a few seconds and reload. For a custom domain, confirm the A record includes the node IP and is DNS-only.</td></tr>
-            <tr><td><strong>Custom domain will not attach</strong></td><td>DNS has not propagated yet, or the name already belongs to another instance. Platform-managed <span className="font-mono">.sslip.io</span> and <span className="font-mono">.nairacloud.app</span> names are reserved.</td></tr>
+            <tr><td><strong>Certificate not ready</strong></td><td>Wait a few seconds and reload. For a custom domain, confirm the A record includes the node IP and is DNS-only. Until <span className="font-mono">*.nairacloud.xyz</span> DNS is live, use the sslip.io URL.</td></tr>
+            <tr><td><strong>Custom domain will not attach</strong></td><td>DNS has not propagated yet, or the name already belongs to another instance. Platform-managed <span className="font-mono">.sslip.io</span>, <span className="font-mono">.nairacloud.app</span>, and <span className="font-mono">.nairacloud.xyz</span> names are reserved.</td></tr>
           </tbody>
         </table>
-        <TryIt title="Put two sites on one node">
+        <TryIt title="Put two apps on one instance">
           <ol className="list-decimal space-y-1 pl-1">
-            <li className="pl-2">Deploy two instances on the same node.</li>
-            <li className="pl-2">On each one, run a different page on port 8080 and set the origin port to 8080.</li>
-            <li className="pl-2">Open both HTTPS URLs -- each Host reaches its own instance, and the node IP itself returns 404.</li>
+            <li className="pl-2">Run a frontend on port 80 and an API on port 3000 inside the same instance.</li>
+            <li className="pl-2">In <strong>Networking → Sites</strong>, keep <span className="font-mono">web</span> on 80 and <strong>Add a site</strong> labeled <span className="font-mono">api</span> on 3000.</li>
+            <li className="pl-2">Open both HTTPS URLs -- each Host reaches its own origin port; unknown Hosts return 404.</li>
           </ol>
         </TryIt>
       </>
@@ -778,12 +788,12 @@ export const DOCS: DocSection[] = [
         <TerminalPreview showLineNumbers lines={["$ cd ~/apps/myapp", "$ docker compose up -d --build"]} />
         <h2>Point the platform at your proxy</h2>
         <p>
-          In the dashboard, open the instance&apos;s <strong>Networking</strong> tab, set the website origin port to{" "}
+          In the dashboard, open the instance&apos;s <strong>Networking</strong> tab, set the <span className="font-mono">web</span> site origin port to{" "}
           <span className="font-mono">8080</span>, and save. Open the HTTPS URL shown there.
         </p>
         <TerminalPreview showLineNumbers lines={[
           "$ curl -s http://127.0.0.1:8080/health   # inside the instance",
-          "$ curl -s https://<node-ip>.<hostname>.sslip.io/health",
+          "$ curl -s https://web-<hostname>.nairacloud.xyz/health",
         ]} />
         <h2>Use your own domain</h2>
         <p>
@@ -794,7 +804,7 @@ export const DOCS: DocSection[] = [
         <TryIt title="Your web app in 5 minutes">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Provision an instance, SSH in, and run the commands above.</li>
-            <li className="pl-2">Set the website origin port to <span className="font-mono">8080</span> in Networking.</li>
+            <li className="pl-2">In <strong>Sites</strong>, set the <span className="font-mono">web</span> origin to <span className="font-mono">8080</span>.</li>
             <li className="pl-2">Open the HTTPS URL from the dashboard -- no DNS record needed for the platform name.</li>
             <li className="pl-2">Optional: point your own domain at the node IP and attach it for a branded URL.</li>
           </ol>
@@ -846,14 +856,14 @@ export const DOCS: DocSection[] = [
         <h2>Set the origin port and open the URL</h2>
         <ol>
           <li>Open the instance&apos;s <strong>Networking</strong> tab.</li>
-          <li>Set <strong>Website origin port</strong> to <span className="font-mono">8080</span> and save.</li>
+          <li>In <strong>Sites</strong>, set the <span className="font-mono">web</span> origin to <span className="font-mono">8080</span> and save.</li>
           <li>Open the <strong>HTTPS URL</strong> shown there. A custom domain is optional.</li>
         </ol>
         <TerminalPreview showLineNumbers lines={[
           "$ # Inside the instance:",
           "$ curl -s http://127.0.0.1:8080/health",
           "$ # From anywhere:",
-          "$ curl -s https://<node-ip>.<hostname>.sslip.io/health",
+          "$ curl -s https://web-<hostname>.nairacloud.xyz/health",
         ]} />
         <p>
           Your app sees the original host and client address in <span className="font-mono">X-Forwarded-*</span>{" "}
@@ -869,7 +879,7 @@ export const DOCS: DocSection[] = [
         <TryIt title="Deploy your API in 5 minutes">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Provision an instance, SSH in, and run your container on port 8080.</li>
-            <li className="pl-2">Set the website origin port to 8080 in Networking.</li>
+            <li className="pl-2">In Sites, set the web origin to 8080.</li>
             <li className="pl-2">Call <span className="font-mono">/health</span> on the HTTPS URL from your laptop.</li>
           </ol>
         </TryIt>
@@ -964,16 +974,16 @@ export const DOCS: DocSection[] = [
         ]} />
         <h2>Set the origin port</h2>
         <p>
-          In the dashboard, open <strong>Networking</strong>, set the website origin port to{" "}
+          In the dashboard, open <strong>Networking</strong>, set the <span className="font-mono">web</span> site origin port to{" "}
           <span className="font-mono">8080</span>, and save. Then use the HTTPS URL with your WebSocket path:
         </p>
         <TerminalPreview showLineNumbers lines={[
-          "wss://<node-ip>.<hostname>.sslip.io/ws",
+          "wss://web-<hostname>.nairacloud.xyz/ws",
         ]} />
         <h2>Launch & verify</h2>
         <TerminalPreview showLineNumbers lines={[
           "$ docker compose up -d",
-          "$ websocat wss://<node-ip>.<hostname>.sslip.io/ws",
+          "$ websocat wss://web-<hostname>.nairacloud.xyz/ws",
         ]} />
         <p>
           The edge forwards the original <span className="font-mono">Host</span>,{" "}
@@ -989,7 +999,7 @@ export const DOCS: DocSection[] = [
         <TryIt title="WebSocket server in 5 minutes">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Provision an instance, SSH in, and run the compose file above.</li>
-            <li className="pl-2">Set the website origin port to 8080 in Networking.</li>
+            <li className="pl-2">In Sites, set the web origin to 8080.</li>
             <li className="pl-2">Connect with <span className="font-mono">websocat wss://&lt;your-url&gt;/ws</span>.</li>
           </ol>
         </TryIt>
@@ -1051,12 +1061,12 @@ export const DOCS: DocSection[] = [
         ]} />
         <h2>Set the origin port and open the URL</h2>
         <p>
-          In the dashboard, open <strong>Networking</strong>, set <strong>Website origin port</strong> to{" "}
+          In the dashboard, open <strong>Networking</strong>, set the <span className="font-mono">web</span> site origin to{" "}
           <span className="font-mono">8080</span>, and save. Open the HTTPS URL shown there.
         </p>
         <TerminalPreview showLineNumbers lines={[
-          "$ curl -sI https://<node-ip>.<hostname>.sslip.io",
-          "$ curl -s https://<node-ip>.<hostname>.sslip.io | head -1",
+          "$ curl -sI https://web-<hostname>.nairacloud.xyz",
+          "$ curl -s https://web-<hostname>.nairacloud.xyz | head -1",
         ]} />
         <h2>Use your own domain</h2>
         <p>
@@ -1067,7 +1077,7 @@ export const DOCS: DocSection[] = [
         <TryIt title="Live website in under 10 minutes">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Provision an instance, SSH in, and upload your built files.</li>
-            <li className="pl-2">Serve them on port 8080 and set that as the website origin port.</li>
+            <li className="pl-2">Serve them on port 8080 and set that as the web site origin in Sites.</li>
             <li className="pl-2">Open the HTTPS URL -- no DNS or certificate setup required.</li>
           </ol>
         </TryIt>
@@ -1077,7 +1087,7 @@ export const DOCS: DocSection[] = [
   {
     slug: "caddy",
     title: "Caddy reverse proxy guide",
-    description: "Use Caddy inside your instance to route multiple containers on one origin port.",
+    description: "Optional in-guest Caddy for path routing; prefer multiple platform sites for separate Hosts.",
     related: ["website-hosting", "deploy-web-app", "deploy-api", "deploy-websocket"],
     illustration: "/illustrations/docker-caddy.webp",
     body: (
@@ -1086,12 +1096,13 @@ export const DOCS: DocSection[] = [
         <h2>Do I need Caddy?</h2>
         <p>
           <strong>No, not for HTTPS.</strong> Every NairaCloud node already runs a Caddy edge on ports 80/443. It
-          terminates TLS and forwards plain HTTP to your instance&apos;s origin port. You only need Caddy inside the
-          instance if you want to route several containers behind <strong>one</strong> origin port.
+          terminates TLS and forwards plain HTTP to each site&apos;s origin port. Prefer{" "}
+          <strong>multiple platform sites</strong> (different labels) when apps need separate Hosts. Use Caddy inside
+          the instance only for path routing behind <strong>one</strong> origin.
         </p>
         <h2>Quick start (inside the instance)</h2>
         <p>
-          Bind Caddy to <span className="font-mono">8080</span> inside the instance, then set that as the website
+          Bind Caddy to <span className="font-mono">8080</span> inside the instance, then set that as the site
           origin port in the dashboard. Do not map 80/443 in the container.
         </p>
         <TerminalPreview showLineNumbers lines={[
@@ -1152,7 +1163,7 @@ export const DOCS: DocSection[] = [
         <TryIt title="Caddy is serving your containers">
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">Start Caddy on port 8080 with the Caddyfile above.</li>
-            <li className="pl-2">Set the website origin port to 8080 in Networking.</li>
+            <li className="pl-2">In Sites, set the web origin to 8080.</li>
             <li className="pl-2">Open the HTTPS URL -- the platform edge terminates TLS and Caddy routes internally.</li>
           </ol>
         </TryIt>
@@ -1308,7 +1319,7 @@ export const DOCS: DocSection[] = [
           "$ curl http://127.0.0.1:8080",
         ]} />
         <p>
-          Then open the instance&apos;s <strong>Networking</strong> tab, set the website origin port to{" "}
+          Then open the instance&apos;s <strong>Networking</strong> tab, set the <span className="font-mono">web</span> site origin port to{" "}
           <span className="font-mono">8080</span>, and open the HTTPS URL shown there. No DNS record or published
           port is required for the platform URL.
         </p>
@@ -1316,7 +1327,7 @@ export const DOCS: DocSection[] = [
           <ol className="list-decimal space-y-1 pl-1">
             <li className="pl-2">SSH into your instance.</li>
             <li className="pl-2">Run: <code className="font-mono">docker run -d --name site -p 8080:80 nginx:alpine</code></li>
-            <li className="pl-2">Set the website origin port to 8080 and open the HTTPS URL.</li>
+            <li className="pl-2">In Sites, set the web origin to 8080 and open the HTTPS URL.</li>
           </ol>
         </TryIt>
 

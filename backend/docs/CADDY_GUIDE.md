@@ -1,15 +1,17 @@
 # Caddy Reverse Proxy Guide
 
 > **TL;DR** — Every compute node runs one Caddy edge on `:80`/`:443` and routes
-> sites by Host header. Customers do **not** need Caddy for HTTPS. Run Caddy inside
-> an instance only when you want to route several containers behind one origin port.
+> by Host header. Each instance can expose **multiple sites** (label + origin port).
+> Customers do **not** need Caddy for HTTPS. Run Caddy inside an instance only for
+> path-based routing behind a single origin.
 
 ---
 
 ## Node edge (compute hosts)
 
-The node agent owns `/etc/caddy/Caddyfile`. It renders one site per running
-instance and routes each Host to that instance's container IP and origin port.
+The node agent owns `/etc/caddy/Caddyfile`. It renders **one Caddy site block per
+HTTP route** (not merely per instance). Each route maps Hosts →
+`containerIP:originPort`. An instance may have several routes (max 10).
 
 Onboarding installs and starts the edge in idle mode; no manual step is needed:
 
@@ -32,9 +34,9 @@ Critical rules:
    cert-manager/acme.sh).
 3. **Custom hostnames get on-demand TLS** only after their DNS A/AAAA points at
    this node and, in multi-tenant mode, the name is mapped to an instance.
-4. **The default public name is IP-first:**
-   `<node-ip>.<hostname>.sslip.io`. sslip.io reads the first four numeric labels,
-   so putting the hostname first breaks names that end in a digit.
+4. **Platform Hosts (Phase 1):** `{label}-{hostname}.nairacloud.xyz` (default label
+   `web`). **sslip.io alias (IP-first):** `<node-ip>.{label}-{hostname}.sslip.io`.
+   sslip.io reads the first four numeric labels, so the IP must come first.
 5. **Customer PublishPort allocations start at 23000.** Do not DNAT `:80`/`:443`
    to a container; the edge owns those ports. Operator-managed hostnames belong
    in `/etc/caddy/sites/*.caddy`.
@@ -44,9 +46,10 @@ Critical rules:
 7. **Verify from the host and from outside** with the site's Host name:
 
 ```bash
-curl -sS -H 'Host: <ip>.<hostname>.sslip.io' http://<node-ip>/
-curl -sS https://<ip>.<hostname>.sslip.io/    # trusted Let's Encrypt cert
-curl -sSI https://<node-ip>/                  # 404 once >1 site
+curl -sS -H 'Host: web-<hostname>.nairacloud.xyz' http://<node-ip>/
+curl -sS -H 'Host: api-<hostname>.nairacloud.xyz' http://<node-ip>/
+curl -sS https://<ip>.web-<hostname>.sslip.io/   # sslip alias (LE cert)
+curl -sSI http://<node-ip>/                      # 404 — unknown Host
 ```
 
 ### Why the edge is per node
@@ -61,13 +64,14 @@ Hosts never fall through to a neighbour.
 ## Do customers need Caddy?
 
 **No, not for public HTTPS.** The node edge terminates TLS and proxies plain HTTP to
-the instance origin port. Run Caddy inside the instance only for **internal routing**
-between containers.
+each site's origin port. Prefer **multiple platform sites** (different labels/ports)
+over an in-guest proxy. Run Caddy inside the instance only for **path-based routing**
+behind one origin.
 
 If you run Caddy in the guest:
 
 - Bind it to a high port such as `:8080`, not `:80`/`:443`.
-- Set that port as the website origin in the dashboard.
+- Set that port as the site origin in **Networking → Sites** (or add a labeled site).
 - Do not configure ACME/TLS in the guest; the edge already has a certificate.
 - Do not map `80:80` or `443:443` in Docker Compose.
 
@@ -92,7 +96,7 @@ docker run -d \
 }
 ```
 
-Set the website origin port to `8080` in the instance's **Networking** tab.
+In **Networking → Sites**, set the site origin (e.g. `web`) to `8080`, or add a new label.
 
 ### Static files
 
@@ -166,7 +170,7 @@ a site lives on one node.
 systemctl status caddy
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 journalctl -u caddy -n 100 --no-pager
-curl -sS -H 'Host: <ip>.<hostname>.sslip.io' http://127.0.0.1/
+curl -sS -H 'Host: web-<hostname>.nairacloud.xyz' http://127.0.0.1/
 ```
 
 The generated file is `/etc/caddy/Caddyfile`. It is overwritten by the agent; put

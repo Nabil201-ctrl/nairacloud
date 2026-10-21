@@ -190,11 +190,12 @@ export default function FirstVpsPage() {
           </Reveal>
           <Reveal delay={150}>
             <p className="mt-6 text-base leading-relaxed text-text-muted">
-              nginx is up on the instance. Open your instance in the dashboard and copy the{" "}
-              <span className="font-mono text-text">HTTPS URL</span> from the Networking tab — the platform edge
-              already routes that hostname to port <span className="font-mono text-text">80</span> inside your
-              instance. No DNS record, published port, or support ticket is needed. When you want your own name,
-              point an A record at the node IP, attach it in the same tab, and the platform issues HTTPS for it.
+              nginx is up on the instance. Open <span className="font-mono text-text">Networking → Sites</span> and
+              copy the <span className="font-mono text-text">web</span> HTTPS URL — the platform edge already routes
+              that Host to port <span className="font-mono text-text">80</span> inside your instance. Add more sites
+              (for example <span className="font-mono text-text">api</span> on another port) on the same cluster.
+              No DNS record, published port, or support ticket is needed. For your own name, point an A record at
+              the node IP, attach it to a site, and the platform issues HTTPS for it.
             </p>
           </Reveal>
         </div>

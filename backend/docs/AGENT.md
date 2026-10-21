@@ -13,7 +13,8 @@ HMAC: `X-Timestamp` (unix seconds, ±300s) and `X-Signature` = hex(HMAC-SHA256(s
 | POST   | `/agent/v1/instances/:id/start\|stop\|restart\|rebuild` | lifecycle          |
 | GET    | `/agent/v1/instances/:id/metrics`                       | docker stats       |
 | POST   | `/agent/v1/instances/:id/console`                       | console ticket     |
-| PUT    | `/agent/v1/instances/:id/domains`                       | custom domains + website origin port |
+| PUT    | `/agent/v1/instances/:id/routes`                        | multi-site Hosts + origin ports (preferred) |
+| PUT    | `/agent/v1/instances/:id/domains`                       | legacy single-site domains + origin port |
 | POST   | `/agent/v1/instances/:id/ports`                          | publish a raw TCP port |
 | DELETE | `/agent/v1/instances/:id/ports/:hostPort`                | remove a published TCP port |
 | GET    | `/agent/v1/capacity`                                    | host snapshot      |
@@ -60,10 +61,15 @@ Beyond SSH, customers can hot-publish container ports via the control plane (das
 - Refuses SMTP/NetBIOS/SMB/SSDP/mDNS and remapping of port 22
 
 These ports are for **non-HTTP** traffic only; the public address is
-`tcp://<node-ip>:<hostPort>`. Websites use the node edge on `:80`/`:443`
-(`https://<node-ip>.<hostname>.sslip.io`) and never publish a host port. Customer
-TCP allocations start at 23000 and do not overlap the edge — see
-[`CADDY_GUIDE.md`](./CADDY_GUIDE.md).
+`tcp://<node-ip>:<hostPort>`. Websites use the node edge on `:80`/`:443` via
+`SetRoutes` — each site is `{label, originPort, hosts[]}` →
+`https://{label}-{hostname}.nairacloud.xyz` (sslip alias also). Never publish a
+host port for HTTP. Customer TCP allocations start at 23000 and do not overlap
+the edge — see [`CADDY_GUIDE.md`](./CADDY_GUIDE.md).
+
+`domains.json` stores multi-route records (`routes[]`). `HealEdge` rewrites the
+Caddyfile from that file; unknown Hosts get `No site configured` 404. Agent
+**0.2.13+** required for `PUT .../routes`.
 
 ## In-place agent redeploy
 

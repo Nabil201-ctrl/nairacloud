@@ -55,16 +55,15 @@ The first agent binary on a host still has to be pushed by SSH (onboarding does 
 ### Website edge (HTTP/HTTPS apps)
 
 One Caddy edge per node owns `:80`/`:443` and routes by Host header. HTTP sites do
-**not** publish a host port. Each instance gets `<node-ip>.<hostname>.sslip.io`
-(and an optional custom domain attached in the dashboard); the edge proxies plain
-HTTP to the instance's website origin port (default 80).
+**not** publish a host port. Each instance has `routes[]` (max 10): default
+`web` → `:80` at `web-<hostname>.nairacloud.xyz` (+ sslip alias). More labels
+(e.g. `api`) map other origin ports. Custom domains attach to a chosen site.
 
 - Ports `80`/`443` are never DNAT'd to a guest.
-- With more than one instance on the node, the bare node IP and unknown Hosts
-  return 404 so tenants cannot see each other's sites.
+- Unknown Hosts return 404 so tenants cannot see each other's sites.
 - Duplicate Host claims are dropped before rendering the Caddyfile.
-- The agent records the applied Caddyfile hash, so a failed reload is retried on
-  the next heal rather than silently skipped.
+- Agent **0.2.13+** (`SetRoutes`); the applied Caddyfile hash is recorded so a
+  failed reload is retried on the next heal.
 
 Install the edge during onboarding with `scripts/node-edge-caddy.sh --install-only`;
 the agent replaces the idle config with tenant routes.

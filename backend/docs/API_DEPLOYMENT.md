@@ -1,9 +1,9 @@
 # Deploying an API Service on NairaCloud
 
 > **TL;DR** — Provision an instance (~30 s), SSH in, run your HTTP API on a port
-> inside the instance (~2 min), set that port as the website origin, and call the
-> public HTTPS URL. Total: **~5 minutes**. No Caddy, DNS, or published port is needed
-> for the platform URL.
+> inside the instance (~2 min), set that port on a **site** (default `web`, or add
+> label `api`), and call the public HTTPS URL. Total: **~5 minutes**. No Caddy, DNS,
+> or published port is needed for the platform URL.
 
 ---
 
@@ -130,10 +130,10 @@ The API must bind `0.0.0.0`, not `127.0.0.1`.
 
 In the dashboard:
 
-1. Open the instance → **Networking**.
-2. Set **Website origin port** to `8080`.
+1. Open the instance → **Networking → Sites**.
+2. Set the `web` origin to `8080`, or **Add a site** labeled `api` on `8080`.
 3. Save.
-4. Use the **HTTPS URL** shown there.
+4. Use the **HTTPS URL** on that site card.
 
 Or via the API:
 
@@ -142,12 +142,16 @@ curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" 
   -H "Authorization: Bearer nc_live_..." \
   -H "Content-Type: application/json" \
   -d '{"originPort":8080}'
+
+# Dedicated API Host on the same instance:
+# POST /v1/instances/$INSTANCE_ID/routes  {"label":"api","originPort":8080}
+# → https://api-<hostname>.nairacloud.xyz
 ```
 
 Verify from anywhere:
 
 ```bash
-curl -s https://<node-ip>.<hostname>.sslip.io/health
+curl -s https://web-<hostname>.nairacloud.xyz/health
 ```
 
 The edge sets `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto`.
@@ -186,13 +190,14 @@ Published ports start at `23000` and are separate from the website edge.
 
 | Traffic | Address | Notes |
 | --- | --- | --- |
-| HTTP API | `https://<node-ip>.<hostname>.sslip.io` | TLS at the edge; origin port inside the instance. |
-| Custom domain | `https://api.example.com` | A record + attach. |
+| HTTP site | `https://{label}-{hostname}.nairacloud.xyz` | Default label `web`; up to 10 sites per instance. |
+| sslip alias | `https://<node-ip>.{label}-{hostname}.sslip.io` | IP-first; useful until wildcard DNS is live. |
+| Custom domain | `https://api.example.com` | A record + attach to a site (`routeLabel`). |
 | Raw TCP | `tcp://<node-ip>:<hostPort>` | Publish a TCP port. |
 | SSH | `ssh -p <sshPort> root@<node-ip>` | Unique port per instance. |
 
-The bare node IP returns 404 when the node hosts multiple sites; always use the
-explicit Host or a custom domain.
+Unknown Hosts and the bare node IP return 404; always use an explicit site Host
+or a custom domain.
 
 ---
 

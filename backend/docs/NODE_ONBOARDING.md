@@ -62,15 +62,15 @@ once DNS A/AAAA points here. Only add named sites whose DNS A/AAAA points at
 Verify after running it:
 
 ```bash
-# Multi-tenant: unknown Host on the node IP is 404; use the site's Host.
-curl -sS -H 'Host: <ip>.<hostname>.sslip.io' http://<node-ip>/   # tenant content
-curl -sSI https://<node-ip>/                                     # 404 once >1 site
+# Multi-tenant: unknown Host is 404; use a site Host.
+curl -sS -H 'Host: web-<hostname>.nairacloud.xyz' http://<node-ip>/   # tenant content
+curl -sS -H 'Host: api-<hostname>.nairacloud.xyz' http://<node-ip>/   # second site
+curl -sSI http://<node-ip>/                                           # 404
 echo | openssl s_client -connect <node-ip>:443 2>/dev/null | openssl x509 -noout -issuer
 ```
 
-The sslip.io name is **IP-first** (`<ip>.<hostname>.sslip.io`): sslip.io reads
-the first four numeric labels, so a hostname such as `web-2` must not appear
-before the IP.
+Platform Hosts are `{label}-{hostname}.nairacloud.xyz`. The sslip alias is
+**IP-first** (`<ip>.{label}-{hostname}.sslip.io`).
 
 ### Swap (every onboard)
 
