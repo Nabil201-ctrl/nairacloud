@@ -20,6 +20,17 @@ const nextConfig = {
       { source: "/ws/:path*", destination: `${api}/ws/:path*` },
     ];
   },
+  async redirects() {
+    // The legal markdown links to /legal/<doc>; the site serves them at top-level routes.
+    return [
+      { source: "/legal/terms", destination: "/terms", permanent: true },
+      { source: "/legal/privacy", destination: "/privacy", permanent: true },
+      { source: "/legal/cookies", destination: "/cookies", permanent: true },
+      { source: "/legal/acceptable-use", destination: "/aup", permanent: true },
+      { source: "/legal/dpa", destination: "/dpa", permanent: true },
+      { source: "/legal/history", destination: "/terms", permanent: false },
+    ];
+  },
   async headers() {
     const scriptSrc = [
       "'self'",

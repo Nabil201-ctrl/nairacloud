@@ -21,7 +21,9 @@ const COLS: Array<{
     links: [
       { href: "/terms", label: "Terms" },
       { href: "/privacy", label: "Privacy" },
+      { href: "/cookies", label: "Cookies" },
       { href: "/aup", label: "Acceptable use" },
+      { href: "/dpa", label: "DPA" },
     ],
   },
   { head: "Account", links: [{ href: WAITLIST_URL, label: "Join waitlist" }] },

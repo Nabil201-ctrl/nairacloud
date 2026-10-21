@@ -23,6 +23,8 @@ COPY --from=build /app/apps/node-agent/internal/runtime/falco ./apps/node-agent/
 # Incus + host-hardening bundle for secure controlled nodes (runtime=incus).
 COPY --from=build /app/apps/node-agent/internal/runtime/incus ./apps/node-agent/internal/runtime/incus
 COPY package.json ./
+# Legal documents served by LegalService (default LEGAL_DOCS_PATH is ./legal-docs).
+COPY --from=build /app/legal-docs ./legal-docs
 ARG APP=api
 ENV APP=${APP}
 EXPOSE 3000 3002

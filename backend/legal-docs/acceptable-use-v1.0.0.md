@@ -1,6 +1,6 @@
 # Acceptable Use Policy
 
-**Last Updated: January 15, 2024**
+**Last Updated: 21 October 2026**
 **Version: 1.0.0**
 
 ## 1. Purpose
@@ -23,7 +23,7 @@ This Policy defines acceptable and prohibited uses of NairaCloud Services. It ap
 ### 2.2 Harmful Content (Zero Tolerance)
 | Category | Examples | Action |
 |----------|----------|--------|
-| **CSAM / CSEM** | Child sexual abuse material, sexualized minors | Immediate termination, NCMEC/LE report, preservation per law |
+| **CSAM / CSEM** | Child sexual abuse material, sexualized minors | Immediate termination, report to authorities, preservation per law |
 | **Terrorism/Extremism** | Propaganda, recruitment, training materials, funding | Immediate termination, authorities notification |
 | **Hate Speech** | Incitement to violence/discrimination based on protected characteristics | Suspension, content removal, repeat = termination |
 | **Harassment/Doxxing** | Targeted abuse, stalking, publishing private info | Suspension, content removal |
@@ -59,7 +59,7 @@ Unauthorized reselling = immediate termination + liability for damages.
 
 ### 2.6 Email & Communication Abuse
 - **Open Relays**: Running unauthenticated SMTP relays
-- **Bulk Mail**: > 500 emails/hour without approved sending reputation (use SendGrid, etc.)
+- **Bulk Mail**: > 500 emails/hour without approved sending reputation (use a transactional email provider)
 - **Phishing/Spam Hosting**: Landing pages, form handlers, redirectors
 - **List Rental/Sale**: Using our IPs for third-party list mailing
 
@@ -74,11 +74,11 @@ Hosting public VPNs, proxies (SOCKS, HTTP, Shadowsocks, WireGuard), Tor exit nod
 | Workflow | Requirements |
 |----------|--------------|
 | **Crypto Mining** | §3 below |
-| **AI/ML Training (Large)** | Dedicated GPU nodes, power/cooling confirmation |
+| **AI/ML Training (Large)** | Dedicated compute, power/cooling confirmation |
 | **HPC/Scientific Compute** | Resource reservation, checkpointing |
-| **Financial Services** | PCI DSS scope review, enhanced logging |
-| **Healthcare/PHI** | BAA required, encryption, audit logging |
-| **Government/Defense** | Sovereign cloud option, data residency |
+| **Financial Services** | Compliance review, enhanced logging |
+| **Healthcare/PHI** | Data protection agreement, encryption, audit logging |
+| **Government/Defense** | Sovereign options, data residency |
 
 ## 3. Cryptocurrency Mining Policy
 
@@ -92,15 +92,15 @@ Hosting public VPNs, proxies (SOCKS, HTTP, Shadowsocks, WireGuard), Tor exit nod
 4. Approval = specific instance types, regions, power limits, monitoring
 
 ### 3.3 Approved Mining Conditions
-- **Dedicated instances only** (no shared/cpu-burstable)
-- **Power limit enforced** via hypervisor (e.g., 80% TDP)
-- **Monitoring**: We monitor temperature, power, hash rate anomalies
+- **Dedicated resources only** (no shared/burstable plans)
+- **Power limits enforced**
+- **Monitoring**: We monitor temperature, power, and hash rate anomalies
 - **Compliance**: No sanctioned pools, KYC on pool payouts
 - **Termination**: 24-hour notice for policy violation; immediate for safety
 
 ### 3.4 Staking/Validators (PoS)
 - Generally permitted on approved instances
-- Must not degrade host/node performance
+- Must not degrade host performance
 - Slashing risk = your responsibility
 
 ### 3.5 Prohibited
@@ -122,28 +122,23 @@ You are **solely responsible** for all content hosted, transmitted, or processed
 We do not monitor or pre-screen your content. We act on:
 - Valid legal notices (court orders, takedown requests)
 - Abuse reports with evidence
-- Automated detection (malware signatures, CSAM hashes, spam signals)
+- Automated abuse detection signals
 - Security incidents
 
-### 4.3 DMCA / Copyright Takedown
+### 4.3 Copyright Takedown
 - Designated Agent: copyright@nairacloud.xyz
-- Process: DMCA 512(c) + Nigerian Copyright Act 2022
+- Process: applicable copyright law and notice-and-takedown procedures
 - Counter-notification: Restored after 10 business days unless lawsuit filed
 - Repeat infringers: Account termination (3 strikes)
 
 ### 4.4 CSAM Detection
-We implement:
-- Hash matching (NCMEC, Project Arachnid)
-- ML classifiers (optional, opt-in)
-- Mandatory reporting to NCMEC + Nigerian Police (Cybercrime Unit)
+We use automated detection and, where required by law, report to the relevant authorities.
 
 ## 5. Reporting Abuse
 
 ### 5.1 Channels
-- **Email**: abuse@nairacloud.xyz (PGP key: nairacloud.xyz/pgp)
+- **Email**: abuse@nairacloud.xyz
 - **Dashboard**: Support → Report Abuse
-- **API**: `POST /v1/abuse/reports` (authenticated)
-- **Emergency**: +234-XXX-XXXXXX (24/7 security on-call)
 
 ### 5.2 Required Information
 - Your contact info
@@ -178,10 +173,7 @@ Knowingly false abuse reports = your account termination + liability.
 - Account terminated after investigation
 
 ### 6.3 Network-Level Mitigations
-- Null-route offending IP
-- Block port/protocol at edge
-- Rate-limit tenant
-- Sinkhole malicious domains
+We may apply network-level mitigations to stop abusive traffic and protect the platform and other customers.
 
 ### 6.4 Authority Cooperation
 - Nigerian Police (NPF-NCCC), EFCC, NDPC
@@ -209,12 +201,12 @@ Knowingly false abuse reports = your account termination + liability.
 
 | Regulation | Relevance |
 |------------|-----------|
-| **Nigerian Cybercrimes Act 2015** | Sec. 6-10 (unauthorized access, interference), Sec. 24 (abuse reporting) |
+| **Nigerian Cybercrimes Act 2015** | Unauthorized access, interference, abuse reporting |
 | **NDPR 2019** | Data processing principles, breach notification, lawful basis |
 | **Nigerian Copyright Act 2022** | Takedown, ISP liability safe harbor |
 | **GDPR Art. 6, 9, 32** | Lawful basis, special categories, security |
 | **ePrivacy Directive** | Communication confidentiality, spam |
-| **PCI DSS** | No cardholder data on instances unless SAQ D compliant |
+| **PCI DSS** | No cardholder data on instances unless compliant |
 | **UN/US/EU/UK Sanctions** | Screening, blocking prohibited parties |
 
 ## 9. Changes
@@ -228,5 +220,3 @@ Updates posted at nairacloud.xyz/legal/acceptable-use with revised date. Materia
 **Legal Requests**: legal@nairacloud.xyz (subpoenas, court orders)
 **Copyright**: copyright@nairacloud.xyz
 **Mining Approval**: mining@nairacloud.xyz
-**Security Emergency**: +234-XXX-XXXXXX
-**PGP**: nairacloud.xyz/pgp

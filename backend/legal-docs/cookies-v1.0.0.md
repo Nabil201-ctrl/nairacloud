@@ -1,6 +1,6 @@
 # Cookie Policy
 
-**Last Updated: January 15, 2024**
+**Last Updated: September 2026**
 **Version: 1.0.0**
 
 ## 1. What Are Cookies
@@ -32,20 +32,19 @@ Withdrawal does not affect prior processing lawfulness.
 
 ### 3.1 Essential (Strictly Necessary)
 
-| Name | Purpose | Duration | Scope | Attributes |
-|------|---------|----------|-------|------------|
-| `nc_access` | JWT access token for API authentication | 15 min | `api.nairacloud.xyz`, `nairacloud.xyz` | `HttpOnly; Secure; SameSite=Lax; Path=/` |
-| `nc_refresh` | Refresh token for session persistence | 30 days | `api.nairacloud.xyz`, `nairacloud.xyz` | `HttpOnly; Secure; SameSite=Lax; Path=/` |
-| `nc_csrf` | CSRF token for state-changing requests | Session | `nairacloud.xyz` | `HttpOnly; Secure; SameSite=Strict; Path=/` |
-| `__Host-session` | Server-side session ID (fallback) | Session | `nairacloud.xyz` | `HttpOnly; Secure; SameSite=Lax; Path=/; Prefix=__Host-` |
+| Name | Purpose | Duration |
+|------|---------|----------|
+| `nc_access` | Authentication token for API access | 15 min |
+| `nc_refresh` | Session persistence | 30 days |
+| `nc_csrf` | Protection for state-changing requests | Session |
 
 **Why Essential**: Without these, you cannot log in, maintain sessions, or securely use the dashboard/API.
 
 ### 3.2 Analytics (Optional — Consent Required)
 
-| Name | Provider | Purpose | Duration | Data Collected |
-|------|----------|---------|----------|----------------|
-| `_ga`, `_gid` | Google Analytics (if enabled) | Web analytics | 2 years / 24h | Pseudonymous ID, pages, events |
+| Name | Purpose | Duration | Data Collected |
+|------|---------|----------|----------------|
+| analytics | Understand aggregate site usage | Up to 2 years | Pseudonymous ID, pages, events |
 
 ### 3.3 Preferences (Optional — Consent Required)
 
@@ -59,36 +58,25 @@ Stored in `localStorage` (not cookies) — no network transmission.
 
 ### 3.4 Marketing (Not Currently Used)
 
-We do not use advertising/marketing cookies (no Google Ads, Meta Pixel, etc.). If added, will require explicit consent.
+We do not use advertising/marketing cookies. If added, they will require explicit consent.
 
 ## 4. Cookie Details Table
 
-| Cookie | Type | Category | Duration | Lawful Basis | Controller |
-|--------|------|----------|----------|--------------|------------|
-| nc_access | HTTP Cookie | Essential | 15 min | Contract (Art. 6.1.b) | NairaCloud |
-| nc_refresh | HTTP Cookie | Essential | 30 days | Contract (Art. 6.1.b) | NairaCloud |
-| nc_csrf | HTTP Cookie | Essential | Session | Legitimate Interest (Art. 6.1.f) | NairaCloud |
-| __Host-session | HTTP Cookie | Essential | Session | Contract (Art. 6.1.b) | NairaCloud |
-| theme | localStorage | Preferences | 1 year | Consent (Art. 6.1.a) | NairaCloud |
-| language | localStorage | Preferences | 1 year | Consent (Art. 6.1.a) | NairaCloud |
+| Cookie | Type | Category | Duration |
+|--------|------|----------|----------|
+| nc_access | HTTP Cookie | Essential | 15 min |
+| nc_refresh | HTTP Cookie | Essential | 30 days |
+| nc_csrf | HTTP Cookie | Essential | Session |
+| theme | localStorage | Preferences | 1 year |
+| language | localStorage | Preferences | 1 year |
 
-## 5. Cross-Domain & Third-Party Context
+## 5. Third-Party Context
 
 ### 5.1 Our Domains
-- `nairacloud.xyz` (marketing, dashboard)
-- `api.nairacloud.xyz` (API, docs)
-- `app.nairacloud.xyz` (dashboard app — if separate)
-
-Cookies set with `Domain=.nairacloud.xyz` (shared) or specific subdomain.
+Our website and API are served under nairacloud.xyz and its subdomains.
 
 ### 5.2 Third-Party Services (No Third-Party Cookies)
-| Service | Purpose | Cookies Set By Us? | Data Shared |
-|---------|---------|-------------------|-------------|
-| Paystack | Payments | No (redirect) | Payment ref only |
-| SendGrid | Email tracking | No | Email open/click (pseudonymous) |
-| Sentry | Error tracking | No | Error context (no PII) |
-
-**We do not allow**: ad networks, social pixels, third-party analytics cookies on our domains.
+Payment, email delivery, and monitoring are handled by vetted providers. We do not allow advertising networks, social pixels, or third-party analytics cookies on our domains.
 
 ## 6. Managing Cookies
 
@@ -104,7 +92,7 @@ Cookies set with `Domain=.nairacloud.xyz` (shared) or specific subdomain.
 - **Safari**: Preferences → Privacy
 - **Edge**: Settings → Cookies
 
-Blocking essential cookies breaks login, dashboard, API access.
+Blocking essential cookies breaks login, dashboard, and API access.
 
 ### 6.3 Dashboard Controls
 Settings → Privacy → Cookies:
@@ -112,22 +100,15 @@ Settings → Privacy → Cookies:
 - View consent log
 - "Delete All Cookies" button (logs you out)
 
-### 6.4 API Opt-Out Header
-Send `X-Cookie-Consent: essential-only` to suppress optional cookie setting on API responses.
+## 7. Security
 
-## 7. Security Attributes
-
-All HTTP cookies use:
-- `Secure` — HTTPS only (enforced via HSTS)
-- `HttpOnly` — No JavaScript access (XSS protection)
-- `SameSite` — `Lax` (essential) or `Strict` (CSRF); prevents CSRF
-- `__Host-` prefix — Requires Secure, Path=/, no Domain (stricter)
+All cookies are transmitted over encrypted connections and protected against unauthorized script access and cross-site request forgery.
 
 ## 8. Data Processing & Transfers
 
 | Cookie | Personal Data? | Transfer | Safeguard |
 |--------|----------------|----------|-----------|
-| nc_access/nc_refresh | Yes (user ID in JWT) | Nigeria, EU (MongoDB) | Encryption, SCCs |
+| nc_access/nc_refresh | Yes (user ID in token) | Nigeria, EU | Encryption, Standard Contractual Clauses |
 | nc_csrf | No (random token) | Nigeria | — |
 | theme/language | No | Local only | — |
 
@@ -146,7 +127,7 @@ Services not for under 18. No cookies knowingly set for children. If detected, p
 
 ## 11. Changes
 
-Material changes: 30-day notice via banner + email. Version history: nairacloud.xyz/legal/history.
+Material changes: 30-day notice via banner + email. Version history available on request.
 
 ## 12. Compliance References
 
@@ -154,7 +135,6 @@ Material changes: 30-day notice via banner + email. Version history: nairacloud.
 - **ePrivacy Directive**: Art. 5.3 (consent), Art. 13 (information)
 - **NDPR**: Sec. 2.8 (cookies), 3.1 (rights), 2.10 (breach)
 - **UK PECR**: Reg. 6 (consent), Reg. 5 (security)
-- **ISO 27001**: A.8.2 (information classification), A.9.4 (access control)
 
 ## 13. Contact
 

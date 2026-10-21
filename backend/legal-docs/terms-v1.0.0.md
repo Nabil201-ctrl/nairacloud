@@ -1,6 +1,6 @@
 # Terms of Use
 
-**Last Updated: January 15, 2024**
+**Last Updated: September 2026**
 **Version: 1.0.0**
 
 ## 1. Acceptance of Terms
@@ -9,7 +9,7 @@ By accessing or using NairaCloud services ("Services"), you agree to be bound by
 
 ## 2. Description of Services
 
-NairaCloud provides cloud computing infrastructure including virtual machines, storage, networking, and related services ("Services") through our platform at nairacloud.xyz and api.nairacloud.xyz.
+NairaCloud provides cloud computing infrastructure including virtual machines, storage, networking, and related services ("Services") through our platform at nairacloud.xyz.
 
 ## 3. Account Registration
 
@@ -40,10 +40,10 @@ You agree to pay all fees associated with your use of the Services per the prici
 - **Reserved/Committed**: Per agreement terms
 
 ### 5.3 Payment Methods
-We accept payments via Paystack (cards, bank transfer, USSD) and other methods we may offer. You authorize us to charge your selected payment method.
+We accept payments via Paystack and other methods we may offer. You authorize us to charge your selected payment method.
 
-### 5.4 Payment Processing (PCI DSS)
-We are **PCI DSS SAQ A compliant** — we never receive, store, or process full card numbers. All card data is handled by Paystack (PCI DSS Level 1). We store only payment references and tokens.
+### 5.4 Payment Processing
+We never receive, store, or process full card numbers. Card data is handled entirely by our payment processor; we store only payment references and tokens.
 
 ### 5.5 Late Payments
 Accounts with overdue payments may be suspended after 14 days' notice. A 1.5% monthly late fee may apply (max permitted by law). Services may be terminated after 60 days overdue.
@@ -73,7 +73,7 @@ Services include open-source components. Licenses available at nairacloud.xyz/os
 
 ## 7. Service Level Agreement
 
-We strive to maintain 99.9% monthly uptime for core Services (API, control plane, provisioning). See full SLA at nairacloud.xyz/sla for:
+We strive to maintain high availability for core Services (API, control plane, provisioning). See full SLA at nairacloud.xyz/sla for:
 - Uptime commitments per service
 - Credit calculations (max 100% monthly fee)
 - Exclusions (maintenance, force majeure, your acts)
@@ -86,14 +86,10 @@ We strive to maintain 99.9% monthly uptime for core Services (API, control plane
 - **NairaCloud (Processor)**: Process data on your behalf per [DPA](/legal/dpa)
 
 ### 8.2 Compliance
-- **GDPR** (EU 2016/679): Art. 28 DPA, SCCs, DPIAs, ROPA, DPO
-- **NDPR** (Nigeria 2019): Registration, audits, breach notification, data localization options
-- **ISO 27001**: Aligned controls (certification in progress)
-- **SOC 2 Type II**: Audit in progress (target H1 2025)
-- **PCI DSS**: SAQ A (Paystack Level 1 for card data)
+We process personal data in accordance with applicable law, including the EU General Data Protection Regulation (GDPR) and the Nigeria Data Protection Regulation (NDPR). We maintain an information security program aligned with industry standards.
 
 ### 8.3 Security
-Per [Privacy Policy](/legal/privacy) Section 8: encryption (AES-256/TLS 1.3), access controls, monitoring, incident response, penetration testing, vendor management.
+See our [Privacy Policy](/legal/privacy) for how we protect data.
 
 ### 8.4 Your Obligations
 - Lawful basis for your data processing
@@ -169,18 +165,9 @@ GDPR Art. 79: data subjects may sue in their habitual residence. NDPR: NDPC comp
 ### 14.5 Injunctive Relief
 Either party may seek urgent injunctive relief in Lagos courts pending arbitration.
 
-## 15. Compliance Certifications & Attestations
+## 15. Security Program
 
-| Standard | Status | Scope | Evidence |
-|----------|--------|-------|----------|
-| **PCI DSS** | SAQ A Compliant | Payments (via Paystack Level 1) | AoC on request |
-| **ISO 27001** | Aligned / In Progress | ISMS (target cert H1 2025) | Gap analysis, policies |
-| **SOC 2 Type II** | In Progress | Security, Availability, Confidentiality (target H1 2025) | Readiness assessment |
-| **GDPR** | Compliant | DPA, SCCs, DPIA, ROPA, DPO | DPA at /legal/dpa |
-| **NDPR** | Compliant | Registration, audits, breach notification | NDPC registration |
-| **ISO 22301** | Planned | Business Continuity (2025) | — |
-
-**Attestation requests**: security@nairacloud.xyz (NDA required for SOC 2/ISO reports).
+We maintain a security program aligned with industry standards and review it regularly. Attestation reports are available to enterprise customers under NDA on request via security@nairacloud.xyz.
 
 ## 16. Export Controls & Sanctions
 
@@ -197,7 +184,7 @@ Neither party liable for delays/failures due to events beyond reasonable control
 
 ## 18. Changes to Terms
 
-We may modify these Terms at any time. **Material changes**: 30-day notice via email + dashboard banner. Continued use after effective date = acceptance. Version history: nairacloud.xyz/legal/history.
+We may modify these Terms at any time. **Material changes**: 30-day notice via email + dashboard banner. Continued use after effective date = acceptance. Version history available on request.
 
 ## 19. General
 
@@ -217,4 +204,4 @@ We may modify these Terms at any time. **Material changes**: 30-day notice via e
 **Security**: security@nairacloud.xyz
 **Abuse**: abuse@nairacloud.xyz
 **Billing**: billing@nairacloud.xyz
-**Postal**: NairaCloud Technologies Ltd, [Address], Lagos, Nigeria
+**Postal**: NairaCloud Technologies Ltd, Lagos, Nigeria

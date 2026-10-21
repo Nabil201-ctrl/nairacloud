@@ -1,12 +1,12 @@
 # Data Processing Agreement (DPA)
 
-**Last Updated: January 15, 2024**
+**Last Updated: September 2026**
 **Version: 1.0.0**
 
 ## 1. Parties
 
 **Controller**: Customer (you), as identified in the Order Form or Account
-**Processor**: NairaCloud Technologies Limited, incorporated in Nigeria, registered address [Address], Lagos, Nigeria ("NairaCloud", "we", "us")
+**Processor**: NairaCloud Technologies Limited, incorporated in Nigeria, Lagos, Nigeria ("NairaCloud", "we", "us")
 
 ## 2. Definitions
 
@@ -27,14 +27,14 @@ Applies to all Personal Data processed by Processor on behalf of Controller in c
 Term of Agreement + 90 days post-termination (grace period for data export/deletion).
 
 ### 3.3 Territorial Scope
-Processing occurs in Nigeria, EU, US, and other locations where Subprocessors operate (see Exhibit A).
+Processing occurs in the locations where the Processor and its Subprocessors operate (see Exhibit A).
 
 ## 4. Nature and Purpose of Processing
 
 Processor processes Personal Data for:
 - **Hosting & Compute**: Running Customer instances, containers, workloads
 - **Storage**: Block, object, backup storage
-- **Networking**: VPCs, load balancing, DNS, CDN
+- **Networking**: Load balancing, DNS, content delivery
 - **Monitoring & Observability**: Metrics, logs, traces, alerting
 - **Billing & Invoicing**: Usage calculation, payment processing, tax compliance
 - **Support & Operations**: Ticket handling, incident response, maintenance
@@ -76,34 +76,28 @@ Processor shall:
 - Access on need-to-know basis, least privilege
 - Annual confidentiality acknowledgments
 
-### 7.3 Security of Processing (GDPR Art. 28.3.c, Art. 32, ISO 27001 Annex A, NDPR Sec. 2.6)
+### 7.3 Security of Processing (GDPR Art. 28.3.c, Art. 32, NDPR Sec. 2.6)
 
 #### Technical Measures
-| Control | Implementation | Standard Reference |
-|---------|----------------|-------------------|
-| Encryption at rest | AES-256 (LUKS, MongoDB Encryption, Redis TLS, S3 SSE) | ISO 27001 A.10.1, SOC 2 CC6.1 |
-| Encryption in transit | TLS 1.3 (all APIs, mTLS inter-service, WireGuard mesh) | ISO 27001 A.13.1, SOC 2 CC6.1 |
-| Key Management | HashiCorp Vault, auto-rotation 90 days, HSM-backed | ISO 27001 A.10.1, PCI DSS 3.5 |
-| Access Control | RBAC, ABAC, MFA (TOTP/WebAuthn), PAM, just-in-time access | ISO 27001 A.9, SOC 2 CC6.1 |
-| Network Security | VPC isolation, security groups, egress filtering, DDoS protection | ISO 27001 A.13.1 |
-| Vulnerability Mgmt | Trivy/Dependabot scanning, patching SLA: Critical 72h, High 14d, Medium 30d | ISO 27001 A.12.6, SOC 2 CC7.1 |
-| Logging & Monitoring | Centralized (Loki, Prometheus, Grafana, Sentry), SIEM rules, 13-mo retention | ISO 27001 A.12.4, SOC 2 CC7.2 |
-| Backup & Recovery | Daily encrypted backups, cross-region, quarterly restore tests, RPO 24h/RTO 4h | ISO 27001 A.12.3, A.17.1 |
-| Endpoint Security | MDM, disk encryption, auto-lock, remote wipe | ISO 27001 A.11.2 |
-| Secure Development | SDLC with SAST/DAST/SCA, code review, threat modeling | ISO 27001 A.14.2, SOC 2 CC8.1 |
+- Encryption of Personal Data in transit and at rest
+- Access controls based on least privilege, with multi-factor authentication and periodic access reviews
+- Network isolation and segmentation
+- Vulnerability management with regular scanning and timely patching
+- Centralized logging and monitoring
+- Encrypted backups with periodically tested recovery procedures
+- Secure development practices and security testing
 
 #### Organizational Measures
-- **Policies**: Information Security, Access Control, Incident Response, Business Continuity, Supplier Management, Acceptable Use, Data Classification, Encryption, Mobile Device, Remote Work
-- **Certifications**: Providers with SOC 2 Type II, ISO 27001, PCI DSS (where applicable). NairaCloud SOC 2 Type II audit in progress (target H1 2025)
-- **Training**: Annual security awareness, secure coding, phishing simulations, role-based training
-- **Background Checks**: For personnel with production/data access (per local law)
-- **Incident Response**: 24/7 on-call, 1-hour acknowledgment, 4-hour containment target, 72-hour breach notification to Controller (GDPR Art. 33), post-mortem within 14 days
-- **Penetration Testing**: Annual third-party (CREST/OSCP), continuous bug bounty (HackerOne), remediation SLA per severity
-- **Internal Audits**: Quarterly control testing, annual management review
+- Documented security policies and procedures
+- Annual security awareness training
+- Background checks for personnel with data access (per local law)
+- 24/7 incident response, with breach notification to Controller
+- Regular third-party security assessments
+- Internal audits and management reviews
 
 #### Physical Security (via Subprocessors)
-- Data centers: SOC 2 Type II, ISO 27001, Tier III/IV, biometric access, 24/7 guards, CCTV 90-day retention
-- Geographic redundancy: Multi-AZ, multi-region failover
+- Data centers operated by vetted providers with industry-standard physical controls
+- Geographic redundancy
 
 ### 7.4 Subprocessors (GDPR Art. 28.2, 28.4, NDPR Sec. 2.6)
 
@@ -137,7 +131,7 @@ Processor shall, at Controller's request and expense:
 - Provide data in structured, commonly used, machine-readable format (JSON/CSV)
 - Assist with objection to processing, automated decision-making
 - **Response**: Within 10 business days of Controller request
-- **Tools**: Dashboard self-service (Data Export, Delete Account), API endpoints, manual support for complex requests
+- **Tools**: Dashboard self-service (Data Export, Delete Account) and manual support for complex requests
 
 ### 7.6 Security Incident / Breach Notification (GDPR Art. 33-34, NDPR Sec. 2.10)
 
@@ -153,9 +147,8 @@ Processor shall, at Controller's request and expense:
 - **Certification**: Written confirmation of deletion on request
 - **Legal holds**: Preserve data subject to legal hold; notify Controller
 
-### 7.8 Audit Rights (GDPR Art. 28.3.h, ISO 27001 A.18.2, SOC 2 CC9.1)
-
-- **Self-assessment**: Annual SOC 2 Type II report (when available), ISO 27001 certificate, penetration test summary, Subprocessor list
+### 7.8 Audit Rights (GDPR Art. 28.3.h)
+- **Self-assessment**: Annual security summary and Subprocessor list on request
 - **On-site/Remote Audit**: Once per year, 30 days' notice, business hours, reasonable scope, Controller bears cost unless material non-compliance found
 - **Third-party audit**: Processor may require NDA, reasonable restrictions (security, other customers' data)
 - **Regulator audit**: Full cooperation with Supervisory Authority/NDPC
@@ -177,15 +170,14 @@ Processor shall, at Controller's request and expense:
 ### 8.1 Transfer Mechanisms
 | Destination | Mechanism |
 |-------------|-----------|
-| EEA → Nigeria | SCCs 2021/914 + Supplementary Measures |
-| EEA → US | SCCs 2021/914 + UK Addendum + Supplementary Measures (SendGrid, Sentry) |
-| Nigeria → EEA | Adequacy (not applicable), SCCs |
-| Other | SCCs + Supplementary Measures per EDPB Rec. 01/2020 |
+| EEA → Nigeria | Standard Contractual Clauses + Supplementary Measures |
+| EEA → third countries | Standard Contractual Clauses + Supplementary Measures |
+| Other | Standard Contractual Clauses + Supplementary Measures per EDPB recommendations |
 
 ### 8.2 Supplementary Measures
-- Encryption in transit (TLS 1.3) + at rest (AES-256, Processor controls keys)
+- Encryption in transit and at rest, with keys controlled by the Processor
 - Pseudonymization where feasible
-- Organizational: contractual, technical, procedural controls
+- Contractual, technical, and procedural controls
 - No government access beyond lawful process (transparency reports annually)
 
 ### 8.3 Transfer Impact Assessments (TIAs)
@@ -221,22 +213,17 @@ Conducted for all third-country transfers. Updated annually or on legal change.
 
 ---
 
-## EXHIBIT A: SUBPROCESSORS (Current as of January 2024)
+## EXHIBIT A: SUBPROCESSORS
 
-| Subprocessor | Purpose | Legal Entity | Location | Transfer Mechanism | Certifications |
-|--------------|---------|--------------|----------|-------------------|----------------|
-| Paystack | Payment processing | Paystack Technology Nigeria Ltd | Nigeria (NG) | Local law + Contract | PCI DSS Level 1, ISO 27001 |
-| SendGrid (Twilio) | Transactional email | Twilio Inc. | US | SCCs + UK Addendum | SOC 2 Type II, ISO 27001, PCI DSS |
-| MongoDB Atlas | Managed database | MongoDB Inc. | EU (Frankfurt), US, NG | SCCs + Contract | SOC 2 Type II, ISO 27001, HIPAA |
-| Redis Labs (Redis Cloud) | Caching, sessions | Redis Ltd. | EU (Frankfurt), US | SCCs + Contract | SOC 2 Type II, ISO 27001 |
-| Contabo | Compute, storage | Contabo GmbH | Germany (DE) | Contract (EU) | ISO 27001, PCI DSS |
-| InterServer | Compute, storage | InterServer Inc. | US (NJ, CA) | SCCs + Contract | SOC 2 Type II |
-| Sentry | Error tracking | Functional Software Inc. | US | SCCs + Contract | SOC 2 Type II, ISO 27001 |
-| Grafana Cloud | Metrics, logs, traces | Grafana Labs | US, EU | SCCs + Contract | SOC 2 Type II |
-| Tailscale | Zero-trust networking | Tailscale Inc. | US | SCCs + Contract | SOC 2 Type II |
-| HashiCorp Cloud (Vault) | Secrets management | HashiCorp Inc. | US, EU | SCCs + Contract | SOC 2 Type II, ISO 27001 |
+| Category | Purpose | Location |
+|----------|---------|----------|
+| Payment processing | Payment processing | Nigeria |
+| Email delivery | Transactional email | Various |
+| Managed data & caching | Database and cache hosting | Various |
+| Infrastructure hosting | Compute and storage | Various |
+| Monitoring | Error and performance monitoring | Various |
 
-**Subprocessor updates**: nairacloud.xyz/subprocessors (30-day notice via email + dashboard)
+**Subprocessor updates**: available on request (30-day notice via email + dashboard)
 
 ---
 
@@ -244,18 +231,18 @@ Conducted for all third-country transfers. Updated annually or on legal change.
 
 | Domain | Measures |
 |--------|----------|
-| **Access Control** | RBAC, MFA, JIT access, quarterly access reviews, automated offboarding |
-| **Asset Management** | CMDB, encrypted disks, approved software list, vulnerability scanning |
-| **Business Continuity** | Multi-AZ deployment, daily backups, DR plan tested quarterly, RTO 4h/RPO 24h |
-| **Change Management** | GitOps, PR reviews, CI/CD gates, canary deployments, rollback < 5 min |
-| **Cryptography** | TLS 1.3 everywhere, AES-256 at rest, Vault-managed keys, cert automation (Let's Encrypt/ACME) |
+| **Access Control** | Least privilege, MFA, just-in-time access, quarterly access reviews, automated offboarding |
+| **Asset Management** | Asset inventory, encrypted disks, approved software list, vulnerability scanning |
+| **Business Continuity** | Redundant deployment, daily backups, disaster recovery plan tested quarterly |
+| **Change Management** | Peer-reviewed changes, automated deployment gates, canary releases, quick rollback |
+| **Cryptography** | Encryption of data in transit and at rest, managed keys, certificate automation |
 | **HR Security** | Background checks, NDAs, annual training, phishing tests, disciplinary process |
-| **Incident Management** | 24/7 on-call, runbooks, severity classification, 72h breach notification, post-mortems |
-| **Logging & Monitoring** | Centralized (Loki/Prometheus/Grafana), 13-mo retention, SIEM alerts, audit trails |
-| **Network Security** | VPC segmentation, security groups, WAF, DDoS protection, mTLS mesh (Tailscale) |
-| **Physical Security** | Via providers: SOC 2/ISO 27001 DCs, biometric, 24/7 guards, CCTV |
+| **Incident Management** | 24/7 on-call, runbooks, severity classification, breach notification, post-mortems |
+| **Logging & Monitoring** | Centralized logging, retention controls, alerting, audit trails |
+| **Network Security** | Network segmentation, access controls, DDoS protection |
+| **Physical Security** | Via providers: certified data centers with physical access controls |
 | **Supplier Management** | Vendor risk assessments, DPA flow-down, annual reviews, termination clauses |
-| **Vulnerability Mgmt** | Automated scanning (Trivy, Dependabot, Snyk), patching SLAs, pen tests, bug bounty |
+| **Vulnerability Mgmt** | Automated scanning, patching SLAs, security testing |
 
 ---
 
@@ -263,11 +250,11 @@ Conducted for all third-country transfers. Updated annually or on legal change.
 
 | Right | Processor Procedure | SLA |
 |-------|---------------------|-----|
-| Access (Art. 15) | Dashboard export (JSON/CSV) or API `/v1/user/data-export` | 10 business days |
-| Rectification (Art. 16) | Dashboard profile edit or API PATCH `/v1/user` | 5 business days |
-| Erasure (Art. 17) | Dashboard "Delete Account" or API DELETE `/v1/user` (soft delete 30d, then purge) | 30 days |
+| Access (Art. 15) | Dashboard export (JSON/CSV) or support request | 10 business days |
+| Rectification (Art. 16) | Dashboard profile edit or support request | 5 business days |
+| Erasure (Art. 17) | Dashboard "Delete Account" (soft delete 30d, then purge) | 30 days |
 | Restriction (Art. 18) | Flag account, suspend processing (retain data) | 10 business days |
-| Portability (Art. 20) | Dashboard export + API (machine-readable) | 10 business days |
+| Portability (Art. 20) | Dashboard export (machine-readable) | 10 business days |
 | Objection (Art. 21) | Analytics opt-out via dashboard; marketing unsubscribe | Immediate (analytics) / 5 days (marketing) |
 | Automated Decision (Art. 22) | Not applicable (no solely automated significant decisions) | N/A |
 
@@ -287,7 +274,7 @@ Conducted for all third-country transfers. Updated annually or on legal change.
 5. **Likely Consequences**: [Risk assessment]
 6. **Measures Taken**: [Containment, eradication, recovery]
 7. **Measures Proposed**: [Remediation, prevention]
-8. **DPO Contact**: dpo@nairacloud.xyz / +234-XXX-XXXXXX
+8. **DPO Contact**: dpo@nairacloud.xyz
 9. **Next Update**: [Date/Time]
 
 ---
