@@ -19,7 +19,7 @@
 - **Breakout detection:** a scanner polls FORWARD + INPUT DROP-rule counters every 5s. New packet deltas (counter increases since the last poll) trigger a signed webhook POST to the control plane's `/internal/nodes/:id/breakouts` endpoint, which creates an `egress_breach` alert with per-instance cooldown. Detection only — the iptables DROP still holds and blocks the attempt.
 - **Container hardening (non-privileged instances):** `--read-only` root FS, explicit `--device` allowlist (`/dev/null`, `/dev/zero`, `/dev/random`, `/dev/urandom` only), tmpfs mounts for `/tmp`, `/dev/shm`, `/run`, `/var/run`, `--cap-drop ALL` with explicit cap-add, custom seccomp profile (shared DinD profile with `systempaths=unconfined` + no `no-new-privileges`), host cgroupns for cgroup v2 controller delegation.
 - **Container hardening (privileged instances):** `--privileged` only for dedicated/single-tenant plans; `capSet` from plan overrides node-level default.
-- **Abuse:** per-instance usage (agent docker-stats) → 5-min scan flags sustained ≥90% CPU as an `AbuseCase`; admin resolves with instance/account suspension or termination (data deleted after 14 days). No automated suspensions.
+- **Abuse:** per-instance usage (agent docker-stats) → 5-min scan flags sustained ≥90% CPU as an `AbuseCase`; admin resolves with instance/account suspension or termination (data deleted after 14 days). No automated suspensions. Ground rules: **`docs/ACCEPTABLE_USE.md`**.
 - **Backups:** nightly `mongodump` / Atlas backups to S3-compatible storage (see DEPLOYMENT). Off-node.
 - **Headers:** Helmet. Pino redacts `authorization` and `cookie`.
 - **2FA:** `User.twoFactorEnabled` reserved; not implemented in MVP.
