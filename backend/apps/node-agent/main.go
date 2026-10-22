@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/nairacloud/node-agent/internal/config"
 	"github.com/nairacloud/node-agent/internal/edge"
 	"github.com/nairacloud/node-agent/internal/heartbeat"
@@ -20,6 +21,18 @@ import (
 func main() {
 	checkMode := flag.Bool("check", false, "self-check mode: verify the agent can reach the docker daemon, then exit")
 	flag.Parse()
+
+	if sentryDsn := os.Getenv("SENTRY_DSN"); sentryDsn != "" {
+		err := sentry.Init(sentry.ClientOptions{
+			Dsn:         sentryDsn,
+			Environment: os.Getenv("NODE_ENV"),
+			Release:     os.Getenv("SENTRY_RELEASE"),
+		})
+		if err != nil {
+			log.Printf("sentry: init failed: %v", err)
+		}
+		defer sentry.Flush(2 * time.Second)
+	}
 
 	cfg := config.Load()
 

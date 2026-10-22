@@ -18,6 +18,8 @@
     "@nairacloud/api-client": "*",
     "@nairacloud/ui": "*",
     "@phosphor-icons/react": "^2.1.10",
+    "@sentry/nextjs": "^8.55.2",
+    "@sentry/react": "^8.55.2",
     "@tanstack/react-query": "^5.51.1",
     "framer-motion": "^13.2.0",
     "geist": "^1.7.2",

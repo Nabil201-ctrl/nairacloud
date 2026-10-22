@@ -1,9 +1,17 @@
 import { NestFactory } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
 import { AppModule } from './apps/api/src/app.module';
 import { NodeOnboardingService } from './packages/domain/src/nodes/onboarding/node-onboarding.service';
+import * as Sentry from '@sentry/node';
 
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(AppModule);
+  const config = app.get(ConfigService);
+  const sentryDsn = config.get<string>('SENTRY_DSN');
+  if (sentryDsn) {
+    Sentry.init({ dsn: sentryDsn, environment: config.get('NODE_ENV') });
+  }
+
   const onboarding = app.get(NodeOnboardingService);
   
   const node = await onboarding.onboard({

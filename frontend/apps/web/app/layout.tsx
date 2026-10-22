@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Providers } from "@/components/providers";
+import { SentryNextJsErrorBoundary, SentryClientComponentBoundary } from "./components/sentry-boundary";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -29,9 +30,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="font-sans antialiased selection:bg-accent selection:text-accent-fg">
         <a href="#main" className="sr-only">Skip to content</a>
-        <Providers>
-          <main id="main">{children}</main>
-        </Providers>
+        <SentryNextJsErrorBoundary>
+          <SentryClientComponentBoundary>
+            <Providers>
+              <main id="main">{children}</main>
+            </Providers>
+          </SentryClientComponentBoundary>
+        </SentryNextJsErrorBoundary>
       </body>
     </html>
   );
