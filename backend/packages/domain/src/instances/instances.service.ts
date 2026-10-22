@@ -515,6 +515,7 @@ export class InstancesService {
                 region: 1,
                 provider: 1,
                 ip: 1,
+                ipv6: 1,
                 status: 1,
                 lastHeartbeatAt: 1,
               })
@@ -540,6 +541,10 @@ export class InstancesService {
           routes,
           webOriginPort: web?.originPort ?? 80,
           websiteUrl: web?.url || platformWebsiteUrl(row.hostname, node?.ip),
+          node: {
+            ip: node?.ip ?? null,
+            ipv6: node?.ipv6 ?? null,
+          },
           plan: plan?.toJSON() ?? null,
           usage,
         };
@@ -626,6 +631,10 @@ export class InstancesService {
       containerStatus,
       rootPassword,
       uptimeSeconds,
+      node: {
+        ip: node?.ip ?? null,
+        ipv6: node?.ipv6 ?? null,
+      },
       routes: publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6),
       webOriginPort: (() => {
         const routes = instanceRoutesOf(json as any);
