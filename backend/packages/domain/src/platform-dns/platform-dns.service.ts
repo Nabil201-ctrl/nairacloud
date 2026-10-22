@@ -20,8 +20,9 @@ const PLATFORM_MANAGED_TYPES = new Set(['A', 'AAAA', 'CNAME', 'ALIAS']);
 
 /**
  * Keeps the public DNS records for a node's site hostnames in sync with the
- * control plane. Site hostnames get explicit A records, so a route on any node
- * works without moving the wildcard away from the Vercel marketing sites.
+ * control plane. Site hostnames get explicit A records (and AAAA records when
+ * the node has an IPv6 address), so a route on any node works without moving
+ * the wildcard away from the Vercel marketing sites.
  *
  * All calls are best-effort. A DNS failure must never roll back a route change
  * that the customer already made; the sslip alias remains available.
@@ -46,20 +47,25 @@ export class PlatformDnsService {
   }
 
   /**
-   * Create/update A records for every NairaCloud hostname on this instance.
-   * `previousRoutes` lets us remove records for sites that were deleted.
+   * Create/update A and AAAA records for every NairaCloud hostname on this
+   * instance. `previousRoutes` lets us remove records for sites that were
+   * deleted.
    */
   async syncInstance(
     instance: InstanceRef,
     routes: SiteRoute[],
     nodeIp?: string | null,
+    nodeIpv6?: string | null,
     previousRoutes: SiteRoute[] = [],
     previousHostname?: string,
   ): Promise<void> {
     if (!this.enabled) return;
     const ip = String(nodeIp ?? '').trim();
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-      this.logger.warn(`DNS sync skipped for ${instance.id}: node has no IPv4 address`);
+    const ipv6 = String(nodeIpv6 ?? '').trim();
+    const hasIpv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(ip);
+    const hasIpv6 = ipv6 !== '' && /^[0-9a-fA-F:]+$/.test(ipv6);
+    if (!hasIpv4 && !hasIpv6) {
+      this.logger.warn(`DNS sync skipped for ${instance.id}: node has no IPv4 or IPv6 address`);
       return;
     }
 
@@ -85,24 +91,47 @@ export class PlatformDnsService {
         const name = this.relativeName(host);
         if (name === null) continue;
         const existing = byName.get(name) ?? [];
-        const goodA = existing.find((r) => r.type === 'A' && r.value === ip);
-        const conflicts = existing.filter(
-          (r) => PLATFORM_MANAGED_TYPES.has(r.type) && r !== goodA,
-        );
 
-        // A correct A record already exists. Clean up stale CNAME/ALIAS/AAAA
-        // records at the same name so DNS cannot prefer the wrong target.
-        if (goodA && conflicts.length === 0) continue;
+        // Ensure correct A record when IPv4 is available.
+        if (hasIpv4) {
+          const goodA = existing.find((r) => r.type === 'A' && r.value === ip);
+          const conflictsA = existing.filter(
+            (r) => PLATFORM_MANAGED_TYPES.has(r.type) && r !== goodA && r.type !== 'AAAA',
+          );
+          if (goodA && conflictsA.length === 0) {
+            // A record is correct; still need to ensure AAAA below.
+          } else {
+            for (const record of conflictsA) {
+              await this.deleteRecord(record.id);
+            }
+            if (!goodA) {
+              await this.createRecord(name, ip, 'A');
+              byName.set(name, [...(byName.get(name) ?? []), { id: '', name, type: 'A', value: ip }]);
+            }
+          }
+        }
 
-        for (const record of conflicts) {
-          await this.deleteRecord(record.id);
+        // Ensure correct AAAA record when IPv6 is available.
+        if (hasIpv6) {
+          const goodAaaa = existing.find((r) => r.type === 'AAAA' && r.value === ipv6);
+          const conflictsAaaa = existing.filter(
+            (r) => PLATFORM_MANAGED_TYPES.has(r.type) && r !== goodAaaa && r.type !== 'A',
+          );
+          if (goodAaaa && conflictsAaaa.length === 0) {
+            // AAAA record is correct.
+          } else {
+            for (const record of conflictsAaaa) {
+              await this.deleteRecord(record.id);
+            }
+            if (!goodAaaa) {
+              await this.createRecord(name, ipv6, 'AAAA');
+              byName.set(name, [
+                ...(byName.get(name) ?? []),
+                { id: '', name, type: 'AAAA', value: ipv6 },
+              ]);
+            }
+          }
         }
-        if (goodA) {
-          byName.set(name, [goodA]);
-          continue;
-        }
-        await this.createRecord(name, ip);
-        byName.set(name, [{ id: '', name, type: 'A', value: ip }]);
       }
 
       for (const host of previous) {
@@ -133,11 +162,11 @@ export class PlatformDnsService {
     return data.records ?? [];
   }
 
-  private async createRecord(name: string, ip: string): Promise<void> {
+  private async createRecord(name: string, value: string, type: 'A' | 'AAAA'): Promise<void> {
     await this.request('POST', `/v2/domains/${encodeURIComponent(this.zone)}/records`, {
       name,
-      type: 'A',
-      value: ip,
+      type,
+      value,
       ttl: 60,
       comment: 'NairaCloud site route',
     });

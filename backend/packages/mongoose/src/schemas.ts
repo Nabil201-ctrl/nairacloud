@@ -196,6 +196,8 @@ const nodeSchema = new Schema(
     agentVersion: { type: String },
     agentTargetVersion: { type: String },
     ip: { type: String },
+    /** Public IPv6 address of the node, if any. */
+    ipv6: { type: String },
     agentUrl: { type: String },
     agentHmacSecret: { type: String },
     sshUser: { type: String },

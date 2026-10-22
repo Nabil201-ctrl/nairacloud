@@ -529,6 +529,7 @@ export class InstancesService {
           instanceRoutesOf(row),
           row.hostname,
           node?.ip,
+          node?.ipv6,
         );
         const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return {
@@ -649,14 +650,14 @@ export class InstancesService {
       containerStatus,
       rootPassword,
       uptimeSeconds,
-      routes: publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip),
+      routes: publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6),
       webOriginPort: (() => {
         const routes = instanceRoutesOf(json as any);
         const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return web?.originPort ?? 80;
       })(),
       websiteUrl: (() => {
-        const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip);
+        const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6);
         const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return web?.url || platformWebsiteUrl(json.hostname, node?.ip);
       })(),
@@ -776,6 +777,7 @@ export class InstancesService {
           { id, hostname: data.hostname },
           routes,
           node.ip,
+          node.ipv6,
           routes,
           instance.hostname,
         );
@@ -1233,8 +1235,9 @@ export class InstancesService {
     const node = await this.fullNodeFor(instance);
     if (!node?.ip) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     const nodeIp = String(node.ip);
+    const nodeIpv6 = node.ipv6 ? String(node.ipv6) : undefined;
     await this.assertHostAvailable(instance.id, host);
-    await this.assertDnsPointsAt(host, nodeIp);
+    await this.assertDnsPointsAt(host, nodeIp, nodeIpv6);
 
     const routes = instanceRoutesOf(instance as any);
     const label = String(routeLabel || 'web').toLowerCase();
@@ -1246,7 +1249,7 @@ export class InstancesService {
     if (!custom.includes(host)) custom.push(host);
     routes[idx] = { ...routes[idx], customDomains: custom };
     await this.persistAndPushRoutes(instance as any, node, routes);
-    const published = publicizeRoutes(routes, instance.hostname, nodeIp);
+    const published = publicizeRoutes(routes, instance.hostname, nodeIp, nodeIpv6);
     return {
       ok: true,
       domain: host,
@@ -1296,7 +1299,7 @@ export class InstancesService {
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     routes.push({ label: label.toLowerCase(), originPort, customDomains: [] });
     await this.persistAndPushRoutes(instance as any, node, routes);
-    const published = publicizeRoutes(routes, instance.hostname, node.ip);
+    const published = publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6);
     return { ok: true, routes: published };
   }
 
@@ -1321,7 +1324,7 @@ export class InstancesService {
     const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     await this.persistAndPushRoutes(instance as any, node, routes);
-    const published = publicizeRoutes(routes, instance.hostname, node.ip);
+    const published = publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6);
     return {
       ok: true,
       routes: published,
@@ -1346,7 +1349,7 @@ export class InstancesService {
     const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     await this.persistAndPushRoutes(instance as any, node, next);
-    return { ok: true, routes: publicizeRoutes(next, instance.hostname, node.ip) };
+    return { ok: true, routes: publicizeRoutes(next, instance.hostname, node.ip, node.ipv6) };
   }
 
   async detachDomain(userId: string, id: string, domain: string, role?: string) {
@@ -1363,7 +1366,7 @@ export class InstancesService {
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     await this.persistAndPushRoutes(instance as any, node, routes);
     const flat = routes.flatMap((r) => r.customDomains ?? []);
-    return { ok: true, customDomains: flat, routes: publicizeRoutes(routes, instance.hostname, node.ip) };
+    return { ok: true, customDomains: flat, routes: publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6) };
   }
 
   private async assertHostAvailable(instanceId: string, host: string) {
@@ -1383,7 +1386,7 @@ export class InstancesService {
     }
   }
 
-  private async assertDnsPointsAt(host: string, nodeIp: string) {
+  private async assertDnsPointsAt(host: string, nodeIp?: string | null, nodeIpv6?: string | null) {
     let resolved: string[] = [];
     try {
       const recs = await dns.lookup(host, { all: true });
@@ -1395,10 +1398,11 @@ export class InstancesService {
         400,
       );
     }
-    if (!resolved.includes(nodeIp)) {
+    const expected = [nodeIp, nodeIpv6].filter(Boolean) as string[];
+    if (!resolved.some((r) => expected.includes(r))) {
       throw new AppError(
         'DOMAIN_DNS',
-        `${host} resolves to ${resolved.join(', ') || '(none)'}; it must include ${nodeIp}`,
+        `${host} resolves to ${resolved.join(', ') || '(none)'}; it must include ${expected.join(', ')}`,
         400,
       );
     }
@@ -1418,6 +1422,7 @@ export class InstancesService {
       id: string;
       provider: string;
       ip?: string;
+      ipv6?: string;
       agentUrl?: string;
       agentHmacSecret?: string;
     },
@@ -1441,7 +1446,7 @@ export class InstancesService {
       },
     );
     // Best-effort: create/update the A records before Caddy asks for a cert.
-    await this.platformDns.syncInstance(instance, routes, node.ip, previousRoutes);
+    await this.platformDns.syncInstance(instance, routes, node.ip, node.ipv6, previousRoutes);
     try {
       await this.pushInstanceRoutes(instance, node, routes);
     } catch (err) {
@@ -1464,6 +1469,7 @@ export class InstancesService {
       id: string;
       provider: string;
       ip?: string;
+      ipv6?: string;
       agentUrl?: string;
       agentHmacSecret?: string;
     },
@@ -1491,7 +1497,7 @@ export class InstancesService {
     const payload = routes.map((r) => ({
       label: r.label,
       originPort: r.originPort,
-      hosts: hostsForRoute(r, instance.hostname, node.ip),
+      hosts: hostsForRoute(r, instance.hostname, node.ip, node.ipv6),
     }));
     if (typeof adapter.setInstanceRoutes === 'function') {
       await adapter.setInstanceRoutes(ref, payload);
@@ -1501,7 +1507,7 @@ export class InstancesService {
     const web = routes.find((r) => r.label === 'web') ?? routes[0];
     await adapter.setInstanceDomains(
       ref,
-      hostsForRoute(web, instance.hostname, node.ip),
+      hostsForRoute(web, instance.hostname, node.ip, node.ipv6),
       web?.originPort ?? 80,
     );
   }
@@ -1558,6 +1564,7 @@ export class InstancesService {
             },
             routes,
             node.ip,
+            node.ipv6,
           );
           await this.pushInstanceRoutes(
             {

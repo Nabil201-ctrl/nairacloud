@@ -135,19 +135,30 @@ export function platformRouteUrl(label: string, instanceHostname: string): strin
   return host ? `https://${host}` : null;
 }
 
-/** Digits-safe sslip.io fallback if the NairaCloud hostname is not resolving. */
+/** Digits-safe sslip.io fallback if the NairaCloud hostname is not resolving.
+ * Supports both IPv4 (ip.<ipv4>.<leaf>.sslip.io) and IPv6 (ipv6.<ipv6-with-dashes>.sslip.io). */
 export function sslipRouteHostname(
   label: string,
   instanceHostname: string,
   nodeIp?: string | null,
+  nodeIpv6?: string | null,
 ): string | null {
   const l = cleanLabel(label);
   const h = cleanLabel(instanceHostname);
-  const ip = String(nodeIp ?? '').trim();
-  if (!l || !h || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
+  const ipv4 = String(nodeIp ?? '').trim();
+  const ipv6 = String(nodeIpv6 ?? '').trim();
+  if (!l || !h || (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ipv4) && !/^[0-9a-fA-F:]+$/.test(ipv6)))
+    return null;
   const leaf = l === 'web' ? h : `${l}-${h}`;
   if (leaf.length > 63) return null;
-  return `${ip}.${leaf}.sslip.io`;
+  // Prefer IPv4 sslip; fall back to IPv6 sslip when only IPv6 is available.
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ipv4)) {
+    return `${ipv4}.${leaf}.sslip.io`;
+  }
+  if (/^[0-9a-fA-F:]+$/.test(ipv6)) {
+    return `ipv6.${ipv6.replace(/:/g, '-')}.${leaf}.sslip.io`;
+  }
+  return null;
 }
 
 /** Legacy sslip alias matching the old `web-<instance>` format. */
@@ -155,14 +166,23 @@ export function legacySslipRouteHostname(
   label: string,
   instanceHostname: string,
   nodeIp?: string | null,
+  nodeIpv6?: string | null,
 ): string | null {
   const l = cleanLabel(label);
   const h = cleanLabel(instanceHostname);
-  const ip = String(nodeIp ?? '').trim();
-  if (l !== 'web' || !h || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
+  const ipv4 = String(nodeIp ?? '').trim();
+  const ipv6 = String(nodeIpv6 ?? '').trim();
+  if (l !== 'web' || !h || (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ipv4) && !/^[0-9a-fA-F:]+$/.test(ipv6)))
+    return null;
   const leaf = `web-${h}`;
   if (leaf.length > 63) return null;
-  return `${ip}.${leaf}.sslip.io`;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ipv4)) {
+    return `${ipv4}.${leaf}.sslip.io`;
+  }
+  if (/^[0-9a-fA-F:]+$/.test(ipv6)) {
+    return `ipv6.${ipv6.replace(/:/g, '-')}.${leaf}.sslip.io`;
+  }
+  return null;
 }
 
 export function validateRouteLabel(label: string): string | null {
@@ -232,10 +252,11 @@ export function publicizeRoutes(
   routes: SiteRoute[],
   instanceHostname: string,
   nodeIp?: string | null,
+  nodeIpv6?: string | null,
 ): PublicSiteRoute[] {
   return routes.map((r) => {
     const hostname = platformRouteHostname(r.label, instanceHostname) ?? '';
-    const sslipHostname = sslipRouteHostname(r.label, instanceHostname, nodeIp);
+    const sslipHostname = sslipRouteHostname(r.label, instanceHostname, nodeIp, nodeIpv6);
     return {
       ...r,
       customDomains: r.customDomains ?? [],
@@ -252,11 +273,12 @@ export function hostsForRoute(
   route: SiteRoute,
   instanceHostname: string,
   nodeIp?: string | null,
+  nodeIpv6?: string | null,
 ): string[] {
   const hosts = platformRouteHostnames(route.label, instanceHostname);
-  const sslip = sslipRouteHostname(route.label, instanceHostname, nodeIp);
+  const sslip = sslipRouteHostname(route.label, instanceHostname, nodeIp, nodeIpv6);
   if (sslip) hosts.push(sslip);
-  const legacySslip = legacySslipRouteHostname(route.label, instanceHostname, nodeIp);
+  const legacySslip = legacySslipRouteHostname(route.label, instanceHostname, nodeIp, nodeIpv6);
   if (legacySslip) hosts.push(legacySslip);
   for (const d of route.customDomains ?? []) {
     const h = String(d).trim().toLowerCase();

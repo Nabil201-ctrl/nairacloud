@@ -263,17 +263,17 @@ func (d *DockerRuntime) HealEdge() {
 	if d.edge == nil {
 		d.edge = edge.NewManager()
 	}
-	nodeIP := d.nodePublicIP()
-	sites := d.edgeSites(nodeIP)
-	d.edge.Update(nodeIP, sites)
+	nodeIPv4, nodeIPv6 := d.nodePublicIPs()
+	sites := d.edgeSites(nodeIPv4, nodeIPv6)
+	d.edge.Update(nodeIPv4, nodeIPv6, sites)
 	if err := d.edge.WriteAndReload(edge.DefaultCaddyfile); err != nil {
 		log.Printf("edge heal: %v", err)
 		return
 	}
-	log.Printf("edge heal: %d site(s) nodeIP=%s", len(sites), nodeIP)
+	log.Printf("edge heal: %d site(s) nodeIPv4=%s nodeIPv6=%s", len(sites), nodeIPv4, nodeIPv6)
 }
 
-func (d *DockerRuntime) edgeSites(nodeIP string) []edge.Site {
+func (d *DockerRuntime) edgeSites(nodeIPv4, nodeIPv6 string) []edge.Site {
 	extras := d.loadEdge()
 	var sites []edge.Site
 	for _, id := range d.InstanceIDs() {
@@ -289,7 +289,7 @@ func (d *DockerRuntime) edgeSites(nodeIP string) []edge.Site {
 			// Legacy record or nothing pushed yet: one default web route.
 			hosts := append([]string{}, rec.Hosts...)
 			if len(hosts) == 0 {
-				hosts = edge.DefaultHosts(hostname, nodeIP)
+				hosts = edge.DefaultHosts(hostname, nodeIPv4, nodeIPv6)
 			}
 			origin := rec.OriginPort
 			if origin <= 0 {
@@ -300,7 +300,7 @@ func (d *DockerRuntime) edgeSites(nodeIP string) []edge.Site {
 		for _, r := range routes {
 			hosts := r.Hosts
 			if len(hosts) == 0 {
-				hosts = edge.RouteHosts(r.Label, hostname, nodeIP)
+				hosts = edge.RouteHosts(r.Label, hostname, nodeIPv4, nodeIPv6)
 			}
 			origin := r.OriginPort
 			if origin <= 0 {
@@ -316,36 +316,50 @@ func (d *DockerRuntime) edgeSites(nodeIP string) []edge.Site {
 	return sites
 }
 
-func (d *DockerRuntime) nodePublicIP() string {
+func (d *DockerRuntime) nodePublicIPs() (ipv4, ipv6 string) {
 	if d.cfg.NodePublicIP != "" {
-		return d.cfg.NodePublicIP
+		if ip := net.ParseIP(d.cfg.NodePublicIP); ip != nil {
+			if ip.To4() != nil {
+				ipv4 = ip.To4().String()
+			} else {
+				ipv6 = ip.String()
+			}
+		}
+		return
 	}
 	if b, err := os.ReadFile(filepath.Join(d.secretsBase, "node-ip")); err == nil {
-		if ip := strings.TrimSpace(string(b)); net.ParseIP(ip) != nil {
-			return ip
+		if ip := net.ParseIP(strings.TrimSpace(string(b))); ip != nil {
+			if ip.To4() != nil {
+				ipv4 = ip.To4().String()
+			} else {
+				ipv6 = ip.String()
+			}
 		}
 	}
 	if ip := strings.TrimSpace(os.Getenv("NODE_PUBLIC_IP")); net.ParseIP(ip) != nil {
-		return ip
+		parsed := net.ParseIP(ip)
+		if parsed.To4() != nil {
+			ipv4 = parsed.To4().String()
+		} else {
+			ipv6 = parsed.String()
+		}
 	}
 	out, err := exec.Command("hostname", "-I").Output()
 	if err == nil {
 		for _, f := range strings.Fields(string(out)) {
 			ip := net.ParseIP(f)
-			if ip == nil || ip.IsLoopback() || ip.IsPrivate() {
-				// Prefer a public address; fall through to first non-loopback.
+			if ip == nil || ip.IsLoopback() {
 				continue
 			}
-			if v4 := ip.To4(); v4 != nil {
-				return v4.String()
+			if ip.IsPrivate() {
+				continue
 			}
-		}
-		for _, f := range strings.Fields(string(out)) {
-			ip := net.ParseIP(f)
-			if ip != nil && !ip.IsLoopback() && ip.To4() != nil {
-				return ip.To4().String()
+			if v4 := ip.To4(); v4 != nil && ipv4 == "" {
+				ipv4 = v4.String()
+			} else if ipv6 == "" {
+				ipv6 = ip.String()
 			}
 		}
 	}
-	return ""
+	return
 }

@@ -104,6 +104,8 @@ export interface Node {
   hostname?: string | null;
   agentVersion?: string | null;
   ip?: string | null;
+  /** Public IPv6 address of the node, if any. */
+  ipv6?: string | null;
   agentUrl?: string | null;
   agentHmacSecret?: string | null;
   sshUser?: string | null;

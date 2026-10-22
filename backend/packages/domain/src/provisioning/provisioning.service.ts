@@ -349,7 +349,7 @@ export class ProvisioningService {
       webOriginPort?: number;
       customDomains?: string[];
     },
-    node: { id: string; provider: string; ip?: string },
+    node: { id: string; provider: string; ip?: string; ipv6?: string },
     adapter: ReturnType<AdapterRegistry['forNode']>,
     externalId?: string | null,
   ) {
@@ -358,11 +358,11 @@ export class ProvisioningService {
         webOriginPort: instance.webOriginPort,
         customDomains: instance.customDomains,
       });
-      await this.platformDns.syncInstance(instance, routes, node.ip);
+      await this.platformDns.syncInstance(instance, routes, node.ip, node.ipv6);
       const payload = routes.map((r) => ({
         label: r.label,
         originPort: r.originPort,
-        hosts: hostsForRoute(r, instance.hostname, node.ip),
+        hosts: hostsForRoute(r, instance.hostname, node.ip, node.ipv6),
       }));
       const ref = {
         instanceId: instance.id,
@@ -377,7 +377,7 @@ export class ProvisioningService {
       const web = routes.find((r) => r.label === 'web') ?? routes[0];
       await adapter.setInstanceDomains(
         ref,
-        hostsForRoute(web, instance.hostname, node.ip),
+        hostsForRoute(web, instance.hostname, node.ip, node.ipv6),
         web?.originPort ?? 80,
       );
     } catch (err) {

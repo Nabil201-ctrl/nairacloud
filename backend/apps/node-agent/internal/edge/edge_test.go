@@ -6,7 +6,7 @@ import (
 )
 
 func TestRenderCaddyfileSingleTenantForwardsACME(t *testing.T) {
-	body := RenderCaddyfile("1.2.3.4", []Site{{
+	body := RenderCaddyfile("1.2.3.4", "", []Site{{
 		InstanceID: "abc",
 		Upstream:   "172.17.0.2:80",
 		Hosts:      []string{"web", "web.nairacloud.xyz", "app.example.com"},
@@ -35,7 +35,7 @@ func TestRenderCaddyfileSingleTenantForwardsACME(t *testing.T) {
 }
 
 func TestRenderCaddyfileMultiTenantNoCatchAll(t *testing.T) {
-	body := RenderCaddyfile("1.2.3.4", []Site{
+	body := RenderCaddyfile("1.2.3.4", "", []Site{
 		{InstanceID: "a", Upstream: "172.17.0.2:80", Hosts: []string{"a.example.com"}},
 		{InstanceID: "b", Upstream: "172.17.0.3:80", Hosts: []string{"b.example.com"}},
 	})
@@ -67,7 +67,7 @@ func TestRenderCaddyfileManySitesOnOneNode(t *testing.T) {
 		{InstanceID: "b", Upstream: "172.17.0.3:3000", Hosts: []string{"62.171.155.107.site-b.sslip.io"}},
 		{InstanceID: "c", Upstream: "172.17.0.4:80", Hosts: []string{"62.171.155.107.site-c.sslip.io"}},
 	}
-	body := RenderCaddyfile("62.171.155.107", sites)
+	body := RenderCaddyfile("62.171.155.107", "", sites)
 	for _, site := range sites {
 		if !strings.Contains(body, "reverse_proxy "+site.Upstream) {
 			t.Fatalf("missing upstream %s in\n%s", site.Upstream, body)
@@ -99,11 +99,11 @@ func TestValidHostRejectsMalformedLabels(t *testing.T) {
 
 func TestUpdateDropsDuplicateHost(t *testing.T) {
 	m := NewManager()
-	m.Update("1.2.3.4", []Site{
+	m.Update("1.2.3.4", "", []Site{
 		{InstanceID: "a", Upstream: "172.17.0.2:80", Hosts: []string{"shared.example.com", "a.example.com"}},
 		{InstanceID: "b", Upstream: "172.17.0.3:80", Hosts: []string{"shared.example.com", "b.example.com"}},
 	})
-	_, sites := m.Snapshot()
+	_, _, sites := m.Snapshot()
 	if len(sites) != 2 {
 		t.Fatalf("want 2 sites, got %v", sites)
 	}
@@ -116,7 +116,7 @@ func TestUpdateDropsDuplicateHost(t *testing.T) {
 		}
 	}
 	// Rendering the deduped snapshot must be a config Caddy can parse.
-	body := RenderCaddyfile("1.2.3.4", sites)
+	body := RenderCaddyfile("1.2.3.4", "", sites)
 	if strings.Count(body, "shared.example.com") != 2 {
 		// Once in the HTTP block and once in the HTTPS block.
 		t.Fatalf("host rendered %d times, want 2\n%s", strings.Count(body, "shared.example.com"), body)
@@ -150,7 +150,7 @@ func TestReverseProxyTarget(t *testing.T) {
 }
 
 func TestRenderCaddyfileOnDemandAskOnly(t *testing.T) {
-	body := RenderCaddyfile("1.2.3.4", []Site{{
+	body := RenderCaddyfile("1.2.3.4", "", []Site{{
 		Upstream: "172.17.0.2:80",
 		Hosts:    []string{"a.example.com"},
 	}})
@@ -185,7 +185,7 @@ func TestRenderCaddyfileOnDemandAskOnly(t *testing.T) {
 }
 
 func TestDefaultHosts(t *testing.T) {
-	got := DefaultHosts("testednigga", "1.2.3.4")
+	got := DefaultHosts("testednigga", "1.2.3.4", "")
 	want := map[string]bool{
 		"testednigga.nairacloud.xyz":       true,
 		"web-testednigga.nairacloud.xyz":   true,
@@ -202,7 +202,7 @@ func TestDefaultHosts(t *testing.T) {
 	}
 	// sslip.io reads the first four numeric labels. A hostname ending in a
 	// digit must not change the resolved address, so the IP has to come first.
-	digit := DefaultHosts("web-2", "62.171.155.107")
+	digit := DefaultHosts("web-2", "62.171.155.107", "")
 	if !contains(digit, "62.171.155.107.web-2.sslip.io") {
 		t.Fatalf("digit hostname lost the IP-first name: %v", digit)
 	}
@@ -215,20 +215,20 @@ func TestDefaultHosts(t *testing.T) {
 	if !contains(digit, "web-web-2.nairacloud.xyz") {
 		t.Fatalf("missing legacy platform name: %v", digit)
 	}
-	if DefaultHosts("1.2.3.4", "1.2.3.4") != nil {
+	if DefaultHosts("1.2.3.4", "1.2.3.4", "") != nil {
 		t.Fatal("IP must not become a hostname")
 	}
 }
 
 func TestRouteHosts(t *testing.T) {
-	got := RouteHosts("api", "testednigga", "62.171.155.107")
+	got := RouteHosts("api", "testednigga", "62.171.155.107", "")
 	if !contains(got, "api-testednigga.nairacloud.xyz") {
 		t.Fatalf("missing platform host: %v", got)
 	}
 	if !contains(got, "62.171.155.107.api-testednigga.sslip.io") {
 		t.Fatalf("missing sslip host: %v", got)
 	}
-	web := RouteHosts("web", "testednigga", "62.171.155.107")
+	web := RouteHosts("web", "testednigga", "62.171.155.107", "")
 	if !contains(web, "testednigga.nairacloud.xyz") {
 		t.Fatalf("web route must use the bare platform host: %v", web)
 	}
@@ -248,7 +248,7 @@ func contains(list []string, want string) bool {
 
 func TestAllowedRejectsIP(t *testing.T) {
 	m := NewManager()
-	m.Update("1.2.3.4", []Site{{Upstream: "172.17.0.2:80", Hosts: []string{"web.example.com"}}})
+	m.Update("1.2.3.4", "", []Site{{Upstream: "172.17.0.2:80", Hosts: []string{"web.example.com"}}})
 	if m.Allowed("1.2.3.4") {
 		t.Fatal("on-demand must not issue for the node IP")
 	}
