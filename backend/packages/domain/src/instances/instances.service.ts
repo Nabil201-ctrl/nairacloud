@@ -600,6 +600,7 @@ export class InstancesService {
           region: node.region,
           provider: node.provider,
           ip: node.ip,
+          ipv6: node.ipv6 ?? null,
           status: node.status,
           lastHeartbeatAt: node.lastHeartbeatAt,
         }

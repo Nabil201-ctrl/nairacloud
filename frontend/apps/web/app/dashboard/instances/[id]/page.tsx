@@ -42,6 +42,8 @@ type Instance = {
   status: string;
   plan: string;
   ip: string;
+  /** Node public IPv6, if any. */
+  ipv6?: string | null;
   sshHost: string;
   sshPort: number;
   /** Ports this instance publishes: `{ hostPort, containerPort }`. First entry is the SSH mapping. */
@@ -91,7 +93,7 @@ type Tab = (typeof TABS)[number]["id"];
 
 function normalizeInstance(raw: Record<string, unknown>): Instance {
   const plan = raw.plan;
-  const node = raw.node as { name?: string; region?: string; ip?: string } | null | undefined;
+  const node = raw.node as { name?: string; region?: string; ip?: string; ipv6?: string | null } | null | undefined;
   const subscription = raw.subscription as { nextBillingDate?: string } | null | undefined;
   const usage = raw.usage as Instance["usage"] | undefined;
   const privateIp = String(raw.ip ?? "");
@@ -103,6 +105,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     status: String(raw.containerStatus ?? raw.status ?? ""),
     plan: typeof raw.plan === "string" ? raw.plan : String((raw.plan as { name?: string } | null)?.name ?? ""),
     ip: privateIp,
+    ipv6: typeof raw.ipv6 === "string" ? raw.ipv6 : typeof node === "object" && node ? String(node.ipv6 ?? "") : "",
     sshHost,
     sshPort,
     portMappings: normalizePortMappings(raw.portMappings),
@@ -579,6 +582,9 @@ function OverviewTab({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
+            {instance.ipv6 ? (
+              <div className="flex-1"><CopyField value={instance.ipv6} label="IPv6 Address" /></div>
+            ) : null}
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
             <div className="flex-1 sm:col-span-2">
@@ -1197,6 +1203,9 @@ function NetworkingTab({
     <div className="max-w-4xl space-y-6">
       <div className="max-w-sm min-w-0">
         <CopyField value={instance.sshHost || "—"} label="Public IP Address" />
+        {instance.ipv6 ? (
+          <CopyField value={instance.ipv6} label="IPv6 Address" />
+        ) : null}
       </div>
 
       <div>
@@ -1345,8 +1354,15 @@ function NetworkingTab({
         <h2 className="text-sm font-medium text-white">Custom domain</h2>
         <p className="mt-1 text-sm text-text-muted">
           Point an A record at{" "}
-          <span className="font-mono">{instance.sshHost || "the node IP"}</span>, then attach the
-          hostname to one of the sites above. Keep the record <strong>DNS-only</strong> if your
+          <span className="font-mono">{instance.sshHost || "the node IP"}</span>{" "}
+          {instance.ipv6 ? (
+            <>
+              <span className="text-text-muted">(or an AAAA record at </span>
+              <span className="font-mono">{instance.ipv6}</span>
+              <span className="text-text-muted">for IPv6)</span>
+            </>
+          ) : null}
+          , then attach the hostname to one of the sites above. Keep the record <strong>DNS-only</strong> if your
           provider offers a proxy (Cloudflare orange cloud).
         </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
