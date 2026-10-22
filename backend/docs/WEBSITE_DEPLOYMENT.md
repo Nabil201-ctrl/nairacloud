@@ -15,14 +15,14 @@ Every compute node runs one Caddy edge on `:80`/`:443`. The edge routes by the H
 
 | Access | Address |
 | --- | --- |
-| Website | `https://{label}-{hostname}.nairacloud.xyz` (default label `web`) |
-| sslip alias | `https://<node-ip>.{label}-{hostname}.sslip.io` (IP-first) |
+| Website | `https://{hostname}.nairacloud.xyz` for the default `web` site; `https://{label}-{hostname}.nairacloud.xyz` for other labels |
+| sslip alias | `https://<node-ip>.{hostname}.sslip.io` for `web`; `https://<node-ip>.{label}-{hostname}.sslip.io` otherwise (IP-first) |
 | Custom domain | `https://your-domain.com` after an A record + attach to a site |
 | SSH | `ssh -p <sshPort> root@<node-ip>` |
 | Raw TCP | `tcp://<node-ip>:<hostPort>` via **Publish a TCP port** |
 
 The sslip.io name is **IP-first**: sslip.io reads the first four numeric labels as
-the address, so `62.171.155.107.web-my-site.sslip.io` resolves to `62.171.155.107`.
+the address, so `62.171.155.107.my-site.sslip.io` resolves to `62.171.155.107`.
 
 The edge owns `:80`/`:443`. Do **not** publish those ports to the instance and do not
 run your own TLS proxy for the platform URL. The edge terminates TLS and proxies
@@ -159,7 +159,7 @@ In the dashboard:
 
 1. Open the instance → **Networking → Sites**.
 2. On the `web` site, set **Origin port** to `8080` and **Save origin**.
-3. Copy the **HTTPS URL**: `https://web-<hostname>.nairacloud.xyz` (or the sslip alias).
+3. Copy the **HTTPS URL**: `https://<hostname>.nairacloud.xyz` (or the sslip alias).
 
 Or via the API:
 
@@ -180,9 +180,9 @@ curl -X POST "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/routes" \
 Verify from anywhere:
 
 ```bash
-curl -sI https://web-<hostname>.nairacloud.xyz
-curl -s https://web-<hostname>.nairacloud.xyz | head -1
-# Until *.nairacloud.xyz DNS is live everywhere, use the sslip alias from the API.
+curl -sI https://<hostname>.nairacloud.xyz
+curl -s https://<hostname>.nairacloud.xyz | head -1
+# If the NairaCloud address is not resolving yet, use the sslip alias from the API.
 ```
 
 The first request may take a few seconds while the edge obtains a certificate.
@@ -207,7 +207,7 @@ record **DNS-only** until the certificate is issued. A TLS-terminating proxy can
 interfere with the platform's certificate challenge.
 
 You can attach multiple custom domains; pick which **site** (`routeLabel`) receives
-each name. Platform suffixes (`.sslip.io`, `.nairacloud.app`, `.nairacloud.xyz`) are
+each name. Platform suffixes (`.sslip.io`, `.nairacloud.xyz`) are
 reserved and cannot be attached.
 
 ---
@@ -216,7 +216,7 @@ reserved and cannot be attached.
 
 ```
 Internet
-  │  Host: web-my-site.nairacloud.xyz     →  172.17.0.5:80
+  │  Host: my-site.nairacloud.xyz     →  172.17.0.5:80
   │  Host: api-my-site.nairacloud.xyz     →  172.17.0.5:3000
   ▼
 Node edge (Caddy, :80/:443)  ── Host match ──►  containerIP:originPort
@@ -226,8 +226,8 @@ Node edge (Caddy, :80/:443)  ── Host match ──►  containerIP:originPort
 
 - Unknown Hosts always return **404**. This prevents one tenant from receiving
   another's traffic.
-- Each site has its own Host set (`{label}-{hostname}.nairacloud.xyz`, sslip alias,
-  and custom domains on that route).
+- Each site has its own Host set (`{hostname}.nairacloud.xyz` for `web` or
+  `{label}-{hostname}.nairacloud.xyz`, sslip alias, and custom domains on that route).
 - The edge drops duplicate Host claims rather than letting Caddy reject the whole
   config, so one bad claim cannot take the node offline.
 

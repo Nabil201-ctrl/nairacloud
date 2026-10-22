@@ -151,7 +151,7 @@ curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" 
 Verify from anywhere:
 
 ```bash
-curl -s https://web-<hostname>.nairacloud.xyz/health
+curl -s https://<hostname>.nairacloud.xyz/health
 ```
 
 The edge sets `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto`.
@@ -190,8 +190,8 @@ Published ports start at `23000` and are separate from the website edge.
 
 | Traffic | Address | Notes |
 | --- | --- | --- |
-| HTTP site | `https://{label}-{hostname}.nairacloud.xyz` | Default label `web`; up to 10 sites per instance. |
-| sslip alias | `https://<node-ip>.{label}-{hostname}.sslip.io` | IP-first; useful until wildcard DNS is live. |
+| HTTP site | `https://{hostname}.nairacloud.xyz` for `web`; `https://{label}-{hostname}.nairacloud.xyz` for other labels | Up to 10 sites per instance. |
+| sslip alias | `https://<node-ip>.{hostname}.sslip.io` for `web`; `https://<node-ip>.{label}-{hostname}.sslip.io` otherwise | IP-first; useful if the NairaCloud address is not resolving. |
 | Custom domain | `https://api.example.com` | A record + attach to a site (`routeLabel`). |
 | Raw TCP | `tcp://<node-ip>:<hostPort>` | Publish a TCP port. |
 | SSH | `ssh -p <sshPort> root@<node-ip>` | Unique port per instance. |

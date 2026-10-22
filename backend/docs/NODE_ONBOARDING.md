@@ -63,14 +63,15 @@ Verify after running it:
 
 ```bash
 # Multi-tenant: unknown Host is 404; use a site Host.
-curl -sS -H 'Host: web-<hostname>.nairacloud.xyz' http://<node-ip>/   # tenant content
+curl -sS -H 'Host: <hostname>.nairacloud.xyz' http://<node-ip>/   # tenant content
 curl -sS -H 'Host: api-<hostname>.nairacloud.xyz' http://<node-ip>/   # second site
 curl -sSI http://<node-ip>/                                           # 404
 echo | openssl s_client -connect <node-ip>:443 2>/dev/null | openssl x509 -noout -issuer
 ```
 
-Platform Hosts are `{label}-{hostname}.nairacloud.xyz`. The sslip alias is
-**IP-first** (`<ip>.{label}-{hostname}.sslip.io`).
+Platform Hosts are `{hostname}.nairacloud.xyz` for the default `web` site and
+`{label}-{hostname}.nairacloud.xyz` for other labels. The sslip alias is
+**IP-first** (`<ip>.{hostname}.sslip.io`, or `<ip>.{label}-{hostname}.sslip.io`).
 
 ### Swap (every onboard)
 

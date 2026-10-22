@@ -188,7 +188,8 @@ export class InstancesController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.route.create', resource: 'Instance' })
   @ApiOperation({
-    summary: 'Add an HTTP site on this instance (label-hostname.nairacloud.xyz → originPort)',
+    summary:
+      'Add an HTTP site on this instance (hostname.nairacloud.xyz for web, label-hostname.nairacloud.xyz otherwise → originPort)',
   })
   createRoute(
     @CurrentUser() user: AuthenticatedUser,

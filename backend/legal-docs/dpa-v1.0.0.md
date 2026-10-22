@@ -1,6 +1,6 @@
 # Data Processing Agreement (DPA)
 
-**Last Updated: September 2026**
+**Last Updated: 21 October 2026**
 **Version: 1.0.0**
 
 ## 1. Parties
@@ -10,7 +10,7 @@
 
 ## 2. Definitions
 
-Terms defined in GDPR Art. 4, NDPR Sec. 1.3, and the Agreement apply. Key terms:
+Terms defined in GDPR Art. 4, NDPA 2023, and the Agreement apply. Key terms:
 - **"Personal Data"**: Any information relating to an identified or identifiable natural person
 - **"Processing"**: Any operation on Personal Data
 - **"Subprocessor"**: Third party engaged by Processor to process Personal Data
@@ -64,11 +64,11 @@ Processor processes Personal Data for:
 
 ## 7. Processor Obligations
 
-### 7.1 Processing Instructions (GDPR Art. 28.3.a, NDPR Sec. 2.6)
+### 7.1 Processing Instructions (GDPR Art. 28.3.a, NDPA 2023)
 Processor shall:
 - Process Personal Data only on documented instructions from Controller (this DPA + Agreement + Controller's lawful commands via dashboard/API)
 - Not use Personal Data for Processor's own purposes
-- Inform Controller if instruction infringes GDPR/NDPR/other laws
+- Inform Controller if instruction infringes GDPR/NDPA/other laws
 - Reject unlawful government access requests where legally permissible
 
 ### 7.2 Confidentiality (GDPR Art. 28.3.b)
@@ -76,7 +76,7 @@ Processor shall:
 - Access on need-to-know basis, least privilege
 - Annual confidentiality acknowledgments
 
-### 7.3 Security of Processing (GDPR Art. 28.3.c, Art. 32, NDPR Sec. 2.6)
+### 7.3 Security of Processing (GDPR Art. 28.3.c, Art. 32, NDPA 2023)
 
 #### Technical Measures
 - Encryption of Personal Data in transit and at rest
@@ -99,7 +99,7 @@ Processor shall:
 - Data centers operated by vetted providers with industry-standard physical controls
 - Geographic redundancy
 
-### 7.4 Subprocessors (GDPR Art. 28.2, 28.4, NDPR Sec. 2.6)
+### 7.4 Subprocessors (GDPR Art. 28.2, 28.4, NDPA 2023)
 
 #### 7.4.1 General Authorization
 Controller generally authorizes Subprocessors listed in Exhibit A.
@@ -123,7 +123,7 @@ Written contracts imposing equivalent obligations (GDPR Art. 28.3-4), including:
 #### 7.4.4 Liability
 Processor remains fully liable for Subprocessor acts/omissions (GDPR Art. 28.4).
 
-### 7.5 Data Subject Rights Assistance (GDPR Arts. 12-23, NDPR Sec. 3.1)
+### 7.5 Data Subject Rights Assistance (GDPR Arts. 12-23, NDPA 2023)
 
 Processor shall, at Controller's request and expense:
 - Provide access to Personal Data
@@ -133,7 +133,7 @@ Processor shall, at Controller's request and expense:
 - **Response**: Within 10 business days of Controller request
 - **Tools**: Dashboard self-service (Data Export, Delete Account) and manual support for complex requests
 
-### 7.6 Security Incident / Breach Notification (GDPR Art. 33-34, NDPR Sec. 2.10)
+### 7.6 Security Incident / Breach Notification (GDPR Art. 33-34, NDPA 2023)
 
 - **Notification**: Without undue delay, max 48 hours after awareness
 - **Content**: Nature, categories/approx. number of data subjects/records, likely consequences, measures taken/proposed, DPO contact
@@ -159,13 +159,13 @@ Processor shall, at Controller's request and expense:
 - Shares summary with Controller on request
 - Consults Supervisory Authority where required
 
-### 7.10 Records of Processing Activities (ROPA) (GDPR Art. 30, NDPR Sec. 3.1.5)
+### 7.10 Records of Processing Activities (ROPA) (GDPR Art. 30, NDPA 2023)
 
 - Processor maintains ROPA for Controller processing
 - Available to Supervisory Authority/NDPC on request
 - Controller may request relevant extracts
 
-## 8. International Transfers (GDPR Ch. V, NDPR Sec. 2.11)
+## 8. International Transfers (GDPR Ch. V, NDPA 2023)
 
 ### 8.1 Transfer Mechanisms
 | Destination | Mechanism |
@@ -185,7 +185,7 @@ Conducted for all third-country transfers. Updated annually or on legal change.
 
 ## 9. Liability (GDPR Art. 82)
 
-- Each Party liable for own GDPR/NDPR violations
+- Each Party liable for own GDPR/NDPA violations
 - Processor liability limited per Agreement's Limitation of Liability clause
 - No exclusion of liability for fraud, willful misconduct, data subject rights
 - Controller indemnifies Processor for Controller's instruction violations
@@ -195,7 +195,7 @@ Conducted for all third-country transfers. Updated annually or on legal change.
 - **Governing Law**: Federal Republic of Nigeria
 - **Jurisdiction**: Lagos State courts (exclusive)
 - **Alternative**: Mediation (Lagos Court of Arbitration) before litigation
-- **GDPR/NDPR**: Data subjects may sue in their habitual residence (Art. 79 GDPR)
+- **GDPR/NDPA**: Data subjects may sue in their habitual residence (Art. 79 GDPR)
 
 ## 11. General
 

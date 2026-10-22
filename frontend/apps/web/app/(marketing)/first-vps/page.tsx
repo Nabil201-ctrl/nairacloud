@@ -153,7 +153,7 @@ export default function FirstVpsPage() {
                   <span className="ml-2 font-mono text-[11px] tracking-wider text-text-muted/80">connect — nairacloud</span>
                 </div>
                 <div className="space-y-3 p-6 font-mono text-[13px] leading-relaxed">
-                  <p className="flex items-center gap-3"><span className="font-bold text-accent">$</span> <span className="text-text">ssh root@102.89.13.22 -p 22000</span></p>
+                  <p className="flex items-center gap-3"><span className="font-bold text-accent">$</span> <span className="text-text">ssh root@203.0.113.10 -p 22000</span></p>
                   <p className="ml-5 text-text-muted/80">The authenticity of host can't be established…</p>
                   <p className="ml-5 text-text-muted/80">· · ·</p>
                   <p className="ml-5 text-text">Welcome to Ubuntu 24.04 LTS (GNU/Linux 5.15.0-91 x86_64)</p>

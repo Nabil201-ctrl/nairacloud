@@ -56,7 +56,7 @@ The first agent binary on a host still has to be pushed by SSH (onboarding does 
 
 One Caddy edge per node owns `:80`/`:443` and routes by Host header. HTTP sites do
 **not** publish a host port. Each instance has `routes[]` (max 10): default
-`web` → `:80` at `web-<hostname>.nairacloud.xyz` (+ sslip alias). More labels
+`web` → `:80` at `<hostname>.nairacloud.xyz` (+ sslip alias). More labels
 (e.g. `api`) map other origin ports. Custom domains attach to a chosen site.
 
 - Ports `80`/`443` are never DNAT'd to a guest.

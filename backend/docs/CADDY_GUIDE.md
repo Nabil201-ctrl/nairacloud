@@ -34,8 +34,10 @@ Critical rules:
    cert-manager/acme.sh).
 3. **Custom hostnames get on-demand TLS** only after their DNS A/AAAA points at
    this node and, in multi-tenant mode, the name is mapped to an instance.
-4. **Platform Hosts (Phase 1):** `{label}-{hostname}.nairacloud.xyz` (default label
-   `web`). **sslip.io alias (IP-first):** `<node-ip>.{label}-{hostname}.sslip.io`.
+4. **Platform Hosts (Phase 1):** `{hostname}.nairacloud.xyz` for the default
+   `web` site; `{label}-{hostname}.nairacloud.xyz` for other labels. **sslip.io
+   alias (IP-first):** `<node-ip>.{hostname}.sslip.io` or
+   `<node-ip>.{label}-{hostname}.sslip.io`.
    sslip.io reads the first four numeric labels, so the IP must come first.
 5. **Customer PublishPort allocations start at 23000.** Do not DNAT `:80`/`:443`
    to a container; the edge owns those ports. Operator-managed hostnames belong
@@ -46,9 +48,9 @@ Critical rules:
 7. **Verify from the host and from outside** with the site's Host name:
 
 ```bash
-curl -sS -H 'Host: web-<hostname>.nairacloud.xyz' http://<node-ip>/
+curl -sS -H 'Host: <hostname>.nairacloud.xyz' http://<node-ip>/
 curl -sS -H 'Host: api-<hostname>.nairacloud.xyz' http://<node-ip>/
-curl -sS https://<ip>.web-<hostname>.sslip.io/   # sslip alias (LE cert)
+curl -sS https://<ip>.<hostname>.sslip.io/   # sslip alias (LE cert)
 curl -sSI http://<node-ip>/                      # 404 — unknown Host
 ```
 
@@ -170,7 +172,7 @@ a site lives on one node.
 systemctl status caddy
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 journalctl -u caddy -n 100 --no-pager
-curl -sS -H 'Host: web-<hostname>.nairacloud.xyz' http://127.0.0.1/
+curl -sS -H 'Host: <hostname>.nairacloud.xyz' http://127.0.0.1/
 ```
 
 The generated file is `/etc/caddy/Caddyfile`. It is overwritten by the agent; put

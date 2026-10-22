@@ -499,42 +499,73 @@ func ListenAsk(addr string, allowed func(string) bool) error {
 // DefaultHosts returns fallback Hosts for the default "web" route when the
 // control plane has not pushed routes yet.
 //
-// Phase 1 platform name: web-{hostname}.nairacloud.xyz (suffix under wildcard).
-// sslip.io alias (IP first) keeps smoke tests green until the wildcard is live.
+// Primary platform name is Vercel-style: {hostname}.nairacloud.xyz. The legacy
+// web-{hostname} alias is kept so existing links do not break. sslip.io aliases
+// put the IP first because sslip reads the first four numeric labels.
 func DefaultHosts(hostname, nodeIP string) []string {
 	h := strings.ToLower(strings.TrimSpace(hostname))
 	if h == "" || net.ParseIP(h) != nil {
 		return nil
 	}
-	out := []string{h}
-	leaf := "web-" + h
-	if len(leaf) <= 63 {
-		out = append(out, leaf+".nairacloud.xyz")
+	out := make([]string, 0, 4)
+	if len(h) <= 63 {
+		out = append(out, h+".nairacloud.xyz")
+	}
+	legacy := "web-" + h
+	if len(legacy) <= 63 {
+		out = append(out, legacy+".nairacloud.xyz")
+	}
+	appendSSlip := func(leaf string) {
+		if len(leaf) > 63 {
+			return
+		}
 		if ip := net.ParseIP(strings.TrimSpace(nodeIP)); ip != nil {
 			if v4 := ip.To4(); v4 != nil {
 				out = append(out, v4.String()+"."+leaf+".sslip.io")
 			}
 		}
 	}
+	appendSSlip(h)
+	if legacy != h {
+		appendSSlip(legacy)
+	}
 	return out
 }
 
-// RouteHosts builds Hosts for one labeled site on an instance.
+// RouteHosts builds fallback Hosts for one labeled site on an instance.
 func RouteHosts(label, hostname, nodeIP string) []string {
 	l := strings.ToLower(strings.TrimSpace(label))
 	h := strings.ToLower(strings.TrimSpace(hostname))
 	if l == "" || h == "" || net.ParseIP(h) != nil {
 		return nil
 	}
-	leaf := l + "-" + h
-	if len(leaf) > 63 {
+	primary := l + "-" + h
+	if l == "web" {
+		primary = h
+	}
+	if len(primary) > 63 {
 		return nil
 	}
-	out := []string{leaf + ".nairacloud.xyz"}
-	if ip := net.ParseIP(strings.TrimSpace(nodeIP)); ip != nil {
-		if v4 := ip.To4(); v4 != nil {
-			out = append(out, v4.String()+"."+leaf+".sslip.io")
+	out := []string{primary + ".nairacloud.xyz"}
+	if l == "web" {
+		legacy := "web-" + h
+		if len(legacy) <= 63 {
+			out = append(out, legacy+".nairacloud.xyz")
 		}
+	}
+	appendSSlip := func(leaf string) {
+		if len(leaf) > 63 {
+			return
+		}
+		if ip := net.ParseIP(strings.TrimSpace(nodeIP)); ip != nil {
+			if v4 := ip.To4(); v4 != nil {
+				out = append(out, v4.String()+"."+leaf+".sslip.io")
+			}
+		}
+	}
+	appendSSlip(primary)
+	if l == "web" {
+		appendSSlip("web-" + h)
 	}
 	return out
 }

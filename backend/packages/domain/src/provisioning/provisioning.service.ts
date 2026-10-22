@@ -15,6 +15,7 @@ import {
 } from '@nairacloud/mongoose';
 import { AdapterRegistry, type InstanceSpec } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { hostsForRoute, normalizeRoutes } from '../instances/site-routes';
@@ -29,6 +30,7 @@ export class ProvisioningService {
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimePublisher,
     private readonly config: ConfigService,
+    private readonly platformDns: PlatformDnsService,
   ) {}
 
   async provision(instanceId: string): Promise<void> {
@@ -356,6 +358,7 @@ export class ProvisioningService {
         webOriginPort: instance.webOriginPort,
         customDomains: instance.customDomains,
       });
+      await this.platformDns.syncInstance(instance, routes, node.ip);
       const payload = routes.map((r) => ({
         label: r.label,
         originPort: r.originPort,

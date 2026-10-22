@@ -980,13 +980,13 @@ function MetricChartCard({
 }
 
 function platformWebsiteUrl(instance: Instance): string | null {
+  const web = instance.routes?.find((r) => r.label === "web") ?? instance.routes?.[0];
+  if (web?.url) return web.url;
   if (instance.websiteUrl) return instance.websiteUrl;
+  if (web?.sslipUrl) return web.sslipUrl;
   const host = instance.hostname?.trim();
-  const ip = instance.sshHost?.trim();
-  if (!host || !ip || ip.includes(':') || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return null;
-  // IP first: sslip.io reads the first four numeric labels, so a hostname
-  // ending in a digit (e.g. web-2) must not come before the node IP.
-  return `https://${ip}.${host}.sslip.io`;
+  if (!host) return null;
+  return `https://${host}.nairacloud.xyz`;
 }
 
 function NetworkingTab({
@@ -1202,17 +1202,18 @@ function NetworkingTab({
       <div>
         <h2 className="text-sm font-medium text-white">Sites</h2>
         <p className="mt-1 text-sm text-text-muted">
-          Host several HTTP apps on this instance. Each site gets{" "}
-          <span className="font-mono">{"{label}-{hostname}.nairacloud.xyz"}</span> and an sslip.io
-          alias. Run each app on its origin port bound to{" "}
-          <span className="font-mono">0.0.0.0</span>. The node edge terminates TLS and proxies by
-          Host. Unknown hostnames 404.
+          Host several HTTP apps on this instance. Each site gets a NairaCloud HTTPS address and an origin port.
+          The default <span className="font-mono">web</span> site uses <span className="font-mono">{"{hostname}.nairacloud.xyz"}</span>;
+          other labels use <span className="font-mono">{"{label}-{hostname}.nairacloud.xyz"}</span>. If the
+          NairaCloud address is not resolving yet, use the <span className="font-mono">sslip.io</span> fallback next
+          to it. Run each app on its origin port bound to <span className="font-mono">0.0.0.0</span>. HTTPS is
+          handled for you; unknown hostnames return 404.
         </p>
 
         <ul className="mt-4 space-y-4">
           {routes.map((r) => {
-            const primary = r.url || platformWebsiteUrl(instance) || "—";
-            const sslip = r.sslipUrl || null;
+            const primary = r.url || platformWebsiteUrl(instance) || r.sslipUrl || "—";
+            const fallback = r.sslipUrl && r.sslipUrl !== primary ? r.sslipUrl : null;
             return (
               <li key={r.label}>
                 <DashCard className="min-w-0 space-y-3 overflow-hidden">
@@ -1222,7 +1223,10 @@ function NetworkingTab({
                         {r.label}
                       </p>
                       <p className="mt-0.5 truncate font-mono text-xs text-text-muted" title={r.hostname}>
-                        {r.hostname || `${r.label}-${instance.hostname}.nairacloud.xyz`}
+                        {r.hostname ||
+                          (r.label === "web"
+                            ? `${instance.hostname}.nairacloud.xyz`
+                            : `${r.label}-${instance.hostname}.nairacloud.xyz`)}
                       </p>
                     </div>
                     {routes.length > 1 ? (
@@ -1236,11 +1240,11 @@ function NetworkingTab({
                     ) : null}
                   </div>
                   <div className="min-w-0 max-w-xl">
-                    <CopyField value={primary} label="HTTPS URL" />
+                    <CopyField value={primary} label="NairaCloud HTTPS URL" />
                   </div>
-                  {sslip ? (
+                  {fallback ? (
                     <div className="min-w-0 max-w-xl">
-                      <CopyField value={sslip} label="sslip.io alias" />
+                      <CopyField value={fallback} label="sslip fallback (if .nairacloud.xyz is not resolving)" />
                     </div>
                   ) : null}
                   <div className="flex min-w-0 flex-wrap items-end gap-3">
@@ -1575,14 +1579,14 @@ function SettingsTab({
                 spellCheck={false}
                 className="w-full bg-transparent font-mono text-sm text-text focus:outline-none"
               />
-              <span className="font-mono text-xs text-text-muted">.nairacloud.app</span>
+              <span className="font-mono text-xs text-text-muted">.nairacloud.xyz</span>
             </div>
             <PrimaryButton
               disabled={!valid || name.trim() === hostname}
               onClick={async () => {
                 try {
                   await api().patch(`/v1/instances/${instanceId}`, { hostname: name.trim() });
-                  toast.success(`Renamed to ${name.trim()}.nairacloud.app`);
+                  toast.success(`Renamed to ${name.trim()}. The default site is now ${name.trim()}.nairacloud.xyz.`);
                 } catch {
                   toast.error("Rename failed");
                 }

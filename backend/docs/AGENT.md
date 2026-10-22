@@ -63,6 +63,7 @@ Beyond SSH, customers can hot-publish container ports via the control plane (das
 These ports are for **non-HTTP** traffic only; the public address is
 `tcp://<node-ip>:<hostPort>`. Websites use the node edge on `:80`/`:443` via
 `SetRoutes` — each site is `{label, originPort, hosts[]}` →
+`https://{hostname}.nairacloud.xyz` for `web` or
 `https://{label}-{hostname}.nairacloud.xyz` (sslip alias also). Never publish a
 host port for HTTP. Customer TCP allocations start at 23000 and do not overlap
 the edge — see [`CADDY_GUIDE.md`](./CADDY_GUIDE.md).

@@ -192,7 +192,7 @@ Step modal/wizard (not full page):
 - `[+ Add new SSH key]` → opens modal (Name + paste public key + validation) inline, doesn't leave wizard
 
 **Step 4 — Hostname**
-- Text input, live validation (lowercase, numbers, hyphens only), live preview: `my-server.nairacloud.app`
+- Text input, live validation (lowercase, numbers, hyphens only), live preview: `my-server.nairacloud.xyz`
 
 **Step 5 — Review & Pay**
 - Summary card: plan, OS, hostname, SSH key fingerprint, price

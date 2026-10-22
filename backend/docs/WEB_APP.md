@@ -61,7 +61,7 @@ Useful response fields:
 | Field | Meaning |
 | --- | --- |
 | `hostname` | Instance name; part of the public website host. |
-| `websiteUrl` / `routes[]` | `https://web-<hostname>.nairacloud.xyz` (plus other labeled sites) |
+| `websiteUrl` / `routes[]` | `https://<hostname>.nairacloud.xyz` (plus other labeled sites) |
 | `webOriginPort` | In-instance port the edge proxies (default 80). |
 | `sshPort` | Unique host port mapped to guest SSH. |
 | `node.ip` | Public IPv4 of the node. |
@@ -217,7 +217,7 @@ curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" 
 Verify from anywhere:
 
 ```bash
-curl -s https://web-<hostname>.nairacloud.xyz/health
+curl -s https://<hostname>.nairacloud.xyz/health
 ```
 
 The app receives `Host`, `X-Forwarded-For`, `X-Forwarded-Host`, and
@@ -246,7 +246,7 @@ origin port.
 
 | Access | Address | Notes |
 | --- | --- | --- |
-| Website | `https://{label}-{hostname}.nairacloud.xyz` | Default `web`; multi-site supported. |
+| Website | `https://{hostname}.nairacloud.xyz` (web) / `https://{label}-{hostname}.nairacloud.xyz` | Default `web`; multi-site supported. |
 | Custom domain | `https://your-domain.com` | A record to node IP + attach in dashboard. |
 | SSH | `ssh -p <sshPort> root@<node-ip>` | Unique port per instance. |
 | Raw TCP | `tcp://<node-ip>:<hostPort>` | **Publish a TCP port**; not for websites. |

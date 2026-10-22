@@ -13,7 +13,7 @@ the same HTTPS hostname as any other site. The edge forwards the `Host`, `Origin
 and upgrade headers to your origin port.
 
 ```
-wss://web-<hostname>.nairacloud.xyz/ws
+wss://<hostname>.nairacloud.xyz/ws
   │
   ▼
 Node edge (:443, TLS + WebSocket proxy)
@@ -95,7 +95,7 @@ In the dashboard:
 2. In **Networking → Sites**, set the `web` origin to `8080`.
 3. Save.
 4. Copy the **HTTPS URL** and use the WebSocket path, for example
-   `wss://web-<hostname>.nairacloud.xyz/ws`.
+   `wss://<hostname>.nairacloud.xyz/ws`.
 
 Or via the API:
 
@@ -119,14 +119,14 @@ curl -s http://127.0.0.1:8080/health
 From your laptop:
 
 ```bash
-websocat wss://web-<hostname>.nairacloud.xyz/ws
+websocat wss://<hostname>.nairacloud.xyz/ws
 # or, for a quick HTTP upgrade check:
 curl -s -i -N \
   -H "Connection: Upgrade" \
   -H "Upgrade: websocket" \
   -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
   -H "Sec-WebSocket-Version: 13" \
-  https://web-<hostname>.nairacloud.xyz/ws
+  https://<hostname>.nairacloud.xyz/ws
 ```
 
 ---

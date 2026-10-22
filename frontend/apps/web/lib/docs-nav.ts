@@ -32,7 +32,14 @@ export const DOC_NAV_SECTIONS: DocNavSection[] = [
   },
   {
     label: "Networking & ops",
-    slugs: ["networking-firewall", "capability-profiles", "quarantine-appeals"],
+    slugs: [
+      "networking-firewall",
+      "custom-domains",
+      "tcp-ports",
+      "platform-limits",
+      "capability-profiles",
+      "quarantine-appeals",
+    ],
   },
   {
     label: "Billing",

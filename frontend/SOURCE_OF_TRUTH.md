@@ -114,7 +114,7 @@ independent releases, fail-closed RBAC. Never import admin code into web.
 - Auth walls in middleware: unverified → `/verify-email`; authed → away
   from `/login|/signup`; first verified login → `/onboarding` once.
 - Hostname live validation: lowercase/numbers/hyphens; preview
-  `my-server.nairacloud.app`; handle `HOSTNAME_TAKEN` inline.
+  `my-server.nairacloud.xyz`; handle `HOSTNAME_TAKEN` inline.
 - SSH key paste validated client-side before POST. OTP 6-digit + resend timer.
 - Contract tests: login→refresh→me, CSRF reject path, NO_CAPACITY banner,
   checkout-poll state machine, admin 403 for CUSTOMER role.

@@ -42,6 +42,7 @@ import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MailService } from '../mail/mail.service';
+import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { ResourceGovernorService } from '../security/resource-governor.service';
 
 import { WalletService } from '../billing/wallet.service';
@@ -53,9 +54,11 @@ import {
   hostsForRoute,
   MAX_ROUTES_PER_INSTANCE,
   normalizeRoutes,
+  platformHostsForRoute,
   platformRouteUrl,
   publicizeRoutes,
   type SiteRoute,
+  validateInstanceHostname,
   validateOriginPort,
   validateRouteLabel,
 } from './site-routes';
@@ -71,7 +74,7 @@ export function platformWebsiteUrl(hostname?: string | null, _nodeIp?: string | 
  * instance's public Host, so reserve both suffixes at the control plane. The
  * node edge still de-duplicates as a last line of defence.
  */
-const RESERVED_SITE_SUFFIXES = ['.sslip.io', '.nairacloud.app', '.nairacloud.xyz'];
+const RESERVED_SITE_SUFFIXES = ['.sslip.io', '.nairacloud.xyz'];
 
 function reservedSiteName(host: string): boolean {
   return RESERVED_SITE_SUFFIXES.some(
@@ -171,6 +174,7 @@ export class InstancesService {
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
     private readonly governor: ResourceGovernorService,
     private readonly referrals: ReferralService,
+    private readonly platformDns: PlatformDnsService,
   ) {}
 
   async create(
@@ -263,8 +267,15 @@ export class InstancesService {
     }
 
     const hostname = dto.hostname ?? `vm-${randomToken(4)}`;
+    const reservedHostname = validateInstanceHostname(hostname);
+    if (reservedHostname) {
+      throw new AppError('HOSTNAME_RESERVED', reservedHostname, 400);
+    }
     const clash = await InstanceModel.findOne({ hostname, deletedAt: null });
     if (clash) throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
+    await this.assertPlatformHostsAvailable(null, hostname, [
+      { label: 'web', originPort: 80 },
+    ]);
 
     // Partner provisioning: hosting platforms provision instances on our
     // infrastructure for their customers. Wholesale pricing applies, there is
@@ -692,10 +703,19 @@ export class InstancesService {
           400,
         );
       }
+      const reservedHostname = validateInstanceHostname(patch.hostname);
+      if (reservedHostname) {
+        throw new AppError('HOSTNAME_RESERVED', reservedHostname, 400);
+      }
       const clash = await InstanceModel.findOne({ hostname: patch.hostname, deletedAt: null });
       if (clash && clash.id !== id) {
         throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
       }
+      await this.assertPlatformHostsAvailable(
+        id,
+        patch.hostname,
+        instanceRoutesOf(instance as any),
+      );
       data.hostname = patch.hostname;
     }
     if (patch.autoRenew !== undefined) {
@@ -709,11 +729,40 @@ export class InstancesService {
       { $set: data, $setOnInsert: {} },
       { new: true },
     );
+    if (updated && data.hostname && data.hostname !== instance.hostname) {
+      const routes = instanceRoutesOf(updated as any);
+      const node = await this.fullNodeFor(updated as any);
+      if (node) {
+        await this.platformDns.syncInstance(
+          { id, hostname: data.hostname },
+          routes,
+          node.ip,
+          routes,
+          instance.hostname,
+        );
+        try {
+          await this.pushInstanceRoutes(
+            {
+              id,
+              hostname: data.hostname,
+              nodeId: updated.nodeId ?? instance.nodeId,
+              providerRef: updated.providerRef ?? instance.providerRef,
+            },
+            node,
+            routes,
+          );
+        } catch (err) {
+          this.logger.warn(
+            `patch ${id}: hostname route push failed (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
+    }
     return {
       message: 'Instance updated',
       instance: updated
         ? {
-            ...updated.toJSON(),
+            ...(sanitizeInstance(updated) as Record<string, unknown>),
             plan: (await PlanModel.findOne({ _id: updated.planId }))?.toJSON() ?? null,
           }
         : null,
@@ -905,6 +954,61 @@ export class InstancesService {
     return { token, expiresIn: CONSOLE_TOKEN_TTL_SECONDS, namespace: '/ws' };
   }
 
+  /**
+   * Resolve the persisted node document for agent calls.
+   *
+   * `get()` returns a slim node for the customer UI (no agentUrl / secrets),
+   * so using `instance.node` directly made adapter lookups fail with
+   * "No agent endpoint configured" after an API restart. Route and port
+   * updates must use the full node record, including its agent credentials.
+   */
+  private async fullNodeFor(instance: {
+    node?: unknown;
+    nodeId?: string | null;
+  }): Promise<any | null> {
+    const cached = instance.node as any;
+    const id = cached?.id ?? cached?._id ?? instance.nodeId;
+    if (!id) return null;
+    if (cached?.agentUrl && cached?.agentHmacSecret) return cached;
+    const node = await NodeModel.findOne({ _id: id }).lean();
+    if (!node) return cached ?? null;
+    return { ...(node as any), id: String((node as any)._id ?? id) };
+  }
+
+  /**
+   * The default web route now uses the bare instance hostname, so a route on
+   * another instance (`api-foo`) can collide with an instance named
+   * `api-foo`. Refuse the change rather than letting Caddy silently pick one.
+   */
+  private async assertPlatformHostsAvailable(
+    instanceId: string | null,
+    hostname: string,
+    routes: SiteRoute[],
+  ): Promise<void> {
+    const desired = platformHostsForRoute(routes, hostname);
+    if (desired.size === 0) return;
+    const filter: Record<string, unknown> = { deletedAt: null };
+    if (instanceId) filter._id = { $ne: instanceId };
+    const others = await InstanceModel.find(filter)
+      .select({ hostname: 1, routes: 1, webOriginPort: 1, customDomains: 1 })
+      .lean();
+    for (const other of others) {
+      const otherHosts = platformHostsForRoute(
+        instanceRoutesOf(other as any),
+        String((other as any).hostname ?? ''),
+      );
+      for (const host of desired) {
+        if (otherHosts.has(host)) {
+          throw new AppError(
+            'HOST_IN_USE',
+            `${host} is already used by another site. Choose a different instance hostname or route label.`,
+            409,
+          );
+        }
+      }
+    }
+  }
+
   private async requireRunningCapable(
     userId: string,
     id: string,
@@ -951,8 +1055,7 @@ export class InstancesService {
     }
     this.governor.assertInstanceCanPublishMore(Math.max(current.length, 1));
 
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -1034,8 +1137,7 @@ export class InstancesService {
       throw new AppError('PORT_NOT_FOUND', `No published port on host port ${hostPort}`, 404);
     }
 
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -1089,8 +1191,7 @@ export class InstancesService {
         400,
       );
     }
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node?.ip) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     const nodeIp = String(node.ip);
     await this.assertHostAvailable(instance.id, host);
@@ -1152,8 +1253,7 @@ export class InstancesService {
     if (routes.some((r) => r.label === label.toLowerCase())) {
       throw new AppError('ROUTE_EXISTS', `Site "${label}" already exists on this instance`, 409);
     }
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     routes.push({ label: label.toLowerCase(), originPort, customDomains: [] });
     await this.persistAndPushRoutes(instance as any, node, routes);
@@ -1179,8 +1279,7 @@ export class InstancesService {
       throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
     }
     routes[idx] = { ...routes[idx], originPort };
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     await this.persistAndPushRoutes(instance as any, node, routes);
     const published = publicizeRoutes(routes, instance.hostname, node.ip);
@@ -1205,8 +1304,7 @@ export class InstancesService {
     if (next.length === routes.length) {
       throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
     }
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     await this.persistAndPushRoutes(instance as any, node, next);
     return { ok: true, routes: publicizeRoutes(next, instance.hostname, node.ip) };
@@ -1222,8 +1320,7 @@ export class InstancesService {
       ...r,
       customDomains: (r.customDomains ?? []).filter((d) => d !== host),
     }));
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     await this.persistAndPushRoutes(instance as any, node, routes);
     const flat = routes.flatMap((r) => r.customDomains ?? []);
@@ -1274,6 +1371,9 @@ export class InstancesService {
       hostname: string;
       nodeId: string | null;
       providerRef?: string | null;
+      routes?: unknown;
+      webOriginPort?: number;
+      customDomains?: string[];
     },
     node: {
       id: string;
@@ -1284,6 +1384,11 @@ export class InstancesService {
     },
     routes: SiteRoute[],
   ) {
+    await this.assertPlatformHostsAvailable(instance.id, instance.hostname, routes);
+    const previousRoutes = normalizeRoutes(instance.routes, {
+      webOriginPort: instance.webOriginPort,
+      customDomains: instance.customDomains,
+    });
     const web = routes.find((r) => r.label === 'web') ?? routes[0];
     const flatDomains = routes.flatMap((r) => r.customDomains ?? []);
     await InstanceModel.updateOne(
@@ -1296,6 +1401,8 @@ export class InstancesService {
         },
       },
     );
+    // Best-effort: create/update the A records before Caddy asks for a cert.
+    await this.platformDns.syncInstance(instance, routes, node.ip, previousRoutes);
     try {
       await this.pushInstanceRoutes(instance, node, routes);
     } catch (err) {
@@ -1370,8 +1477,7 @@ export class InstancesService {
     op: 'start' | 'stop' | 'restart',
     next: InstanceStatus,
   ) {
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -1405,6 +1511,15 @@ export class InstancesService {
       try {
         const fresh = await InstanceModel.findOne({ _id: instance.id }).lean();
         if (fresh) {
+          const routes = instanceRoutesOf(fresh as any);
+          await this.platformDns.syncInstance(
+            {
+              id: String((fresh as any)._id ?? (fresh as any).id ?? instance.id),
+              hostname: (fresh as any).hostname,
+            },
+            routes,
+            node.ip,
+          );
           await this.pushInstanceRoutes(
             {
               id: String((fresh as any)._id ?? (fresh as any).id ?? instance.id),
@@ -1413,7 +1528,7 @@ export class InstancesService {
               providerRef: (fresh as any).providerRef ?? instance.providerRef,
             },
             node,
-            instanceRoutesOf(fresh as any),
+            routes,
           );
         }
       } catch (err) {

@@ -1298,7 +1298,7 @@
           }
         },
         "POST /v1/instances/:id/domains": {
-          "description": "Attach a custom hostname (DNS A/AAAA must point at the node IP; platform-managed .sslip.io/.nairacloud.app names are reserved)",
+          "description": "Attach a custom hostname (DNS A/AAAA must point at the node IP; platform-managed .sslip.io/.nairacloud.xyz names are reserved)",
           "requestBody": {
             "domain": "app.example.com"
           },

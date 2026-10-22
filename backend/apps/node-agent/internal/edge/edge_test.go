@@ -9,7 +9,7 @@ func TestRenderCaddyfileSingleTenantForwardsACME(t *testing.T) {
 	body := RenderCaddyfile("1.2.3.4", []Site{{
 		InstanceID: "abc",
 		Upstream:   "172.17.0.2:80",
-		Hosts:      []string{"web", "web.nairacloud.app", "app.example.com"},
+		Hosts:      []string{"web", "web.nairacloud.xyz", "app.example.com"},
 	}})
 	if strings.Contains(body, "acme-challenge") && strings.Contains(body, "respond \"\" 404") {
 		t.Fatal("must not 404 ACME challenges")
@@ -165,11 +165,12 @@ func TestRenderCaddyfileOnDemandAskOnly(t *testing.T) {
 func TestDefaultHosts(t *testing.T) {
 	got := DefaultHosts("testednigga", "1.2.3.4")
 	want := map[string]bool{
-		"testednigga":                     true,
-		"web-testednigga.nairacloud.xyz":  true,
+		"testednigga.nairacloud.xyz":       true,
+		"web-testednigga.nairacloud.xyz":   true,
+		"1.2.3.4.testednigga.sslip.io":     true,
 		"1.2.3.4.web-testednigga.sslip.io": true,
 	}
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("got %v", got)
 	}
 	for _, h := range got {
@@ -180,11 +181,17 @@ func TestDefaultHosts(t *testing.T) {
 	// sslip.io reads the first four numeric labels. A hostname ending in a
 	// digit must not change the resolved address, so the IP has to come first.
 	digit := DefaultHosts("web-2", "62.171.155.107")
-	if !contains(digit, "62.171.155.107.web-web-2.sslip.io") {
+	if !contains(digit, "62.171.155.107.web-2.sslip.io") {
 		t.Fatalf("digit hostname lost the IP-first name: %v", digit)
 	}
+	if !contains(digit, "62.171.155.107.web-web-2.sslip.io") {
+		t.Fatalf("missing legacy sslip name: %v", digit)
+	}
+	if !contains(digit, "web-2.nairacloud.xyz") {
+		t.Fatalf("missing platform name: %v", digit)
+	}
 	if !contains(digit, "web-web-2.nairacloud.xyz") {
-		t.Fatalf("missing platform suffix name: %v", digit)
+		t.Fatalf("missing legacy platform name: %v", digit)
 	}
 	if DefaultHosts("1.2.3.4", "1.2.3.4") != nil {
 		t.Fatal("IP must not become a hostname")
@@ -198,6 +205,13 @@ func TestRouteHosts(t *testing.T) {
 	}
 	if !contains(got, "62.171.155.107.api-testednigga.sslip.io") {
 		t.Fatalf("missing sslip host: %v", got)
+	}
+	web := RouteHosts("web", "testednigga", "62.171.155.107")
+	if !contains(web, "testednigga.nairacloud.xyz") {
+		t.Fatalf("web route must use the bare platform host: %v", web)
+	}
+	if !contains(web, "web-testednigga.nairacloud.xyz") {
+		t.Fatalf("web route must keep the legacy platform host: %v", web)
 	}
 }
 

@@ -50,7 +50,7 @@ Six audit rounds against the live node produced a clear picture. The good news i
 | Site routing | Edge routes host to instance origin; per-site Let's Encrypt certs; HTTP/2; correct X-Forwarded-For / Proto / Host passthrough | Working |
 | Tenant isolation | Unknown hosts return 404; unregistered labels get no certificate; no cert is ever minted for a host we do not own | Working — strongest part |
 | HTTPS trust | Real LE certificates, 90-day, auto-renewed, verify=0 on public endpoints | Working |
-| Platform domain | `*.nairacloud.xyz` wildcard still points at our Vercel marketing host, so the branded URLs 404 while the sslip.io aliases work | Broken — one DNS record |
+| Platform domain | Each routed site gets its own A record pointing at its hosting node; the `*.nairacloud.xyz` wildcard stays on Vercel for marketing subdomains such as `docs` and `www` | Working — automated |
 | Sites provisioning | Only registered labels are served; unregistered ones return an empty 200 instead of a clean 404 | Incomplete |
 | Instance resources | cgroup `memory.swap.max` is 0, so a 512MB instance is OOM-killed the moment it crosses its limit despite 2GB of host swap | Broken — one cgroup line |
 | Credentials | Root password is written back into `/run/nairacloud/credentials.conf` on rebuild | Regression |
@@ -64,7 +64,7 @@ Six audit rounds against the live node produced a clear picture. The good news i
 
 | # | Decision | Recommendation | Effort | Why it is the right call |
 |---|---|---|---|---|
-| D1 | How customers expose HTTP services | One ingress pair (80/443) on the node. Every app is a "site" with a label and an origin port. Public hostname is `<label>-<instance>.nairacloud.xyz` | 3–4 days | Zero host ports consumed per app, automatic trusted TLS, deterministic tenant isolation, and one surface to secure instead of fifty |
+| D1 | How customers expose HTTP services | One ingress pair (80/443) on the node. Every app is a "site" with a label and an origin port. The default `web` site uses `<instance>.nairacloud.xyz`; other labels use `<label>-<instance>.nairacloud.xyz` | 3–4 days | Zero host ports consumed per app, automatic trusted TLS, deterministic tenant isolation, and one surface to secure instead of fifty |
 | D2 | How customers expose raw TCP (games, databases, MQTT) | A published-port model with a per-instance quota (3 on free, 10 on paid) plus mandatory authentication guidance, and a shared multiplexed port as the Phase 2 upgrade | 2 days now / 1 week later | Raw TCP cannot ride the HTTP edge, so we must expose it — but we can bound how much of it, and raise the cost of abuse |
 | D3 | How much of the node is public | Only 80 and 443 are public HTTP surfaces. Host SSH moves to key-only plus source restriction; the 8443 control API moves off the public edge entirely (private network or mTLS + allowlist) | 2–3 days | Every public port is a scanner target and a legal liability. Reducing the node to two public HTTP ports plus one managed TCP surface is the single biggest risk reduction available |
 | D4 | What the customer sees in the Networking tab | Three primary cards — Sites, Domains, TCP ports — each with a one-field add form, live status, and copyable output. Everything else is collapsed into "Advanced" | 4–6 days | The tab is the product surface for hosting. It must be legible in under a minute to someone who has never heard of an origin port |
@@ -74,7 +74,7 @@ Six audit rounds against the live node produced a clear picture. The good news i
 
 Before the first paying customer, six things must be true. None of them require new architecture; all of them require someone to finish them.
 
-1. The `*.nairacloud.xyz` wildcard resolves to the node, so branded URLs work. (One DNS record.)
+1. Every site hostname resolves to its hosting node. Site hostnames get explicit A records automatically; the wildcard stays on Vercel for marketing subdomains.
 2. Every instance can actually use its swap allowance, so a 512MB plan is not a death sentence. (One cgroup value.)
 3. The root password is not written to the instance filesystem, and instance SSH is key-only by default with password login available as an explicit opt-in.
 4. The Networking tab exists in the shape described in section 4, and the flow from signup to public URL takes under five minutes.
@@ -192,7 +192,7 @@ The whole product collapses to one question per workload: is it HTTP, is it raw 
 
 | Customer workload | Runs | Configuration it needs, and what the customer sees | TLS | Notes |
 |---|---|---|---|---|
-| Static site / HTML | nginx or a static server on `:80` | Add site, label `web`, origin 80 → `https://web-<instance>.nairacloud.xyz` | Automatic | Default origin. Should be pre-created when the instance is provisioned |
+| Static site / HTML | nginx or a static server on `:80` | Add site, label `web`, origin 80 → `https://<instance>.nairacloud.xyz` | Automatic | Default origin. Should be pre-created when the instance is provisioned |
 | Single-page app (React/Vue) | vite build + node server on `:3000` | Add site, label `app`, origin 3000 → `https://app-<instance>.nairacloud.xyz` | Automatic | Make sure the dev server binds `0.0.0.0`, not `127.0.0.1` — we will say this in the UI |
 | Backend API (FastAPI/Express) | API server on `:8000` | Add site, label `api`, origin 8000 → `https://api-<instance>.nairacloud.xyz` | Automatic | Clients can call it directly; recommend they send `X-Forwarded-Proto` and read it |
 | WebSocket / realtime | ws server on `:3001` | Add site, label `ws`, origin 3001 → `wss://ws-<instance>.nairacloud.xyz` | Automatic | Edge must pass Upgrade headers — verify in CI with a real handshake test |
@@ -257,7 +257,7 @@ Instance -> Networking
 **The add-site flow (one screen, one decision)**
 
 1. Customer clicks **Add a site**. A small modal asks two things: label (pre-filled `web`) and origin port (pre-filled 80).
-2. The modal shows a live preview of the URL that will be created: `https://web-<instance>.nairacloud.xyz`.
+2. The modal shows a live preview of the URL that will be created: `https://<instance>.nairacloud.xyz`.
 3. On save, the platform creates the route, provisions the certificate, and shows a progress state with a real status line: "Route created. Requesting certificate..." then "Live at https://...".
 4. The site appears in the list with a Serving pill. Target: under 60 seconds, and usually 5.
 5. If the origin is not actually listening, the status pill flips to Unreachable after 20 seconds and offers the two fixes that actually work: "Is your server bound to 0.0.0.0?" and "Is it listening on port 80?"
@@ -685,7 +685,7 @@ Restrained scope is a security feature. These are tempting and premature: manage
 
 ### 8.8 My honest assessment
 
-The architecture you have is right. One edge, hostname routing, per-site certificates, strict cert scoping — that is the design most hosting platforms converge on, and you have it working. The gap is not architecture, it is finishing and polishing: a wildcard DNS record, a cgroup value, a panel that tells the truth, and a Networking tab that a Nigerian developer can use without reading a manual. Fix those four and you are launchable. Everything else in this document is about not screwing up while you grow — which is where platforms usually fail: not from bad architecture, but from an unfashionable port left open, a customer running a phishing page, and a complaint nobody answered.
+The architecture you have is right. One edge, hostname routing, per-site certificates, strict cert scoping — that is the design most hosting platforms converge on, and you have it working. The gap is not architecture, it is finishing and polishing: per-site DNS automation, a cgroup value, a panel that tells the truth, and a Networking tab that a Nigerian developer can use without reading a manual. Fix those four and you are launchable. Everything else in this document is about not screwing up while you grow — which is where platforms usually fail: not from bad architecture, but from an unfashionable port left open, a customer running a phishing page, and a complaint nobody answered.
 
 ---
 
@@ -699,7 +699,7 @@ Ordered by what unblocks the most customers per day of work. P0 is the launch ga
 
 | ID | Item | Effort | Acceptance test | If skipped |
 |---|---|---|---|---|
-| P0-1 | Point the `*.nairacloud.xyz` wildcard at the node | 15 minutes (DNS) | `dig +short api-<instance>.nairacloud.xyz` returns the node IP and the URL serves the site over a trusted certificate | Every branded URL 404s. The product has no public face |
+| P0-1 | Automate per-site A records for NairaCloud site hostnames | 1 day (control-plane DNS automation) | `dig +short <instance>.nairacloud.xyz` returns the hosting node's IP and the URL serves the site over a trusted certificate | Every branded URL 404s. The product has no public face |
 | P0-2 | Set a swap allowance for instance cgroups (`memory.swap.max`) | 1 hour + template change | Allocating beyond the plan limit in an instance does not OOM-kill the process; it slows down and recovers | Customers get OOM-killed at 512MB. This is the top reason a cheap plan fails a real app |
 | P0-3 | Stop writing the root password to the instance filesystem | 1 hour | `grep` for the password in the instance filesystem returns nothing; the password is shown once in the panel and stored in the control plane only | Any process in the instance can read the credentials. It is also a regression we already fixed once |
 | P0-4 | Unregister the control API from the public internet | 1 day | 8443 is unreachable from the public internet and reachable from the management network; no customer-visible feature breaks | A permanently 401 endpoint is a permanent target and a permanent liability |
@@ -842,7 +842,7 @@ id            uuid pk
 instance_id   uuid fk
 label         text            'web', 'api', 'docs' (unique per instance)
 origin_port   int             port inside the container
-public_host   text            web-<instance>.nairacloud.xyz
+public_host   text            <instance>.nairacloud.xyz
 custom_domain text null       attached hostname, unique platform-wide
 cert_state    enum(pending, issuing, valid, failed, revoked)
 health_state  enum(ok, starting, unreachable, paused)

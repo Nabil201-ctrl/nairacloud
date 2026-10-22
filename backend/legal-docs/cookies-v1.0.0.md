@@ -1,13 +1,13 @@
 # Cookie Policy
 
-**Last Updated: September 2026**
+**Last Updated: 21 October 2026**
 **Version: 1.0.0**
 
 ## 1. What Are Cookies
 
-Cookies are small text files stored on your device (computer, phone, tablet) when you visit our website. They enable functionality, security, analytics, and personalization. Similar technologies include localStorage, sessionStorage, IndexedDB, and tracking pixels — this Policy covers all.
+Cookies are small text files stored on your device (computer, phone, tablet) when you visit our website. They enable functionality, security, analytics, and personalization. Similar technologies include localStorage, sessionStorage, IndexedDB, and tracking pixels -- this Policy covers all.
 
-**Legal Basis**: GDPR ePrivacy Directive (2002/58/EC as amended), NDPR Sec. 2.8, Nigerian Cybercrimes Act 2015.
+**Legal Basis**: GDPR ePrivacy Directive (2002/58/EC as amended), Nigeria Data Protection Act 2023, Nigerian Cybercrimes Act 2015.
 
 ## 2. Consent Management
 
@@ -133,7 +133,7 @@ Material changes: 30-day notice via banner + email. Version history available on
 
 - **GDPR**: Art. 4(1), 6, 7, 12-22, 30, 32, 33, 35; Recitals 30, 32, 33
 - **ePrivacy Directive**: Art. 5.3 (consent), Art. 13 (information)
-- **NDPR**: Sec. 2.8 (cookies), 3.1 (rights), 2.10 (breach)
+- **NDPA 2023**: cookies, data-subject rights, and breach notification
 - **UK PECR**: Reg. 6 (consent), Reg. 5 (security)
 
 ## 13. Contact

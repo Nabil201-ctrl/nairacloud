@@ -197,7 +197,7 @@ export default function DeployWizard() {
         const s = (inst.status ?? "").toUpperCase();
         if (s === "RUNNING" || s === "BOOTING" || s === "STOPPED") {
           setProgress(PROVISION_STEPS.length);
-          toast.success(`${hostname.trim()}.nairacloud.app is provisioning`);
+          toast.success(`Instance ${hostname.trim()} is provisioning`);
           router.push(`/dashboard/instances/${pollInstanceId}`);
           return;
         }
@@ -578,11 +578,15 @@ export default function DeployWizard() {
                   placeholder="production-api"
                   className="w-full bg-transparent py-2 font-mono text-sm text-text focus:outline-none sm:w-64"
                 />
+                <span className="font-mono text-sm text-text-muted">.nairacloud.xyz</span>
               </div>
-              <span className="rounded-sm border border-border-faint bg-card px-3 py-2 font-mono text-sm text-text-muted">
-                .nairacloud.app
-              </span>
             </div>
+            <p className="mt-2 text-sm text-text-muted">
+              Your default site will be{" "}
+              <span className="font-mono text-text">{hostname || "your-name"}.nairacloud.xyz</span>. Additional site
+              labels appear before the instance name, for example{" "}
+              <span className="font-mono text-text">api-{hostname || "your-name"}.nairacloud.xyz</span>.
+            </p>
             {hostname && hostnameInvalid && (
               <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-danger">
                 <span className="h-1.5 w-1.5 rounded-full bg-danger" />
@@ -773,7 +777,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                     </p>
                     <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2 font-mono text-sm text-accent">
                       <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
                     </div>
                   </div>
                 ) : isCompleted ? (
@@ -788,7 +792,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                     </p>
                     <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 py-2 font-mono text-sm text-text-secondary">
                       <span className="text-sm">🇳🇬</span>
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
                     </div>
                   </div>
                 ) : (

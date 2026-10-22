@@ -51,6 +51,7 @@ export const DOCS: DocSection[] = [
           <li>Your server (we call it an <em>instance</em>) runs Ubuntu 22.04, Ubuntu 24.04, or Debian 12.</li>
           <li>Every instance shares its node&apos;s public IPv4 and gets a unique SSH port, so root access works immediately.</li>
           <li>Every instance gets HTTPS sites routed by hostname. One instance can host several apps (up to 10 sites); many instances share one node without fighting for ports 80/443.</li>
+          <li>Every site gets a NairaCloud address. The default <code className="font-mono">web</code> site uses the bare instance name, for example <code className="font-mono">https://my-site.nairacloud.xyz</code>; other sites get a label, for example <code className="font-mono">https://api-my-site.nairacloud.xyz</code>. If the NairaCloud address is not resolving in your network yet, use the sslip alias shown on the same site card.</li>
           <li><strong>Capability profiles:</strong> <code className="font-mono">minimal</code> (max isolation, read-only rootfs), <code className="font-mono">docker</code> (Docker-in-Docker, default for apps), <code className="font-mono">full</code> (privileged, dedicated plans only).</li>
           <li>You pay per server, per month, in naira. A plan change takes effect immediately; your next invoice uses the new price.</li>
         </ul>
@@ -75,8 +76,9 @@ export const DOCS: DocSection[] = [
           ]} />
           <p>
             In the dashboard, open <strong>Networking → Sites</strong>, set the <span className="font-mono">web</span>{" "}
-            site origin to <span className="font-mono">8080</span> (or add a new site label), and open the HTTPS URL.
-            No DNS record or published port is needed.
+            site origin to <span className="font-mono">8080</span> (or add a new site label), and open the NairaCloud
+            URL shown on the card. If <span className="font-mono">.nairacloud.xyz</span> is not resolving yet, use the
+            sslip alias next to it. You do not need your own domain or a published port.
           </p>
         </TryIt>
       </>
@@ -108,7 +110,7 @@ export const DOCS: DocSection[] = [
         <h2>Logging in to your instance</h2>
         <p>After your instance is ready, open its page and copy the connect line -- it includes the exact port, which never changes for that server. Run it from the machine that holds the private key:</p>
         <TerminalPreview showLineNumbers lines={[
-          "$ ssh root@102.89.13.22 -p 22000",
+          "$ ssh root@203.0.113.10 -p 22000",
           "Welcome to Ubuntu 24.04 LTS (GNU/Linux 5.15.0-91 x86_64)",
         ]} />
         <p>That is how you log in to your instance. The browser console is on the way; today the way in is SSH.</p>
@@ -157,8 +159,8 @@ export const DOCS: DocSection[] = [
           </thead>
           <tbody>
             <tr><td>SSH</td><td><code className="font-mono">ssh -p &lt;sshPort&gt; root@&lt;node-ip&gt;</code></td><td>Unique host port mapped to guest port 22</td></tr>
-            <tr><td>Website</td><td><code className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code></td><td>Default label <code className="font-mono">web</code>; sslip alias also works</td></tr>
-            <tr><td>Raw TCP</td><td><code className="font-mono">tcp://&lt;node-ip&gt;:&lt;host-port&gt;</code></td><td>Publish a port for databases, games, MQTT, or other non-HTTP services</td></tr>
+            <tr><td>Website</td><td><code className="font-mono">https://&lt;hostname&gt;.nairacloud.xyz</code> for the default site; <code className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code> for additional sites</td><td>The default label is <code className="font-mono">web</code>, so it uses the bare instance name. The sslip alias on the same site card works if the NairaCloud address is not resolving yet</td></tr>
+            <tr><td>Raw TCP</td><td><code className="font-mono">tcp://&lt;node-ip&gt;:&lt;host-port&gt;</code></td><td>Publish a port for databases, games, MQTT, or other non-HTTP services. The platform allocates the public port, starting at 23000</td></tr>
             <tr><td>Custom domain</td><td><code className="font-mono">https://your-domain.com</code></td><td>Point an A record at the node IP and attach it to a site in Networking</td></tr>
           </tbody>
         </table>
@@ -185,7 +187,7 @@ export const DOCS: DocSection[] = [
             <li className="pl-2">Name it <span className="font-mono">my-site</span> and confirm. Watch the checklist tick off.</li>
             <li className="pl-2">When it says Ready, copy the SSH command from the instance page and run:</li>
           </ol>
-          <TerminalPreview showLineNumbers lines={["$ ssh root@102.89.13.22 -p 22000", splash("whoami"), "root"]} />
+          <TerminalPreview showLineNumbers lines={["$ ssh root@203.0.113.10 -p 22000", splash("whoami"), "root"]} />
           <p>You are now inside your own server. The instance page also shows an HTTPS URL; set its origin port to whatever your site listens on and it is live. Type <span className="font-mono">exit</span> to close SSH -- the server stays running without you.</p>
         </TryIt>
       </>
@@ -201,7 +203,7 @@ export const DOCS: DocSection[] = [
       <>
         <Illustration src="/illustrations/networking-firewall.webp" alt="SSH access - key exchange and encrypted connection" />
         <h2>What SSH is</h2>
-        <p>SSH is the safe way to get into your server from your laptop. The recommended method is a <em>key</em> -- a pair of files: one public (yours to share, we keep it) and one private (never leaves your machine). You can also log in with a root password; both are covered below.</p>
+        <p>SSH is the safe way to get into your server from your laptop. The default is a <em>key</em> -- a pair of files: one public (yours to share, we keep it) and one private (never leaves your machine). Password login is available as an explicit opt-in, not the default. Your root password is never written to the instance filesystem.</p>
         <h2>Adding an SSH key</h2>
         <p>Under <strong>SSH Keys</strong> in the dashboard, choose <strong>Auto-generate</strong> to create a brand-new keypair in your browser. Download the private key once -- we only store the public half. You can also paste in an existing public key (a file ending in <span className="font-mono">.pub</span>).</p>
         <TerminalPreview showLineNumbers lines={["# Optional: make your own key instead", "$ ssh-keygen -t ed25519 -C you@nairacloud", "$ cat ~/.ssh/id_ed25519.pub", splash("ssh-ed25519 AAAAC3NzaC1lZD... you@nairacloud")]} />
@@ -217,18 +219,19 @@ export const DOCS: DocSection[] = [
         ]} />
         <p>Prefer to assemble it yourself? The page also shows the <strong>Address</strong> and <strong>SSH Port</strong> separately, so the command is simply <code className="font-mono">ssh root@&lt;address&gt; -p &lt;port&gt;</code>.</p>
         <h2>Two ways to authenticate</h2>
-        <p>Whichever address you connect to, you sign in with either an <strong>SSH key</strong> or a <strong>root password</strong> -- the instance is created with one of them, and the instance page shows the matching credential.</p>
+        <p>Instances are created with <strong>SSH-key authentication by default</strong>. Password authentication is an explicit choice at deploy time. The instance page shows only the credential method you selected.</p>
         <ul>
-          <li><strong>SSH key</strong> -- your private key is used automatically (the default). See <em>Adding an SSH key</em> above.</li>
-          <li><strong>Root password</strong> -- the page shows a <strong>Root Password</strong> you can copy. Log in the same way and paste it when prompted -- no key files needed. To switch a key-based instance to password auth, set one from the <strong>Console</strong> tab or over SSH.</li>
+          <li><strong>SSH key (default)</strong> -- your private key is used automatically. See <em>Adding an SSH key</em> above. We store only the public half.</li>
+          <li><strong>Root password (opt-in)</strong> -- if you chose password auth, the page shows a <strong>Root Password</strong> once. Log in with it and change it inside the instance. The password is held by the control plane, not written to the guest filesystem.</li>
         </ul>
+        <p>To move from password auth to keys, add your public key under <strong>SSH Keys</strong> and append it to <span className="font-mono">/root/.ssh/authorized_keys</span> inside the instance. Then disable password login in <span className="font-mono">/etc/ssh/sshd_config</span> when you are ready.</p>
         <h2>Browser console</h2>
         <p>Every instance page has a built-in <strong>Console</strong> tab. It attaches to the running instance over a short-lived token, so you don't need your key handy -- useful when you're on a laptop that isn't yours. It refreshes automatically when the token expires. For a full, persistent shell, SSH is still the way to go.</p>
         <h2>Common problems</h2>
         <ul>
           <li><strong>Permission denied</strong> -- your private key is missing or locked, or you used the wrong one. Make sure you're running the connect line from the machine that holds this instance's key.</li>
           <li><strong>Connection refused</strong> -- two easy checks: the server is running, and you used the exact port from the dashboard.</li>
-          <li><strong>Lost your private key?</strong> If your instance has a root password, use that. Otherwise we never store private keys, so a key-only instance can't be recovered. Delete it and create a fresh one -- it gets a new disk and a new SSH port.</li>
+          <li><strong>Lost your private key?</strong> If your instance has a root password, use that. If it is key-only, use the browser <strong>Console</strong> tab if it is available for your plan, or contact support for recovery. We never store private keys, so a rebuild or a new instance may be the only route if recovery is not possible.</li>
         </ul>
         <TryIt title="Connect for real, end to end">
           <ol className="list-decimal space-y-1 pl-1">
@@ -250,74 +253,323 @@ export const DOCS: DocSection[] = [
   {
     slug: "networking-firewall",
     title: "Networking & firewall",
-    description: "Your public IP, the ports we open, per-instance firewall, and pointing a domain at your server.",
-    related: ["creating-an-instance", "ssh-access", "api-reference", "capability-profiles"],
+    description: "How to reach your instance, publish a site, attach a domain, and open a TCP port.",
+    related: ["creating-an-instance", "ssh-access", "custom-domains", "tcp-ports", "platform-limits"],
     illustration: "/illustrations/networking-firewall.webp",
     body: (
       <>
-        <Illustration src="/illustrations/networking-firewall.webp" alt="Networking and firewall - ports, DNS, and SSH tunnels" />
-        <h2>How public access works</h2>
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Networking - addresses, sites, domains, and TCP ports" />
+        <h2>Your addresses</h2>
         <p>
-          Instances share the node&apos;s public IPv4. Each instance gets a private address on the node bridge, a
-          unique SSH host port, and its own HTTPS hostname. One node can host many instances and many sites at once.
+          Your instance is reached through the public IP and SSH port shown in <strong>Networking</strong>. Several
+          instances can share the same IP; the port and hostname keep your traffic separate.
+        </p>
+        <p className="text-sm text-text-muted">
+          Examples below use <code className="font-mono">203.0.113.10</code>, a reserved documentation address. Use
+          the IP and port shown in your dashboard.
         </p>
         <table>
           <thead>
-            <tr><th>Access</th><th>Address</th><th>Notes</th></tr>
+            <tr><th>Access</th><th>Address</th><th>What to use it for</th></tr>
           </thead>
           <tbody>
-            <tr><td><strong>SSH</strong></td><td><code className="font-mono">ssh -p &lt;sshPort&gt; root@&lt;node-ip&gt;</code></td><td>The port never changes across rebuild/restart.</td></tr>
-            <tr><td><strong>Website</strong></td><td><code className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code></td><td>Default <code className="font-mono">web</code>; up to 10 sites per instance. sslip.io alias also works.</td></tr>
-            <tr><td><strong>Raw TCP</strong></td><td><code className="font-mono">tcp://&lt;node-ip&gt;:&lt;host-port&gt;</code></td><td>Use <strong>Publish a TCP port</strong> for non-HTTP services.</td></tr>
-            <tr><td><strong>Custom domain</strong></td><td><code className="font-mono">https://your-domain.com</code></td><td>Point an A record at the node IP, then attach it to a site in Networking.</td></tr>
+            <tr><td><strong>SSH</strong></td><td><code className="font-mono">ssh -p 22000 root@203.0.113.10</code></td><td>Terminal access. The port stays the same across restarts and rebuilds.</td></tr>
+            <tr><td><strong>Website</strong></td><td><code className="font-mono">https://my-site.nairacloud.xyz</code></td><td>The default site&apos;s NairaCloud address. If it is not resolving yet, use the sslip alias on the site card.</td></tr>
+            <tr><td><strong>Custom domain</strong></td><td><code className="font-mono">https://your-domain.com</code></td><td>Your own hostname, after you point DNS at the IP and attach it to a site.</td></tr>
+            <tr><td><strong>Raw TCP</strong></td><td><code className="font-mono">tcp://203.0.113.10:23001</code></td><td>Databases, game servers, MQTT, and other non-HTTP services.</td></tr>
           </tbody>
         </table>
         <p>
-          Unknown Hosts and the bare node IP return <strong>404</strong>. That is deliberate: one tenant never
-          receives another&apos;s traffic. Always use a site&apos;s exact HTTPS URL or a custom domain attached to that site.
+          Use the exact website URL or an attached domain. The bare IP and unknown hostnames return <strong>404</strong>.
         </p>
-        <h2>Per-instance firewall</h2>
+
+        <h2>Sites</h2>
         <p>
-          Each instance runs behind host firewall rules scoped to its traffic. SSH is reachable on its assigned port;
-          inter-instance forwarding is blocked; and outbound SMTP, cloud metadata, and the control plane are blocked.
-          Custom firewall rules are on the roadmap.
+          A site connects a public hostname to a port inside your instance. Every instance starts with one site:
+          <strong>web</strong> on port <strong>80</strong>.
         </p>
-        <p>For local preview, forward the origin port over SSH instead of exposing it publicly:</p>
-        <TerminalPreview showLineNumbers lines={[
-          "$ ssh -N -p <sshPort> root@<node-ip> -L 8080:127.0.0.1:8080",
-          "# then open http://localhost:8080 in your browser",
-        ]} />
-        <h2>Egress restrictions (all plans)</h2>
         <ul>
-          <li>Port 25 (SMTP) blocked -- use SendGrid, Postmark, or SES for email.</li>
-          <li>Cloud metadata endpoint (169.254.169.254) blocked.</li>
-          <li>Control plane IP blocked -- instance cannot reach platform APIs directly.</li>
-          <li>Inter-instance traffic blocked (FORWARD DROP docker0→docker0).</li>
+          <li>Add a site for each HTTP app, for example <strong>api</strong> on port <strong>3000</strong>.</li>
+          <li>You can have up to 10 sites per instance.</li>
+          <li>Use lowercase letters, digits, and dashes for the label.</li>
+          <li>If your app listens on another port, change the site&apos;s origin port in the Networking tab.</li>
+          <li>A hostname can belong to only one site.</li>
         </ul>
-        <h2>Point a domain at your instance</h2>
+
+        <h2>Custom domains</h2>
         <p>
-          Create an <strong>A record</strong> at your registrar with the node&apos;s public IPv4 address. Then attach
-          the hostname under <strong>Custom domain</strong> in the instance&apos;s Networking tab. The platform checks
-          DNS and issues HTTPS automatically.
+          Point an <strong>A record</strong> at your instance&apos;s public IP, then attach the domain to the site you
+          want it to serve. HTTPS is issued automatically once DNS resolves.
         </p>
-        <p>
-          Keep the record <strong>DNS-only</strong> if your provider offers a proxy (for example Cloudflare&apos;s
-          orange cloud). A proxying layer can prevent the platform from completing its certificate challenge.
-          Changes usually apply within minutes to an hour.
-        </p>
-        <TryIt title="Put your domain on your instance">
+        <TryIt title="Attach your domain">
           <ol className="list-decimal space-y-1 pl-1">
-            <li className="pl-2">Copy the public IP from the instance&apos;s Networking tab.</li>
-            <li className="pl-2">At your registrar, add an A record: name <code className="font-mono">example.com</code>, value the node IP.</li>
-            <li className="pl-2">Attach <code className="font-mono">example.com</code> under Custom domain in the same tab.</li>
+            <li className="pl-2">Copy the public IP from <strong>Networking</strong>.</li>
+            <li className="pl-2">At your registrar, add an A record for your domain pointing to that IP.</li>
+            <li className="pl-2">In <strong>Custom domain</strong>, add the domain and choose the site it should serve.</li>
           </ol>
-          <TerminalPreview showLineNumbers lines={[
-            "$ dig +short example.com",
-            "62.171.155.107",
-            "$ curl -sI https://example.com",
-          ]} />
-          <p>Once DNS answers with the node IP and the certificate is issued, your domain serves the instance.</p>
+          <p>
+            Keep the record <strong>DNS-only</strong>. If your provider offers a proxy, such as Cloudflare&apos;s orange
+            cloud, turn it off. DNS changes can take a few minutes to an hour.
+          </p>
         </TryIt>
+
+        <h2>Raw TCP ports</h2>
+        <p>
+          Use <strong>Publish a TCP port</strong> when your service does not speak HTTP. Choose the port your app
+          listens on inside the instance; the platform gives you a public port.
+        </p>
+        <ul>
+          <li>Up to 10 published ports per instance, including SSH.</li>
+          <li>TCP only. The platform does not add TLS to raw TCP, so secure the service yourself.</li>
+          <li>Published ports are open to the internet. Never expose a database without authentication.</li>
+          <li>Use <strong>Sites</strong> for ports 80 and 443 instead of publishing them directly.</li>
+        </ul>
+
+        <h2>Firewall & outbound traffic</h2>
+        <ul>
+          <li>Outbound port 25 is blocked. Use an email provider such as SendGrid, Postmark, or SES.</li>
+          <li>Your instance is isolated from other customers&apos; instances.</li>
+          <li>Custom inbound firewall rules are not available yet.</li>
+        </ul>
+        <p>To preview an app locally without exposing it, forward the port over SSH:</p>
+        <TerminalPreview showLineNumbers lines={[
+          "$ ssh -N -p 22000 root@203.0.113.10 -L 8080:127.0.0.1:8080",
+          "# then open http://localhost:8080",
+        ]} />
+        <p>
+          Need the full walkthrough? Read <a className="text-accent underline underline-offset-2" href="/docs/custom-domains">Custom domains</a>{" "}
+          or <a className="text-accent underline underline-offset-2" href="/docs/tcp-ports">Raw TCP ports</a>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: "custom-domains",
+    title: "Custom domains",
+    description: "Point your own hostname at a site, verify DNS, get HTTPS, and avoid the common certificate traps.",
+    related: ["website-hosting", "networking-firewall", "tcp-ports", "platform-limits"],
+    illustration: "/illustrations/networking-firewall.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Custom domain - DNS record, edge certificate, and site origin" />
+        <h2>What a custom domain does</h2>
+        <p>
+          A custom domain binds your own hostname (for example <span className="font-mono">www.example.com</span>) to
+          one <strong>site</strong> on one instance. The node edge terminates TLS, gets a certificate for the
+          hostname, and forwards requests to that site&apos;s origin port.
+        </p>
+        <ul>
+          <li><strong>One hostname maps to one site.</strong> If it is already attached elsewhere, the platform rejects the second claim.</li>
+          <li><strong>The NairaCloud address keeps working.</strong> Attaching a custom domain does not remove the platform hostname or the sslip alias.</li>
+          <li><strong>We never edit your DNS.</strong> You create the record at your provider; we verify it and issue the certificate.</li>
+          <li><strong>Platform-managed names are reserved.</strong> You cannot attach a name under <span className="font-mono">.sslip.io</span> or <span className="font-mono">.nairacloud.xyz</span>.</li>
+        </ul>
+        <h2>Step by step</h2>
+        <ol>
+          <li>Open the instance&apos;s <strong>Networking</strong> tab and copy the node&apos;s public IPv4.</li>
+          <li>At your DNS provider, add an <strong>A record</strong> for the hostname, pointing at that IP.</li>
+          <li>In <strong>Custom domain</strong>, choose the site that should receive the hostname and attach it.</li>
+          <li>Wait for the checklist: DNS resolving, pointing here, certificate issued.</li>
+        </ol>
+        <table>
+          <thead>
+            <tr><th>Hostname you want</th><th>Record</th><th>Name</th><th>Value</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span className="font-mono">example.com</span></td><td>A</td><td><span className="font-mono">@</span></td><td>node IPv4</td></tr>
+            <tr><td><span className="font-mono">www.example.com</span></td><td>A</td><td><span className="font-mono">www</span></td><td>node IPv4</td></tr>
+            <tr><td><span className="font-mono">api.example.com</span></td><td>A</td><td><span className="font-mono">api</span></td><td>node IPv4</td></tr>
+          </tbody>
+        </table>
+        <p>Use an A record for an apex or subdomain. Do not use a CNAME at the apex unless your provider supports it. TTL can be the default or 300 seconds while you test.</p>
+        <h2>Cloudflare and other proxies</h2>
+        <p>
+          If your provider offers a proxy (Cloudflare&apos;s orange cloud, for example), switch the record to{" "}
+          <strong>DNS-only</strong> while the certificate is being issued. A proxy that terminates TLS in front of us
+          can prevent the platform from completing its certificate challenge. You can turn the proxy back on after the
+          certificate is valid, but keep in mind that the proxy will then see and forward the traffic.
+        </p>
+        <h2>Provider notes</h2>
+        <table>
+          <thead>
+            <tr><th>Provider</th><th>Where to add the record</th><th>Watch out for</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Cloudflare</td><td>DNS → Records → Add record</td><td>Set proxy status to <strong>DNS only</strong> until the certificate is issued.</td></tr>
+            <tr><td>Namecheap</td><td>Domain List → Manage → Advanced DNS</td><td>Use <strong>A Record</strong>; delete conflicting parking records.</td></tr>
+            <tr><td>GoDaddy</td><td>DNS → Add New Record</td><td>Use the node IP, not a forwarding URL.</td></tr>
+            <tr><td>Porkbun</td><td>DNS Records → Add Record</td><td>Leave the TTL at default or 300.</td></tr>
+            <tr><td>Any other provider</td><td>DNS zone editor</td><td>The record type is <strong>A</strong>; the value is the node IPv4.</td></tr>
+          </tbody>
+        </table>
+        <h2>Troubleshooting</h2>
+        <table>
+          <thead>
+            <tr><th>Symptom</th><th>What to check</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Hostname already attached</td><td>Remove it from the other instance first, or contact support if you own both.</td></tr>
+            <tr><td>DNS does not resolve</td><td>Wait for propagation, check the record name, and confirm there is no conflicting CNAME or parking page.</td></tr>
+            <tr><td>Certificate failed</td><td>Confirm the A record points at this node, not your old host, and that the proxy is off while issuing.</td></tr>
+            <tr><td>502 after the domain works</td><td>The domain is reaching the edge, but nothing is listening on the site&apos;s origin port. Test inside the instance with <span className="font-mono">curl http://127.0.0.1:&lt;port&gt;</span>.</td></tr>
+            <tr><td>Wrong site answers</td><td>The hostname is attached to a different site. Detach it and re-attach it to the correct one.</td></tr>
+          </tbody>
+        </table>
+        <h2>Detaching a domain</h2>
+        <p>
+          Removing a custom domain releases our route and certificate. Requests to the hostname stop reaching your
+          instance. Your DNS record stays exactly where it is; delete it at your provider if you no longer need it.
+          Existing links break, so plan the change.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: "tcp-ports",
+    title: "Raw TCP ports",
+    description: "Publish a database, game server, or MQTT broker on a platform-allocated public port, with the exposure and limits stated plainly.",
+    related: ["networking-firewall", "custom-domains", "platform-limits", "deploy-api"],
+    illustration: "/illustrations/networking-firewall.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Raw TCP - platform-allocated public port forwarding to a container port" />
+        <h2>When to publish a TCP port</h2>
+        <p>
+          The shared edge handles HTTP and HTTPS. If your service speaks raw TCP -- PostgreSQL, MySQL, Redis, a
+          Minecraft or Valheim server, an MQTT broker, or a custom protocol -- publish a TCP port instead.
+        </p>
+        <p><strong>Do not publish a port for a website or API.</strong> Use a site instead: you get HTTPS, a hostname, and a certificate without exposing an extra port.</p>
+        <h2>How publishing works</h2>
+        <ol>
+          <li>Open the instance&apos;s <strong>Networking</strong> tab.</li>
+          <li>Under <strong>Publish a TCP port</strong>, enter the port your service listens on inside the instance.</li>
+          <li>Choose a purpose (database, game server, MQTT, or other) so the dashboard can show the right warning.</li>
+          <li>Save. The platform allocates a public host port and shows the endpoint as <span className="font-mono">tcp://&lt;node-ip&gt;:&lt;public-port&gt;</span>.</li>
+        </ol>
+        <p>
+          The public port is chosen by the platform, starting at <strong>23000</strong>. You never choose it yourself,
+          so two tenants cannot collide and nobody can squat on a well-known port.
+        </p>
+        <h2>Limits</h2>
+        <ul>
+          <li><strong>10 published ports per instance</strong>, including the SSH mapping. The dashboard shows the count before you add another.</li>
+          <li><strong>Denied origin ports:</strong> 22, 25, 53, 137, 138, 139, 445, 1900, and 5353.</li>
+          <li><strong>One public port maps to one container port.</strong> Releasing it stops forwarding immediately.</li>
+          <li><strong>Quotas are per instance, not per account.</strong> A second instance gets its own allocation.</li>
+        </ul>
+        <h2>Exposure warning</h2>
+        <p>
+          A published port is reachable from the internet. Anyone who finds it can connect to your service. Use
+          authentication, strong passwords or keys, and TLS where the protocol supports it. A database published
+          without TLS sends credentials and data in clear text. If you only need local access, use an SSH tunnel
+          instead:
+        </p>
+        <TerminalPreview showLineNumbers lines={[
+          "$ ssh -N -p <sshPort> root@<node-ip> -L 5432:127.0.0.1:5432",
+          "# then connect to localhost:5432 on your machine",
+        ]} />
+        <h2>Examples</h2>
+        <table>
+          <thead>
+            <tr><th>Service</th><th>Container port</th><th>What to do</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>PostgreSQL</td><td><span className="font-mono">5432</span></td><td>Require TLS and a strong password; restrict who knows the endpoint.</td></tr>
+            <tr><td>Minecraft</td><td><span className="font-mono">25565</span></td><td>Enable whitelist and keep the server patched; game protocols are often amplified.</td></tr>
+            <tr><td>MQTT</td><td><span className="font-mono">1883</span> or <span className="font-mono">8883</span></td><td>Prefer 8883 with TLS, and require authentication.</td></tr>
+            <tr><td>Redis</td><td><span className="font-mono">6379</span></td><td>Never expose Redis without a password and a trusted network; prefer an SSH tunnel.</td></tr>
+          </tbody>
+        </table>
+        <h2>Health and release</h2>
+        <p>
+          The dashboard shows the mapping and whether the public port is reachable. If the mapping exists but nothing
+          listens on the container port, the service is down, not the allocation. Fix the listener, then re-check.
+        </p>
+        <p>
+          To release a port, use <strong>Remove</strong> next to the mapping. Traffic to the public port stops
+          immediately; nothing else on the instance changes. Releasing a port does not stop your container.
+        </p>
+        <h2>Troubleshooting</h2>
+        <table>
+          <thead>
+            <tr><th>Symptom</th><th>Check</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Connection refused</td><td>The service is not listening inside the instance, or it is bound to <span className="font-mono">127.0.0.1</span>. Bind to <span className="font-mono">0.0.0.0</span>.</td></tr>
+            <tr><td>Timeout</td><td>The service is listening but the host firewall or the protocol is not passing traffic. Check the container logs first.</td></tr>
+            <tr><td>Port limit reached</td><td>You have 10 mappings including SSH. Release an unused port before adding another.</td></tr>
+            <tr><td>Port denied</td><td>Choose a different origin port. SMTP, SMB, NetBIOS, mDNS, SSDP, and DNS are blocked.</td></tr>
+          </tbody>
+        </table>
+      </>
+    ),
+  },
+  {
+    slug: "platform-limits",
+    title: "Platform limits & fair use",
+    description: "The real limits on sites, published ports, resources, SSH, and network egress -- and what happens when a tenant affects others.",
+    related: ["networking-firewall", "tcp-ports", "custom-domains", "quarantine-appeals"],
+    illustration: "/illustrations/networking-firewall.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Platform limits - sites, ports, resources, and network isolation" />
+        <h2>HTTP sites</h2>
+        <table>
+          <thead>
+            <tr><th>Limit</th><th>Value</th><th>Notes</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Sites per instance</td><td><strong>10</strong></td><td>Each site has a label and an origin port. The default site is <span className="font-mono">web</span> on port 80.</td></tr>
+            <tr><td>Origin port</td><td>1--65535</td><td>Ports 22, 25, 53, 137, 138, 139, 445, 1900, and 5353 are denied.</td></tr>
+            <tr><td>Public HTTP ports</td><td>80 and 443 only</td><td>Owned by the node edge. Do not publish them to your instance.</td></tr>
+            <tr><td>Path routing</td><td>One site per app</td><td>Use labels for separate apps. A guest reverse proxy is optional for path routing behind one site.</td></tr>
+          </tbody>
+        </table>
+        <h2>Raw TCP</h2>
+        <ul>
+          <li><strong>10 published ports per instance</strong>, including SSH.</li>
+          <li>Public ports are allocated by the platform from <strong>23000</strong> upward.</li>
+          <li>Origin ports 22, 25, 53, 137, 138, 139, 445, 1900, and 5353 are denied.</li>
+        </ul>
+        <h2>Resources</h2>
+        <p>
+          CPU, RAM, and disk come from your plan. The instance is capped at those limits, and its writable layer is
+          quota-limited to the plan&apos;s storage. Overrunning memory can slow the instance or cause the kernel to
+          terminate a process; it cannot consume the whole node.
+        </p>
+        <h2>Network</h2>
+        <table>
+          <thead>
+            <tr><th>Control</th><th>Behaviour</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>SMTP (port 25)</td><td>Blocked. Use a transactional email provider.</td></tr>
+            <tr><td>Cloud metadata</td><td><span className="font-mono">169.254.169.254</span> blocked.</td></tr>
+            <tr><td>Control plane</td><td>Not reachable from instances.</td></tr>
+            <tr><td>Inter-instance traffic</td><td>Blocked. Instances cannot reach each other over the node bridge.</td></tr>
+            <tr><td>Host services</td><td>Instances cannot reach host SSH, the edge admin API, or the agent.</td></tr>
+          </tbody>
+        </table>
+        <h2>SSH</h2>
+        <ul>
+          <li>Each instance gets one unique host SSH port. The port is stable across restart and rebuild.</li>
+          <li>Key authentication is the default; password login is an explicit opt-in.</li>
+          <li>The root password is never written to the guest filesystem.</li>
+        </ul>
+        <h2>Availability</h2>
+        <p>
+          Each instance lives on one node. There is no cluster-wide load balancer or automatic failover yet. If an
+          instance moves, its sslip alias changes with the node IP; its NairaCloud address and a custom domain can be
+          re-pointed.
+        </p>
+        <h2>Fair use and abuse</h2>
+        <p>
+          Do not scan the shared node or other tenants&apos; ports, run crypto mining, send bulk email, or run a public
+          proxy or Tor exit. Those rules and the enforcement path are in the{" "}
+          <a className="text-accent underline underline-offset-2" href="/aup">Acceptable Use Policy</a>. For
+          vulnerabilities in the platform itself, email <span className="font-mono">security@nairacloud.xyz</span>;
+          good-faith research is covered by the safe-harbour section of that policy.
+        </p>
       </>
     ),
   },
@@ -445,7 +697,7 @@ export const DOCS: DocSection[] = [
           <li>Public IP: the node&apos;s IPv4, shared by instances on that node</li>
           <li>Private IP: 10.20.0.x on the node&apos;s data network</li>
           <li>SSH port: persisted across rebuild</li>
-          <li>Website host: <code className="font-mono">&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code> (default label <code className="font-mono">web</code>), routed by the node edge</li>
+          <li>Website host: <code className="font-mono">&lt;hostname&gt;.nairacloud.xyz</code> for the default <code className="font-mono">web</code> site; <code className="font-mono">&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code> for other sites, routed by the node edge</li>
         </ul>
         <TryIt title="Check your instance's profile">
           <ol className="list-decimal space-y-1 pl-1">
@@ -524,13 +776,13 @@ export const DOCS: DocSection[] = [
         </ul>
         <h2>Website & networking</h2>
         <ul>
-          <li><span className="font-mono">POST /v1/instances/:id/routes</span> -- add a site (body: <span className="font-mono">{`{ "label": "api", "originPort": 3000 }`}</span>). Host becomes <span className="font-mono">api-&lt;hostname&gt;.nairacloud.xyz</span>.</li>
+          <li><span className="font-mono">POST /v1/instances/:id/routes</span> -- add a site (body: <span className="font-mono">{`{ "label": "api", "originPort": 3000 }`}</span>). The response includes the NairaCloud hostname <span className="font-mono">api-&lt;hostname&gt;.nairacloud.xyz</span> and the sslip alias.</li>
           <li><span className="font-mono">PATCH /v1/instances/:id/routes/:label</span> -- change that site&apos;s origin port.</li>
           <li><span className="font-mono">DELETE /v1/instances/:id/routes/:label</span> -- remove a site (at least one must remain).</li>
           <li><span className="font-mono">PATCH /v1/instances/:id/web-origin</span> -- alias for updating the default <span className="font-mono">web</span> site origin.</li>
           <li><span className="font-mono">POST /v1/instances/:id/domains</span> -- attach a custom domain (optional <span className="font-mono">routeLabel</span>) after its A record points at the node IP.</li>
           <li><span className="font-mono">DELETE /v1/instances/:id/domains/:domain</span> -- detach a custom domain.</li>
-          <li><span className="font-mono">POST /v1/instances/:id/ports</span> -- publish a raw TCP port for non-HTTP services.</li>
+          <li><span className="font-mono">POST /v1/instances/:id/ports</span> -- publish a raw TCP port (body: <span className="font-mono">{`{ "containerPort": 5432 }`}</span>). The platform returns the allocated public <span className="font-mono">hostPort</span>.</li>
         </ul>
         <TryIt title="Drive a server from start to finish with curl">
           <ol className="list-decimal space-y-1 pl-1">
@@ -597,41 +849,39 @@ export const DOCS: DocSection[] = [
   {
     slug: "website-hosting",
     title: "Host a website",
-    description: "Run a site on your instance, get a public HTTPS URL with no DNS, and attach your own domain.",
+    description: "Put a website online on your instance, get an HTTPS URL, and attach your own domain.",
     related: ["deploy-website", "deploy-web-app", "networking-firewall", "caddy"],
     illustration: "/illustrations/docker-caddy.webp",
     body: (
       <>
-        <Illustration src="/illustrations/docker-caddy.webp" alt="Website hosting - many instances behind one node edge" />
-        <h2>How website hosting works</h2>
+        <Illustration src="/illustrations/docker-caddy.webp" alt="Website hosting - a site, its public URL, and its origin port" />
+        <h2>What a site is</h2>
         <p>
-          Every compute node runs one Caddy edge on ports <span className="font-mono">80</span> and{" "}
-          <span className="font-mono">443</span>. The edge reads the incoming <strong>Host header</strong> and
-          forwards to the matching site. <strong>Many instances share a node</strong>, and{" "}
-          <strong>one instance can host several apps</strong> (up to 10 sites), each on its own origin port.
+          A site connects a public HTTPS address to a port inside your instance. You run the app; we handle the
+          address, certificate, and routing.
         </p>
         <ul>
-          <li>You do not install Caddy or publish ports 80/443 to run a website.</li>
+          <li>Every instance starts with one site: <strong>web</strong> on port <strong>80</strong>.</li>
+          <li>You can add up to 10 sites per instance.</li>
+          <li>Labels use lowercase letters, digits, and dashes. A few names, such as <strong>www</strong>, <strong>mail</strong>, <strong>admin</strong>, and <strong>cdn</strong>, are reserved.</li>
+          <li>You do not need to install Caddy or publish ports 80/443.</li>
           <li>
-            Each site gets <span className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</span>{" "}
-            plus an sslip.io alias: <span className="font-mono">https://&lt;node-ip&gt;.&lt;label&gt;-&lt;hostname&gt;.sslip.io</span>.
+            The default site gets a Vercel-style address, <span className="font-mono">https://my-site.nairacloud.xyz</span>.
+            Additional sites get a label, for example <span className="font-mono">https://api-my-site.nairacloud.xyz</span>.
+            The matching sslip alias, <span className="font-mono">https://203.0.113.10.my-site.sslip.io</span>, is
+            there if the NairaCloud address is not resolving yet.
           </li>
-          <li>Default site label is <span className="font-mono">web</span> on origin port 80. Add labels like <span className="font-mono">api</span> or <span className="font-mono">docs</span> for more apps.</li>
-          <li>Unknown hostnames return 404, so one tenant cannot see another tenant&apos;s site.</li>
         </ul>
-        <p>
-          Example: instance <span className="font-mono">my-site</span> on node{" "}
-          <span className="font-mono">62.171.155.107</span> gets{" "}
-          <span className="font-mono">https://web-my-site.nairacloud.xyz</span> and{" "}
-          <span className="font-mono">https://62.171.155.107.web-my-site.sslip.io</span>. An{" "}
-          <span className="font-mono">api</span> site on port 3000 becomes{" "}
-          <span className="font-mono">https://api-my-site.nairacloud.xyz</span>.
+        <p className="text-sm text-text-muted">
+          Examples use <code className="font-mono">203.0.113.10</code>, a reserved documentation address. Use the
+          values shown in your dashboard.
         </p>
-        <h2>Quick start: a site in three steps</h2>
+
+        <h2>Put a site online</h2>
         <ol>
-          <li><strong>Run something on a port inside the instance.</strong> Port 80 is the default; 8080 is a safe alternative.</li>
-          <li><strong>Set the origin (or add a site).</strong> Open <strong>Networking → Sites</strong>, save the origin for <span className="font-mono">web</span>, or <strong>Add a site</strong> with a new label and port.</li>
-          <li><strong>Open the HTTPS URL.</strong> Copy it from the same card. The first request may take a few seconds while the edge obtains a certificate.</li>
+          <li>Run your app on a port inside the instance. It must listen on <strong>0.0.0.0</strong>, not <strong>127.0.0.1</strong>.</li>
+          <li>Open <strong>Networking → Sites</strong>. For the default site, set <strong>web</strong> to that port. For another app, choose <strong>Add a site</strong> and give it a label and port.</li>
+          <li>Open the HTTPS URL shown on the site card. The first request may take a few seconds while the certificate is issued.</li>
         </ol>
         <TerminalPreview showLineNumbers lines={[
           "$ # Inside the instance: serve a static file on port 8080",
@@ -643,78 +893,63 @@ export const DOCS: DocSection[] = [
           "    -p 8080:80 -v ~/site:/usr/share/nginx/html:ro nginx:alpine",
         ]} />
         <p>
-          Bind to <span className="font-mono">0.0.0.0</span>, not <span className="font-mono">127.0.0.1</span>.
-          The edge connects from the node network to the instance&apos;s container IP, so a loopback-only listener
-          is unreachable.
+          If your app only listens on <strong>127.0.0.1</strong>, visitors will get a <strong>502</strong>. Bind it to{" "}
+          <strong>0.0.0.0</strong> inside the instance.
         </p>
+
         <h2>Use your own domain</h2>
         <ol>
-          <li>Copy the node&apos;s public IP from the instance&apos;s <strong>Networking</strong> tab.</li>
-          <li>At your DNS provider, create an <strong>A record</strong> for the hostname (for example <span className="font-mono">www</span> or <span className="font-mono">@</span>) pointing at that IP.</li>
-          <li>In the dashboard under <strong>Custom domain</strong>, pick which site receives it and attach the hostname. The platform checks DNS and issues TLS automatically.</li>
+          <li>Copy the public IP from the instance&apos;s <strong>Networking</strong> tab.</li>
+          <li>At your DNS provider, add an <strong>A record</strong> for the hostname pointing at that IP.</li>
+          <li>In <strong>Custom domain</strong>, choose the site that should receive it and attach the hostname. HTTPS is issued automatically.</li>
         </ol>
         <p>
-          If your DNS provider offers a proxy (Cloudflare&apos;s orange cloud, for example), keep the record{" "}
-          <strong>DNS-only</strong> until the certificate is issued. A TLS-terminating proxy can prevent the
-          platform from completing its challenge.
+          Keep the record <strong>DNS-only</strong> until the certificate is issued. If your provider offers a proxy,
+          such as Cloudflare&apos;s orange cloud, turn it off. DNS changes can take a few minutes to an hour.
         </p>
-        <h2>Multiple apps on one instance</h2>
+
+        <h2>Several apps on one instance</h2>
+        <p>Give each app its own site. Each gets a separate public hostname and certificate.</p>
+        <table>
+          <thead>
+            <tr><th>App</th><th>Label</th><th>Port inside instance</th><th>Example URL</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Main website</td><td><span className="font-mono">web</span></td><td>80</td><td><span className="font-mono">https://my-site.nairacloud.xyz</span></td></tr>
+            <tr><td>API</td><td><span className="font-mono">api</span></td><td>3000</td><td><span className="font-mono">https://api-my-site.nairacloud.xyz</span></td></tr>
+            <tr><td>Docs</td><td><span className="font-mono">docs</span></td><td>8080</td><td><span className="font-mono">https://docs-my-site.nairacloud.xyz</span></td></tr>
+          </tbody>
+        </table>
         <p>
-          Prefer <strong>one platform site per app</strong>: add labels such as <span className="font-mono">web</span>,{" "}
-          <span className="font-mono">api</span>, and <span className="font-mono">docs</span>, each with its own origin
-          port (max 10). That gives each app its own Host and certificate without an in-guest proxy.
+          If several containers must share one hostname, run your own reverse proxy on one port inside the instance
+          and point a single site at it. Use path routing there if you need <span className="font-mono">/api</span>{" "}
+          and <span className="font-mono">/</span> on the same domain.
         </p>
-        <p>
-          If several containers must share <strong>one</strong> Host (path-based routing), run a reverse proxy on a
-          single origin port instead. The edge passes the original Host header through.
-        </p>
-        <TerminalPreview showLineNumbers language="text" title="guest Caddyfile on :8080 (path routing)" lines={[
-          ":8080 {",
-          "    encode gzip",
-          "    handle /api/* {",
-          "        reverse_proxy backend:3000",
-          "    }",
-          "    handle {",
-          "        reverse_proxy frontend:3000",
-          "    }",
-          "}",
-        ]} />
-        <h2>What the edge handles</h2>
-        <ul>
-          <li><strong>HTTPS</strong> -- trusted Let&apos;s Encrypt certificates, renewed automatically.</li>
-          <li><strong>HTTP/2 and WebSockets</strong> -- proxied without extra configuration.</li>
-          <li><strong>Forwarded headers</strong> -- <span className="font-mono">X-Forwarded-For</span>, <span className="font-mono">X-Forwarded-Proto</span>, and <span className="font-mono">X-Forwarded-Host</span> reach your app.</li>
-          <li><strong>Isolation</strong> -- one Host maps to one instance; the node IP and unknown Hosts return 404 in multi-tenant mode.</li>
-        </ul>
+
         <h2>Good to know</h2>
         <ul>
-          <li>A site is tied to one node. If the instance moves, its platform URL changes; a custom domain follows DNS.</li>
+          <li>A site is tied to one instance. If the instance moves to another node, the platform updates the NairaCloud DNS record, and the sslip alias changes with the node IP. Custom domains need to be re-pointed at the new node IP.</li>
           <li>There is no cluster-wide load balancer or automatic failover yet.</li>
-          <li>The origin speaks <strong>plain HTTP</strong>. TLS stops at the edge, so an app that only speaks HTTPS needs a local proxy that terminates TLS and forwards HTTP.</li>
-          <li>Use <strong>Publish a TCP port</strong> for databases, game servers, MQTT, or other raw TCP -- not for websites.</li>
-          <li>Ports 22, 25, 53, 137, 138, 139, 445, 1900, and 5353 cannot be used as website origin ports.</li>
+          <li>Your app should speak plain HTTP inside the instance. We handle HTTPS for visitors.</li>
+          <li>Use <strong>Publish a TCP port</strong> for databases, game servers, MQTT, or other raw TCP, not for websites.</li>
           <li>The platform URL is public. Do not treat it as a secret.</li>
+          <li>Renaming a site changes its URL immediately. Old links stop working.</li>
+          <li>Deleting a site removes its URL and certificate; the instance keeps running.</li>
         </ul>
-        <h2>Troubleshooting</h2>
+
+        <h2>Common problems</h2>
         <table>
           <thead>
             <tr><th>Symptom</th><th>Check</th></tr>
           </thead>
           <tbody>
-            <tr><td><strong>404 &ldquo;No site configured&rdquo;</strong></td><td>Use the exact HTTPS URL from the Sites card. Unknown Hosts and the bare node IP return 404.</td></tr>
-            <tr><td><strong>502 Bad Gateway</strong></td><td>Nothing is listening on that site&apos;s origin port, the app is bound to 127.0.0.1, or the port is wrong. Test <span className="font-mono">curl http://127.0.0.1:&lt;port&gt;</span> inside the instance.</td></tr>
-            <tr><td><strong>403 Forbidden</strong></td><td>Your app or its own firewall is rejecting the request. The platform edge does not add authentication.</td></tr>
-            <tr><td><strong>Certificate not ready</strong></td><td>Wait a few seconds and reload. For a custom domain, confirm the A record includes the node IP and is DNS-only. Until <span className="font-mono">*.nairacloud.xyz</span> DNS is live, use the sslip.io URL.</td></tr>
-            <tr><td><strong>Custom domain will not attach</strong></td><td>DNS has not propagated yet, or the name already belongs to another instance. Platform-managed <span className="font-mono">.sslip.io</span>, <span className="font-mono">.nairacloud.app</span>, and <span className="font-mono">.nairacloud.xyz</span> names are reserved.</td></tr>
+            <tr><td><strong>404 &ldquo;No site configured&rdquo;</strong></td><td>Use the exact HTTPS URL from the site card. The bare IP and unknown hostnames return 404.</td></tr>
+            <tr><td><strong>502 Bad Gateway</strong></td><td>Nothing is listening on the site&apos;s port, the app is bound to 127.0.0.1, or the port is wrong. Test with <span className="font-mono">curl http://127.0.0.1:&lt;port&gt;</span> inside the instance.</td></tr>
+            <tr><td><strong>403 Forbidden</strong></td><td>Your app is rejecting the request. The platform does not add authentication.</td></tr>
+            <tr><td><strong>Certificate not ready</strong></td><td>Wait a few seconds and reload. For a custom domain, confirm the A record points at your public IP and is DNS-only.</td></tr>
+            <tr><td><strong>Custom domain will not attach</strong></td><td>DNS has not propagated yet, or the name is already used by another site.</td></tr>
           </tbody>
         </table>
-        <TryIt title="Put two apps on one instance">
-          <ol className="list-decimal space-y-1 pl-1">
-            <li className="pl-2">Run a frontend on port 80 and an API on port 3000 inside the same instance.</li>
-            <li className="pl-2">In <strong>Networking → Sites</strong>, keep <span className="font-mono">web</span> on 80 and <strong>Add a site</strong> labeled <span className="font-mono">api</span> on 3000.</li>
-            <li className="pl-2">Open both HTTPS URLs -- each Host reaches its own origin port; unknown Hosts return 404.</li>
-          </ol>
-        </TryIt>
       </>
     ),
   },
@@ -793,7 +1028,9 @@ export const DOCS: DocSection[] = [
         </p>
         <TerminalPreview showLineNumbers lines={[
           "$ curl -s http://127.0.0.1:8080/health   # inside the instance",
-          "$ curl -s https://web-<hostname>.nairacloud.xyz/health",
+          "$ curl -s https://<hostname>.nairacloud.xyz/health",
+          "$ # If .nairacloud.xyz is not resolving yet:",
+          "$ curl -s https://<node-ip>.<hostname>.sslip.io/health",
         ]} />
         <h2>Use your own domain</h2>
         <p>
@@ -863,7 +1100,8 @@ export const DOCS: DocSection[] = [
           "$ # Inside the instance:",
           "$ curl -s http://127.0.0.1:8080/health",
           "$ # From anywhere:",
-          "$ curl -s https://web-<hostname>.nairacloud.xyz/health",
+          "$ curl -s https://<hostname>.nairacloud.xyz/health",
+          "$ # If .nairacloud.xyz is not resolving yet, use the sslip alias:",
         ]} />
         <p>
           Your app sees the original host and client address in <span className="font-mono">X-Forwarded-*</span>{" "}
@@ -978,12 +1216,12 @@ export const DOCS: DocSection[] = [
           <span className="font-mono">8080</span>, and save. Then use the HTTPS URL with your WebSocket path:
         </p>
         <TerminalPreview showLineNumbers lines={[
-          "wss://web-<hostname>.nairacloud.xyz/ws",
+          "wss://<hostname>.nairacloud.xyz/ws",
         ]} />
         <h2>Launch & verify</h2>
         <TerminalPreview showLineNumbers lines={[
           "$ docker compose up -d",
-          "$ websocat wss://web-<hostname>.nairacloud.xyz/ws",
+          "$ websocat wss://<hostname>.nairacloud.xyz/ws",
         ]} />
         <p>
           The edge forwards the original <span className="font-mono">Host</span>,{" "}
@@ -1065,8 +1303,8 @@ export const DOCS: DocSection[] = [
           <span className="font-mono">8080</span>, and save. Open the HTTPS URL shown there.
         </p>
         <TerminalPreview showLineNumbers lines={[
-          "$ curl -sI https://web-<hostname>.nairacloud.xyz",
-          "$ curl -s https://web-<hostname>.nairacloud.xyz | head -1",
+          "$ curl -sI https://<hostname>.nairacloud.xyz",
+          "$ curl -s https://<hostname>.nairacloud.xyz | head -1",
         ]} />
         <h2>Use your own domain</h2>
         <p>
@@ -1261,7 +1499,7 @@ export const DOCS: DocSection[] = [
           <li><strong>Plan</strong> -- STARTER for websites and small apps, BASIC for bots, STANDARD for production.</li>
           <li><strong>OS</strong> -- Ubuntu 22.04, Ubuntu 24.04, or Debian 12.</li>
           <li><strong>SSH key</strong> -- pick the key you just added.</li>
-          <li><strong>Hostname</strong> -- lowercase letters, numbers, hyphens (e.g., <code className="font-mono">my-server</code>).</li>
+          <li><strong>Hostname</strong> -- lowercase letters, numbers, hyphens (e.g., <code className="font-mono">my-server</code>). Platform and marketing names such as <code className="font-mono">www</code>, <code className="font-mono">docs</code>, and <code className="font-mono">api</code> are reserved.</li>
         </ul>
         <p>Click <strong>Deploy</strong> and wait for the instance to move from <code className="font-mono">Creating</code> to <code className="font-mono">Running</code>. That takes a minute or two.</p>
         <TryIt title="Deploy your first instance">
@@ -1275,16 +1513,16 @@ export const DOCS: DocSection[] = [
         <h2>Step 4 -- Connect via SSH</h2>
         <p>Open your instance's page. Copy the <strong>SSH Command</strong> shown there -- it already has the correct address and port.</p>
         <TerminalPreview showLineNumbers lines={[
-          "$ ssh root@62.171.155.107 -p 22001",
+          "$ ssh root@203.0.113.10 -p 22001",
           "  Host:             your-instance",
-          "  Public IPv4:      62.171.155.107",
+          "  Public IPv4:      203.0.113.10",
           "  Welcome to the NairaCloud cluster.",
         ]} />
 
         <details>
           <summary><strong>macOS / Linux</strong> — terminal</summary>
           <TerminalPreview showLineNumbers lines={[
-            "$ ssh root@62.171.155.107 -p 22001",
+            "$ ssh root@203.0.113.10 -p 22001",
             "# Type 'yes' when asked to trust the host",
             "  Welcome to the NairaCloud cluster.",
           ]} />
@@ -1293,11 +1531,11 @@ export const DOCS: DocSection[] = [
         <details>
           <summary><strong>Windows</strong> — PowerShell</summary>
           <TerminalPreview showLineNumbers lines={[
-            "> ssh root@62.171.155.107 -p 22001",
+            "> ssh root@203.0.113.10 -p 22001",
             "# Type 'yes' when asked to trust the host",
             "  Welcome to the NairaCloud cluster.",
             "",
-            "# Or use PuTTY: Host = 62.171.155.107, Port = 22001",
+            "# Or use PuTTY: Host = 203.0.113.10, Port = 22001",
           ]} />
         </details>
 

@@ -97,7 +97,11 @@ export class SetWebOriginDto {
 }
 
 export class CreateSiteRouteDto {
-  @ApiProperty({ example: 'api', description: 'Site label → api-{hostname}.nairacloud.xyz' })
+  @ApiProperty({
+    example: 'api',
+    description:
+      'Site label. The default web route uses {hostname}.nairacloud.xyz; other labels use {label}-{hostname}.nairacloud.xyz',
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(32)

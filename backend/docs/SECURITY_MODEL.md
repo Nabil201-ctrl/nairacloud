@@ -130,7 +130,7 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 | **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP — no lateral movement, including via published-port DNAT. Host-wide invariant, re-applied on a 15 s timer so a filter-table flush cannot silently reopen it |
 | **Host isolation** | `docker0 → host` INPUT DROP (NEW only) — an instance cannot reach host SSH/HTTP/HTTPS or the agent |
 | **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing. Customer port allocations start at 23000; ports 80/443 belong to the edge |
-| **Custom domains** | Attached to a site (`routeLabel`) after DNS points at the node; platform-managed `.sslip.io`/`.nairacloud.app`/`.nairacloud.xyz` names cannot be attached as customer domains |
+| **Custom domains** | Attached to a site (`routeLabel`) after DNS points at the node; platform-managed `.sslip.io`/`.nairacloud.xyz` names cannot be attached as customer domains |
 
 ---
 
@@ -176,7 +176,7 @@ Container: writable layer (incl. /var/lib/docker) lives inside that quota
 | **Public IPv4** | The node's IP; shared by instances on that node |
 | **Private IP** | 10.20.0.x on the node's data network |
 | **SSH port** | Unique published host port (auto-allocated if 0) |
-| **Website host** | `{label}-{hostname}.nairacloud.xyz` (+ sslip alias); up to 10 sites per instance |
+| **Website host** | `{hostname}.nairacloud.xyz` for the default `web` site, `{label}-{hostname}.nairacloud.xyz` for others (+ sslip alias); up to 10 sites per instance |
 | **Website origin port** | Per-site in-guest port the edge proxies (default `web` → 80) |
 | **Service ports** | Published via plan `portMappings` or rebuild |
 
