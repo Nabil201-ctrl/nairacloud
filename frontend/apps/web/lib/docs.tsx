@@ -770,7 +770,7 @@ export const DOCS: DocSection[] = [
         <h2>Lifecycle</h2>
         <ul>
           <li><span className="font-mono">POST /v1/instances</span> -- deploy (plan, os, key, name).</li>
-          <li><span className="font-mono">GET /v1/instances</span> -- list. Each server includes id, hostname, status, node, sshPort, plan, <span className="font-mono">routes[]</span>, <span className="font-mono">websiteUrl</span>, and <span className="font-mono">webOriginPort</span>.</li>
+          <li><span className="font-mono">GET /v1/instances</span> -- list. Each server includes id, hostname, status, sshPort, plan, <span className="font-mono">routes[]</span>, <span className="font-mono">websiteUrl</span>, and <span className="font-mono">webOriginPort</span>.</li>
           <li><span className="font-mono">POST /v1/instances/:id/start | /stop | /rebuild</span> -- lifecycle. Rebuild keeps the same SSH port and site Hosts.</li>
           <li><span className="font-mono">DELETE /v1/instances/:id</span> -- delete after confirmation.</li>
         </ul>

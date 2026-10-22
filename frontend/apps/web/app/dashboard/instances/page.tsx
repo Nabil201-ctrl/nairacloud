@@ -25,7 +25,6 @@ type Instance = {
   ip: string;
   sshHost: string;
   sshPort: number;
-  node: string;
   region: string;
   os: string;
   createdAt: string;
@@ -63,7 +62,6 @@ type ApiInstance = {
   createdAt?: string;
   expiresAt?: string;
   usage?: { cpu: number; ram: number; disk: number };
-  node?: string | { ip?: string; name?: string; sshPort?: number } | null;
   portMappings?: Array<{ hostPort?: number }> | null;
   quarantine?: { active?: boolean; reason?: string } | null;
 };
@@ -74,9 +72,7 @@ function normalizeInstance(i: ApiInstance): Instance {
     sshPort: i.sshPort,
     actualSshPort: (i as { actualSshPort?: number }).actualSshPort,
     portMappings: i.portMappings,
-    node: typeof i.node === "string" ? { name: i.node } : i.node,
   };
-  const nodeObj = typeof i.node === "object" && i.node ? i.node : null;
   return {
     id: String(i.id ?? ""),
     hostname: String(i.hostname ?? ""),
@@ -85,7 +81,6 @@ function normalizeInstance(i: ApiInstance): Instance {
     ip: String(i.ip ?? ""),
     sshHost: resolveInstanceSshHost(src),
     sshPort: resolveInstanceSshPort(src),
-    node: typeof i.node === "string" ? i.node : String(nodeObj?.name ?? ""),
     region: String(i.region ?? ""),
     os: String((i as { actualImage?: string }).actualImage ?? i.os ?? i.image ?? ""),
     createdAt: String(i.createdAt ?? ""),

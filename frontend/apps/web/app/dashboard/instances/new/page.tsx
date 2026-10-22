@@ -49,12 +49,6 @@ const PROVISION_STEPS: ProvisionStep[] = [
     detail: "tx_auto_confirmed · Wallet payment ok",
   },
   {
-    id: "server",
-    title: "Server assigned",
-    description: "Dedicated host node resources allocated for your instance.",
-    detail: "Host Region: —",
-  },
-  {
     id: "boot",
     title: "Instance booting",
     description: "Writing OS disk image to NVMe array and initializing kernel boot sequence.",
@@ -733,7 +727,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
 
           return (
             <div key={step.id} className="group relative flex items-start gap-5">
-              {/* Timeline vertical line & node */}
+              {/* Timeline vertical line & marker */}
               <div className="relative flex flex-col items-center self-stretch">
                 {/* Node Circle */}
                 <div className="relative z-10 mt-1 flex items-center justify-center">

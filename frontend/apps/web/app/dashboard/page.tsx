@@ -56,7 +56,6 @@ type Instance = {
   status: string;
   plan: string;
   ip: string;
-  node: string;
   region: string;
   os: string;
   createdAt: string;
@@ -91,7 +90,6 @@ function planNameOf(plan: unknown): string {
 }
 
 function normalizeInstance(raw: Record<string, unknown>): Instance {
-  const node = raw.node;
   const usage = raw.usage as Instance["usage"] | undefined;
   return {
     id: String(raw.id ?? ""),
@@ -99,8 +97,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     status: String(raw.status ?? ""),
     plan: planNameOf(raw.plan),
     ip: String(raw.ip ?? ""),
-    node: typeof node === "string" ? node : String((node as { name?: string } | null)?.name ?? ""),
-    region: String(raw.region ?? (node as { region?: string } | null)?.region ?? ""),
+    region: String(raw.region ?? ""),
     os: String(raw.os ?? raw.image ?? ""),
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? ""),

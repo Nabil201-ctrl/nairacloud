@@ -53,7 +53,6 @@ type Instance = {
   webOriginPort?: number | undefined;
   /** HTTP sites on this instance (label → Host + origin port). */
   routes?: SiteRoute[] | undefined;
-  node: string;
   region: string;
   os: string;
   createdAt: string;
@@ -93,7 +92,6 @@ type Tab = (typeof TABS)[number]["id"];
 
 function normalizeInstance(raw: Record<string, unknown>): Instance {
   const plan = raw.plan;
-  const node = raw.node as { name?: string; region?: string; ip?: string; ipv6?: string | null } | null | undefined;
   const subscription = raw.subscription as { nextBillingDate?: string } | null | undefined;
   const usage = raw.usage as Instance["usage"] | undefined;
   const privateIp = String(raw.ip ?? "");
@@ -105,12 +103,11 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     status: String(raw.containerStatus ?? raw.status ?? ""),
     plan: typeof raw.plan === "string" ? raw.plan : String((raw.plan as { name?: string } | null)?.name ?? ""),
     ip: privateIp,
-    ipv6: typeof raw.ipv6 === "string" ? raw.ipv6 : typeof node === "object" && node ? String(node.ipv6 ?? "") : "",
+    ipv6: typeof raw.ipv6 === "string" ? raw.ipv6 : null,
     sshHost,
     sshPort,
     portMappings: normalizePortMappings(raw.portMappings),
-    node: typeof node === "string" ? node : String(node?.name ?? ""),
-    region: String(raw.region ?? node?.region ?? ""),
+    region: String(raw.region ?? ""),
     os: String(raw.actualImage ?? raw.os ?? raw.image ?? ""),
     customDomains: Array.isArray(raw.customDomains)
       ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
@@ -629,7 +626,6 @@ function OverviewTab({
             <dl className="divide-y divide-border-faint">
               <SpecRow k="Status" v={instance.status} />
               <SpecRow k="Region" v={instance.region || "—"} />
-              <SpecRow k="Server" v={instance.node || "—"} mono />
               <SpecRow k="Created" v={instance.createdAt ? new Date(instance.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—"} />
               <SpecRow k="Uptime" v={uptime ?? "—"} mono />
             </dl>
@@ -1354,7 +1350,7 @@ function NetworkingTab({
         <h2 className="text-sm font-medium text-white">Custom domain</h2>
         <p className="mt-1 text-sm text-text-muted">
           Point an A record at{" "}
-          <span className="font-mono">{instance.sshHost || "the node IP"}</span>{" "}
+          <span className="font-mono">{instance.sshHost || "the public IP"}</span>{" "}
           {instance.ipv6 ? (
             <>
               <span className="text-text-muted">(or an AAAA record at </span>
@@ -1417,8 +1413,8 @@ function NetworkingTab({
         <h2 className="text-sm font-medium text-white">Publish a TCP port</h2>
         <p className="mt-1 text-sm text-text-muted">
           Your service listens inside the instance (for example <span className="font-mono">5432</span>).
-          We assign a public host port on the node IP —{" "}
-          <span className="font-mono">tcp://{instance.sshHost || "NODE_IP"}:23080</span>.
+          We assign a public host port on the public IP —{" "}
+          <span className="font-mono">tcp://{instance.sshHost || "PUBLIC_IP"}:23080</span>.
         </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
           <label className="min-w-0">

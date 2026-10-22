@@ -591,21 +591,6 @@ export class InstancesService {
       displayStatus === InstanceStatus.RUNNING && instance.updatedAt
         ? Math.max(0, Math.floor((Date.now() - new Date(instance.updatedAt).getTime()) / 1000))
         : null;
-    // Slim node for the customer UI: public IP for SSH, never node.sshPort
-    // (that is the host's own SSH, almost always 22) or encrypted secrets.
-    const nodeJson = node
-      ? {
-          id: node.id,
-          name: node.name,
-          region: node.region,
-          provider: node.provider,
-          ip: node.ip,
-          ipv6: node.ipv6 ?? null,
-          status: node.status,
-          lastHeartbeatAt: node.lastHeartbeatAt,
-        }
-      : null;
-
     // Best-effort runtime health from the node agent: real image tag,
     // real SSH port, real container status. Falls back to DB values when the
     // agent is unreachable so the panel never shows stale data.
@@ -663,7 +648,6 @@ export class InstancesService {
         return web?.url || platformWebsiteUrl(json.hostname, node?.ip);
       })(),
       plan: plan?.toJSON() ?? null,
-      node: nodeJson,
       subscription: subscription?.toJSON() ?? null,
       usage,
     };
