@@ -18,6 +18,12 @@ async function bootstrap() {
   const logger = app.get('APP_LOGGER');
   logger.log('NairaCloud worker running (BullMQ processors)', 'Worker');
   app.enableShutdownHooks();
+
+  // Keep the process alive for BullMQ processors (no HTTP server like the API)
+  setInterval(() => {}, 1000).unref();
 }
 
-bootstrap();
+bootstrap().catch((err) => {
+  console.error('BOOTSTRAP ERROR:', err);
+  process.exit(1);
+});
