@@ -53,7 +53,6 @@ type Instance = {
   webOriginPort?: number | undefined;
   /** HTTP sites on this instance (label → Host + origin port). */
   routes?: SiteRoute[] | undefined;
-  region: string;
   os: string;
   createdAt: string;
   expiresAt: string;
@@ -107,7 +106,6 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     sshHost,
     sshPort,
     portMappings: normalizePortMappings(raw.portMappings),
-    region: String(raw.region ?? ""),
     os: String(raw.actualImage ?? raw.os ?? raw.image ?? ""),
     customDomains: Array.isArray(raw.customDomains)
       ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
@@ -376,8 +374,6 @@ function InstanceDetailInner() {
               </span>
               <span aria-hidden>·</span>
               <span className="truncate">{instance.os}</span>
-              <span aria-hidden>·</span>
-              <span className="truncate">{instance.region}</span>
               <span className="ml-1 inline-flex items-center gap-1 text-xs">
                 <span className={`h-1.5 w-1.5 rounded-full ${realtimeState === "connected" ? "bg-accent dot-live" : realtimeState === "reconnecting" ? "bg-warning" : "bg-text-muted"}`} />
                 <span className={realtimeState === "connected" ? "text-accent" : realtimeState === "reconnecting" ? "text-warning" : "text-text-muted"}>
@@ -625,7 +621,6 @@ function OverviewTab({
           <DashCard padding={false} className="overflow-hidden">
             <dl className="divide-y divide-border-faint">
               <SpecRow k="Status" v={instance.status} />
-              <SpecRow k="Region" v={instance.region || "—"} />
               <SpecRow k="Created" v={instance.createdAt ? new Date(instance.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—"} />
               <SpecRow k="Uptime" v={uptime ?? "—"} mono />
             </dl>

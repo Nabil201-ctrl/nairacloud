@@ -25,7 +25,6 @@ type Instance = {
   ip: string;
   sshHost: string;
   sshPort: number;
-  region: string;
   os: string;
   createdAt: string;
   expiresAt: string;
@@ -56,7 +55,6 @@ type ApiInstance = {
   plan?: string | { name?: string } | null;
   ip?: string;
   sshPort?: number;
-  region?: string;
   os?: string;
   image?: string;
   createdAt?: string;
@@ -81,7 +79,6 @@ function normalizeInstance(i: ApiInstance): Instance {
     ip: String(i.ip ?? ""),
     sshHost: resolveInstanceSshHost(src),
     sshPort: resolveInstanceSshPort(src),
-    region: String(i.region ?? ""),
     os: String((i as { actualImage?: string }).actualImage ?? i.os ?? i.image ?? ""),
     createdAt: String(i.createdAt ?? ""),
     expiresAt: String(i.expiresAt ?? ""),
@@ -336,8 +333,6 @@ export default function InstancesPage() {
                           <p className="truncate font-mono text-text-secondary" title={i.plan}>{i.plan}</p>
                           <p className="flex min-w-0 items-center gap-1">
                             <span className="min-w-0 truncate font-mono" title={i.sshHost || i.ip}>{i.sshHost || i.ip}</span>
-                            <span className="shrink-0" aria-hidden>·</span>
-                            <span className="shrink-0 truncate">{i.region}</span>
                           </p>
                           <p className="truncate font-mono">
                             {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}GB / ${plan.storageGb}GB` : "—"}

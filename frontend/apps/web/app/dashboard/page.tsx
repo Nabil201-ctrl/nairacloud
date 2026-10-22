@@ -7,7 +7,7 @@ import { StatusDot, PriceTag, EmptyState, GridSkeleton, StatGridSkeleton, EmptyS
 import { InstanceMenu } from "@/components/instance-menu";
 import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
-import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
+import { DashCard, PageHeader, PrimaryButton, SegmentedControl } from "@/components/dashboard";
 import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 
 const STAT_ICON =
@@ -56,7 +56,6 @@ type Instance = {
   status: string;
   plan: string;
   ip: string;
-  region: string;
   os: string;
   createdAt: string;
   expiresAt: string;
@@ -97,7 +96,6 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     status: String(raw.status ?? ""),
     plan: planNameOf(raw.plan),
     ip: String(raw.ip ?? ""),
-    region: String(raw.region ?? ""),
     os: String(raw.os ?? raw.image ?? ""),
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? ""),
@@ -117,6 +115,7 @@ export default function OverviewPage() {
   const [balance, setBalance] = useState(0);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [usageView, setUsageView] = useState<"cluster" | "instance">("cluster");
 
   const refresh = useCallback(async (quiet = false) => {
     try {
@@ -177,6 +176,19 @@ export default function OverviewPage() {
     [running, plans],
   );
 
+  const clusterCpu = useMemo(
+    () => Math.round(running.reduce((sum, i) => sum + i.usage.cpu, 0) / Math.max(running.length, 1)),
+    [running],
+  );
+  const clusterRam = useMemo(
+    () => running.reduce((sum, i) => sum + i.usage.ram, 0),
+    [running],
+  );
+  const clusterDisk = useMemo(
+    () => running.reduce((sum, i) => sum + i.usage.disk, 0),
+    [running],
+  );
+
   const statSkeleton = <StatGridSkeleton items={4} />;
 
   const instanceSkeleton = <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />;
@@ -231,6 +243,89 @@ export default function OverviewPage() {
           />
         </div>
       )}
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-white">Usage</h2>
+          <SegmentedControl
+            size="sm"
+            value={usageView}
+            onChange={setUsageView}
+            options={[
+              { value: "cluster", label: "Cluster" },
+              { value: "instance", label: "Per instance" },
+            ]}
+          />
+        </div>
+
+        {usageView === "cluster" ? (
+          <DashCard className="overflow-hidden">
+            <dl className="divide-y divide-border-faint">
+              <SpecRow
+                k="Cluster CPU"
+                v={`${clusterCpu}%`}
+                subtitle={`${running.length} of ${instances.length} instances running`}
+                mono
+              />
+              <SpecRow
+                k="Cluster RAM"
+                v={`${Math.round(clusterRam / 1024)} GB`}
+                subtitle="Across running instances"
+                mono
+              />
+              <SpecRow
+                k="Cluster Disk"
+                v={`${clusterDisk} GB`}
+                subtitle="Allocated across running instances"
+                mono
+              />
+              <SpecRow
+                k="Monthly run rate"
+                v={<PriceTag amount={monthlySpend} />}
+                subtitle="Estimated monthly spend on active instances"
+              />
+            </dl>
+          </DashCard>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {running.length === 0 ? (
+              <EmptyState title="No running instances" body="Start an instance to see per-instance usage." />
+            ) : (
+              instances
+                .filter((i) => isActiveStatus(i.status))
+                .map((i) => {
+                  const plan = matchPlan(i.plan);
+                  return (
+                    <DashCard key={i.id} className="elev-1 overflow-hidden">
+                      <div className="px-4 py-3 border-b border-border-subtle">
+                        <div className="flex items-center justify-between">
+                          <p className="min-w-0 truncate font-mono text-sm font-medium text-white" title={i.hostname}>
+                            {i.hostname}
+                          </p>
+                          <StatusDot
+                            className="shrink-0"
+                            status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
+                          />
+                        </div>
+                      </div>
+                      <dl className="divide-y divide-border-faint px-4 py-3">
+                        <SpecRow k="CPU" v={`${i.usage.cpu}%`} mono />
+                        <SpecRow k="RAM" v={`${Math.round(i.usage.ram / 1024)} GB`} mono />
+                        <SpecRow k="Disk" v={`${i.usage.disk} GB`} mono />
+                        {plan ? (
+                          <>
+                            <SpecRow k="Plan" v={plan.name} />
+                            <SpecRow k="Monthly" v={<PriceTag amount={plan.priceNgn} />} />
+                          </>
+                        ) : null}
+                      </dl>
+                    </DashCard>
+                  );
+                })
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="space-y-4">
         <div className="space-y-3">
@@ -304,6 +399,28 @@ export default function OverviewPage() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function SpecRow({
+  k,
+  v,
+  mono,
+  subtitle,
+}: {
+  k: string;
+  v: string | React.ReactNode;
+  mono?: boolean;
+  subtitle?: string;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
+      <dt className="w-40 shrink-0 text-sm text-text-muted">{k}</dt>
+      <dd className={`min-w-0 break-all text-sm text-white ${mono ? "font-mono text-xs" : ""}`}>{v}</dd>
+      {subtitle && (
+        <dd className="text-xs text-text-secondary">{subtitle}</dd>
+      )}
     </div>
   );
 }
