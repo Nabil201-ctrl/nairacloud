@@ -541,16 +541,6 @@ export class InstancesService {
           webOriginPort: web?.originPort ?? 80,
           websiteUrl: web?.url || platformWebsiteUrl(row.hostname, node?.ip),
           plan: plan?.toJSON() ?? null,
-          node: node
-            ? {
-                name: node.name,
-                region: node.region,
-                provider: node.provider,
-                ip: node.ip,
-                status: node.status,
-                lastHeartbeatAt: node.lastHeartbeatAt,
-              }
-            : null,
           usage,
         };
       }),
