@@ -78,6 +78,15 @@ if [ -n "$SSH_PUBLIC_KEY" ]; then
   printf '%s\\n' "$SSH_PUBLIC_KEY" > /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
 fi
+cat > /etc/ssh/sshd_config.d/10-nairacloud.conf <<'EOF'
+Port 22
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+EOF
+printf 'MaxAuthTries 6\\nLoginGraceTime 30\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
 cat > /etc/profile.d/nairacloud-motd.sh <<'NAIRACLOUD_MOTD'
 #!/bin/sh
 # Instance welcome banner. Stats come from this instance's cgroup limits and
@@ -265,14 +274,17 @@ mkdir -p /run/sshd /var/run/sshd /etc/ssh/sshd_config.d
 if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ ! -f /etc/ssh/ssh_host_rsa_key ]; then
   ssh-keygen -A 2>/dev/null || true
 fi
-if [ -n "$ROOT_PASSWORD" ]; then
-  printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
-fi
-if [ -n "$ROOT_PASSWORD" ] || [ "\$PASSWORD_AUTH" = "yes" ]; then
-  printf 'Port 22\\nPermitRootLogin yes\\nPasswordAuthentication yes\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
-else
-  printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
-fi
+# Key-only SSH by default. Password login is never enabled in the bootstrap
+# image; it is an explicit opt-in set through the control plane API after
+# provisioning (see SetRootPassword on the node agent).
+cat > /etc/ssh/sshd_config.d/10-nairacloud.conf <<'EOF'
+Port 22
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+EOF
 printf 'MaxAuthTries 6\\nLoginGraceTime 30\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
 # Keepalive policy: the server probes an idle client every 60s (this keeps NAT
 # mappings warm) but only disconnects after 60 unanswered probes (~1 hour).

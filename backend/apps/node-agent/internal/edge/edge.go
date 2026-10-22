@@ -211,6 +211,13 @@ func RenderCaddyfile(nodeIP string, sites []Site) string {
 	b.WriteString("	on_demand_tls {\n")
 	b.WriteString("		ask http://" + AskAddr + AskPath + "\n")
 	b.WriteString("	}\n")
+	// Global edge rate limit: per client IP, sustained + burst. Protects every
+	// tenant on the node from a noisy neighbor or a flood.
+	b.WriteString("	ratelimit {\n")
+	b.WriteString("		interval 1s\n")
+	b.WriteString("		burst 400\n")
+	b.WriteString("		key {remote_host}\n")
+	b.WriteString("	}\n")
 	b.WriteString("}\n\n")
 
 	single := firstUpstream(sites)
@@ -376,6 +383,16 @@ func writeHTTPSite(b *strings.Builder, matcher, upstream string, proxy bool) {
 	b.WriteString(matcher + " {\n")
 	if proxy && upstream != "" {
 		b.WriteString("	reverse_proxy " + upstream + "\n")
+		// Per-tenant rate limit: per Host header, sustained + burst.
+		b.WriteString("	ratelimit {\n")
+		b.WriteString("		interval 1s\n")
+		b.WriteString("		burst 400\n")
+		b.WriteString("		key {http.request.host}\n")
+		b.WriteString("	}\n")
+		// Body size cap: 16MB default.
+		b.WriteString("	request_body {\n")
+		b.WriteString("		max_size 16MB\n")
+		b.WriteString("	}\n")
 	} else {
 		b.WriteString("	respond \"No site configured\" 404\n")
 	}

@@ -243,13 +243,12 @@ func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 	_ = exec.Command("incus", "delete", "-f", name).Run()
 
 	storageGb := spec.StorageGb
+	swapMB := spec.RAMMb + InstanceSwapBudgetMb
 	args := []string{
 		"launch", image, name,
 		"--config", fmt.Sprintf("limits.cpu=%g", spec.CPU),
 		"--config", fmt.Sprintf("limits.memory=%dMB", spec.RAMMb),
-		// Hard limits: no swap on top of the memory the plan sells, and the
-		// kernel enforces rather than merely accounts the figure.
-		"--config", "limits.memory.swap=true",
+		"--config", fmt.Sprintf("limits.memory.swap=%dMB", swapMB),
 		"--config", "limits.memory.enforce=hard",
 		"--config", "security.nesting=false",
 		"--config", "security.syscalls.intercept.mknod=false",
@@ -265,7 +264,7 @@ func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 			"launch", image, name,
 			"--config", fmt.Sprintf("limits.cpu=%g", spec.CPU),
 			"--config", fmt.Sprintf("limits.memory=%dMB", spec.RAMMb),
-			"--config", "limits.memory.swap=true",
+			"--config", fmt.Sprintf("limits.memory.swap=%dMB", swapMB),
 			"--config", "limits.memory.enforce=hard",
 		}
 		out2, err2 := exec.Command("incus", args2...).CombinedOutput()
@@ -347,23 +346,15 @@ if [ -n "$SSH_PUBLIC_KEY" ]; then
   printf '%s\n' "$SSH_PUBLIC_KEY" > /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
 fi
-if [ -n "$ROOT_PASSWORD" ]; then
-  echo "root:$ROOT_PASSWORD" | chpasswd
-fi
 cat > /etc/ssh/sshd_config.d/99-nairacloud.conf <<'EOF'
 PermitRootLogin prohibit-password
 PasswordAuthentication no
 PubkeyAuthentication yes
 EOF
-if [ -n "$ROOT_PASSWORD" ]; then
-  sed -i 's/PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config.d/99-nairacloud.conf
-  sed -i 's/PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config.d/99-nairacloud.conf
-fi
 systemctl enable --now ssh || service ssh start || true
 `
 	cmd := exec.Command("incus", "exec", name, "--", "env",
 		"SSH_PUBLIC_KEY="+spec.SSHPublicKey,
-		"ROOT_PASSWORD="+spec.RootPassword,
 		"bash", "-lc", script)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -674,7 +665,9 @@ func (r *IncusRuntime) HealPublishedPorts() {}
 func (r *IncusRuntime) HealSwap() {
 	for _, id := range r.InstanceIDs() {
 		name := r.Name(id)
-		_ = exec.Command("incus", "config", "set", name, "limits.memory.swap=true").Run()
+		m := r.readMeta(id)
+		swapMB := m.RAMMb + InstanceSwapBudgetMb
+		_ = exec.Command("incus", "config", "set", name, "limits.memory.swap", fmt.Sprintf("%dMB", swapMB)).Run()
 	}
 }
 func (r *IncusRuntime) HealCredentials()                       {}

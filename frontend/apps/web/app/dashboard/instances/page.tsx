@@ -72,6 +72,7 @@ function normalizeInstance(i: ApiInstance): Instance {
   const src: InstanceSshSource = {
     ip: i.ip,
     sshPort: i.sshPort,
+    actualSshPort: (i as { actualSshPort?: number }).actualSshPort,
     portMappings: i.portMappings,
     node: typeof i.node === "string" ? { name: i.node } : i.node,
   };
@@ -79,14 +80,14 @@ function normalizeInstance(i: ApiInstance): Instance {
   return {
     id: String(i.id ?? ""),
     hostname: String(i.hostname ?? ""),
-    status: String(i.status ?? ""),
+    status: String((i as { containerStatus?: string }).containerStatus ?? i.status ?? ""),
     plan: typeof i.plan === "string" ? i.plan : String(i.plan?.name ?? ""),
     ip: String(i.ip ?? ""),
     sshHost: resolveInstanceSshHost(src),
     sshPort: resolveInstanceSshPort(src),
     node: typeof i.node === "string" ? i.node : String(nodeObj?.name ?? ""),
     region: String(i.region ?? ""),
-    os: String(i.os ?? i.image ?? ""),
+    os: String((i as { actualImage?: string }).actualImage ?? i.os ?? i.image ?? ""),
     createdAt: String(i.createdAt ?? ""),
     expiresAt: String(i.expiresAt ?? ""),
     usage: i.usage ?? { cpu: 0, ram: 0, disk: 0 },

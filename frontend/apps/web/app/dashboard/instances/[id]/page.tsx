@@ -100,7 +100,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
   return {
     id: String(raw.id ?? ""),
     hostname: String(raw.hostname ?? ""),
-    status: String(raw.status ?? ""),
+    status: String(raw.containerStatus ?? raw.status ?? ""),
     plan: typeof raw.plan === "string" ? raw.plan : String((raw.plan as { name?: string } | null)?.name ?? ""),
     ip: privateIp,
     sshHost,
@@ -108,7 +108,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     portMappings: normalizePortMappings(raw.portMappings),
     node: typeof node === "string" ? node : String(node?.name ?? ""),
     region: String(raw.region ?? node?.region ?? ""),
-    os: String(raw.os ?? raw.image ?? ""),
+    os: String(raw.actualImage ?? raw.os ?? raw.image ?? ""),
     customDomains: Array.isArray(raw.customDomains)
       ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
       : [],

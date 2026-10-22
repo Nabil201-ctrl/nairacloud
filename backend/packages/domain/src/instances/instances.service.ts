@@ -603,11 +603,50 @@ export class InstancesService {
           lastHeartbeatAt: node.lastHeartbeatAt,
         }
       : null;
+
+    // Best-effort runtime health from the node agent: real image tag,
+    // real SSH port, real container status. Falls back to DB values when the
+    // agent is unreachable so the panel never shows stale data.
+    let actualImage: string | undefined;
+    let containerStatus: string | undefined;
+    let actualSshPort: number | undefined;
+    if (node && instance.providerRef) {
+      try {
+        const hmacSecret = node.agentHmacSecret
+          ? aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''))
+          : undefined;
+        const adapter = this.adapters.forNode({
+          id: String(node.id),
+          provider: node.provider,
+          agentUrl: node.agentUrl ?? undefined,
+          hmacSecret,
+        });
+        const health = await adapter.getInstanceHealth({
+          instanceId: String(instance.id),
+          nodeId: String(node.id),
+          provider: node.provider,
+          externalId: instance.providerRef,
+        });
+        if (health.image) actualImage = health.image;
+        if (health.sshPort) actualSshPort = health.sshPort;
+        containerStatus = health.status;
+        // Trust the agent's running flag over the DB lifecycle status when they
+        // disagree: a container can be dead while the DB still says RUNNING.
+        if (!health.running && displayStatus === InstanceStatus.RUNNING) {
+          containerStatus = 'down';
+        }
+      } catch {
+        /* agent unreachable — fall back to DB values below */
+      }
+    }
     return {
       ...json,
-      os: json.image,
-      status: displayStatus,
+      os: actualImage ?? json.image,
+      status: containerStatus ?? displayStatus,
       lifecycleStatus,
+      actualImage,
+      actualSshPort: actualSshPort ?? json.sshPort,
+      containerStatus,
       rootPassword,
       uptimeSeconds,
       routes: publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip),

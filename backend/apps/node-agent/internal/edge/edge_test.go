@@ -154,11 +154,33 @@ func TestRenderCaddyfileOnDemandAskOnly(t *testing.T) {
 		Upstream: "172.17.0.2:80",
 		Hosts:    []string{"a.example.com"},
 	}})
-	if strings.Contains(body, "interval") || strings.Contains(body, "burst") {
-		t.Fatal("Caddy 2.11+ dropped on_demand_tls interval/burst")
+	// on_demand_tls must keep the ask endpoint (Caddy 2.11+ dropped interval/burst there).
+	if strings.Contains(body, "on_demand_tls") {
+		block := body[strings.Index(body, "on_demand_tls"):]
+		if end := strings.Index(block, "}\n"); end > 0 {
+			block = block[:end]
+		}
+		if strings.Contains(block, "interval") || strings.Contains(block, "burst") {
+			t.Fatal("Caddy 2.11+ dropped on_demand_tls interval/burst")
+		}
 	}
 	if !strings.Contains(body, "ask http://127.0.0.1:2020/tls-ask") {
 		t.Fatal("on_demand_tls must keep the ask endpoint")
+	}
+	// Global edge rate limit protects all tenants on the node.
+	if !strings.Contains(body, "ratelimit") {
+		t.Fatal("global ratelimit missing from Caddyfile")
+	}
+	if !strings.Contains(body, "key {remote_host}") {
+		t.Fatal("ratelimit must key on remote_host")
+	}
+	// Per-site body size cap.
+	if !strings.Contains(body, "max_size 16MB") {
+		t.Fatal("per-site request_body max_size missing")
+	}
+	// Per-tenant ratelimit keyed on Host header.
+	if !strings.Contains(body, "key {http.request.host}") {
+		t.Fatal("per-site ratelimit must key on Host header")
 	}
 }
 
