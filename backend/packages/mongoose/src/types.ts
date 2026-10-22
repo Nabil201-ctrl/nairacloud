@@ -195,6 +195,8 @@ export interface Subscription {
   nextBillingDate: Date;
   graceEndsAt?: Date | null;
   cancelledAt?: Date | null;
+  /** When the last expiry reminder email was sent (to avoid duplicates). */
+  expiryReminderSentAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

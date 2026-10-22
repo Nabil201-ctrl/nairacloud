@@ -12,6 +12,7 @@ import { MailService } from '../mail/mail.service';
 import {
   abuseSuspensionEmail,
   clusterFullEmail,
+  expiryReminderEmail,
   instanceStatusEmail,
   invoiceEmail,
   orderPlacedEmail,
@@ -269,6 +270,39 @@ export class NotificationsService {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
         this.logger.error(`plan upgrade email failed for ${input.userId}: ${err}`);
+      }
+    }
+  }
+
+  async expiryReminder(input: {
+    userId: string;
+    hostname: string;
+    planName: string;
+    expiresAt: Date;
+    dashboardUrl: string;
+  }) {
+    const user = await UserModel.findOne({ _id: input.userId });
+    if (!user) return;
+    const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const tpl = expiryReminderEmail({
+      name: user.name,
+      hostname: input.hostname,
+      planName: input.planName,
+      expiresAt: input.expiresAt,
+      dashboardUrl: input.dashboardUrl,
+    });
+    await this.deliverInApp(
+      input.userId,
+      'subscription.expiry_reminder',
+      tpl.subject,
+      `Your plan for ${input.hostname} expires on ${input.expiresAt.toLocaleDateString()}`,
+      { hostname: input.hostname, planName: input.planName, expiresAt: input.expiresAt },
+    );
+    if (settings?.emailBillingAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`expiry reminder email failed for ${input.userId}: ${err}`);
       }
     }
   }

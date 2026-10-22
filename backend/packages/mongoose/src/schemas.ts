@@ -554,6 +554,8 @@ const subscriptionSchema = new Schema(
     nextBillingDate: { type: Date },
     graceEndsAt: { type: Date },
     cancelledAt: { type: Date },
+    /** When the last expiry reminder email was sent (to avoid duplicates). */
+    expiryReminderSentAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
