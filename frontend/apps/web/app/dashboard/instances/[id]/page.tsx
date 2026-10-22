@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
 import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, ShieldWarning, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
@@ -420,6 +421,12 @@ function InstanceDetailInner() {
                 <ArrowClockwise size={14} /> Rebuild
               </SecondaryButton>
             )}
+            <Link
+              href={`/dashboard/usage?instance=${instance.id}`}
+              className="text-xs text-accent hover:text-accent/90 underline underline-offset-4"
+            >
+              View usage
+            </Link>
           </div>
         </div>
       </div>

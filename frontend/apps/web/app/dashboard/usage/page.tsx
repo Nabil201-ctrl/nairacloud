@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Bar,
   BarChart,
@@ -151,6 +153,8 @@ export default function UsagePage() {
   const [range, setRange] = useState<TimeRange>("24h");
   const [chartTab, setChartTab] = useState<ChartTab>("network");
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  const instanceFilter = searchParams.get("instance") || undefined;
 
   useEffect(() => {
     const load = async () => {
@@ -410,6 +414,8 @@ export default function UsagePage() {
     };
   });
 
+  const filteredRows = instanceFilter ? rows.filter((r) => r.id === instanceFilter || r.hostname === instanceFilter) : rows;
+
   // Instance list for the per-instance live metrics panel (moved here from the
   // instance page's Metrics tab).
   const metricInstances = useMemo<MetricInstanceOption[]>(
@@ -615,22 +621,36 @@ export default function UsagePage() {
 
         <DashCard padding={false} className="overflow-hidden lg:col-span-3">
           <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
-            <h2 className="text-sm font-medium text-white">Per instance</h2>
             <div className="flex items-center gap-2">
-              {range === "realtime" && (
-                <span className="flex items-center gap-1.5 text-xs text-accent">
-                  <span className="relative flex h-2 w-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
-                  </span>
-                  LIVE
-                </span>
+              {instanceFilter ? (
+                <>
+                  <Link
+                    href="/dashboard/usage"
+                    className="text-xs text-accent hover:text-accent/90 underline underline-offset-4"
+                  >
+                    ← View all instances
+                  </Link>
+                  <span className="text-xs text-text-muted">·</span>
+                  <span className="text-xs text-text-muted">{rangeLabelShort} averages</span>
+                </>
+              ) : (
+                <>
+                  {range === "realtime" && (
+                    <span className="flex items-center gap-1.5 text-xs text-accent">
+                      <span className="relative flex h-2 w-2">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
+                      </span>
+                      LIVE
+                    </span>
+                  )}
+                  <span className="text-xs text-text-muted">{rangeLabelShort} averages</span>
+                </>
               )}
-              <span className="text-xs text-text-muted">{rangeLabelShort} averages</span>
             </div>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 p-3">
-            {rows.map((r) => (
+            {filteredRows.map((r) => (
               <div key={r.id} className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30">
                 <DashCard className="p-4">
                   <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
@@ -654,9 +674,9 @@ export default function UsagePage() {
                 </DashCard>
               </div>
             ))}
-            {rows.length === 0 && (
+            {filteredRows.length === 0 && (
               <div className="col-span-full text-center py-8 text-sm text-text-muted">
-                {loading ? "Loading…" : "No instances deployed."}
+                {instanceFilter ? "No matching instance." : loading ? "Loading…" : "No instances deployed."}
               </div>
             )}
           </div>
