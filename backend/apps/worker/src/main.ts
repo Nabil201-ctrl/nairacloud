@@ -20,7 +20,7 @@ async function bootstrap() {
   app.enableShutdownHooks();
 
   // Keep the process alive for BullMQ processors (no HTTP server like the API)
-  setInterval(() => {}, 1000).unref();
+  setInterval(() => {}, 1000);
 }
 
 bootstrap().catch((err) => {
