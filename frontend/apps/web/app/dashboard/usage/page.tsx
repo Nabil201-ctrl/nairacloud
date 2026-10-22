@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -226,10 +226,38 @@ export default function UsagePage() {
   const matchPlan = (name: string) =>
     plans.find((p) => p.name === name || p.slug === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase());
 
-  const instances = summary?.instances ?? [];
+  const allInstances = summary?.instances ?? [];
+  const instances = instanceFilter
+    ? allInstances.filter((i) => i.id === instanceFilter || i.hostname === instanceFilter)
+    : allInstances;
   const liveCount = instances.filter((i) => isRunning(i.status)).length;
 
   const rangeAvgs = useMemo(() => {
+    // Per-instance: compute from the instance's own series points or last24h row.
+    if (instanceFilter) {
+      if (series?.points?.length) {
+        const pts = series.points.filter((p) => p.instanceId === instanceFilter && p.samples > 0);
+        if (pts.length > 0) {
+          return {
+            cpu: avg(pts.map((p) => p.cpuPct)),
+            ram: avg(pts.map((p) => p.ramMb)),
+            disk: avg(pts.map((p) => p.diskGb)),
+            network: avg(pts.map((p) => p.networkMb)),
+          };
+        }
+      }
+      const row = summary?.last24h?.find((r) => r.instanceId === instanceFilter);
+      if (row) {
+        return {
+          cpu: row._avg?.cpuPct ?? 0,
+          ram: row._avg?.ramMb ?? 0,
+          disk: row._avg?.diskGb ?? 0,
+          network: row._avg?.networkMb ?? 0,
+        };
+      }
+      return { cpu: 0, ram: 0, disk: 0, network: 0 };
+    }
+    // Fleet-wide.
     if (series?.averages) {
       return {
         cpu: series.averages.cpuPct,
@@ -245,7 +273,7 @@ export default function UsagePage() {
       disk: avg(rows.map((r) => r._avg?.diskGb ?? 0)),
       network: avg(rows.map((r) => r._avg?.networkMb ?? 0)),
     };
-  }, [series, summary]);
+  }, [series, summary, instanceFilter]);
 
   // Per-instance averages for the SELECTED range — derived from the same
   // series so switching 24h/7d/30d updates every ring, chart and row at once.
@@ -292,23 +320,26 @@ export default function UsagePage() {
 
   const chartSeries: ChartPoint[] = useMemo(() => {
     const pts = series?.points ?? [];
+    const filteredPts = instanceFilter
+      ? pts.filter((p) => p.instanceId === instanceFilter && p.samples > 0)
+      : pts.filter((p) => p.samples > 0);
     const granularity =
       series?.granularity ??
       (range === "realtime" ? "minute" : range === "24h" ? "hour" : "day");
     const sel =
       chartTab === "cpu"
-        ? (p: (typeof pts)[0]) => p.cpuPct
+        ? (p: (typeof filteredPts)[0]) => p.cpuPct
         : chartTab === "ram"
-          ? (p: (typeof pts)[0]) => p.ramMb
+          ? (p: (typeof filteredPts)[0]) => p.ramMb
           : chartTab === "disk"
-            ? (p: (typeof pts)[0]) => p.diskGb
-            : (p: (typeof pts)[0]) => p.networkMb;
+            ? (p: (typeof filteredPts)[0]) => p.diskGb
+            : (p: (typeof filteredPts)[0]) => p.networkMb;
     // Aggregate per-instance series into a single timeline so the chart shows
     // the fleet average for the selected range (24h / 7d / 30d / LIVE).
     // Placeholder points (samples: 0) are skipped: they carry no measurement,
     // and averaging them in would drag every bar toward zero.
     const byTime = new Map<string, { sum: number; n: number; periodStart: string }>();
-    for (const p of pts) {
+    for (const p of filteredPts) {
       if (p.samples <= 0) continue;
       const cur = byTime.get(p.periodStart) ?? { sum: 0, n: 0, periodStart: p.periodStart };
       cur.sum += sel(p);
@@ -322,7 +353,7 @@ export default function UsagePage() {
         value: Math.round((b.sum / Math.max(b.n, 1)) * 10) / 10,
         periodStart: b.periodStart,
       }));
-  }, [series, chartTab, range]);
+  }, [series, chartTab, range, instanceFilter]);
 
   const chartMetric =
     chartSeries.length > 0
@@ -363,6 +394,7 @@ export default function UsagePage() {
     for (const key of keys) byMonth.set(key, new Set());
 
     for (const row of history) {
+      if (instanceFilter && row.instanceId !== instanceFilter) continue;
       const key = monthKey(new Date(row.periodStart));
       if (!byMonth.has(key)) continue;
       byMonth.get(key)!.add(row.instanceId);
@@ -441,13 +473,30 @@ export default function UsagePage() {
   const instanceRingMax = Math.max(instances.length, liveCount, 1);
   const instanceRingValue = liveCount;
 
+  const filteredInstance = instances.length === 1 ? instances[0] : undefined;
+  const filteredPlan = filteredInstance ? matchPlan(planNameOf(filteredInstance.plan) || filteredInstance.plan) : undefined;
+
   return (
     <section className="space-y-8">
       <PageHeader
-        eyebrow="Billing"
-        title="Usage"
-        description="Instances, CPU, storage, and network usage across your account."
-        actions={<TimeRangePicker value={range} onChange={setRange} />}
+        eyebrow={filteredInstance ? "Instance metrics" : "Billing"}
+        title={filteredInstance
+          ? `Live resource usage for ${filteredInstance.hostname} · ${filteredPlan?.name ?? planNameOf(filteredInstance.plan)} (${filteredPlan?.cpu ?? 0}c / ${(filteredPlan?.ramMb ?? 0) / 1024}GB)`
+          : "Usage"}
+        description={filteredInstance ? "Updates automatically every 15 seconds." : "Instances, CPU, storage, and network usage across your account."}
+        actions={
+          <div className="flex items-center gap-2">
+            {filteredInstance ? (
+              <Link
+                href={`/dashboard/instances/${filteredInstance.id}`}
+                className="text-xs text-accent hover:text-accent/90 underline underline-offset-4"
+              >
+                Open instance →
+              </Link>
+            ) : null}
+            <TimeRangePicker value={range} onChange={setRange} />
+          </div>
+        }
         meta={
           lastUpdated ? (
             <span className="text-xs text-text-muted">Updated {lastUpdated}</span>
