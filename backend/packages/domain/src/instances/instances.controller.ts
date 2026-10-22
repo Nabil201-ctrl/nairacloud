@@ -73,6 +73,12 @@ export class InstancesController {
     return this.instances.fleetHealth(user.id);
   }
 
+  @Get('hostname/:hostname/available')
+  @ApiOperation({ summary: 'Check whether an instance hostname is free (deploy wizard live check)' })
+  hostnameAvailable(@Param('hostname') hostname: string) {
+    return this.instances.checkHostnameAvailable(hostname);
+  }
+
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.get(user.id, id, user.role, {

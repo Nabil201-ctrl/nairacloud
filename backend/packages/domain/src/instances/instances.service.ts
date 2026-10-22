@@ -652,6 +652,17 @@ export class InstancesService {
     };
   }
 
+  /** Lightweight availability probe for the deploy wizard's live hostname check. */
+  async checkHostnameAvailable(hostname: string): Promise<{ available: boolean; reason?: string }> {
+    const reserved = validateInstanceHostname(hostname);
+    if (reserved) return { available: false, reason: reserved };
+    const clash = await InstanceModel.findOne({ hostname, deletedAt: null })
+      .select({ hostname: 1 })
+      .lean();
+    if (clash) return { available: false, reason: 'Hostname already in use' };
+    return { available: true };
+  }
+
   async start(userId: string, id: string, role?: string) {
     const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.STOPPED]);
     await this.lifecycle(instance, 'start', InstanceStatus.RUNNING);

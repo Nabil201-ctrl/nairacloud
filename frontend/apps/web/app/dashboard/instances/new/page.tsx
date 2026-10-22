@@ -122,6 +122,9 @@ export default function DeployWizard() {
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [keyId, setKeyId] = useState<string | null>(null);
   const [hostname, setHostname] = useState("");
+  const [hostnameTaken, setHostnameTaken] = useState(false);
+  const [hostnameChecking, setHostnameChecking] = useState(false);
+  const [hostnameReason, setHostnameReason] = useState<string | null>(null);
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -152,9 +155,45 @@ export default function DeployWizard() {
 
   const planById = (id: string) => plans.find((p) => p.id === id);
 
-  const taken = false;
-  const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
+  const hostnameFormatValid =
+    !/[^a-z0-9-]/.test(hostname.trim()) &&
+    hostname.trim().length >= 3 &&
+    hostname.trim().length <= 24;
+  const hostnameInvalid = !hostnameFormatValid || hostnameTaken;
   const plan = planById(planId ?? "");
+
+  // Debounced availability probe so the wizard tells the user a hostname is
+  // taken before they hit "Pay & Deploy" and get a 409.
+  useEffect(() => {
+    const h = hostname.trim().toLowerCase();
+    if (!h || !hostnameFormatValid) {
+      setHostnameTaken(false);
+      setHostnameChecking(false);
+      setHostnameReason(null);
+      return;
+    }
+    setHostnameChecking(true);
+    setHostnameReason(null);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = (await api().get(
+          `/v1/instances/hostname/${encodeURIComponent(h)}/available`,
+        )) as { available?: boolean; reason?: string };
+        if (res.available) {
+          setHostnameTaken(false);
+        } else {
+          setHostnameTaken(true);
+          setHostnameReason(res.reason ?? "Hostname is not available");
+        }
+      } catch {
+        // Network failure shouldn't block the deploy; the server re-validates.
+        setHostnameTaken(false);
+      } finally {
+        setHostnameChecking(false);
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [hostname, hostnameFormatValid]);
 
   const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) && !hostnameInvalid;
 
@@ -163,7 +202,10 @@ export default function DeployWizard() {
     if (os === null) return "Choose an operating system to continue.";
     if (authMethod === "ssh-key" && keyId === null) return "Add or select an SSH key to continue.";
     if (authMethod === "password" && rootPassword.length < 8) return "Generate or enter a root password (min 8 chars with a letter, number and symbol) to continue.";
-    if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    if (hostnameInvalid) {
+      if (hostnameTaken) return hostnameReason || "Hostname is already taken";
+      return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    }
     return null;
   };
 
@@ -581,12 +623,18 @@ export default function DeployWizard() {
               labels appear before the instance name, for example{" "}
               <span className="font-mono text-text">api-{hostname || "your-name"}.nairacloud.xyz</span>.
             </p>
-            {hostname && hostnameInvalid && (
-              <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-danger">
-                <span className="h-1.5 w-1.5 rounded-full bg-danger" />
-                Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.
-              </p>
-            )}
+{hostname && hostnameInvalid && (
+            <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-danger">
+              <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+              {hostnameChecking ? "Checking availability…" : (hostnameReason || "Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.")}
+            </p>
+          )}
+          {hostname && !hostnameInvalid && !hostnameChecking && (
+            <p role="status" className="mt-2 flex items-center gap-1.5 text-sm text-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+              {hostname}.nairacloud.xyz is available
+            </p>
+          )}
           </StepSection>
         </div>
 
