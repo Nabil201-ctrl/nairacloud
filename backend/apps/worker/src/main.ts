@@ -3,6 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import { WorkerModule } from './app.module';
 import * as Sentry from '@sentry/node';
 
+process.on('uncaughtException', (err) => {
+  console.error('WORKER UNCAUGHT EXCEPTION:', err);
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('WORKER UNHANDLED REJECTION:', reason);
+  process.exit(1);
+});
+
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(WorkerModule, {
     logger: false,
@@ -24,19 +33,6 @@ async function bootstrap() {
         Sentry.mongooseIntegration(),
         Sentry.redisIntegration(),
       ],
-      beforeSend(event) {
-        const req = event.request;
-        if (req?.headers) {
-          const scrubbed = { ...req.headers };
-          for (const key of Object.keys(scrubbed)) {
-            if (/authorization|cookie|set-cookie|x-csrf|secret|token/i.test(key)) {
-              scrubbed[key] = '[ Scrubbed ]';
-            }
-          }
-          req.headers = scrubbed;
-        }
-        return event;
-      },
     });
   }
 
@@ -44,7 +40,6 @@ async function bootstrap() {
   logger.log('NairaCloud worker running (BullMQ processors)', 'Worker');
   app.enableShutdownHooks();
 
-  // Keep the process alive for BullMQ processors (no HTTP server like the API)
   setInterval(() => {}, 1000);
 }
 
