@@ -195,7 +195,13 @@ export default function DeployWizard() {
     return () => window.clearTimeout(timer);
   }, [hostname, hostnameFormatValid]);
 
-  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) && !hostnameInvalid;
+  const canDeploy =
+    planId !== null &&
+    plan?.status === "ACTIVE" &&
+    os !== null &&
+    (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) &&
+    !hostnameInvalid &&
+    !hostnameChecking;
 
   const missingStep = (): string | null => {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
@@ -346,8 +352,23 @@ export default function DeployWizard() {
       setProgress(0);
       setProvisioning(true);
     } catch (err) {
-      const detail = err instanceof ApiError ? `${err.message}${err.code ? ` (${err.code})` : ""}` : "Unexpected error";
-      toast.error(`Deployment failed: ${detail}`);
+      if (err instanceof ApiError) {
+        if (err.code === "HOSTNAME_TAKEN" || err.code === "HOST_IN_USE") {
+          setHostnameTaken(true);
+          setHostnameReason(err.message);
+          setHostnameChecking(false);
+          toast.error(`Hostname taken: ${err.message}`);
+          return;
+        }
+        if (err.code === "NO_CAPACITY") {
+          setWaitlisted(true);
+          setProvisioning(false);
+          return;
+        }
+        toast.error(err.message);
+        return;
+      }
+      toast.error("Unexpected error");
     } finally {
       setDeploying(false);
     }
