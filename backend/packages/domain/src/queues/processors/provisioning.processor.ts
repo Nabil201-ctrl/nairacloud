@@ -24,6 +24,12 @@ export class ProvisioningProcessor extends WorkerHost {
       case JOBS.WAITLIST_SWEEP:
         await this.provisioning.sweepWaitlist();
         return;
+      case JOBS.CREATING_SWEEP:
+        await this.provisioning.sweepCreating();
+        return;
+      case JOBS.DELETING_SWEEP:
+        await this.provisioning.sweepDeleting();
+        return;
       default:
         await this.provisioning.provision(job.data.instanceId);
     }

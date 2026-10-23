@@ -253,6 +253,14 @@ export default function DeployWizard() {
           setProvisioning(false);
           return;
         }
+        // Stuck in CREATING past the polling window: surface it instead of
+        // spinning forever. The cluster safety net (creating-sweep) usually
+        // re-queues within 5 minutes; this just stops the hang.
+        if (polls > 60) {
+          toast.error("Instance is taking longer than expected — it's still being provisioned. Refresh the page to check again.");
+          setProvisioning(false);
+          return;
+        }
         setTimeout(() => void tick(), 2500);
       } catch {
         toast.error("Could not refresh instance status");

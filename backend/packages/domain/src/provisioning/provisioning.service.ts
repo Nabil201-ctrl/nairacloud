@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AppError, aes256GcmDecrypt } from '@nairacloud/common';
+import { AppError, aes256GcmDecrypt, JOBS } from '@nairacloud/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import {
   InstanceModel,
   InstanceStatus,
@@ -31,6 +33,7 @@ export class ProvisioningService {
     private readonly realtime: RealtimePublisher,
     private readonly config: ConfigService,
     private readonly platformDns: PlatformDnsService,
+    @InjectQueue('provisioning') private readonly provisioningQueue: Queue,
   ) {}
 
   async provision(instanceId: string): Promise<void> {
@@ -219,6 +222,103 @@ export class ProvisioningService {
     if (fulfilled) this.logger.log(`waitlist sweep: ${fulfilled} instance(s) provisioned`);
   }
 
+  /**
+   * Safety net: an instance can sit in CREATING forever if its provisioning
+   * job was lost (worker restart, queue purge, duplicate-add race). Re-queue
+   * any that have been stuck past the grace window. Paid instances are only
+   * re-queued when their payment is confirmed, so we never provision an
+   * unpaid order.
+   */
+  async sweepCreating(graceMs: number = 10 * 60 * 1000): Promise<void> {
+    const cutoff = new Date(Date.now() - graceMs);
+    const stuck = await InstanceModel.find({
+      status: InstanceStatus.CREATING,
+      deletedAt: null,
+      createdAt: { $lt: cutoff },
+    });
+    if (stuck.length === 0) return;
+    this.logger.log(`creating-sweep: ${stuck.length} stuck instance(s) — re-queuing`);
+    for (const instance of stuck) {
+      try {
+        // Only re-queue paid (or free) instances. A paid instance whose
+        // payment never succeeded must not be provisioned.
+        if (instance.partnerBuild) {
+          await this.provisioningQueue.add(
+            JOBS.PROVISION_INSTANCE,
+            { instanceId: instance.id },
+            { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          );
+          continue;
+        }
+        const plan = await PlanModel.findOne({ _id: instance.planId });
+        if (plan && plan.priceNgn === 0) {
+          await this.provisioningQueue.add(
+            JOBS.PROVISION_INSTANCE,
+            { instanceId: instance.id },
+            { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          );
+          continue;
+        }
+        const paid = await PaymentModel.findOne({
+          instanceId: instance.id,
+          status: PaymentStatus.SUCCESS,
+        });
+        if (paid) {
+          await this.provisioningQueue.add(
+            JOBS.PROVISION_INSTANCE,
+            { instanceId: instance.id },
+            { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          );
+        }
+      } catch (err) {
+        this.logger.warn(
+          `creating-sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Finalizer for instances that never completed deletion (worker crash mid-
+   * delete, queue purge). Marks them DELETED and releases capacity so the
+   * node can accept new placements. DNS + subscription cleanup are idempotent
+   * and best-effort, so a hard mark is safe even when the runtime is gone.
+   */
+  async sweepDeleting(graceMs: number = 15 * 60 * 1000): Promise<void> {
+    const cutoff = new Date(Date.now() - graceMs);
+    const stuck = await InstanceModel.find({
+      status: InstanceStatus.DELETING,
+      createdAt: { $lt: cutoff },
+    });
+    if (stuck.length === 0) return;
+    this.logger.log(`deleting-sweep: ${stuck.length} stuck instance(s) — hard-deleting`);
+    for (const instance of stuck) {
+      try {
+        const node = instance.nodeId ? await this.NodeById(instance.nodeId) : null;
+        const plan = await PlanModel.findOne({ _id: instance.planId });
+        if (node && plan) {
+          await this.scheduler.releaseCapacity(node.id, {
+            cpu: plan.cpu,
+            ramMb: plan.ramMb,
+            storageGb: plan.storageGb,
+          });
+        }
+        await InstanceModel.updateOne(
+          { _id: instance.id },
+          { $set: { status: InstanceStatus.DELETED, deletedAt: new Date() } },
+        );
+        await SubscriptionModel.updateMany(
+          { instanceId: instance.id, status: { $ne: 'CANCELLED' } },
+          { $set: { status: 'CANCELLED', cancelledAt: new Date() } },
+        );
+      } catch (err) {
+        this.logger.warn(
+          `deleting-sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+  }
+
   async destroy(instanceId: string): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) return;
@@ -246,6 +346,24 @@ export class ProvisioningService {
         ramMb: plan.ramMb,
         storageGb: plan.storageGb,
       });
+    }
+    // DNS cleanup is best-effort but must run even when the adapter delete
+    // failed — otherwise a deleted instance leaks A/AAAA records forever.
+    if (node) {
+      try {
+        await this.platformDns.syncInstance(
+          { id: instance.id, hostname: instance.hostname },
+          [],
+          node.ip,
+          node.ipv6,
+          normalizeRoutes(instance.routes ?? [], {
+            webOriginPort: instance.webOriginPort,
+            customDomains: instance.customDomains,
+          }),
+        );
+      } catch (err) {
+        this.logger.warn(`DNS cleanup failed for ${instance.id}: ${err}`);
+      }
     }
     await InstanceModel.updateOne(
       { _id: instance.id },
