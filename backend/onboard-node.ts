@@ -15,7 +15,7 @@ async function bootstrap() {
   const onboarding = app.get(NodeOnboardingService);
 
   const node = await onboarding.onboard({
-    name: 'contabo-eu-01',
+    name: 'msin_node',
     provider: 'contabo',
     region: 'eu-central',
     ip: '62.171.155.107',
