@@ -13,7 +13,7 @@ async function bootstrap() {
   }
 
   const onboarding = app.get(NodeOnboardingService);
-  
+
   const node = await onboarding.onboard({
     name: 'contabo-eu-01',
     provider: 'contabo',
@@ -22,8 +22,16 @@ async function bootstrap() {
     sshUser: 'root',
     sshPort: 22,
     sshPassword: 'isonines',
+    // Capacity must be recorded or the scheduler treats the node as
+    // unlimited (NaN) and waitlists every plan forever.
+    cpu: 8,
+    ramMb: 32768,
+    storageGb: 500,
+    reservedCpu: 1,
+    reservedRamMb: 4096,
+    reservedStorageGb: 50,
   });
-  
+
   console.log('Node onboarded:', node);
   await app.close();
 }
