@@ -12,7 +12,31 @@ async function bootstrap() {
   const config = app.get(ConfigService);
   const sentryDsn = config.get<string>('SENTRY_DSN');
   if (sentryDsn) {
-    Sentry.init({ dsn: sentryDsn, environment: config.get('NODE_ENV') });
+    Sentry.init({
+      dsn: sentryDsn,
+      environment: config.get<string>('NODE_ENV') ?? 'production',
+      release: config.get<string>('SENTRY_RELEASE') ?? undefined,
+      tracesSampleRate: Number(config.get<string>('SENTRY_TRACES_SAMPLE_RATE') ?? '0.1'),
+      sendDefaultPii: false,
+      integrations: [
+        Sentry.onUncaughtExceptionIntegration(),
+        Sentry.onUnhandledRejectionIntegration(),
+        Sentry.redisIntegration(),
+      ],
+      beforeSend(event) {
+        const req = event.request;
+        if (req?.headers) {
+          const scrubbed = { ...req.headers };
+          for (const key of Object.keys(scrubbed)) {
+            if (/authorization|cookie|set-cookie|x-csrf|secret|token/i.test(key)) {
+              scrubbed[key] = '[ Scrubbed ]';
+            }
+          }
+          req.headers = scrubbed;
+        }
+        return event;
+      },
+    });
   }
 
   const port = Number(config.get('WS_PORT', 3002));
