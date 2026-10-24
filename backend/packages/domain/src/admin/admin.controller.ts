@@ -816,6 +816,14 @@ export class AdminController {
     return { message: 'Instance resumed (stopped). Customer can start it.' };
   }
 
+  @Post('instances/:id/provision')
+  @Audit({ action: 'instance.provision', resource: 'Instance' })
+  @ApiOperation({ summary: 'Manually trigger provisioning for a pending/waitlisted instance.' })
+  async provisionInstance(@Param('id') id: string) {
+    await this.provisioning.provision(id);
+    return { message: 'Provisioning triggered' };
+  }
+
   @Delete('instances/:id')
   @Audit({ action: 'instance.delete', resource: 'Instance' })
   @ApiOperation({

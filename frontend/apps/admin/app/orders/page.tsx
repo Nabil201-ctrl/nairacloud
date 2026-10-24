@@ -53,6 +53,7 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [stageFilter, setStageFilter] = useState<(typeof STAGE_FILTERS)[number]>("all");
+  const [planFilter, setPlanFilter] = useState<string>("all");
 
   const reload = async () => {
     try {
@@ -80,12 +81,13 @@ export default function OrdersPage() {
     return orders.filter((o) => {
       const owner = o.user?.email ?? o.user?.name ?? o.userId ?? "";
       if (stageFilter !== "all" && o.stage !== stageFilter) return false;
+      if (planFilter !== "all" && (o.plan?.name ?? "standard") !== planFilter) return false;
       if (ql && !(o.hostname.toLowerCase().includes(ql) || owner.toLowerCase().includes(ql) || o.id.includes(ql))) {
         return false;
       }
       return true;
     });
-  }, [orders, q, stageFilter]);
+  }, [orders, q, stageFilter, planFilter]);
 
   const planLabel = (o: Order): string => {
     const p = o.plan;
@@ -98,18 +100,34 @@ export default function OrdersPage() {
         title="Orders"
         sub="Every instance order placed by customers, newest first. PENDING orders are awaiting capacity — your acknowledgment email has already been sent to the customer."
         actions={
-          <button
-            type="button"
-            onClick={() => {
-              setLoading(true);
-              void reload();
-            }}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const targets = filteredOrders.filter((o) => o.stage === "PENDING");
+                for (const o of targets) {
+                  try { await api().post(`/v1/admin/instances/${o.id}/provision`); } catch (e) { console.error(e); }
+                }
+                toast.success(`Accepted ${targets.length} orders`);
+                void reload();
+              }}
+              className="press rounded border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-bold text-accent hover:bg-accent/20 transition-colors"
+            >
+              Accept filtered
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                void reload();
+              }}
             title="Refresh orders"
             className={btnGhost}
           >
             <ArrowClockwise size={14} className={loading ? "animate-spin" : ""} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
+          </div>
         }
       />
 
@@ -137,7 +155,7 @@ export default function OrdersPage() {
 
       <section
         aria-label="Order filters"
-        className="grid gap-3 rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-5 shadow-sm sm:grid-cols-2"
+        className="grid gap-3 rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-5 shadow-sm sm:grid-cols-3"
       >
         <div>
           <label className="mb-1.5 block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">
@@ -162,6 +180,17 @@ export default function OrdersPage() {
               <option key={s} value={s}>
                 {s === "all" ? "All Stages" : s.toUpperCase()}
               </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted">
+            Plan
+          </label>
+          <select value={planFilter} onChange={(e) => setPlanFilter(e.target.value)} className={selectCls}>
+            <option value="all">All Plans</option>
+            {Array.from(new Set(orders.map((o) => o.plan?.name ?? "standard"))).map((p) => (
+              <option key={p} value={p}>{p.toUpperCase()}</option>
             ))}
           </select>
         </div>
@@ -255,12 +284,32 @@ export default function OrdersPage() {
               },
               {
                 v: (
-                  <Link
-                    href={`/instances/${o.id}`}
-                    className="press rounded border border-border/70 bg-surface/40 px-2 py-1 text-xs font-semibold hover:border-accent/40 hover:text-accent transition-colors"
-                  >
-                    Detail
-                  </Link>
+                  <div className="flex items-center gap-1.5">
+                    {o.stage === "PENDING" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await api().post(`/v1/admin/instances/${o.id}/provision`);
+                            toast.success("Provisioning triggered");
+                            void reload();
+                          } catch (err) {
+                            console.error(err);
+                            toast.error("Failed to provision");
+                          }
+                        }}
+                        className="press rounded border border-accent/40 bg-accent/10 px-2 py-1 text-xs font-semibold text-accent hover:bg-accent/20 transition-colors"
+                      >
+                        Accept
+                      </button>
+                    )}
+                    <Link
+                      href={`/instances/${o.id}`}
+                      className="press rounded border border-border/70 bg-surface/40 px-2 py-1 text-xs font-semibold hover:border-accent/40 hover:text-accent transition-colors"
+                    >
+                      Detail
+                    </Link>
+                  </div>
                 ),
               },
             ];
