@@ -245,9 +245,15 @@ export class NodeOnboardingService {
     await this.realtime.nodeStatus(updated._id, NodeStatus.PROVISIONING);
     try {
       // Deterministic jobId so an impatient double-click (or a stuck job
-      // followed by retries) cannot pile up duplicates; Bull replaces the
-      // existing waiting job with the new one.
+      // followed by retries) cannot pile up duplicates. BullMQ silently
+      // ignores an add whose jobId already exists in ANY state — including
+      // completed — so drain the stale record first, then re-add.
       const jobId = `onboard-${updated._id}`;
+      try {
+        await this.queue.remove(jobId);
+      } catch {
+        // Nothing to drain (first onboard, or Bull already cleaned it).
+      }
       await this.queue.add(
         JOBS.NODE_ONBOARD,
         { nodeId: updated._id },
