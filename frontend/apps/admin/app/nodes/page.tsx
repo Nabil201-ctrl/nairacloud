@@ -134,11 +134,26 @@ export default function NodesPage() {
 
   const { isConnected, probeProgress, error: socketError, clearProbeProgress } = useRealtime();
 
+  // Sync only NEW events from global probeProgress to local probeFeed
+  // Avoids re-displaying old historical events on mount/page changes
   useEffect(() => {
-    if (probeProgress.length > 0) {
-      setProbeFeed(probeProgress);
-    }
+    if (probeProgress.length === 0) return;
+    setProbeFeed((prev) => {
+      // Find the first event in probeProgress that's newer than our last event
+      const lastEvent = prev[prev.length - 1];
+      const lastLocalTime = lastEvent?.timestamp ? new Date(lastEvent.timestamp).getTime() : 0;
+      const newEvents = probeProgress.filter((e) => e.timestamp && new Date(e.timestamp).getTime() > lastLocalTime);
+      if (newEvents.length === 0) return prev;
+      return [...prev, ...newEvents].slice(-300); // Keep max 300 events
+    });
   }, [probeProgress]);
+
+  // Proactively refresh CSRF token on mount to ensure mutating requests work
+  useEffect(() => {
+    api().post("/v1/auth/refresh", {}).catch(() => {
+      // Silently fail - the retry mechanism in api client will handle CSRF errors
+    });
+  }, []);
 
   const loadNodes = async () => {
     try {
@@ -223,6 +238,9 @@ export default function NodesPage() {
 
   const handleRetryOnboard = async (node: Node) => {
     try {
+      // Clear the live feed so the new onboard shows fresh events
+      setProbeFeed([]);
+      clearProbeProgress();
       await api().post(`/v1/admin/nodes/${node.id}/retry-onboard`, {});
       toast.success(`Onboard re-queued for ${node.name}`, {
         description: "Watch the live feed and node page for the install log.",

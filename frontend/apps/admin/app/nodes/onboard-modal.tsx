@@ -6,6 +6,7 @@ import { formatNaira } from "@nairacloud/ui";
 import { Modal } from "@/components/modal";
 import { ProbeAgentConsole } from "@/components/probe-agent-console";
 import { api } from "@/lib/api";
+import { useRealtime } from "@/hooks/use-realtime";
 import type { ProbeProgressData } from "@/hooks/use-realtime";
 
 type ProbeStep = { cmd: string; out: string; code: number };
@@ -61,6 +62,7 @@ export function OnboardModal({
   liveConnected?: boolean;
   liveError?: string | null;
 }) {
+  const { clearProbeProgress } = useRealtime();
   const [ip, setIp] = useState("");
   const [port, setPort] = useState(22);
   const [user, setUser] = useState("root");
@@ -78,6 +80,14 @@ export function OnboardModal({
   const [purpose, setPurpose] = useState<"public" | "partner" | "private" | "dedicated">("public");
 
   const field = "w-full rounded-sm border border-border bg-surface px-3 py-2 text-sm font-mono focus:border-accent focus:outline-none";
+
+  // Proactively refresh CSRF token when modal opens to ensure mutating requests work
+  useEffect(() => {
+    if (!open) return;
+    api().post("/v1/auth/refresh", {}).catch(() => {
+      // Silently fail - the retry mechanism in api client will handle CSRF errors
+    });
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -128,6 +138,8 @@ export function OnboardModal({
 
   const doProbe = async () => {
     if (!ip || !user) return toast.error("IP and SSH user are required");
+    // Clear the live feed so the new probe shows fresh events
+    clearProbeProgress();
     setBusy(true);
     try {
       const r = (await api().post("/v1/admin/nodes/probe", {
@@ -166,6 +178,8 @@ export function OnboardModal({
     if (selectedPlanIds.length === 0) return toast.error("Select at least one catalog plan this node can sell");
     const chosen = catalog.filter((p) => selectedPlanIds.includes(p.id));
     const nodeName = (name || `box-${ip.replace(/[^a-zA-Z0-9]/g, "-")}`).slice(0, 64);
+    // Clear the live feed so the new onboard shows fresh events
+    clearProbeProgress();
     setBusy(true);
     setOnboardError(null);
     try {

@@ -90,6 +90,8 @@ export default function NodeDetailPage() {
   useEffect(() => {
     const load = async () => {
       try {
+        // Proactively refresh CSRF token to ensure mutating requests work
+        await api().post("/v1/auth/refresh", {}).catch(() => {});
         const n = await api().get(`/v1/admin/nodes/${params.id}`) as Node;
         setNode(n ?? null);
         const insts = await api().get("/v1/admin/instances") as { items: Instance[]; meta: { page: number; limit: number; total: number } };
