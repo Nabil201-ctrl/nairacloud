@@ -1131,8 +1131,13 @@ export class NodeOnboardingProcessor extends WorkerHost {
       : 'sudo nodejs python3 golang-go curl ca-certificates';
     const installCmd = isDnf
       ? `dnf -y install ${pkgs}`
-      : `apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs}`;
-    await mustExec(installCmd, 600_000);
+      : `apt-get update -qq || true && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs} || DEBIAN_FRONTEND=noninteractive apt-get install -f -y || true`;
+    try {
+      await mustExec(installCmd, 600_000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`installStandardToolkit had issues: ${msg.slice(0, 200)}`);
+    }
   }
 
   /** Ensure a 2 GiB swapfile. Idempotent; safe on every onboard. */

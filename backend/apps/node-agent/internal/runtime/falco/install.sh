@@ -32,6 +32,30 @@ FORCE_LEGACY_EBPF="${FORCE_LEGACY_EBPF:-0}"
 log() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"; }
 fail() { log "ERROR: $*"; echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] ACTION REQUIRED: $*" >&2; exit 1; }
 
+# unattended-upgrades grabbed the dpkg frontend lock on the test node and
+# held it for >10 min. apt-get then errored with "waiting for cache lock"
+# *before* dropping into its pre-lock install hold, and python3's postinst
+# (py3clean) was left hanging for the rest of the package transaction,
+# corrupting the package state (14 packages half-configured). Pause
+# unattended-upgrades for the whole install and ensure dpkg is quiescent
+# before we start.
+sleep_unattended_upgrades() {
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then
+            log "dpkg lock held — pausing unattended-upgrades (attempt ${_}/10)"
+            systemctl stop unattended-upgrades 2>/dev/null || true
+            systemctl stop unattended-upgrade 2>/dev/null || true
+            pkill -f 'unattended-upgr' 2>/dev/null || true
+            sleep 10
+        else
+            return 0
+        fi
+    done
+    if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then
+        log "WARN: dpkg lock still held after pausing unattended-upgrades; apt mustExec may hit its 5 min timeout"
+    fi
+}
+
 # Noninteractive apt with lock wait + force new package configs (avoids hangs
 # on /etc/falcoctl/falcoctl.yaml prompts during falco upgrades).
 aptget() {
@@ -502,6 +526,7 @@ verify_falco_streams() {
 
 main() {
     log "=== NairaCloud Falco + Watchdog install (driver-aware) ==="
+    sleep_unattended_upgrades
     select_engine
     install_falco_runtime
     ensure_legacy_probe

@@ -237,17 +237,22 @@ export class NodeOnboardingService {
     }
 
     const updated = await NodeModel.findOneAndUpdate(
-      { _id: node.id },
+      { _id: node._id },
       { $set: { status: NodeStatus.PROVISIONING, onboardError: null } },
       { new: true },
     );
     if (!updated) throw new AppError('NOT_FOUND', 'Node not found', 404);
-    await this.realtime.nodeStatus(updated.id, NodeStatus.PROVISIONING);
+    await this.realtime.nodeStatus(updated._id, NodeStatus.PROVISIONING);
     try {
+      // Deterministic jobId so an impatient double-click (or a stuck job
+      // followed by retries) cannot pile up duplicates; Bull replaces the
+      // existing waiting job with the new one.
+      const jobId = `onboard-${updated._id}`;
       await this.queue.add(
         JOBS.NODE_ONBOARD,
-        { nodeId: updated.id },
+        { nodeId: updated._id },
         {
+          jobId,
           attempts: 3,
           backoff: { type: 'exponential', delay: 15_000 },
           removeOnComplete: { age: 24 * 3600 },
@@ -258,7 +263,7 @@ export class NodeOnboardingService {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`retry-onboard queue add failed for ${updated.name}: ${msg}`);
       await NodeModel.updateOne(
-        { _id: updated.id },
+        { _id: updated._id },
         {
           $set: {
             status: NodeStatus.FAILED,
