@@ -500,98 +500,100 @@ function InstanceDetailInner() {
             <p className="text-sm text-text">
               The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible.
             </p>
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-text-secondary">Authentication method</p>
-              <label
-                className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
-                  rebuildAuthMethod === "keep"
-                    ? "border-accent bg-accent/10"
-                    : "border-border-hover hover:border-border"
-                }`}
-                onClick={() => setRebuildAuthMethod("keep")}
-              >
-                <input
-                  type="radio"
-                  name="rebuildAuth"
-                  checked={rebuildAuthMethod === "keep"}
-                  onChange={() => setRebuildAuthMethod("keep")}
-                  className="sr-only peer"
-                />
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">Keep current</span>
-                  <span className="font-mono text-xs text-text-muted">
-                    {instance.authMethod === "password" ? "root password" : `SSH key (${instance.sshKeyId ?? "—"})`}
-                  </span>
-                </div>
-              </label>
-              <label
-                className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
-                  rebuildAuthMethod === "ssh-key"
-                    ? "border-accent bg-accent/10"
-                    : "border-border-hover hover:border-border"
-                }`}
-                onClick={() => setRebuildAuthMethod("ssh-key")}
-              >
-                <input
-                  type="radio"
-                  name="rebuildAuth"
-                  checked={rebuildAuthMethod === "ssh-key"}
-                  onChange={() => setRebuildAuthMethod("ssh-key")}
-                  className="sr-only peer"
-                />
-                <span className="font-medium">Switch to SSH key</span>
-              </label>
-              <label
-                className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
-                  rebuildAuthMethod === "password"
-                    ? "border-accent bg-accent/10"
-                    : "border-border-hover hover:border-border"
-                }`}
-                onClick={() => setRebuildAuthMethod("password")}
-              >
-                <input
-                  type="radio"
-                  name="rebuildAuth"
-                  checked={rebuildAuthMethod === "password"}
-                  onChange={() => setRebuildAuthMethod("password")}
-                  className="sr-only peer"
-                />
-                <span className="font-medium">Switch to root password</span>
-              </label>
-              {rebuildAuthMethod === "ssh-key" && sshKeys.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-text-secondary">SSH key</p>
-                  <select
-                    value={rebuildSshKeyId ?? ""}
-                    onChange={(e) => setRebuildSshKeyId(e.target.value || null)}
-                    className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-text-secondary">Authentication method</p>
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "keep"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("keep")}
                   >
-                    <option value="">Select an SSH key</option>
-                    {sshKeys.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.name}
-                      </option>
-                    ))}
-                  </select>
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "keep"}
+                      onChange={() => setRebuildAuthMethod("keep")}
+                      className="sr-only peer"
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">Keep current</span>
+                      <span className="font-mono text-xs text-text-muted">
+                        {instance.authMethod === "password" ? "root password" : `SSH key (${instance.sshKeyId ?? "—"})`}
+                      </span>
+                    </div>
+                  </label>
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "ssh-key"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("ssh-key")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "ssh-key"}
+                      onChange={() => setRebuildAuthMethod("ssh-key")}
+                      className="sr-only peer"
+                    />
+                    <span className="font-medium">Switch to SSH key</span>
+                  </label>
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "password"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("password")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "password"}
+                      onChange={() => setRebuildAuthMethod("password")}
+                      className="sr-only peer"
+                    />
+                    <span className="font-medium">Switch to root password</span>
+                  </label>
                 </div>
-              )}
-              {rebuildAuthMethod === "password" && (
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-text-secondary">New root password</p>
-                  <input
-                    type="password"
-                    placeholder="Enter root password (min 8 chars, needs a letter, number and symbol)"
-                    value={rebuildPassword}
-                    onChange={(e) => setRebuildPassword(e.target.value)}
-                    autoComplete="new-password"
-                    className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
-                  />
-                  <p className="text-xs text-text-muted">
-                    Leave empty to auto-generate one.
-                  </p>
-                </div>
-              )}
-            </div>
+                {rebuildAuthMethod === "ssh-key" && sshKeys.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-text-secondary">SSH key</p>
+                    <select
+                      value={rebuildSshKeyId ?? ""}
+                      onChange={(e) => setRebuildSshKeyId(e.target.value || null)}
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                    >
+                      <option value="">Select an SSH key</option>
+                      {sshKeys.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {rebuildAuthMethod === "password" && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-text-secondary">New root password</p>
+                    <input
+                      type="password"
+                      placeholder="Enter root password (min 8 chars, needs a letter, number and symbol)"
+                      value={rebuildPassword}
+                      onChange={(e) => setRebuildPassword(e.target.value)}
+                      autoComplete="new-password"
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                    />
+                    <p className="text-xs text-text-muted">
+                      Leave empty to auto-generate one.
+                    </p>
+                  </div>
+                )}
+              </div>
           </div>
         }
         confirmLabel="Rebuild instance"
