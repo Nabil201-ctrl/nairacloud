@@ -200,6 +200,9 @@ func (r *IncusRuntime) writeCredentials(spec Spec) (string, error) {
 	if spec.RootPassword != "" {
 		authLine = "PASSWORD_AUTH=yes\n"
 		_ = os.WriteFile(filepath.Join(dir, "root.password"), []byte(spec.RootPassword+"\n"), 0o600)
+	} else {
+		// SSH-key auth: remove any stale root password secret.
+		_ = os.Remove(filepath.Join(dir, "root.password"))
 	}
 	body := fmt.Sprintf(
 		"NAIRACLOUD_INSTANCE_ID=%s\nNAIRACLOUD_HOSTNAME=%s\nNAIRACLOUD_CPU=%g\nNAIRACLOUD_RAM_MB=%d\nNAIRACLOUD_STORAGE_GB=%d\nNAIRACLOUD_CAP_SET=%s\nNAIRACLOUD_PUBLIC_IP=%s\nNAIRACLOUD_NODE_NAME=%s\nSSH_PUBLIC_KEY=%s\n%s",
@@ -449,12 +452,23 @@ func (r *IncusRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 		spec.PortMappings = r.GetPortMappings(id)
 	}
 	// Preserve SSH credentials from host secret store when present.
+	// SSH keys and root passwords are SEPARATE auth entities — only carry
+	// forward the credential matching the selected auth method.
 	key, pass, _, _ := r.readCredentials(id)
-	if spec.SSHPublicKey == "" {
-		spec.SSHPublicKey = key
-	}
-	if spec.RootPassword == "" {
-		spec.RootPassword = pass
+	if spec.SSHPublicKey == "" && spec.RootPassword == "" {
+		// No auth specified — carry both from old instance.
+		if spec.SSHPublicKey == "" {
+			spec.SSHPublicKey = key
+		}
+		if spec.RootPassword == "" {
+			spec.RootPassword = pass
+		}
+	} else if spec.RootPassword != "" {
+		// Password auth selected — do NOT carry forward old SSH key.
+		spec.SSHPublicKey = ""
+	} else if spec.SSHPublicKey != "" {
+		// SSH key auth selected — do NOT carry forward old root password.
+		spec.RootPassword = ""
 	}
 	_ = r.Delete(id)
 	return r.Create(spec)

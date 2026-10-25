@@ -249,6 +249,10 @@ export class InstancesService {
     let ssh = null;
     let rootPassword: string | undefined;
     let rootPasswordEnc: string | undefined;
+
+    // SSH keys and root passwords are completely separate auth entities.
+    // Choosing one never touches the other: password auth stores no SSH key,
+    // and SSH-key auth stores no root password. They are mutually exclusive.
     if (authMethod === 'password') {
       rootPassword =
         dto.rootPassword && dto.rootPassword.length >= 8 ? dto.rootPassword : randomPassword();
@@ -256,6 +260,7 @@ export class InstancesService {
       if (!encKey) throw new AppError('NOT_CONFIGURED', 'Credential encryption key not set', 500);
       rootPasswordEnc = aes256GcmEncrypt(rootPassword, encKey);
     } else {
+      rootPasswordEnc = undefined;
       if (!dto.sshKeyId) {
         throw new AppError(
           'SSH_KEY_REQUIRED',

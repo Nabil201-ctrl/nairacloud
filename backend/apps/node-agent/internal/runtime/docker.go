@@ -1069,10 +1069,17 @@ func (d *DockerRuntime) writeCredentials(spec Spec) (string, error) {
 		if err := d.writeRootPasswordSecret(spec.InstanceID, spec.RootPassword); err != nil {
 			return "", err
 		}
+	} else {
+		// SSH-key auth: remove any stale root password secret from a previous
+		// password-auth provisioning so the two auth methods never mix.
+		_ = os.Remove(d.rootPasswordPath(spec.InstanceID))
 	}
 	var sb strings.Builder
-	if spec.RootPassword != "" || fileExists(d.rootPasswordPath(spec.InstanceID)) {
+	if spec.RootPassword != "" {
 		sb.WriteString("PASSWORD_AUTH=yes\n")
+	} else {
+		// SSH-key auth only: explicitly disable password auth.
+		sb.WriteString("PASSWORD_AUTH=no\n")
 	}
 	if spec.SSHPublicKey != "" {
 		sb.WriteString("SSH_PUBLIC_KEY=")
@@ -2231,20 +2238,29 @@ func (d *DockerRuntime) afterGuestStart(id string) {
 func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 	// Rebuilds must never lose the instance's SSH access: carry forward the
 	// stored credentials when the caller did not supply fresh ones.
-	if spec.SSHPublicKey == "" || spec.RootPassword == "" {
-		oldKey, oldPass, oldIp, oldName := d.readCredentials(id)
+	// SSH keys and root passwords are SEPARATE auth entities. Only carry
+	// forward the credential matching the selected auth method — never mix.
+	oldKey, oldPass, oldIp, oldName := d.readCredentials(id)
+	if spec.SSHPublicKey == "" && spec.RootPassword == "" {
+		// No auth specified at all — carry both from the old instance.
 		if spec.SSHPublicKey == "" {
 			spec.SSHPublicKey = oldKey
 		}
 		if spec.RootPassword == "" {
 			spec.RootPassword = oldPass
 		}
-		if spec.NodePublicIp == "" {
-			spec.NodePublicIp = oldIp
-		}
-		if spec.NodeName == "" {
-			spec.NodeName = oldName
-		}
+	} else if spec.RootPassword != "" {
+		// Password auth selected — do NOT carry forward the old SSH key.
+		spec.SSHPublicKey = ""
+	} else if spec.SSHPublicKey != "" {
+		// SSH key auth selected — do NOT carry forward the old root password.
+		spec.RootPassword = ""
+	}
+	if spec.NodePublicIp == "" {
+		spec.NodePublicIp = oldIp
+	}
+	if spec.NodeName == "" {
+		spec.NodeName = oldName
 	}
 	// Create re-uses the instance's reserved public port (the map entry is
 	// deliberately NOT released here), so re-imaging keeps the same IPv4.
