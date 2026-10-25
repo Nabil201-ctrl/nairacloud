@@ -214,7 +214,6 @@ function InstanceDetailInner() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>(initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "Overview");
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
-  const [showRecovery, setShowRecovery] = useState(false);
   const [sshKeys, setSshKeys] = useState<{ id: string; name: string; fingerprint: string }[]>([]);
   const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"keep" | "ssh-key" | "password">("keep");
   const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
@@ -470,7 +469,6 @@ function InstanceDetailInner() {
           <OverviewTab
             instance={instance}
             plan={plan ?? null}
-            setShowRecovery={setShowRecovery}
             now={now}
             lastFetchAt={lastFetchAt.current}
             onManageNetworking={() => setTab("Networking")}
@@ -684,14 +682,12 @@ function PublishedPorts({
 function OverviewTab({
   instance,
   plan,
-  setShowRecovery,
   now,
   lastFetchAt,
   onManageNetworking,
 }: {
   instance: Instance;
   plan: Plan | null;
-  setShowRecovery: React.Dispatch<React.SetStateAction<boolean>>;
   now: number;
   lastFetchAt: number;
   onManageNetworking?: () => void;
@@ -729,14 +725,6 @@ function OverviewTab({
               instance={instance}
               {...(onManageNetworking ? { onManage: onManageNetworking } : {})}
             />
-            {instance.authMethod === "password" && (
-              <PrimaryButton
-                onClick={() => setShowRecovery(true)}
-                className="mt-2 text-xs text-accent hover:text-accent/90"
-              >
-                Forgot password?
-              </PrimaryButton>
-            )}
           </div>
         </section>
 
