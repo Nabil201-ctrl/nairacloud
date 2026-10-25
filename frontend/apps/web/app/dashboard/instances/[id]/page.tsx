@@ -218,6 +218,7 @@ function InstanceDetailInner() {
   const [sshKeys, setSshKeys] = useState<{ id: string; name: string; fingerprint: string }[]>([]);
   const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"keep" | "ssh-key" | "password">("keep");
   const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
+  const [rebuildPassword, setRebuildPassword] = useState("");
 
   /** Guards against an out-of-order response after switching instances. */
   const instanceSeq = useRef(0);
@@ -575,15 +576,26 @@ function InstanceDetailInner() {
                 </div>
               )}
               {rebuildAuthMethod === "password" && (
-                <p className="text-xs text-text-muted">
-                  A new root password will be generated for the rebuilt instance.
-                </p>
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-text-secondary">New root password</p>
+                  <input
+                    type="password"
+                    placeholder="Enter root password (min 8 chars, needs a letter, number and symbol)"
+                    value={rebuildPassword}
+                    onChange={(e) => setRebuildPassword(e.target.value)}
+                    autoComplete="new-password"
+                    className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                  />
+                  <p className="text-xs text-text-muted">
+                    Leave empty to auto-generate one.
+                  </p>
+                </div>
               )}
             </div>
           </div>
         }
         confirmLabel="Rebuild instance"
-        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); }}
+        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); setRebuildPassword(""); }}
         onConfirm={async () => {
           try {
             const body: Record<string, unknown> = { action: "REBUILD" };
@@ -592,6 +604,7 @@ function InstanceDetailInner() {
               if (rebuildSshKeyId) body.sshKeyId = rebuildSshKeyId;
             } else if (rebuildAuthMethod === "password") {
               body.authMethod = "password";
+              if (rebuildPassword.trim()) body.rootPassword = rebuildPassword.trim();
             }
             // "keep" sends no auth overrides → backend preserves current method
             await api().post(`/v1/instances/${instance.id}/action`, body);
