@@ -598,7 +598,7 @@ function InstanceDetailInner() {
         onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); setRebuildPassword(""); }}
         onConfirm={async () => {
           try {
-            const body: Record<string, unknown> = { action: "REBUILD" };
+            const body: Record<string, unknown> = { action: "REBUILD", image: instance.os ?? "ubuntu-24.04" };
             if (rebuildAuthMethod === "ssh-key") {
               body.authMethod = "ssh-key";
               if (rebuildSshKeyId) body.sshKeyId = rebuildSshKeyId;
