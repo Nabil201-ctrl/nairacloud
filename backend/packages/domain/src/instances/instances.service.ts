@@ -625,7 +625,7 @@ export class InstancesService {
     return {
       ...json,
       os: actualImage ?? json.image,
-      status: containerStatus ?? displayStatus,
+      status: displayStatus,
       lifecycleStatus,
       actualImage,
       actualSshPort: actualSshPort ?? json.sshPort,
@@ -1057,10 +1057,11 @@ export class InstancesService {
     allowed: InstanceStatus[],
   ) {
     const instance = await this.get(userId, id, role);
-    if (instance.status === InstanceStatus.SUSPENDED) {
+    const status = String(instance.status ?? '').toUpperCase();
+    if (status === InstanceStatus.SUSPENDED) {
       throw new AppError('SUSPENDED', 'Instance is suspended', 409);
     }
-    if (!allowed.includes(instance.status)) {
+    if (!allowed.includes(status as InstanceStatus)) {
       throw new AppError(
         'INVALID_STATE',
         `Cannot perform this action while instance is ${instance.status}`,
