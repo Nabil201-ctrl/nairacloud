@@ -101,7 +101,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
   return {
     id: String(raw.id ?? ""),
     hostname: String(raw.hostname ?? ""),
-    status: String(raw.containerStatus ?? raw.status ?? ""),
+    status: String(raw.status ?? raw.containerStatus ?? ""),
     plan: typeof raw.plan === "string" ? raw.plan : String((raw.plan as { name?: string } | null)?.name ?? ""),
     ip: privateIp,
     ipv6: typeof raw.ipv6 === "string" ? raw.ipv6 : null,
