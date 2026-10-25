@@ -739,7 +739,11 @@ export class InstancesService {
     await InstanceModel.updateOne({ _id: id }, { $set: updateFields });
 
     // Notify the user that rebuild has started (status REBUILDING).
-    await this.notifications.instanceStatus(id);
+    try {
+      await this.notifications.instanceStatus(id);
+    } catch (err) {
+      this.logger.error(`Rebuild-start notification failed for ${id}: ${err}`);
+    }
 
     await this.provisioning.add(
       JOBS.REBUILD_INSTANCE,

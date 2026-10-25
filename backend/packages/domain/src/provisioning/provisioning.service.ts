@@ -457,7 +457,11 @@ export class ProvisioningService {
       },
     );
     await this.pushSiteRoutes(instance as any, node as any, adapter, ref.externalId || instance.providerRef);
-    await this.notifications.instanceStatus(instance.id);
+    try {
+      await this.notifications.instanceStatus(instanceId);
+    } catch (err) {
+      this.logger.error(`Rebuild notification failed for ${instanceId}: ${err}`);
+    }
   }
 
   /** Push HTTP site routes (label → Hosts + origin) to the node edge. */
