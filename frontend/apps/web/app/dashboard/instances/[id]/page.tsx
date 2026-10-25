@@ -579,6 +579,13 @@ function OverviewTab({
       <div className="space-y-6 lg:col-span-2">
         <section>
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Connection</h2>
+          {!isRunningStatus(instance.status) && (
+            <div className="flex-1 sm:col-span-2 rounded-md border border-warning/40 bg-warning/5 p-3">
+              <p className="text-sm text-text">
+                Instance is <strong className="text-warning">{instance.status}</strong>. Start it before SSH will work.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
@@ -587,6 +594,13 @@ function OverviewTab({
             ) : null}
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
+            {instance.authMethod === "password" && instance.rootPassword ? (
+              <div className="flex-1 sm:col-span-2 text-sm text-text-muted">
+                <p className="mb-1">Copy your key using the root password:</p>
+                <p className="font-mono text-xs text-text">ssh-copy-id -i ~/.ssh/id_ed25519.pub -p {instance.sshPort ?? 22} -o PreferredAuthentications=password root@{instance.sshHost}</p>
+                <p className="mt-1 text-xs text-text-muted">Password: {instance.rootPassword}</p>
+              </div>
+            ) : null}
             <div className="flex-1 sm:col-span-2">
               <CopyField
                 value={platformWebsiteUrl(instance) ?? "—"}
