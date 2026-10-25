@@ -735,7 +735,13 @@ export class InstancesService {
 
     await this.provisioning.add(
       JOBS.REBUILD_INSTANCE,
-      { instanceId: id, image, authMethod: updateFields.authMethod ?? instance.authMethod },
+      {
+        instanceId: id,
+        image,
+        authMethod: updateFields.authMethod ?? instance.authMethod,
+        rootPassword,
+        sshKeyId: updateFields.sshKeyId ?? instance.sshKeyId,
+      },
       { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
     );
     return { message: 'Rebuild queued', id };

@@ -376,7 +376,13 @@ export class ProvisioningService {
     await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.DELETED);
   }
 
-  async rebuild(instanceId: string, image: string): Promise<void> {
+  async rebuild(
+    instanceId: string,
+    image: string,
+    authMethod?: 'ssh-key' | 'password',
+    rootPassword?: string,
+    sshKeyId?: string,
+  ): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     const node = instance?.nodeId ? await this.NodeById(instance.nodeId) : null;
     if (!instance || !node || !instance.providerRef) {
@@ -384,29 +390,26 @@ export class ProvisioningService {
     }
     const plan = await PlanModel.findOne({ _id: instance.planId });
     if (!plan) {
-      // Rebuilding without the plan would mean inventing limits (the old code
-      // fell back to 512 MB / 10 GB) and silently resizing a paid instance.
       throw new AppError('PLAN_MISSING', 'Cannot rebuild: the instance plan no longer exists', 409);
     }
     const adapter = this.adapterFor(node as any);
 
-    // Recreate through the full-spec create path instead of the agent's
-    // inspect-derived rebuild. When the container no longer exists (deleted or
-    // quarantined) `docker inspect` returns nothing and the agent falls back to
-    // 512 MB with the instance id as hostname — silently shrinking the instance.
-    // Supplying the persisted identity + plan limits keeps a rebuild at exactly
-    // the shape the customer pays for; a REBUILD is a re-image, so the root
-    // filesystem is replaced (the previous loop-image data is carried into the
-    // new writable layer by the agent on the next create).
-    const sshKey = instance.sshKeyId
-      ? await SshKeyModel.findOne({ _id: instance.sshKeyId })
-      : null;
-    let rootPassword: string | undefined;
-    if (instance.authMethod === 'password' && instance.rootPasswordEnc) {
+    // Use the rebuild-time auth choice when provided, falling back to the
+    // persisted instance values (the instances service updates the DB before
+    // queuing this job, so both paths converge).
+    const effectiveAuthMethod = authMethod ?? instance.authMethod;
+    const effectiveSshKeyId = sshKeyId ?? instance.sshKeyId;
+
+    let sshKey;
+    if (effectiveAuthMethod === 'ssh-key' && effectiveSshKeyId) {
+      sshKey = await SshKeyModel.findOne({ _id: effectiveSshKeyId });
+    }
+    let rootPasswordDecrypted: string | undefined;
+    if (effectiveAuthMethod === 'password' && instance.rootPasswordEnc) {
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
       if (encKey) {
         try {
-          rootPassword = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
+          rootPasswordDecrypted = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
         } catch (err) {
           this.logger.error(`Could not decrypt root password for ${instance.id}: ${err}`);
         }
@@ -430,9 +433,9 @@ export class ProvisioningService {
       cpu: plan.cpu,
       ramMb: plan.ramMb,
       storageGb: plan.storageGb,
-      sshPublicKey: instance.authMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
+      sshPublicKey: effectiveAuthMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
       nodeId: node.id,
-      ...(rootPassword !== undefined ? { rootPassword } : {}),
+      ...(rootPasswordDecrypted !== undefined ? { rootPassword: rootPasswordDecrypted } : {}),
       ...(capSet ? { capSet } : {}),
       ...(nodePublicIp ? { nodePublicIp } : {}),
       ...(nodeName ? { nodeName } : {}),
