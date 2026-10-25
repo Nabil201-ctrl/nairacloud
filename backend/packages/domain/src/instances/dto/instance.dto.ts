@@ -79,6 +79,23 @@ export class RebuildInstanceDto {
   @IsString()
   @IsIn([...ALLOWED_IMAGES])
   image!: string;
+
+  @ApiPropertyOptional({ enum: ['ssh-key', 'password'], description: 'Authentication method for the rebuilt instance.' })
+  @IsOptional()
+  @IsIn(['ssh-key', 'password'])
+  authMethod?: 'ssh-key' | 'password';
+
+  @ApiPropertyOptional({ description: 'Root password (required when authMethod is password). Omit to generate one.' })
+  @IsOptional()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  rootPassword?: string;
+
+  @ApiPropertyOptional({ description: 'SSH key id (required when authMethod is ssh-key).' })
+  @IsOptional()
+  @IsString()
+  sshKeyId?: string;
 }
 
 export class MetricsQueryDto {

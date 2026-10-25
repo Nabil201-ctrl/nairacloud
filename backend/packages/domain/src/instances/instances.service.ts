@@ -682,7 +682,15 @@ export class InstancesService {
     return { message: 'Restart requested', id };
   }
 
-  async rebuild(userId: string, id: string, image: string, role?: string) {
+  async rebuild(
+    userId: string,
+    id: string,
+    image: string,
+    role?: string,
+    authMethod?: 'ssh-key' | 'password',
+    rootPassword?: string,
+    sshKeyId?: string,
+  ) {
     const instance = await this.requireRunningCapable(userId, id, role, [
       InstanceStatus.RUNNING,
       InstanceStatus.STOPPED,
@@ -691,13 +699,43 @@ export class InstancesService {
       InstanceStatus.STOPPING,
       InstanceStatus.REBUILDING,
     ]);
-    await InstanceModel.updateOne(
-      { _id: id },
-      { $set: { status: InstanceStatus.REBUILDING, image } },
-    );
+
+    // Apply auth-method changes before queueing so the provisioning job picks
+    // up the new SSH key / root password. A REBUILD re-images the instance, so
+    // switching auth method here is safe and expected.
+    const updateFields: Record<string, unknown> = { status: InstanceStatus.REBUILDING, image };
+    if (authMethod !== undefined && authMethod !== instance.authMethod) {
+      updateFields.authMethod = authMethod;
+      if (authMethod === 'ssh-key') {
+        if (!sshKeyId) throw new AppError('BAD_REQUEST', 'SSH key is required for ssh-key auth', 400);
+        const key = await SshKeyModel.findOne({ _id: sshKeyId, userId });
+        if (!key) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
+        updateFields.sshKeyId = key.id;
+        updateFields.rootPasswordEnc = undefined;
+      } else {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        const pass = rootPassword || randomPassword();
+        updateFields.rootPasswordEnc = encKey ? aes256GcmEncrypt(pass, encKey) : undefined;
+        updateFields.sshKeyId = undefined;
+      }
+    } else if (authMethod === undefined) {
+      // Keep existing auth method but allow key/password override.
+      if (sshKeyId) {
+        const key = await SshKeyModel.findOne({ _id: sshKeyId, userId });
+        if (!key) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
+        updateFields.sshKeyId = key.id;
+        updateFields.rootPasswordEnc = undefined;
+      }
+      if (rootPassword && instance.authMethod === 'password') {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        updateFields.rootPasswordEnc = encKey ? aes256GcmEncrypt(rootPassword, encKey) : undefined;
+      }
+    }
+    await InstanceModel.updateOne({ _id: id }, { $set: updateFields });
+
     await this.provisioning.add(
       JOBS.REBUILD_INSTANCE,
-      { instanceId: id, image },
+      { instanceId: id, image, authMethod: updateFields.authMethod ?? instance.authMethod },
       { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
     );
     return { message: 'Rebuild queued', id };
@@ -709,6 +747,9 @@ export class InstancesService {
     action: 'START' | 'STOP' | 'REBOOT' | 'REBUILD',
     role?: string,
     image?: string,
+    authMethod?: 'ssh-key' | 'password',
+    rootPassword?: string,
+    sshKeyId?: string,
   ) {
     switch (action) {
       case 'START':
@@ -718,7 +759,7 @@ export class InstancesService {
       case 'REBOOT':
         return this.restart(userId, id, role);
       case 'REBUILD':
-        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role);
+        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role, authMethod, rootPassword, sshKeyId);
       default:
         throw new AppError('INVALID_ACTION', `Unknown action: ${action}`, 400);
     }

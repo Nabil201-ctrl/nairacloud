@@ -31,6 +31,21 @@ class InstanceActionDto {
   @IsOptional()
   @IsString()
   image?: string;
+
+  @ApiPropertyOptional({ enum: ['ssh-key', 'password'], description: 'Authentication method for rebuild.' })
+  @IsOptional()
+  @IsIn(['ssh-key', 'password'])
+  authMethod?: 'ssh-key' | 'password';
+
+  @ApiPropertyOptional({ description: 'Root password for rebuild when authMethod is password.' })
+  @IsOptional()
+  @IsString()
+  rootPassword?: string;
+
+  @ApiPropertyOptional({ description: 'SSH key id for rebuild when authMethod is ssh-key.' })
+  @IsOptional()
+  @IsString()
+  sshKeyId?: string;
 }
 
 class PatchInstanceDto {
@@ -107,6 +122,9 @@ export class InstancesController {
       dto.action as 'START' | 'STOP' | 'REBOOT' | 'REBUILD',
       user.role,
       image,
+      dto.authMethod,
+      dto.rootPassword,
+      dto.sshKeyId,
     );
   }
 

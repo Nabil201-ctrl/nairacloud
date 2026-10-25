@@ -60,6 +60,7 @@ type Instance = {
   autoRenew: boolean;
   authMethod: "ssh-key" | "password";
   rootPassword?: string;
+  sshKeyId?: string | null;
   uptimeSeconds?: number | null;
   usage: { cpu: number; ram: number; disk: number };
   quarantine?: {
@@ -119,6 +120,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     autoRenew: Boolean(raw.autoRenew ?? true),
     authMethod: raw.authMethod === "password" ? "password" : "ssh-key",
     rootPassword: String(raw.rootPassword ?? ""),
+    sshKeyId: (raw.sshKeyId as unknown as string | null) ?? null,
     uptimeSeconds: typeof raw.uptimeSeconds === "number" ? raw.uptimeSeconds : null,
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
     quarantine: normalizeQuarantine(raw.quarantine),
@@ -213,6 +215,9 @@ function InstanceDetailInner() {
   const [tab, setTab] = useState<Tab>(initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "Overview");
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
   const [showRecovery, setShowRecovery] = useState(false);
+  const [sshKeys, setSshKeys] = useState<{ id: string; name: string; fingerprint: string }[]>([]);
+  const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"ssh-key" | "password">("ssh-key");
+  const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
 
   /** Guards against an out-of-order response after switching instances. */
   const instanceSeq = useRef(0);
@@ -243,14 +248,16 @@ function InstanceDetailInner() {
       const seq = ++instanceSeq.current;
       setLoading(true);
       try {
-        const [inst, pl] = await Promise.all([
+        const [inst, pl, keys] = await Promise.all([
           api().get(`/v1/instances/${params.id}`) as Promise<Record<string, unknown>>,
           api().get("/v1/plans") as Promise<Plan[]>,
+          api().get("/v1/ssh-keys") as Promise<{ id: string; name: string; fingerprint: string }[]>,
         ]);
         if (seq !== instanceSeq.current) return;
         lastFetchAt.current = Date.now();
         setInstance(inst ? normalizeInstance(inst) : null);
         setPlans(pl ?? []);
+        setSshKeys(Array.isArray(keys) ? keys : []);
       } catch (err) {
         console.error("Failed to load instance", err);
         if (seq === instanceSeq.current) setInstance(null);
@@ -285,6 +292,14 @@ function InstanceDetailInner() {
     const timer = window.setInterval(() => void refreshInstance(), ms);
     return () => window.clearInterval(timer);
   }, [realtimeState, refreshInstance]);
+
+  // Initialise rebuild auth-method form from the current instance when the dialog opens.
+  useEffect(() => {
+    if (confirm === "rebuild" && instance) {
+      setRebuildAuthMethod(instance.authMethod === "password" ? "password" : "ssh-key");
+      setRebuildSshKeyId(instance.sshKeyId ?? null);
+    }
+  }, [confirm, instance]);
 
   const plan = instance
     ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase() || p.name.toLowerCase() === instance.plan.toLowerCase())
@@ -487,10 +502,92 @@ function InstanceDetailInner() {
       <ConfirmDialog
         open={confirm === "rebuild"}
         title={`Rebuild ${instance.hostname}?`}
-        body="The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible."
+        body={
+          <div className="space-y-3">
+            <p className="text-sm text-text">
+              The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible.
+            </p>
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-text-secondary">Authentication method</p>
+              <div className="grid grid-cols-2 gap-2">
+                <label
+                  className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                    rebuildAuthMethod === "ssh-key"
+                      ? "border-accent bg-accent/10"
+                      : "border-border-hover hover:border-border"
+                  }`}
+                  onClick={() => setRebuildAuthMethod("ssh-key")}
+                >
+                  <input
+                    type="radio"
+                    name="rebuildAuth"
+                    checked={rebuildAuthMethod === "ssh-key"}
+                    onChange={() => setRebuildAuthMethod("ssh-key")}
+                    className="sr-only peer"
+                  />
+                  <span className="font-medium">SSH key</span>
+                </label>
+                <label
+                  className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                    rebuildAuthMethod === "password"
+                      ? "border-accent bg-accent/10"
+                      : "border-border-hover hover:border-border"
+                  }`}
+                  onClick={() => setRebuildAuthMethod("password")}
+                >
+                  <input
+                    type="radio"
+                    name="rebuildAuth"
+                    checked={rebuildAuthMethod === "password"}
+                    onChange={() => setRebuildAuthMethod("password")}
+                    className="sr-only peer"
+                  />
+                  <span className="font-medium">Root password</span>
+                </label>
+              </div>
+              {rebuildAuthMethod === "ssh-key" && sshKeys.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-text-secondary">SSH key</p>
+                  <select
+                    value={rebuildSshKeyId ?? ""}
+                    onChange={(e) => setRebuildSshKeyId(e.target.value || null)}
+                    className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                  >
+                    <option value="">Select an SSH key</option>
+                    {sshKeys.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {rebuildAuthMethod === "password" && (
+                <p className="text-xs text-text-muted">
+                  A new root password will be generated for the rebuilt instance.
+                </p>
+              )}
+            </div>
+          </div>
+        }
         confirmLabel="Rebuild instance"
-        onClose={() => setConfirm(null)}
-        onConfirm={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "REBUILD" }); toast.success(`${instance.hostname} rebuild started`); } catch { toast.error("Rebuild failed"); } setConfirm(null); }}
+        onClose={() => { setConfirm(null); setRebuildAuthMethod(instance.authMethod === "password" ? "password" : "ssh-key"); setRebuildSshKeyId(instance.sshKeyId ?? null); }}
+        onConfirm={async () => {
+          try {
+            const body: Record<string, unknown> = { action: "REBUILD" };
+            if (rebuildAuthMethod === "ssh-key") {
+              body.authMethod = "ssh-key";
+              if (rebuildSshKeyId) body.sshKeyId = rebuildSshKeyId;
+            } else {
+              body.authMethod = "password";
+            }
+            await api().post(`/v1/instances/${instance.id}/action`, body);
+            toast.success(`${instance.hostname} rebuild started`);
+          } catch {
+            toast.error("Rebuild failed");
+          }
+          setConfirm(null);
+        }}
       />
       <ConfirmDialog
         open={confirm === "destroy"}
@@ -594,13 +691,6 @@ function OverviewTab({
             ) : null}
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
-            {instance.authMethod === "password" && instance.rootPassword ? (
-              <div className="flex-1 sm:col-span-2 text-sm text-text-muted">
-                <p className="mb-1">Copy your key using the root password:</p>
-                <p className="font-mono text-xs text-text">ssh-copy-id -i ~/.ssh/id_ed25519.pub -p {instance.sshPort ?? 22} -o PreferredAuthentications=password root@{instance.sshHost}</p>
-                <p className="mt-1 text-xs text-text-muted">Password: {instance.rootPassword}</p>
-              </div>
-            ) : null}
             <div className="flex-1 sm:col-span-2">
               <CopyField
                 value={platformWebsiteUrl(instance) ?? "—"}
@@ -611,9 +701,6 @@ function OverviewTab({
               instance={instance}
               {...(onManageNetworking ? { onManage: onManageNetworking } : {})}
             />
-            {instance.authMethod === "password" && instance.rootPassword ? (
-              <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
-            ) : null}
             {instance.authMethod === "password" && (
               <PrimaryButton
                 onClick={() => setShowRecovery(true)}
