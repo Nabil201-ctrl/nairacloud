@@ -68,7 +68,7 @@ export class WalletService {
   }
 
   async fundWallet(userId: string, amountNgn: number) {
-    if (amountNgn < MIN_WALLET_FUND_NGN) {
+    if (!Number.isInteger(amountNgn) || amountNgn < MIN_WALLET_FUND_NGN) {
       throw new AppError(
         'INVALID_AMOUNT',
         `Minimum funding amount is ₦${MIN_WALLET_FUND_NGN.toLocaleString('en-NG')}`,
@@ -78,6 +78,14 @@ export class WalletService {
 
     const user = await UserModel.findOne({ _id: userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    const email = user.email?.trim();
+    if (!email) {
+      throw new AppError(
+        'EMAIL_REQUIRED',
+        'Add an email address to your account before funding your wallet',
+        400,
+      );
+    }
 
     const reference = `wallet_fund_${randomToken(8)}`;
     const amountKobo = amountNgn * 100;
@@ -103,18 +111,33 @@ export class WalletService {
       );
     });
 
-    const init = await this.paystack.initialize({
-      email: user.email,
-      amountKobo,
-      reference,
-      callbackUrl: `${this.config.get('FRONTEND_URL')}/billing/wallet-callback`,
-      metadata: { userId, purpose: 'wallet_fund' },
-    });
+    try {
+      const init = await this.paystack.initialize({
+        email,
+        amountKobo,
+        reference,
+        callbackUrl: this.frontendUrl('/billing/wallet-callback'),
+        metadata: { userId, purpose: 'wallet_fund' },
+      });
 
-    return {
-      checkoutUrl: init.authorization_url,
-      reference,
-    };
+      return {
+        checkoutUrl: init.authorization_url,
+        reference,
+      };
+    } catch (error) {
+      await WalletTransactionModel.updateOne(
+        { reference, status: 'PENDING' },
+        { $set: { status: 'FAILED' } },
+      ).catch((cleanupError: unknown) => {
+        this.logger.error(`Failed to mark wallet funding ${reference} as FAILED`, cleanupError);
+      });
+      throw error;
+    }
+  }
+
+  private frontendUrl(path: string): string | undefined {
+    const base = (this.config.get<string>('FRONTEND_URL') ?? '').trim().replace(/\/+$/, '');
+    return base ? `${base}${path}` : undefined;
   }
 
   async verifyFunding(userId: string, reference: string) {
