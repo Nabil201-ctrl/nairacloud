@@ -15,7 +15,7 @@ import {
   UserModel,
   WaitlistEntryModel,
 } from '@nairacloud/mongoose';
-import { AdapterRegistry, type InstanceSpec } from '@nairacloud/provider-adapter';
+import { AdapterRegistry, type InstanceSpec, type ProviderInstanceRef } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
@@ -405,13 +405,19 @@ export class ProvisioningService {
       sshKey = await SshKeyModel.findOne({ _id: effectiveSshKeyId });
     }
     let rootPasswordDecrypted: string | undefined;
-    if (effectiveAuthMethod === 'password' && instance.rootPasswordEnc) {
-      const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-      if (encKey) {
-        try {
-          rootPasswordDecrypted = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
-        } catch (err) {
-          this.logger.error(`Could not decrypt root password for ${instance.id}: ${err}`);
+    if (effectiveAuthMethod === 'password') {
+      // Use the rebuild-time password if provided, otherwise decrypt the
+      // persisted one. Never leave a password-auth instance without a password.
+      if (rootPassword) {
+        rootPasswordDecrypted = rootPassword;
+      } else if (instance.rootPasswordEnc) {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        if (encKey) {
+          try {
+            rootPasswordDecrypted = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
+          } catch (err) {
+            this.logger.error(`Could not decrypt root password for ${instance.id}: ${err}`);
+          }
         }
       }
     }
@@ -441,8 +447,17 @@ export class ProvisioningService {
       ...(nodeName ? { nodeName } : {}),
       ...(portMappings.length ? { portMappings } : {}),
     };
-    const ref = await adapter.createInstance(spec);
-
+    let ref: ProviderInstanceRef;
+    try {
+      ref = await adapter.createInstance(spec);
+    } catch (err) {
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        { $set: { status: InstanceStatus.ERROR, errorMessage: err instanceof Error ? err.message : String(err) } },
+      );
+      await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.ERROR);
+      throw err;
+    }
     await InstanceModel.updateOne(
       { _id: instance.id },
       {
