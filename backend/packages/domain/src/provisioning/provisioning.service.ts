@@ -455,7 +455,6 @@ export class ProvisioningService {
         { _id: instance.id },
         { $set: { status: InstanceStatus.ERROR, errorMessage: err instanceof Error ? err.message : String(err) } },
       );
-      await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.ERROR);
       throw err;
     }
     await InstanceModel.updateOne(
