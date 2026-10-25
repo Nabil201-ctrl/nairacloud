@@ -49,7 +49,8 @@ import { NodesService } from '../nodes/nodes.service';
 import { NodeOnboardingService } from '../nodes/onboarding/node-onboarding.service';
 import { OnboardNodeDto } from '../nodes/onboarding/onboard-node.dto';
 import { ProbeNodeDto } from '../nodes/onboarding/probe-node.dto';
-import { InstancesService } from '../instances/instances.service';
+import { InstancesService, platformWebsiteUrl } from '../instances/instances.service';
+import { publicizeRoutes, normalizeRoutes } from '../instances/site-routes';
 import { PlansService } from '../plans/plans.service';
 import { BillingService } from '../billing/billing.service';
 import { WalletService } from '../billing/wallet.service';
@@ -112,12 +113,33 @@ class IncidentDto {
   @IsOptional() @IsString() message?: string;
 }
 
-class AbuseResolveDto {
+class QuarantineInstanceDto {
   @IsString()
-  status!: 'RESOLVED' | 'DISMISSED';
+  @MinLength(3)
+  reason!: string;
+
+  /**
+   * Appeal window in days. Omitted defaults to 2; 0 (or negative) means an
+   * indefinite quarantine lifted only by an operator.
+   */
+  @IsOptional()
+  @IsNumber()
+  durationDays?: number;
+}
+
+class AbuseResolveDto {
+  /**
+   * Resolution verdict. Optional so a bare "dismiss / mark resolved" works
+   * (the admin UI posts an empty body); it defaults to RESOLVED in the handler.
+   */
+  @IsOptional()
+  @IsString()
+  @IsIn(['RESOLVED', 'DISMISSED'])
+  status?: 'RESOLVED' | 'DISMISSED';
 
   @IsOptional()
   @IsString()
+  @IsIn(['none', 'suspendInstance', 'suspendAccount', 'terminateAccount'])
   action?: 'none' | 'suspendInstance' | 'suspendAccount' | 'terminateAccount';
 }
 
@@ -527,7 +549,11 @@ export class AdminController {
       return result;
     } catch (err) {
       if (err instanceof AppError) throw err;
-      throw new AppError('CONFLICT', err instanceof Error ? err.message : 'Failed to unboard node', 409);
+      throw new AppError(
+        'CONFLICT',
+        err instanceof Error ? err.message : 'Failed to unboard node',
+        409,
+      );
     }
   }
 
@@ -535,14 +561,19 @@ export class AdminController {
   @Audit({ action: 'node.toggle_private', resource: 'Node' })
   @ApiOperation({
     summary:
-      'Toggle a node as private/test cluster. Private nodes are excluded from automatic customer provisioning but can still be manually assigned by admins.',
+      'Toggle a node as private/test cluster. Private nodes are excluded from automatic customer provisioning and are only eligible for users on their allowlist — a private node with an EMPTY allowlist can never be scheduled onto. Provisioning has no manual-assign path, so the allowlist (or making the node public) is the only way instances land on it.',
   })
   async togglePrivateNode(@Param('id') id: string, @Body() dto: TogglePrivateNodeDto) {
     const node = await NodeModel.findOne({ _id: id });
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
     const nextIsPrivate = !node.isPrivate;
-    await NodeModel.updateOne({ _id: id }, { $set: { isPrivate: nextIsPrivate } });
-    this.logger.warn(`Node ${node.name} (${id}) set to ${nextIsPrivate ? 'private' : 'public'}${dto.notes ? `: ${dto.notes}` : ''}`);
+    await NodeModel.updateOne(
+      { _id: id },
+      { $set: { isPrivate: nextIsPrivate, updatedAt: new Date() } },
+    );
+    this.logger.warn(
+      `Node ${node.name} (${id}) set to ${nextIsPrivate ? 'private' : 'public'}${dto.notes ? `: ${dto.notes}` : ''}`,
+    );
     return { id, name: node.name, isPrivate: nextIsPrivate };
   }
 
@@ -556,7 +587,9 @@ export class AdminController {
     const node = await NodeModel.findOne({ _id: id });
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
 
-    const emails = [...new Set((dto.emails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    const emails = [
+      ...new Set((dto.emails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean)),
+    ];
     const users = emails.length
       ? ((await UserModel.find({ email: { $in: emails } })
           .select({ email: 1 })
@@ -599,6 +632,8 @@ export class AdminController {
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
 
     const isPrivate = dto.purpose !== 'public';
+    const wasDedicated = node.purpose === 'dedicated';
+    const willBeDedicated = dto.purpose === 'dedicated';
     await NodeModel.updateOne(
       { _id: id },
       { $set: { purpose: dto.purpose, isPrivate, updatedAt: new Date() } },
@@ -606,7 +641,27 @@ export class AdminController {
     this.logger.warn(
       `Node ${node.name} (${id}) purpose set to ${dto.purpose}${dto.notes ? `: ${dto.notes}` : ''}`,
     );
-    return { id, name: node.name, purpose: dto.purpose, isPrivate };
+
+    // The agent reads NAIRACLOUD_DEDICATED once at startup, so flipping a node
+    // between dedicated and shared must re-write its agent.env and restart the
+    // agent for the change to take effect. Reuse the idempotent onboarding job
+    // to re-sync the host config; a failed re-sync never rolls back the change.
+    let agentResync: 'queued' | 'skipped' | 'failed' = 'skipped';
+    if (wasDedicated !== willBeDedicated) {
+      try {
+        await this.nodeOnboarding.retryOnboard(id);
+        agentResync = 'queued';
+      } catch (err) {
+        agentResync = 'failed';
+        this.logger.warn(
+          `Node ${node.name} (${id}) purpose changed but agent re-sync failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+
+    return { id, name: node.name, purpose: dto.purpose, isPrivate, agentResync };
   }
 
   @Get('instances')
@@ -626,9 +681,21 @@ export class AdminController {
           (await UserModel.findOne({ _id: i.userId }).select({ email: 1 }).lean()) as any,
           (await NodeModel.findOne({ _id: i.nodeId }).lean()) as any,
         ]);
+        const routes = publicizeRoutes(
+          normalizeRoutes(i.routes, {
+            webOriginPort: i.webOriginPort,
+            customDomains: i.customDomains,
+          }),
+          i.hostname,
+          node?.ip,
+        );
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return {
           ...i,
           id: String(i._id),
+          routes,
+          webOriginPort: web?.originPort ?? 80,
+          websiteUrl: web?.url || platformWebsiteUrl(i.hostname, node?.ip),
           plan: plan ? { ...plan, id: String(plan._id) } : null,
           user: user ? { email: user.email } : null,
           node: node ? { ...node, id: String(node._id) } : null,
@@ -724,11 +791,47 @@ export class AdminController {
     return { message: 'Instance suspended' };
   }
 
+  @Post('instances/:id/quarantine')
+  @Audit({ action: 'instance.quarantine', resource: 'Instance' })
+  @ApiOperation({
+    summary: 'Quarantine an instance: stop its container, suspend it, and notify the owner with the reason.',
+  })
+  async quarantine(@Param('id') id: string, @Body() dto: QuarantineInstanceDto) {
+    const days = dto.durationDays ?? 2;
+    const appealDeadline = days > 0 ? new Date(Date.now() + days * 86400_000) : null;
+    return this.instances.quarantine(id, { reason: dto.reason, source: 'admin', appealDeadline });
+  }
+
+  @Post('instances/:id/unquarantine')
+  @Audit({ action: 'instance.unquarantine', resource: 'Instance' })
+  @ApiOperation({ summary: 'Lift a quarantine: clear the block and return the instance to STOPPED.' })
+  unquarantine(@Param('id') id: string) {
+    return this.instances.unquarantine(id);
+  }
+
   @Post('instances/:id/resume')
   @Audit({ action: 'instance.resume', resource: 'Instance' })
   async resume(@Param('id') id: string) {
     await InstanceModel.updateOne({ _id: id }, { $set: { status: 'STOPPED' } });
     return { message: 'Instance resumed (stopped). Customer can start it.' };
+  }
+
+  @Post('instances/:id/provision')
+  @Audit({ action: 'instance.provision', resource: 'Instance' })
+  @ApiOperation({ summary: 'Manually trigger provisioning for a pending/waitlisted instance.' })
+  async provisionInstance(@Param('id') id: string) {
+    await this.provisioning.provision(id);
+    return { message: 'Provisioning triggered' };
+  }
+
+  @Delete('instances/:id')
+  @Audit({ action: 'instance.delete', resource: 'Instance' })
+  @ApiOperation({
+    summary:
+      'Destroy an instance: queues container, volume and route teardown on the owning node. Irreversible.',
+  })
+  destroyInstance(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.instances.remove(user.id, id, 'ADMIN');
   }
 
   @Post('instances/:id/move')
@@ -1032,7 +1135,7 @@ export class AdminController {
     @Body() dto: AbuseResolveDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.abuse.resolve(id, user.id, dto.status, dto.action ?? 'none');
+    return this.abuse.resolve(id, user.id, dto.status ?? 'RESOLVED', dto.action ?? 'none');
   }
 
   @Get('security-events')

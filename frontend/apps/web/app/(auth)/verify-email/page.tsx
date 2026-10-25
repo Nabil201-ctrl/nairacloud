@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
@@ -12,7 +12,6 @@ import { OtpInput } from "@/components/otp-input";
 import { WarningCircle, ArrowRight, EnvelopeSimple } from "@phosphor-icons/react";
 
 function VerifyForm({ initialEmail }: { initialEmail: string }) {
-  const router = useRouter();
   const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
@@ -36,8 +35,9 @@ function VerifyForm({ initialEmail }: { initialEmail: string }) {
     try {
       await api().post("/v1/auth/verify-email", { email, otp });
       toast.success("Email verified \u2014 welcome!");
-      router.push("/onboarding");
-      router.refresh();
+      // Full navigation so /onboarding middleware sees nc_access immediately.
+      window.location.assign("/onboarding");
+      return;
     } catch (err) {
       setError(
         err instanceof ApiError

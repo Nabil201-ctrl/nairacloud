@@ -12,6 +12,7 @@ import { MailService } from '../mail/mail.service';
 import {
   abuseSuspensionEmail,
   clusterFullEmail,
+  expiryReminderEmail,
   instanceStatusEmail,
   invoiceEmail,
   orderPlacedEmail,
@@ -119,27 +120,40 @@ export class NotificationsService {
     }
   }
 
-  /** User-facing email sent when the cluster is at capacity and their instance can't be placed. */
-  async clusterFull(input: { userId: string; hostname?: string; planName?: string }) {
+  /**
+   * User-facing email sent when an instance could not be placed automatically.
+   * `reason` comes from the scheduler and only decides *whether we may claim
+   * the cluster is full*: a policy/config gate must never be reported as
+   * capacity. The reason itself (allowlists, node state) stays internal — it
+   * is infrastructure, not customer information.
+   */
+  async clusterFull(input: {
+    userId: string;
+    hostname?: string;
+    planName?: string;
+    reason?: string;
+  }) {
     const user = await UserModel.findOne({ _id: input.userId });
     if (!user) return;
     const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const atCapacity = !input.reason || input.reason === 'NO_CAPACITY';
     const tpl = clusterFullEmail({
       name: user.name,
       hostname: input.hostname ?? '—',
+      atCapacity,
     });
     await this.deliverInApp(
       input.userId,
       'instance.capacity',
       tpl.subject,
-      `Your cluster is at capacity`,
+      atCapacity ? 'Your cluster is at capacity' : 'Your instance is queued',
       { hostname: input.hostname },
     );
     if (settings?.emailInstanceAlerts !== false) {
       try {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
-        this.logger.error(`cluster full email failed for ${input.userId}: ${err}`);
+        this.logger.error(`capacity email failed for ${input.userId}: ${err}`);
       }
     }
   }
@@ -260,6 +274,39 @@ export class NotificationsService {
     }
   }
 
+  async expiryReminder(input: {
+    userId: string;
+    hostname: string;
+    planName: string;
+    expiresAt: Date;
+    dashboardUrl: string;
+  }) {
+    const user = await UserModel.findOne({ _id: input.userId });
+    if (!user) return;
+    const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
+    const tpl = expiryReminderEmail({
+      name: user.name,
+      hostname: input.hostname,
+      planName: input.planName,
+      expiresAt: input.expiresAt,
+      dashboardUrl: input.dashboardUrl,
+    });
+    await this.deliverInApp(
+      input.userId,
+      'subscription.expiry_reminder',
+      tpl.subject,
+      `Your plan for ${input.hostname} expires on ${input.expiresAt.toLocaleDateString()}`,
+      { hostname: input.hostname, planName: input.planName, expiresAt: input.expiresAt },
+    );
+    if (settings?.emailBillingAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`expiry reminder email failed for ${input.userId}: ${err}`);
+      }
+    }
+  }
+
   async instanceStatus(instanceId: string) {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) return;
@@ -319,15 +366,15 @@ export class NotificationsService {
   }
 
   /**
-   * Security-quarantine suspension notice. The instance was auto-contained by
-   * a node watchdog after a breakout; the user can appeal within the 2-day
-   * window or the case is closed with no refunds.
+   * Security/AUP quarantine suspension notice. The instance was contained by a
+   * node watchdog after a breakout, or manually quarantined by an operator.
+   * `appealDeadline` is null for indefinite (admin-lifted) quarantines.
    */
   async securityQuarantined(input: {
     userId: string;
     instanceHostname: string;
     reason: string;
-    appealDeadline: Date;
+    appealDeadline: Date | null;
   }) {
     const tpl = quarantineSuspensionEmail(
       input.instanceHostname,
@@ -337,7 +384,7 @@ export class NotificationsService {
     await this.deliverInApp(input.userId, 'security.quarantine', tpl.subject, tpl.text, {
       instanceHostname: input.instanceHostname,
       reason: input.reason,
-      appealDeadline: input.appealDeadline.toISOString(),
+      appealDeadline: input.appealDeadline ? input.appealDeadline.toISOString() : null,
     });
     const user = await UserModel.findOne({ _id: input.userId });
     const settings = user ? await NotificationSettingsModel.findOne({ userId: user.id }) : null;

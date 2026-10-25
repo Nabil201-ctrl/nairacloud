@@ -3,6 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@nairacloud/ui";
 import { Plus, ArrowSquareOut } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -59,8 +69,9 @@ export default function SupportPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Support"
         title={loading ? "" : "Support"}
         description={loading ? "" : "Open on WhatsApp, closed within the day. Anchored Nigerian time."}
         actions={
@@ -91,10 +102,10 @@ export default function SupportPage() {
         </>
       ) : tickets.length === 0 ? (
         <DashCard className="text-center">
-          <p className="text-[13px] text-text-muted">No tickets yet.</p>
+          <p className="text-sm text-text-muted">No tickets yet.</p>
         </DashCard>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tickets.map((t) => (
             <Link
               key={t.id}
@@ -105,14 +116,14 @@ export default function SupportPage() {
                 <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-medium text-white">{t.subject}</p>
-                    <p className="mt-1 text-[12px] text-text-muted">
+                    <p className="mt-1 text-xs text-text-muted">
                       {t.category} · {t.messages.length} message{t.messages.length === 1 ? "" : "s"}
                     </p>
-                    <p className="mt-1 text-[12px] text-text-muted">
+                    <p className="mt-1 text-xs text-text-muted">
                       Updated {new Date(t.lastUpdateAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" })}
                     </p>
                   </div>
-                  <span className={`font-mono text-[12px] ${STATUS_TONE[t.status]}`}>{t.status.toUpperCase()}</span>
+                  <span className={`font-mono text-xs ${STATUS_TONE[t.status]}`}>{t.status.toUpperCase()}</span>
                 </div>
               </DashCard>
             </Link>
@@ -120,57 +131,57 @@ export default function SupportPage() {
         </div>
       )}
 
-      {showNew && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
-          <button type="button" aria-label="Close" onClick={() => setShowNew(false)} className="absolute inset-0 bg-black/60" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="New support ticket"
-            className="relative w-full max-w-md rounded-md border border-border-faint bg-card p-5"
-          >
-            <h2 className="text-[15px] font-medium text-white">New ticket</h2>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Category</span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Subject</span>
-              <input
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="What's going on?"
-                autoFocus
-                className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
-              />
-            </label>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Description</span>
-              <textarea
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                rows={4}
-                placeholder="Include the hostname and what you tried."
-                className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
-              />
-            </label>
-            <div className="mt-6 flex justify-end gap-2">
-              <SecondaryButton onClick={() => setShowNew(false)}>Cancel</SecondaryButton>
-              <PrimaryButton onClick={() => void openNew()}>Open ticket</PrimaryButton>
-            </div>
-          </div>
-        </div>
-      )}
+      <AlertDialog
+        open={showNew}
+        onOpenChange={(next) => {
+          if (!next) setShowNew(false);
+        }}
+      >
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>New ticket</AlertDialogTitle>
+            <AlertDialogDescription>Open a support request. We reply within the day.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-sm font-medium text-white">Category</span>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-sm font-medium text-white">Subject</span>
+            <input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="What's going on?"
+              autoFocus
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+            />
+          </label>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-sm font-medium text-white">Description</span>
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={4}
+              placeholder="Include the hostname and what you tried."
+              className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+            />
+          </label>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setShowNew(false)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void openNew()}>Open ticket</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

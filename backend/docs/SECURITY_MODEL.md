@@ -8,8 +8,8 @@
 
 | Profile | Plans | Isolation | Use Case |
 |---------|-------|-----------|----------|
-| **minimal** | Basic / shared | Maximum: read-only rootfs, AppArmor, no-new-privileges, baseline caps only | Untrusted workloads, CI runners, shared hosting; **default on Incus secure nodes** |
-| **docker** | Docker / DinD (default) | High: custom seccomp, systempaths=unconfined, cgroupns=host, nested Docker support | Apps needing Docker-in-Docker, build pipelines (**Docker nodes only**) |
+| **minimal** | Basic / shared | Maximum: AppArmor, no-new-privileges, baseline caps only, `/proc/sys` read-only | Untrusted workloads, CI runners, shared hosting; **default for all plans** |
+| **docker** | Docker / DinD (opt-in) | High: custom seccomp, systempaths=unconfined, cgroupns=host, nested Docker support | Apps needing Docker-in-Docker, build pipelines (**Docker nodes only**) |
 | **full** | Dedicated / single-tenant | Privileged: `--privileged`, all caps | KVM/libvirt, kernel modules, full hardware access (**Docker nodes only**) |
 
 Secure controlled hosts (`Node.runtime=incus`) use Incus system containers with
@@ -27,9 +27,10 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 --security-opt apparmor=nairacloud-instance  # Custom AppArmor profile
 --security-opt no-new-privileges    # Prevents privilege escalation
 --cap-drop ALL
---cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,NET_RAW,SYS_CHROOT,MKNOD,AUDIT_WRITE
+--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,SYS_CHROOT,MKNOD,AUDIT_WRITE
 --pids-limit 1024
 --memory <plan-ram>
+--memory-swap <plan-ram>+2Gi+2Gi         # 2GiB swap budget on top of sold RAM
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -42,24 +43,34 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 ```
 
 **Restrictions:**
-- Root filesystem **read-only** — all state in volumes/tmpfs
-- AppArmor profile blocks: `/sys/** w`, `/proc/** w`, `/boot/** w`, `/root/** w`, mount/umount/ptrace/syslog
-- No `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_PTRACE`, `CAP_SETFCAP`
+- Root filesystem **writable** (the entrypoint writes `/root/.ssh`, `/etc/ssh`,
+  `/etc/docker`, `/etc/shadow`); isolation comes from the capability set,
+  AppArmor, seccomp and the iptables policy — not a read-only root
+- AppArmor profile blocks: `/sys/** w`, `/proc/sys/** w`, `/boot/** w`,
+  ptrace (cross-process), syslog; **allows** mount/umount for nested Docker
+- No `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_PTRACE`, `CAP_SETFCAP`,
+  `CAP_NET_RAW` (raw sockets are an audit surface; DinD still gets `NET_RAW`
+  via the `docker` profile)
+- `CAP_MKNOD` **is** granted: containerd overlay with `nouserxattr` creates
+  whiteouts as char devices; without MKNOD, `unlink()` of image-layer files
+  (e.g. `/var/lib/dpkg/status-old`) fails with EXDEV and apt exits 2
 - No Docker daemon access (no DinD)
+- `/proc/sys` is remounted read-only from the host after start
 
 **Best for:** Untrusted customer code, CI/CD runners, shared multi-tenant workloads.
 
 ---
 
-### `docker` — Docker-in-Docker (Default for App Plans)
+### `docker` — Docker-in-Docker (Opt-in, Dedicated Nodes Only)
 
 ```
 --security-opt apparmor=unconfined
 --cap-drop ALL
---cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,NET_RAW,SYS_CHROOT,MKNOD,AUDIT_WRITE
---cap-add NET_ADMIN,SYS_ADMIN,DAC_READ_SEARCH,MKNOD,SETFCAP
+--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,SYS_CHROOT,MKNOD,AUDIT_WRITE
+--cap-add NET_ADMIN,SYS_ADMIN,SETFCAP,NET_RAW
 --pids-limit 1024
 --memory <plan-ram>
+--memory-swap <plan-ram>+2Gi
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -81,7 +92,15 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 - `systempaths=unconfined` for `/proc/keys` (session keyring)
 - `cgroupns=host` for cgroup v2 controller delegation
 
-**Best for:** Application hosting, CI/CD with Docker, any workload needing `docker` CLI inside the instance.
+**Restrictions:**
+- **Dedicated (single-tenant) nodes only** — `SYS_ADMIN`/`NET_ADMIN` are escape
+  and spoofing surfaces, so the scheduler pins DinD plans to `purpose=dedicated`
+  nodes and the agent clamps the profile to `minimal` on any other node.
+- `CAP_DAC_READ_SEARCH` is **not** granted (it bypasses file read/search
+  permission checks and nested dockerd does not need it).
+- `/proc/sys` is remounted read-only at boot (see network/host hardening).
+
+**Best for:** Application hosting, CI/CD with Docker, any workload needing `docker` CLI inside the instance — on its own dedicated node.
 
 ---
 
@@ -105,26 +124,47 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 | Control | Implementation |
 |---------|----------------|
-| **Per-instance firewall** | iptables chain `NAIRACLOUD-<instanceId>` in FORWARD, scoped to instance public IP |
+| **Public HTTP(S)** | One Caddy edge per node on `:80`/`:443`; Host selects an instance **site** (label + origin port); unknown Hosts return 404 |
+| **Per-instance firewall** | iptables chain `NAIRACLOUD-<instanceId>` in FORWARD, scoped to the instance's traffic |
 | **Egress deny** | SMTP (25), cloud metadata (169.254.169.254), control plane IP blocked |
-| **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP (no lateral movement) |
-| **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing |
-| **Routed IPs** (plans with public IP) | `ip route add <publicIp>/32 via <privateIp>` + per-instance iptables chain |
+| **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP — no lateral movement, including via published-port DNAT. Host-wide invariant, re-applied on a 15 s timer so a filter-table flush cannot silently reopen it |
+| **Host isolation** | `docker0 → host` INPUT DROP (NEW only) — an instance cannot reach host SSH/HTTP/HTTPS or the agent |
+| **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing. Customer port allocations start at 23000; ports 80/443 belong to the edge |
+| **Custom domains** | Attached to a site (`routeLabel`) after DNS points at the node; platform-managed `.sslip.io`/`.nairacloud.xyz` names cannot be attached as customer domains |
 
 ---
 
 ## Disk Isolation (All Plans)
 
-Each instance gets a **dedicated ext4 disk image** (sized to plan's `storageGb`):
+Each instance's writable layer is capped by a **hard XFS project quota** on the
+node's single storage pool — the plan's `storageGb` is the instance's total
+footprint, including its Docker data:
 
 ```
-Host: /var/lib/nairacloud/disks/<instanceId>.img  (sparse, loop-mounted)
-Container: bind-mounted at /var/lib/docker
+Host:    /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/<n>/fs   (upperdir)
+         /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/<n>/work  (workdir)
+         both tagged with the same XFS project ID, hard limit = plan storageGb
+Container: writable layer (incl. /var/lib/docker) lives inside that quota
 ```
 
-- Instance sees only its allocated GB (e.g., 10 GB) — not the host's 100+ GB disk
-- Disk image survives rebuild/restart; destroyed on instance delete
-- No quota enforcement needed — physical limit enforced by image size
+- The instance sees only its allocated GB — not the host's full disk
+- Docker's containerd image store accepts `--storage-opt size=` and silently
+  ignores it, so the project quota is the cap that actually holds; provisioning
+  fails closed if it cannot be applied
+- The **workdir must share the upperdir's project ID**: overlayfs hard-links
+  copy-up temp files from the workdir into the upperdir, and XFS refuses
+  cross-project hard links (`EXDEV`) — without this, `apt`/`dpkg`/`pip` fail
+  with "Invalid cross-device link". mountinfo glues `upperdir=`/`workdir=` into
+  one comma-separated field; the agent must split on commas. `HealDiskQuotas`
+  on agent start repairs already-running guests.
+- A second EXDEV path hits `dpkg` status rotation under containerd overlay with
+  `nouserxattr`: unlink of an *image-layer* `status-old` cannot create a
+  whiteout. Bootstrap images and the guest entrypoint install
+  `/etc/apt/apt.conf.d/99-nairacloud-overlay`; the agent’s `HealDpkgOverlay`
+  re-applies the same heal on start. Minimal instances also get `CAP_MKNOD` so
+  overlay whiteouts can be created.
+- Quota is kernel-enforced and survives rebuild/restart; the image layers stay
+  shared on the pool (only the writable layer is capped)
 
 ---
 
@@ -133,23 +173,25 @@ Container: bind-mounted at /var/lib/docker
 | Property | Source |
 |----------|--------|
 | **Instance ID** | `cuid` (non-enumerable): `c<timestamp><random>` |
-| **Public IP** | Allocated from IPAM pool at provision; stable across rebuild |
-| **Private IP** | 10.20.0.x on node's data network |
-| **SSH port** | Published host port (auto-allocated if 0) |
+| **Public IPv4** | The node's IP; shared by instances on that node |
+| **Private IP** | 10.20.0.x on the node's data network |
+| **SSH port** | Unique published host port (auto-allocated if 0) |
+| **Website host** | `{hostname}.nairacloud.xyz` for the default `web` site, `{label}-{hostname}.nairacloud.xyz` for others (+ sslip alias); up to 10 sites per instance |
+| **Website origin port** | Per-site in-guest port the edge proxies (default `web` → 80) |
 | **Service ports** | Published via plan `portMappings` or rebuild |
 
 ---
 
 ## Plan Selection Guide
 
-| Need | Plan CapSet | Network Mode |
-|------|-------------|--------------|
-| Simple worker, no Docker | `minimal` | shared |
-| App with Docker Compose | `docker` | shared |
-| App with public IP + Docker | `docker` | routed |
-| Build pipeline / DinD | `docker` | shared/routed |
-| VM / KVM / GPU | `full` | routed |
-| Full hardware access | `full` | routed |
+| Need | Plan CapSet |
+|------|-------------|
+| Simple worker, no Docker | `minimal` |
+| Static site or single binary | `minimal` |
+| App with Docker Compose | `docker` |
+| Build pipeline / DinD | `docker` (dedicated node) |
+| VM / KVM / GPU | `full` (dedicated node) |
+| Full hardware access | `full` (dedicated node) |
 
 ---
 
@@ -157,7 +199,7 @@ Container: bind-mounted at /var/lib/docker
 
 ```bash
 # Inside instance
-cat /run/nairacloud/credentials.conf
+cat /run/nairacloud/credentials.conf   # never contains ROOT_PASSWORD
 # Shows: NAIRACLOUD_CAP_SET=docker
 ```
 
@@ -170,6 +212,12 @@ Or from dashboard/API: check instance's `capSet` field.
 - **SMTP (port 25) is blocked** — use your provider's SMTP relay (port 587/465).
 - **Cloud metadata (169.254.169.254) is blocked** — no IMDS access.
 - **Control plane IP is blocked** — instance cannot reach platform APIs directly.
-- **Root filesystem is read-only** (minimal) or writable (docker/full) — persistent data **must** go in volumes or `/var/lib/docker`.
-- **SSH is keys-only** — root password set only for break-glass console access.
+- **The root filesystem is writable but capability-restricted (minimal)** — persistent data **must** still go in volumes or `/var/lib/docker`; Docker/full add the nested-Docker capabilities described above.
+- **SSH is keys-only by default** — root password is set only for break-glass
+  console access. Passwords are **random per instance** (`randomPassword()`),
+  stored as `rootPasswordEnc` (`v1.` AES-GCM). Never reuse a template password
+  across tenants.
+- **Agent `:8443`** (or the port in `Node.agentUrl`) is the host control plane
+  (HMAC). It is not a tenant service; firewall it to the control plane if you
+  do not want it on the public internet.
 - **Egress to control plane is restricted** — use platform DNS for service discovery.

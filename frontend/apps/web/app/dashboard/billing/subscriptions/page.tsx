@@ -1,7 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EmptyState, TableSkeleton, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  PriceTag,
+  EmptyState,
+  TableSkeleton,
+  Skeleton,
+  CardSkeleton,
+} from "@nairacloud/ui";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -111,8 +125,9 @@ export default function SubscriptionsPage() {
   };
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="max-w-6xl space-y-8">
       <PageHeader
+        eyebrow="Billing"
         title={loading ? "" : "Subscriptions"}
         description={loading ? "" : "One active subscription per instance. Charges run monthly in NGN."}
       />
@@ -143,8 +158,8 @@ export default function SubscriptionsPage() {
                   className="flex flex-col justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-surface-hover/50 sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="font-mono text-[13px] font-medium text-white">{s.instance.hostname}</p>
-                    <p className="mt-0.5 text-[12px] text-text-muted">
+                    <p className="font-mono text-sm font-medium text-white">{s.instance.hostname}</p>
+                    <p className="mt-0.5 text-xs text-text-muted">
                       {s.plan.name}
                       {s.status === "CANCELLED"
                         ? s.cancelledAt
@@ -154,12 +169,12 @@ export default function SubscriptionsPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider ${toneClass(st.tone)}`}>
+                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${toneClass(st.tone)}`}>
                       {st.label}
                     </span>
-                    <span className="w-24 text-right font-mono text-[13px] font-medium text-white">
-                      {formatUsd(s.plan.priceNgn)}
-                      <span className="text-[11px] text-text-muted">/mo</span>
+                    <span className="w-24 text-right font-mono text-sm font-medium text-white">
+                      <PriceTag amount={s.plan.priceNgn} />
+                      <span className="text-xs text-text-muted">/mo</span>
                     </span>
                     <SecondaryButton
                       disabled={s.status === "CANCELLED"}
@@ -167,7 +182,7 @@ export default function SubscriptionsPage() {
                         setManageId(s.id);
                         setTargetPlanId(s.planId);
                       }}
-                      className="h-8 px-3 text-[12px]"
+                      className="h-8 px-3 text-xs"
                     >
                       Manage
                     </SecondaryButton>
@@ -179,19 +194,18 @@ export default function SubscriptionsPage() {
         </DashCard>
       )}
 
-      {manage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0" role="presentation">
-          <button type="button" aria-label="Close" onClick={() => setManageId(null)} className="absolute inset-0 bg-black/60" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Manage ${manage.instance.hostname}`}
-            className="relative w-full max-w-lg overflow-hidden rounded-md border border-border-faint bg-card"
-          >
-            <div className="border-b border-border-faint px-5 py-4">
-              <h2 className="text-[15px] font-medium text-white">Manage {manage.instance.hostname}</h2>
-              <p className="mt-1 text-[12px] text-text-muted">Upgrade or downgrade instance compute.</p>
-            </div>
+      {manage ? (
+        <AlertDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setManageId(null);
+          }}
+        >
+          <AlertDialogContent className="max-w-lg">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Manage {manage.instance.hostname}</AlertDialogTitle>
+              <AlertDialogDescription>Upgrade or downgrade instance compute.</AlertDialogDescription>
+            </AlertDialogHeader>
 
             <div className="p-5">
               <div className="space-y-2">
@@ -202,7 +216,7 @@ export default function SubscriptionsPage() {
                     <label
                       key={p.id}
                       className={`flex cursor-pointer items-center gap-3 rounded-md border bg-surface px-4 py-3 transition-colors ${
-                        selected ? "border-white/40" : "border-border-faint hover:border-border"
+                        selected ? "border-accent" : "border-border-faint hover:border-border"
                       } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
                     >
                       <input
@@ -214,7 +228,7 @@ export default function SubscriptionsPage() {
                         className="h-4 w-4 cursor-pointer accent-white"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px] font-medium text-white">
+                        <span className="block text-sm font-medium text-white">
                           {p.name}{" "}
                           {p.name === "STARTER" && (
                             <span className="ml-2 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
@@ -222,12 +236,12 @@ export default function SubscriptionsPage() {
                             </span>
                           )}
                         </span>
-                        <span className="mt-0.5 block font-mono text-[11px] text-text-muted">
+                        <span className="mt-0.5 block font-mono text-xs text-text-muted">
                           {p.cpu} vCPU &middot; {p.ramMb / 1024}GB &middot; {p.storageGb}GB NVMe
                         </span>
                       </span>
-                      <span className="text-right font-mono text-[13px] font-medium text-white">
-                        {formatUsd(p.priceNgn)}
+                      <span className="text-right font-mono text-sm font-medium text-white">
+                        <PriceTag amount={p.priceNgn} />
                         <span className="block text-[10px] text-text-muted">/mo</span>
                       </span>
                     </label>
@@ -237,7 +251,7 @@ export default function SubscriptionsPage() {
 
               <div className="mt-4 flex items-start gap-3 rounded-md border border-warning/20 bg-warning/5 p-4">
                 <WarningCircle size={18} className="mt-0.5 shrink-0 text-warning" />
-                <p className="text-[13px] leading-relaxed text-text-muted">
+                <p className="text-sm leading-relaxed text-text-muted">
                   Changes apply to the next billing cycle. Prorated differences are credited to your account balance.
                 </p>
               </div>
@@ -247,7 +261,7 @@ export default function SubscriptionsPage() {
               <button
                 type="button"
                 onClick={() => setCancelId(manageId)}
-                className="press text-[13px] font-medium text-danger transition-colors hover:text-danger/80"
+                className="press text-sm font-medium text-danger transition-colors hover:text-danger/80"
               >
                 Cancel subscription...
               </button>
@@ -261,9 +275,9 @@ export default function SubscriptionsPage() {
                 </PrimaryButton>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
 
       <ConfirmDialog
         open={cancelId !== null}

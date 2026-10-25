@@ -48,7 +48,9 @@ export default function AbusePage() {
 
   const handleResolve = async (id: string, reason: string) => {
     try {
-      await api().post(`/v1/admin/abuse-queue/${id}/resolve`, {});
+      await api().post(`/v1/admin/abuse-queue/${id}/resolve`, {
+        status: "RESOLVED",
+      });
       toast.success(`Abuse case resolved: ${reason}`);
       await loadFlags();
     } catch (err) {

@@ -52,6 +52,24 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return;
     }
 
+    // Unhandled exception — the only case that reaches here. Forward to
+    // Sentry so 500s appear in the project. The SDK is optional (no DSN = no-op).
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const Sentry = require('@sentry/node');
+      if (Sentry.isInitialized()) {
+        Sentry.captureException(exception, {
+          extra: {
+            requestId,
+            url: request.url,
+            method: request.method,
+          },
+        });
+      }
+    } catch {
+      // Sentry not installed / not initialized — fall through to logging only.
+    }
+
     this.logger.error(
       exception instanceof Error ? exception.stack : String(exception),
       undefined,

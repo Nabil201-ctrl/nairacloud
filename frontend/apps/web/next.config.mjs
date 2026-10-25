@@ -1,3 +1,5 @@
+import { withSentryConfig } from "@sentry/nextjs";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -18,6 +20,17 @@ const nextConfig = {
     return [
       { source: "/v1/:path*", destination: `${api}/v1/:path*` },
       { source: "/ws/:path*", destination: `${api}/ws/:path*` },
+    ];
+  },
+  async redirects() {
+    // The legal markdown links to /legal/<doc>; the site serves them at top-level routes.
+    return [
+      { source: "/legal/terms", destination: "/terms", permanent: true },
+      { source: "/legal/privacy", destination: "/privacy", permanent: true },
+      { source: "/legal/cookies", destination: "/cookies", permanent: true },
+      { source: "/legal/acceptable-use", destination: "/aup", permanent: true },
+      { source: "/legal/dpa", destination: "/dpa", permanent: true },
+      { source: "/legal/history", destination: "/terms", permanent: false },
     ];
   },
   async headers() {
@@ -55,4 +68,10 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+const sentryWebpackConfig = {
+  silent: true,
+  org: "nabil-abubakar",
+  project: "nairacloud-web",
+};
+
+export default withSentryConfig(nextConfig, sentryWebpackConfig);

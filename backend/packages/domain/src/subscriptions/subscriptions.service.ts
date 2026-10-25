@@ -363,6 +363,60 @@ export class SubscriptionsService {
     };
   }
 
+  async sendExpiryReminders(): Promise<{ reminded: number; skipped: number }> {
+    const now = new Date();
+    const remindWindowStart = new Date(Date.now() + 3 * 86400_000); // 3 days from now
+    const remindWindowEnd = new Date(Date.now() + 7 * 86400_000); // 7 days from now
+    const alreadyRemindedCutoff = new Date(Date.now() - 86400_000); // reminded > 1 day ago
+
+    // Active subscriptions expiring within 3-7 days that haven't been reminded recently
+    const subs = await SubscriptionModel.find({
+      status: 'ACTIVE',
+      nextBillingDate: { $gte: remindWindowStart, $lte: remindWindowEnd },
+      $or: [
+        { expiryReminderSentAt: null },
+        { expiryReminderSentAt: { $lt: alreadyRemindedCutoff } },
+      ],
+    });
+
+    let reminded = 0;
+    let skipped = 0;
+
+    for (const sub of subs) {
+      const plan = await PlanModel.findOne({ _id: sub.planId });
+      const instance = await InstanceModel.findOne({ _id: sub.instanceId });
+      const user = await UserModel.findOne({ _id: sub.userId });
+      if (!plan || !instance || !user) {
+        skipped++;
+        continue;
+      }
+      if (plan.priceNgn === 0) {
+        skipped++;
+        continue;
+      }
+
+      try {
+        await this.notifications.expiryReminder({
+          userId: sub.userId,
+          hostname: instance.hostname,
+          planName: plan.name,
+          expiresAt: sub.nextBillingDate,
+          dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing`,
+        });
+        await SubscriptionModel.updateOne(
+          { _id: sub.id },
+          { $set: { expiryReminderSentAt: new Date() } },
+        );
+        reminded++;
+      } catch (err) {
+        this.logger.error(`expiry reminder failed for sub ${sub.id}: ${err}`);
+        skipped++;
+      }
+    }
+
+    return { reminded, skipped };
+  }
+
   private async enterGrace(sub: { id: string; userId: string }, instance: { hostname: string }) {
     const days = Number(this.config.get('GRACE_PERIOD_DAYS', 3));
     const graceEndsAt = new Date(Date.now() + days * 86400_000);

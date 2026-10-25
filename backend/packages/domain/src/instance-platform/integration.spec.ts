@@ -146,6 +146,9 @@ function fakeBackend(): { backend: BackendAdapter; calls: Record<string, unknown
     }),
     getConsole: async (): Promise<ConsoleStream> => ({ url: '', token: '' }),
     listContainers: async (): Promise<ContainerInfo[]> => [],
+    publishPort: async () => ({ hostPort: 23080, containerPort: 8080 }),
+    unpublishPort: async () => undefined,
+    setInstanceDomains: async () => undefined,
     redeployAgent: async () => ({ ok: true }),
   };
   return { backend, calls };

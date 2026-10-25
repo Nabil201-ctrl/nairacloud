@@ -4,6 +4,7 @@
  */
 import { writeFileSync } from 'fs';
 import { join } from 'path';
+import { RequestMethod } from '@nestjs/common';
 
 async function main() {
   process.env.JWT_ACCESS_SECRET ||= 'x'.repeat(32) + 'access-secret-placeholder';
@@ -16,7 +17,18 @@ async function main() {
   const { AppModule } = await import('../apps/api/src/app.module');
 
   const app = await NestFactory.create(AppModule, { logger: false, rawBody: true });
-  app.setGlobalPrefix('v1');
+  app.setGlobalPrefix('v1', {
+    exclude: [
+      { path: 'health', method: RequestMethod.GET },
+      { path: 'ready', method: RequestMethod.GET },
+      { path: 'metrics', method: RequestMethod.GET },
+      { path: 'docs', method: RequestMethod.GET },
+      { path: 'docs-json', method: RequestMethod.GET },
+      { path: 'openapi.json', method: RequestMethod.GET },
+      { path: '/', method: RequestMethod.GET },
+      { path: 'internal/{*path}', method: RequestMethod.ALL },
+    ],
+  });
   const swagger = new DocumentBuilder()
     .setTitle('NairaCloud API')
     .setVersion('0.1.0')

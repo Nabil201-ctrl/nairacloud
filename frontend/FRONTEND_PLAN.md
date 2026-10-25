@@ -7,7 +7,7 @@
 > - Backups did **not** ship — the Backups tab is an honest "not available yet" empty state; no ₦500 snapshot add-on. The pricing FAQ says snapshots are on the roadmap.
 > - Invoices are an HTML page (print to PDF); there is no generated-PDF download.
 > - Plan changes apply immediately with no mid-cycle proration; stop does not pause billing.
-> - Instances share the node's public IP with a private SSH port; there is no Networking/firewall UI and no public port mapping yet.
+> - Instances share the node's public IP with a private SSH port. Networking tab can hot-publish app ports (DNAT to high host ports); per-instance firewall editing is still not available.
 
 ---
 
@@ -192,7 +192,7 @@ Step modal/wizard (not full page):
 - `[+ Add new SSH key]` → opens modal (Name + paste public key + validation) inline, doesn't leave wizard
 
 **Step 4 — Hostname**
-- Text input, live validation (lowercase, numbers, hyphens only), live preview: `my-server.nairacloud.app`
+- Text input, live validation (lowercase, numbers, hyphens only), live preview: `my-server.nairacloud.xyz`
 
 **Step 5 — Review & Pay**
 - Summary card: plan, OS, hostname, SSH key fingerprint, price
@@ -207,7 +207,7 @@ Tabs: **Overview** · **Console** · **Metrics** · **Networking** · **Backups*
 
 - **Overview tab**: quick specs, uptime, SSH connect string (`<CopyField>`), action buttons row (Restart/Stop/Rebuild/Delete — each behind confirm dialog, Delete requires typing hostname to confirm)
 - **Console tab**: embedded web terminal (xterm.js) via WebSocket to node agent
-- **Metrics tab**: 4 charts — CPU / RAM / Disk / Network, time range selector (1h/24h/7d)
+- **Metrics tab**: 4 charts — CPU / RAM / Disk / Network, time range selector (1h/24h/7d); the same per-instance panels are mirrored on the account **Usage** page ("Instance metrics")
 - **Networking tab**: IP, firewall rule list (MVP: read-only default rules + "request change via support")
 - **Backups tab**: if not subscribed → upsell card ("Enable backups — ₦500/mo"); if subscribed → snapshot list + [Restore] [Create manual backup]
 - **Settings tab**: rename instance, danger zone (rebuild/delete)

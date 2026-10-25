@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
@@ -36,9 +36,11 @@ const USE_CASES = [
 ] as const;
 
 export function OnboardingForm() {
-  const router = useRouter();
   const params = useSearchParams();
-  const [step, setStep] = useState(1);
+  // Page gate only allows ACTIVE sessions here — email OTP already happened on
+  // /verify-email. Start at use-case selection (legacy step 1 OTP kept for
+  // ?email= deep links that still need verification).
+  const [step, setStep] = useState(params.get("email") ? 1 : 2);
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [otp, setOtp] = useState("");
   const [cooldown, setCooldown] = useState(0);
@@ -53,23 +55,26 @@ export function OnboardingForm() {
   const [pending, setPending] = useState(false);
 
   function finish(redirect: string): void {
-    document.cookie = "nc_onboarded=1; path=/; max-age=31536000; samesite=lax";
-    router.push(redirect);
+    const secure = typeof window !== "undefined" && window.location.protocol === "https:" ? "; secure" : "";
+    document.cookie = `nc_onboarded=1; path=/; max-age=31536000; samesite=lax${secure}`;
+    // Full navigation so dashboard layout sees nc_onboarded on the first request.
+    window.location.assign(redirect);
   }
 
   async function finishAndRoute(): Promise<void> {
     setPending(true);
+    // Mark onboarded first, then navigate — don't block redirect on instances fetch.
+    const secure = typeof window !== "undefined" && window.location.protocol === "https:" ? "; secure" : "";
+    document.cookie = `nc_onboarded=1; path=/; max-age=31536000; samesite=lax${secure}`;
     try {
       const data = await api().get<unknown>("/v1/instances?page=1&limit=1");
-      finish(
+      window.location.assign(
         Array.isArray(data) && data.length === 0
           ? "/dashboard/instances/new"
           : "/dashboard",
       );
     } catch {
-      finish("/dashboard");
-    } finally {
-      setPending(false);
+      window.location.assign("/dashboard");
     }
   }
 

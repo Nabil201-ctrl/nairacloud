@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,14 +29,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/agent/v1/health", s.health)
 	mux.HandleFunc("/agent/v1/capacity", s.capacity)
 	mux.HandleFunc("/agent/v1/containers", s.containers)
-  mux.HandleFunc("/agent/v1/instances", s.instances)
-  mux.HandleFunc("/agent/v1/instances/", s.instanceAction)
-  mux.HandleFunc("/agent/v1/network/route", s.networkRoute)
-  mux.HandleFunc("/agent/v1/network/unroute", s.networkUnroute)
-  mux.HandleFunc("/agent/v1/network/firewall-apply", s.networkFirewall)
-  mux.HandleFunc("/agent/v1/redeploy", s.redeploy)
-  mux.HandleFunc("/agent/v1/fix-host-firewall", s.fixHostFirewall)
-  return auth.Middleware(s.cfg.HMACSecret)(mux)
+	mux.HandleFunc("/agent/v1/instances", s.instances)
+	mux.HandleFunc("/agent/v1/instances/", s.instanceAction)
+	mux.HandleFunc("/agent/v1/network/route", s.networkRoute)
+	mux.HandleFunc("/agent/v1/network/unroute", s.networkUnroute)
+	mux.HandleFunc("/agent/v1/network/firewall-apply", s.networkFirewall)
+	mux.HandleFunc("/agent/v1/redeploy", s.redeploy)
+	mux.HandleFunc("/agent/v1/fix-host-firewall", s.fixHostFirewall)
+	return auth.Middleware(s.cfg.HMACSecret)(mux)
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
@@ -159,6 +160,75 @@ func (s *Server) instanceAction(w http.ResponseWriter, r *http.Request) {
 	case action == "console" && r.Method == http.MethodPost:
 		writeJSON(w, 200, map[string]string{"url": "ws://127.0.0.1/agent/v1/console/" + id, "token": "local"})
 		return
+	case action == "ports" && r.Method == http.MethodPost:
+		var body struct {
+			ContainerPort int    `json:"containerPort"`
+			Protocol      string `json:"protocol"`
+		}
+		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		m, e := s.rt.PublishPort(id, body.ContainerPort, body.Protocol)
+		if e != nil {
+			http.Error(w, e.Error(), 400)
+			return
+		}
+		writeJSON(w, 200, m)
+		return
+	case action == "domains" && r.Method == http.MethodPut:
+		var body struct {
+			Domains    []string         `json:"domains"`
+			OriginPort int              `json:"originPort"`
+			Routes     []runtime.EdgeRoute `json:"routes"`
+		}
+		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		if len(body.Routes) > 0 {
+			if e := s.rt.SetRoutes(id, body.Routes); e != nil {
+				http.Error(w, e.Error(), 500)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "routes": body.Routes})
+			return
+		}
+		if e := s.rt.SetDomains(id, body.Domains, body.OriginPort); e != nil {
+			http.Error(w, e.Error(), 500)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "domains": body.Domains, "originPort": body.OriginPort})
+		return
+	case action == "routes" && r.Method == http.MethodPut:
+		var body struct {
+			Routes []runtime.EdgeRoute `json:"routes"`
+		}
+		if e := json.NewDecoder(r.Body).Decode(&body); e != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		if e := s.rt.SetRoutes(id, body.Routes); e != nil {
+			http.Error(w, e.Error(), 500)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "routes": body.Routes})
+		return
+	case action == "ports" && r.Method == http.MethodDelete:
+		hostPort := 0
+		if len(parts) > 2 {
+			hostPort, _ = strconv.Atoi(parts[2])
+		}
+		if hostPort <= 0 {
+			http.Error(w, "hostPort required", 400)
+			return
+		}
+		if e := s.rt.UnpublishPort(id, hostPort); e != nil {
+			http.Error(w, e.Error(), 400)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+		return
 	default:
 		http.Error(w, "not found", 404)
 		return
@@ -209,35 +279,35 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 // 8000, 3001) and flushes the DOCKER-USER and nat OUTPUT chains which are
 // only touched by the same script.
 func (s *Server) fixHostFirewall(w http.ResponseWriter, r *http.Request) {
-  if r.Method != http.MethodPost {
-    http.Error(w, "method", 405)
-    return
-  }
-  // Discover the managed instance's container IP, but only trust addresses
-  // that parse as valid IPs — never interpolate raw docker-inspect output
-  // into a shell invocation (defense against shell/iptables injection if a
-  // container name or inspect result were ever poisoned).
-  cidOut, _ := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance").Output()
-  cids := strings.Fields(strings.TrimSpace(string(cidOut)))
-  var containerIP string
-  for _, cid := range cids {
-    ipOut, err := exec.Command("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cid).Output()
-    if err == nil {
-      ip := strings.TrimSpace(string(ipOut))
-      if ip != "" && ip != "0.0.0.0" && net.ParseIP(ip) != nil {
-        containerIP = ip
-        break
-      }
-    }
-  }
-  if containerIP == "" {
-    writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-      "ok":      false,
-      "message": "no reachable managed instance to derive a container IP for",
-    })
-    return
-  }
-  script := `
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", 405)
+		return
+	}
+	// Discover the managed instance's container IP, but only trust addresses
+	// that parse as valid IPs — never interpolate raw docker-inspect output
+	// into a shell invocation (defense against shell/iptables injection if a
+	// container name or inspect result were ever poisoned).
+	cidOut, _ := exec.Command("docker", "ps", "-q", "--filter", "label=nairacloud.instance").Output()
+	cids := strings.Fields(strings.TrimSpace(string(cidOut)))
+	var containerIP string
+	for _, cid := range cids {
+		ipOut, err := exec.Command("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", cid).Output()
+		if err == nil {
+			ip := strings.TrimSpace(string(ipOut))
+			if ip != "" && ip != "0.0.0.0" && net.ParseIP(ip) != nil {
+				containerIP = ip
+				break
+			}
+		}
+	}
+	if containerIP == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok":      false,
+			"message": "no reachable managed instance to derive a container IP for",
+		})
+		return
+	}
+	script := `
 # containerIP is passed via env (CONTAINER_IP) to avoid string interpolation
 # into the shell. Only removes the SSH DNAT that broke host access.
 for chain in PREROUTING OUTPUT; do
@@ -254,19 +324,19 @@ for port in 80 443 3000 8000 3001; do
   iptables -t nat -A OUTPUT -m addrtype --dst-type LOCAL -p tcp --dport $port -j DNAT --to-destination "$CONTAINER_IP:$port"
 done
 `
-  cmd := exec.Command("bash", "-c", script)
-  // Inject the validated IP through the environment, never the script body.
-  cmd.Env = append(cmd.Environ(), "CONTAINER_IP="+containerIP)
-  if out, err := cmd.CombinedOutput(); err != nil {
-    writeJSON(w, http.StatusInternalServerError, map[string]any{
-      "ok":        false,
-      "containerIp": containerIP,
-      "error":     err.Error(),
-      "output":    strings.TrimSpace(string(out)),
-    })
-    return
-  }
-  writeJSON(w, http.StatusOK, map[string]any{"ok": true, "containerIp": containerIP, "message": "host firewall rules cleaned"})
+	cmd := exec.Command("bash", "-c", script)
+	// Inject the validated IP through the environment, never the script body.
+	cmd.Env = append(cmd.Environ(), "CONTAINER_IP="+containerIP)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"ok":          false,
+			"containerIp": containerIP,
+			"error":       err.Error(),
+			"output":      strings.TrimSpace(string(out)),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "containerIp": containerIP, "message": "host firewall rules cleaned"})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

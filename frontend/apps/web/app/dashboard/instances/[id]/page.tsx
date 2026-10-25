@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
-import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
+import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, ShieldWarning, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
@@ -14,15 +15,27 @@ import {
   sshCopyIdCommand,
   type InstanceSshSource,
 } from "@/lib/instance-ssh";
+import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   PrimaryButton,
   SecondaryButton,
   DashCard,
+  Eyebrow,
   SegmentedControl,
   SmoothBarChart,
   type ChartPoint,
 } from "@/components/dashboard";
+
+type SiteRoute = {
+  label: string;
+  originPort: number;
+  hostname: string;
+  url: string;
+  sslipHostname?: string | null;
+  sslipUrl?: string | null;
+  customDomains?: string[];
+};
 
 type Instance = {
   id: string;
@@ -30,17 +43,33 @@ type Instance = {
   status: string;
   plan: string;
   ip: string;
+  /** Node public IPv6, if any. */
+  ipv6?: string | null;
   sshHost: string;
   sshPort: number;
-  node: string;
-  region: string;
+  /** Ports this instance publishes: `{ hostPort, containerPort }`. First entry is the SSH mapping. */
+  portMappings?: Array<{ hostPort: number; containerPort: number }> | undefined;
+  customDomains?: string[] | undefined;
+  websiteUrl?: string | undefined;
+  webOriginPort?: number | undefined;
+  /** HTTP sites on this instance (label → Host + origin port). */
+  routes?: SiteRoute[] | undefined;
   os: string;
   createdAt: string;
   expiresAt: string;
   autoRenew: boolean;
   authMethod: "ssh-key" | "password";
   rootPassword?: string;
+  sshKeyId?: string | null;
+  uptimeSeconds?: number | null;
   usage: { cpu: number; ram: number; disk: number };
+  quarantine?: {
+    active?: boolean;
+    reason?: string;
+    quarantinedAt?: string;
+    appealDeadline?: string | null;
+    source?: string;
+  } | null;
 };
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 
@@ -64,7 +93,6 @@ type Tab = (typeof TABS)[number]["id"];
 
 function normalizeInstance(raw: Record<string, unknown>): Instance {
   const plan = raw.plan;
-  const node = raw.node as { name?: string; region?: string; ip?: string } | null | undefined;
   const subscription = raw.subscription as { nextBillingDate?: string } | null | undefined;
   const usage = raw.usage as Instance["usage"] | undefined;
   const privateIp = String(raw.ip ?? "");
@@ -73,30 +101,104 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
   return {
     id: String(raw.id ?? ""),
     hostname: String(raw.hostname ?? ""),
-    status: String(raw.status ?? ""),
+    status: String(raw.status ?? raw.containerStatus ?? ""),
     plan: typeof raw.plan === "string" ? raw.plan : String((raw.plan as { name?: string } | null)?.name ?? ""),
     ip: privateIp,
+    ipv6: typeof raw.ipv6 === "string" ? raw.ipv6 : null,
     sshHost,
     sshPort,
-    node: typeof node === "string" ? node : String(node?.name ?? ""),
-    region: String(raw.region ?? node?.region ?? ""),
-    os: String(raw.os ?? raw.image ?? ""),
+    portMappings: normalizePortMappings(raw.portMappings),
+    os: String(raw.actualImage ?? raw.os ?? raw.image ?? "").replace(/^nairacloud\/bootstrap:/, ""),
+    customDomains: Array.isArray(raw.customDomains)
+      ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
+      : [],
+    websiteUrl: raw.websiteUrl ? String(raw.websiteUrl) : undefined,
+    webOriginPort: typeof raw.webOriginPort === "number" ? raw.webOriginPort : 80,
+    routes: normalizeRoutes(raw.routes),
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? subscription?.nextBillingDate ?? ""),
     autoRenew: Boolean(raw.autoRenew ?? true),
     authMethod: raw.authMethod === "password" ? "password" : "ssh-key",
     rootPassword: String(raw.rootPassword ?? ""),
+    sshKeyId: (raw.sshKeyId as unknown as string | null) ?? null,
+    uptimeSeconds: typeof raw.uptimeSeconds === "number" ? raw.uptimeSeconds : null,
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
+    quarantine: normalizeQuarantine(raw.quarantine),
   };
 }
 
+function normalizeQuarantine(raw: unknown): Exclude<Instance["quarantine"], undefined> {
+  const q = raw as
+    | { active?: unknown; reason?: unknown; quarantinedAt?: unknown; appealDeadline?: unknown; source?: unknown }
+    | null
+    | undefined;
+  if (!q) return null;
+  return {
+    active: Boolean(q.active),
+    reason: q.reason ? String(q.reason) : "",
+    quarantinedAt: q.quarantinedAt ? String(q.quarantinedAt) : "",
+    appealDeadline: q.appealDeadline ? String(q.appealDeadline) : null,
+    source: q.source ? String(q.source) : "",
+  };
+}
+
+/** Keep only well-formed `{hostPort, containerPort}` entries the agent assigned. */
+function normalizePortMappings(raw: unknown): Instance["portMappings"] {
+  const out: NonNullable<Instance["portMappings"]> = [];
+  if (!Array.isArray(raw)) return out;
+  for (const entry of raw) {
+    const candidate = entry as { hostPort?: unknown; containerPort?: unknown };
+    const hostPort = Number(candidate?.hostPort);
+    const containerPort = Number(candidate?.containerPort);
+    if (!Number.isFinite(hostPort) || hostPort < 1 || hostPort > 65535) continue;
+    if (!Number.isFinite(containerPort) || containerPort < 1 || containerPort > 65535) continue;
+    out.push({ hostPort, containerPort });
+  }
+  return out;
+}
+
+function normalizeRoutes(raw: unknown): SiteRoute[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SiteRoute[] = [];
+  for (const entry of raw) {
+    const r = entry as Partial<SiteRoute>;
+    const label = String(r.label ?? "").trim().toLowerCase();
+    const originPort = Number(r.originPort);
+    if (!label || !Number.isInteger(originPort) || originPort < 1) continue;
+    out.push({
+      label,
+      originPort,
+      hostname: String(r.hostname ?? ""),
+      url: String(r.url ?? ""),
+      sslipHostname: r.sslipHostname ? String(r.sslipHostname) : null,
+      sslipUrl: r.sslipUrl ? String(r.sslipUrl) : null,
+      customDomains: Array.isArray(r.customDomains)
+        ? r.customDomains.map((d) => String(d)).filter(Boolean)
+        : [],
+    });
+  }
+  return out;
+}
+
 function isRunningStatus(status: string): boolean {
-  return status === "Running" || status === "RUNNING";
+  const key = status.trim().toUpperCase();
+  return key === "RUNNING" || key === "ACTIVE";
+}
+
+/** Ticking clock for live uptime display. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [active]);
+  return now;
 }
 
 export default function InstanceDetailPage() {
   return (
-    <Suspense fallback={<div className="pt-8"><p className="text-[13px] text-text-muted">Loading instance…</p></div>}>
+    <Suspense fallback={<div className="pt-8"><p className="text-sm text-text-muted">Loading instance…</p></div>}>
       <InstanceDetailInner />
     </Suspense>
   );
@@ -112,7 +214,29 @@ function InstanceDetailInner() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>(initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "Overview");
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
-  const [showRecovery, setShowRecovery] = useState(false);
+  const [sshKeys, setSshKeys] = useState<{ id: string; name: string; fingerprint: string }[]>([]);
+  const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"keep" | "ssh-key" | "password">("keep");
+  const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
+  const [rebuildPassword, setRebuildPassword] = useState("");
+
+  /** Guards against an out-of-order response after switching instances. */
+  const instanceSeq = useRef(0);
+
+  /** Timestamp of the last successful instance fetch — basis for live uptime. */
+  const lastFetchAt = useRef(0);
+
+  /** Re-fetch the instance so status, uptime and published ports stay current. */
+  const refreshInstance = useCallback(async () => {
+    const seq = ++instanceSeq.current;
+    try {
+      const raw = (await api().get(`/v1/instances/${params.id}`)) as Record<string, unknown>;
+      if (seq !== instanceSeq.current) return;
+      lastFetchAt.current = Date.now();
+      setInstance(raw ? normalizeInstance(raw) : null);
+    } catch (err) {
+      console.error("Failed to load instance", err);
+    }
+  }, [params.id]);
 
   useEffect(() => {
     const t = searchParams.get("tab") as Tab | null;
@@ -121,17 +245,22 @@ function InstanceDetailInner() {
 
   useEffect(() => {
     const load = async () => {
+      const seq = ++instanceSeq.current;
       setLoading(true);
       try {
-        const [inst, pl] = await Promise.all([
+        const [inst, pl, keys] = await Promise.all([
           api().get(`/v1/instances/${params.id}`) as Promise<Record<string, unknown>>,
           api().get("/v1/plans") as Promise<Plan[]>,
+          api().get("/v1/ssh-keys") as Promise<{ id: string; name: string; fingerprint: string }[]>,
         ]);
+        if (seq !== instanceSeq.current) return;
+        lastFetchAt.current = Date.now();
         setInstance(inst ? normalizeInstance(inst) : null);
         setPlans(pl ?? []);
+        setSshKeys(Array.isArray(keys) ? keys : []);
       } catch (err) {
         console.error("Failed to load instance", err);
-        setInstance(null);
+        if (seq === instanceSeq.current) setInstance(null);
       } finally {
         setLoading(false);
       }
@@ -139,9 +268,37 @@ function InstanceDetailInner() {
     void load();
   }, [params.id]);
 
+  /** Live lifecycle events from the control plane (SOURCE_OF_TRUTH §6). */
+  const handleInstanceStatus = useCallback(
+    (instanceId: string, status: string) => {
+      if (instanceId !== params.id) return;
+      setInstance((prev) => (prev ? { ...prev, status } : prev));
+      void refreshInstance();
+    },
+    [params.id, refreshInstance],
+  );
+  const handleInstanceProgress = useCallback(
+    (instanceId: string, _step: string) => {
+      if (instanceId !== params.id) return;
+      void refreshInstance();
+    },
+    [params.id, refreshInstance],
+  );
+  const realtimeState = useInstanceRealtime(handleInstanceStatus, handleInstanceProgress);
+
+  // Keep usage + effective health fresh. Faster poll when the socket is down.
+  useEffect(() => {
+    const ms = realtimeState === "connected" ? 15_000 : 5_000;
+    const timer = window.setInterval(() => void refreshInstance(), ms);
+    return () => window.clearInterval(timer);
+  }, [realtimeState, refreshInstance]);
+
   const plan = instance
     ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase() || p.name.toLowerCase() === instance.plan.toLowerCase())
     : undefined;
+
+  /** Live clock for uptime ticking while the instance is running. */
+  const now = useNow(isRunningStatus(instance?.status ?? ""));
 
   useEffect(() => {
     if (loading || instance) return;
@@ -152,7 +309,7 @@ function InstanceDetailInner() {
   if (loading) {
     return (
       <div className="pt-8">
-        <p className="text-[13px] text-text-muted">Loading instance…</p>
+        <p className="text-sm text-text-muted">Loading instance…</p>
       </div>
     );
   }
@@ -175,32 +332,67 @@ function InstanceDetailInner() {
 
   return (
     <div className="space-y-6">
+      {instance.quarantine?.active && (
+        <div className="flex items-start gap-3 rounded-md border border-danger/40 bg-danger/10 p-4">
+          <ShieldWarning size={20} weight="fill" className="mt-0.5 shrink-0 text-danger" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-danger">This instance has been quarantined</p>
+            {instance.quarantine.reason ? (
+              <p className="mt-1 text-sm text-text-secondary">
+                <span className="text-text-muted">Reason: </span>
+                {instance.quarantine.reason}
+              </p>
+            ) : null}
+            <p className="mt-1 text-xs text-text-muted">
+              {instance.quarantine.appealDeadline
+                ? `You can appeal by ${new Date(instance.quarantine.appealDeadline).toLocaleDateString("en-NG", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}. Contact support to appeal.`
+                : "Contact support to appeal."}
+            </p>
+          </div>
+        </div>
+      )}
       <div>
         <button
           type="button"
           onClick={() => router.push("/dashboard/instances")}
-          className="mb-3 inline-flex items-center gap-1.5 text-[13px] text-text-muted transition-colors hover:text-white"
+          className="mb-3 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-white"
         >
           <ArrowLeft size={14} /> Back to Instances
         </button>
 
-        <div className="flex flex-col gap-4 border-b border-border-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="font-mono text-[20px] font-medium tracking-tight text-white sm:text-[22px]">{instance.hostname}</h1>
-              <StatusDot status={instance.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
+        <div className="flex min-w-0 flex-col gap-4 border-b border-border-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <Eyebrow className="mb-2">Instance</Eyebrow>
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
+              <h1 className="min-w-0 max-w-full truncate font-mono text-2xl font-medium tracking-tight text-white sm:text-3xl" title={instance.hostname}>
+                {instance.hostname}
+              </h1>
+              <StatusDot
+                className="shrink-0"
+                status={instance.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
+              />
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-text-muted">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">{instance.plan}</span>
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-sm text-text-muted">
+              <span className="max-w-full truncate font-mono text-xs uppercase tracking-wider text-text-secondary" title={instance.plan}>
+                {instance.plan}
+              </span>
               <span aria-hidden>·</span>
-              <span>{instance.os}</span>
-              <span aria-hidden>·</span>
-              <span>{instance.region}</span>
+              <span className="truncate">{instance.os}</span>
+              <span className="ml-1 inline-flex items-center gap-1 text-xs">
+                <span className={`h-1.5 w-1.5 rounded-full ${realtimeState === "connected" ? "bg-accent dot-live" : realtimeState === "reconnecting" ? "bg-warning" : "bg-text-muted"}`} />
+                <span className={realtimeState === "connected" ? "text-accent" : realtimeState === "reconnecting" ? "text-warning" : "text-text-muted"}>
+                  {realtimeState === "connected" ? "Live" : realtimeState === "reconnecting" ? "Reconnecting" : realtimeState === "connecting" ? "Connecting" : "Polling"}
+                </span>
+              </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {instance.status === "Paused" || instance.status === "SUSPENDED" ? (
+            {instance.status === "Paused" || (instance.status === "SUSPENDED" && !instance.quarantine?.active) ? (
               <PrimaryButton onClick={() => router.push("/dashboard/billing/wallet")}>
                 Renew to Unpause
               </PrimaryButton>
@@ -236,12 +428,18 @@ function InstanceDetailInner() {
                 <ArrowClockwise size={14} /> Rebuild
               </SecondaryButton>
             )}
+            <Link
+              href={`/dashboard/usage?instance=${instance.id}`}
+              className="text-xs text-accent hover:text-accent/90 underline underline-offset-4"
+            >
+              View usage
+            </Link>
           </div>
         </div>
       </div>
 
       {(instance.status === "Paused" || instance.status === "SUSPENDED") && (
-        <div className="rounded-md border border-warning/40 bg-warning/5 p-4 text-[13px] text-text">
+        <div className="rounded-md border border-warning/40 bg-warning/5 p-4 text-sm text-text">
           <strong className="text-warning">Instance Paused.</strong> Your prepaid cycle has ended. Please fund your wallet and renew the subscription to restore access and avoid data loss.
         </div>
       )}
@@ -254,7 +452,7 @@ function InstanceDetailInner() {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-[13px] font-medium transition-colors ${
+            className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
               tab === t.id
                 ? "border-accent text-white"
                 : "border-transparent text-text-muted hover:border-border hover:text-text-secondary"
@@ -267,10 +465,18 @@ function InstanceDetailInner() {
       </div>
 
       <div className="pb-8">
-        {tab === "Overview" && <OverviewTab instance={instance} plan={plan ?? null} setShowRecovery={setShowRecovery} />}
+        {tab === "Overview" && (
+          <OverviewTab
+            instance={instance}
+            plan={plan ?? null}
+            now={now}
+            lastFetchAt={lastFetchAt.current}
+            onManageNetworking={() => setTab("Networking")}
+          />
+        )}
         {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
         {tab === "Metrics" && <MetricsTab id={instance.id} planName={instance.plan} plan={plan ?? null} />}
-        {tab === "Networking" && <NetworkingTab ip={instance.sshHost} />}
+        {tab === "Networking" && <NetworkingTab instance={instance} onChanged={refreshInstance} />}
         {tab === "Backups" && <BackupsTab planName={instance.plan} />}
         {tab === "Settings" && (
           <SettingsTab
@@ -287,10 +493,127 @@ function InstanceDetailInner() {
       <ConfirmDialog
         open={confirm === "rebuild"}
         title={`Rebuild ${instance.hostname}?`}
-        body="The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible."
+        body={
+          <div className="space-y-3">
+            <p className="text-sm text-text">
+              The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible.
+            </p>
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-text-secondary">Authentication method</p>
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "keep"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("keep")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "keep"}
+                      onChange={() => setRebuildAuthMethod("keep")}
+                      className="sr-only peer"
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">Keep current</span>
+                      <span className="font-mono text-xs text-text-muted">
+                        {instance.authMethod === "password" ? "root password" : `SSH key (${instance.sshKeyId ?? "—"})`}
+                      </span>
+                    </div>
+                  </label>
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "ssh-key"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("ssh-key")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "ssh-key"}
+                      onChange={() => setRebuildAuthMethod("ssh-key")}
+                      className="sr-only peer"
+                    />
+                    <span className="font-medium">Switch to SSH key</span>
+                  </label>
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "password"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("password")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "password"}
+                      onChange={() => setRebuildAuthMethod("password")}
+                      className="sr-only peer"
+                    />
+                    <span className="font-medium">Switch to root password</span>
+                  </label>
+                </div>
+                {rebuildAuthMethod === "ssh-key" && sshKeys.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-text-secondary">SSH key</p>
+                    <select
+                      value={rebuildSshKeyId ?? ""}
+                      onChange={(e) => setRebuildSshKeyId(e.target.value || null)}
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                    >
+                      <option value="">Select an SSH key</option>
+                      {sshKeys.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {rebuildAuthMethod === "password" && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-text-secondary">New root password</p>
+                    <input
+                      type="password"
+                      placeholder="Enter root password (min 8 chars, needs a letter, number and symbol)"
+                      value={rebuildPassword}
+                      onChange={(e) => setRebuildPassword(e.target.value)}
+                      autoComplete="new-password"
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                    />
+                    <p className="text-xs text-text-muted">
+                      Leave empty to auto-generate one.
+                    </p>
+                  </div>
+                )}
+              </div>
+          </div>
+        }
         confirmLabel="Rebuild instance"
-        onClose={() => setConfirm(null)}
-        onConfirm={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "REBUILD" }); toast.success(`${instance.hostname} rebuild started`); } catch { toast.error("Rebuild failed"); } setConfirm(null); }}
+        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); setRebuildPassword(""); }}
+        onConfirm={async () => {
+          try {
+            const body: Record<string, unknown> = { action: "REBUILD", image: instance.os ?? "ubuntu-24.04" };
+            if (rebuildAuthMethod === "ssh-key") {
+              body.authMethod = "ssh-key";
+              if (rebuildSshKeyId) body.sshKeyId = rebuildSshKeyId;
+            } else if (rebuildAuthMethod === "password") {
+              body.authMethod = "password";
+              if (rebuildPassword.trim()) body.rootPassword = rebuildPassword.trim();
+            }
+            // "keep" sends no auth overrides → backend preserves current method
+            await api().post(`/v1/instances/${instance.id}/action`, body);
+            toast.success(`${instance.hostname} rebuild started`);
+          } catch {
+            toast.error("Rebuild failed");
+          }
+          setConfirm(null);
+        }}
       />
       <ConfirmDialog
         open={confirm === "destroy"}
@@ -305,34 +628,108 @@ function InstanceDetailInner() {
   );
 }
 
-function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; plan: Plan | null; setShowRecovery: React.Dispatch<React.SetStateAction<boolean>> }) {
-  const uptime = isRunningStatus(instance.status) ? hoursSince(instance.createdAt) : null;
+/** Ports customers can actually connect to: the SSH mapping plus any service
+ *  ports the instance publishes. Rendered from the latest instance payload. */
+function PublishedPorts({
+  instance,
+  onManage,
+}: {
+  instance: Instance;
+  onManage?: () => void;
+}) {
+  const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
+  return (
+    <div className="min-w-0 flex-1 sm:col-span-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="text-xs font-medium uppercase tracking-wider text-text-muted">Published ports</div>
+        {onManage ? (
+          <button
+            type="button"
+            onClick={onManage}
+            className="text-xs text-accent hover:text-accent/90"
+          >
+            Manage in Networking
+          </button>
+        ) : null}
+      </div>
+      {servicePorts.length === 0 ? (
+        <p className="text-sm text-text-muted">
+          Only SSH is published. Websites use the HTTPS URL above; use Networking to publish raw TCP
+          ports for databases, games, or MQTT.
+        </p>
+      ) : (
+        <ul className="overflow-hidden rounded-md border border-border-faint">
+          {servicePorts.map((m) => {
+            const url = instance.sshHost ? `tcp://${instance.sshHost}:${m.hostPort}` : String(m.hostPort);
+            return (
+              <li
+                key={`${m.hostPort}:${m.containerPort}`}
+                className="flex min-w-0 items-center justify-between gap-3 border-b border-border-faint px-3 py-2 font-mono text-xs last:border-b-0"
+              >
+                <span className="min-w-0 truncate text-text" title={url}>
+                  {url}
+                </span>
+                <span className="shrink-0 text-text-muted">→ :{m.containerPort}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function OverviewTab({
+  instance,
+  plan,
+  now,
+  lastFetchAt,
+  onManageNetworking,
+}: {
+  instance: Instance;
+  plan: Plan | null;
+  now: number;
+  lastFetchAt: number;
+  onManageNetworking?: () => void;
+}) {
+  const uptime = isRunningStatus(instance.status)
+    ? formatUptime((instance.uptimeSeconds ?? 0) + Math.floor((now - lastFetchAt) / 1000))
+    : null;
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <div className="space-y-6 lg:col-span-2">
         <section>
-          <h2 className="mb-3 text-[12px] font-medium uppercase tracking-wider text-text-muted">Connection</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Connection</h2>
+          {!isRunningStatus(instance.status) && (
+            <div className="flex-1 sm:col-span-2 rounded-md border border-warning/40 bg-warning/5 p-3">
+              <p className="text-sm text-text">
+                Instance is <strong className="text-warning">{instance.status}</strong>. Start it before SSH will work.
+              </p>
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
+            {instance.ipv6 ? (
+              <div className="flex-1"><CopyField value={instance.ipv6} label="IPv6 Address" /></div>
+            ) : null}
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
-            {instance.authMethod === "password" && instance.rootPassword ? (
-              <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
-            ) : null}
-            {instance.authMethod === "password" && (
-              <PrimaryButton
-                onClick={() => setShowRecovery(true)}
-                className="mt-2 text-[12px] text-accent hover:text-accent/90"
-              >
-                Forgot password?
-              </PrimaryButton>
-            )}
+            <div className="flex-1 sm:col-span-2">
+              <CopyField
+                value={platformWebsiteUrl(instance) ?? "—"}
+                label="Website (HTTPS)"
+              />
+            </div>
+            <PublishedPorts
+              instance={instance}
+              {...(onManageNetworking ? { onManage: onManageNetworking } : {})}
+            />
           </div>
         </section>
 
         <section>
-          <h2 className="mb-3 text-[12px] font-medium uppercase tracking-wider text-text-muted">Configuration</h2>
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Configuration</h2>
           <DashCard padding={false} className="overflow-hidden">
             <dl className="divide-y divide-border-faint">
               <SpecRow k="Plan" v={instance.plan || "—"} mono />
@@ -344,12 +741,10 @@ function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; 
         </section>
 
         <section>
-          <h2 className="mb-3 text-[12px] font-medium uppercase tracking-wider text-text-muted">Lifecycle</h2>
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Lifecycle</h2>
           <DashCard padding={false} className="overflow-hidden">
             <dl className="divide-y divide-border-faint">
               <SpecRow k="Status" v={instance.status} />
-              <SpecRow k="Region" v={instance.region || "—"} />
-              <SpecRow k="Server" v={instance.node || "—"} mono />
               <SpecRow k="Created" v={instance.createdAt ? new Date(instance.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—"} />
               <SpecRow k="Uptime" v={uptime ?? "—"} mono />
             </dl>
@@ -362,15 +757,23 @@ function OverviewTab({ instance, plan, setShowRecovery }: { instance: Instance; 
 
 function SpecRow({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
-    <div className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
-      <dt className="w-40 shrink-0 text-[13px] text-text-muted">{k}</dt>
-      <dd className={`text-[13px] text-white ${mono ? "font-mono text-[12px]" : ""}`}>{v}</dd>
+    <div className="flex min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
+      <dt className="w-40 shrink-0 text-sm text-text-muted">{k}</dt>
+      <dd className={`min-w-0 break-all text-sm text-white ${mono ? "font-mono text-xs" : ""}`}>{v}</dd>
     </div>
   );
 }
 
 function hoursSince(iso: string): string {
   const h = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 3_600_000));
+  if (h < 1) return "<1h";
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+function formatUptime(seconds?: number | null): string | null {
+  if (seconds == null || seconds < 0) return null;
+  const h = Math.floor(seconds / 3600);
   if (h < 1) return "<1h";
   if (h < 24) return `${h}h`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;
@@ -391,13 +794,23 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
     let socket: Socket | null = null;
     let cancelled = false;
 
+    /** Mint a fresh subscribe token; the SPA session rotates over HTTP if needed. */
+    const fetchToken = async () => {
+      const data = (await api().get(`/v1/instances/${id}/console-token`)) as {
+        token: string;
+        expiresIn: number;
+        namespace: string;
+      };
+      if (!cancelled) setTokenInfo(data);
+      return data;
+    };
+
     const run = async () => {
       setConnectStatus("fetching");
       setErrorMsg(null);
       try {
-        const data = await api().get(`/v1/instances/${id}/console-token`) as { token: string; expiresIn: number; namespace: string };
+        const data = await fetchToken();
         if (cancelled) return;
-        setTokenInfo(data);
         setConnectStatus("ready");
 
         const wsBase = process.env.NEXT_PUBLIC_WS_URL;
@@ -405,20 +818,43 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
           const namespace = data.namespace || "/ws";
           socket = io(`${wsBase}${namespace}`, { withCredentials: true, transports: ["websocket", "polling"] });
           socket.on("connect", () => {
-            socket?.emit("console.subscribe", { instanceId: id, token: data.token });
+            // Always subscribe with a token minted at connect time. The token is
+            // short-lived by design, so replaying the one fetched on mount made
+            // every reconnect (network blip, laptop sleep, gateway restart) fail
+            // with "Console token expired" and left the console dead.
+            void fetchToken()
+              .then((fresh) => {
+                socket?.emit("console.subscribe", { instanceId: id, token: fresh.token });
+              })
+              .catch(() => {
+                setConnectStatus("error");
+                setErrorMsg("Could not renew the console token");
+              });
           });
           socket.on("instance.provisioning.progress", (payload: { instanceId?: string; step?: string }) => {
             if (payload?.instanceId === id && payload.step === "console-attached") {
               setConnectStatus("subscribed");
             }
           });
-          socket.on("error", (err: { message?: string }) => {
+          socket.on("error", (err: { code?: string; message?: string }) => {
+            // Expired subscribe token: mint a new one and resubscribe silently.
+            if (err?.code === "CONSOLE_TOKEN_INVALID") {
+              void fetchToken()
+                .then((fresh) => {
+                  socket?.emit("console.subscribe", { instanceId: id, token: fresh.token });
+                })
+                .catch(() => {
+                  setConnectStatus("error");
+                  setErrorMsg("Could not renew the console token");
+                });
+              return;
+            }
             setConnectStatus("error");
             setErrorMsg(err?.message ?? "Console connection failed");
           });
           socket.on("connect_error", () => {
             setConnectStatus("ready");
-            setErrorMsg("WebSocket unavailable — session token is still valid for 60s.");
+            setErrorMsg("Realtime link unavailable — retrying automatically; SSH is unaffected.");
           });
         }
       } catch (err) {
@@ -443,19 +879,19 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
             <TerminalWindow size={18} weight="fill" />
           </div>
           <div>
-            <h2 className="text-[14px] font-medium text-white">Console session</h2>
-            <p className="font-mono text-[12px] text-text-muted">{hostname}{ip ? ` · ${ip}` : ""}</p>
+            <h2 className="text-sm font-medium text-white">Console session</h2>
+            <p className="font-mono text-xs text-text-muted">{hostname}{ip ? ` · ${ip}` : ""}</p>
           </div>
         </div>
 
-        {connectStatus === "fetching" && <p className="text-[13px] text-text-muted">Requesting console token…</p>}
+        {connectStatus === "fetching" && <p className="text-sm text-text-muted">Requesting console token…</p>}
         {connectStatus === "ready" && (
-          <p className="text-[13px] font-medium text-success">Console session ready ({tokenInfo?.expiresIn ?? 60}s)</p>
+          <p className="text-sm font-medium text-success">Console session ready ({tokenInfo?.expiresIn ?? 60}s)</p>
         )}
         {connectStatus === "subscribed" && (
-          <p className="text-[13px] font-medium text-success">Connected — console channel attached</p>
+          <p className="text-sm font-medium text-success">Connected — console channel attached</p>
         )}
-        {errorMsg && <p className="text-[13px] text-danger">{errorMsg}</p>}
+        {errorMsg && <p className="text-sm text-danger">{errorMsg}</p>}
 
         {tokenInfo && (
           <div className="overflow-hidden rounded-md border border-border-faint">
@@ -468,10 +904,11 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
           </div>
         )}
 
-        <p className="text-[12px] leading-relaxed text-text-muted">
+        <p className="text-xs leading-relaxed text-text-muted">
           Use SSH for a full interactive shell: <span className="font-mono text-text-secondary">{ip ? `ssh root@${ip}` : "ssh root@&lt;ip&gt;"}</span>.
           To install your public key for passwordless access, run <span className="font-mono text-text-secondary">{ip ? `ssh-copy-id -i ~/.ssh/id_ed25519.pub root@${ip}` : "ssh-copy-id -i ~/.ssh/id_ed25519.pub root@&lt;ip&gt;"}</span> from your local machine.
-          The browser console attaches via a short-lived token; refresh this tab to renew.
+          The browser console attaches via a short-lived token that is renewed automatically on every
+          reconnect — no need to refresh the tab.
         </p>
       </DashCard>
     </div>
@@ -511,22 +948,33 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
 
   useEffect(() => {
     let cancelled = false;
-    const load = async () => {
-      setLoading(true);
+    const load = async (quiet: boolean) => {
+      if (!quiet) setLoading(true);
       try {
         const data = await api().get(`/v1/instances/${id}/metrics?range=${range}`) as { range: string; points: MetricPoint[] };
-        if (!cancelled) setPoints(Array.isArray(data.points) ? data.points : []);
-      } catch {
         if (!cancelled) {
+          setPoints(Array.isArray(data.points) ? data.points : []);
+          if (!quiet) setLoading(false);
+        }
+      } catch {
+        if (!cancelled && !quiet) {
           setPoints([]);
           toast.error("Failed to load metrics");
+          setLoading(false);
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && quiet) setLoading(false);
       }
     };
-    void load();
-    return () => { cancelled = true; };
+    void load(false);
+    // The agent pushes a fresh sample every 15s; poll so the charts stay live
+    // without waiting for the user to change the selected range.
+    const pollMs = 15_000;
+    const timer = window.setInterval(() => void load(true), pollMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
   }, [id, range]);
 
   const sampled = useMemo(() => downsamplePoints(points), [points]);
@@ -555,10 +1003,10 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
     <div className="max-w-4xl space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-[14px] font-medium text-white">Live metrics</h2>
-          <p className="mt-1 text-[13px] text-text-muted">
+          <h2 className="text-sm font-medium text-white">Live metrics</h2>
+          <p className="mt-1 text-sm text-text-muted">
             Resource usage on your {planName || "instance"} plan
-            {plan ? ` (${plan.cpu}c / ${plan.ramMb / 1024}g)` : ""}.
+            {plan ? ` (${plan.cpu}c / ${plan.ramMb / 1024}g)` : ""}. Updates automatically every 15 seconds.
           </p>
         </div>
         <SegmentedControl
@@ -574,14 +1022,14 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
       </div>
 
       {loading ? (
-        <p className="text-[13px] text-text-muted">Loading metrics…</p>
+        <p className="text-sm text-text-muted">Loading metrics…</p>
       ) : points.length === 0 ? (
         <DashCard className="py-10 text-center">
-          <p className="text-[13px] font-medium text-white">No metrics yet</p>
-          <p className="mt-2 text-[13px] text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
+          <p className="text-sm font-medium text-white">No metrics yet</p>
+          <p className="mt-2 text-sm text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
         </DashCard>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <MetricChartCard
             label="CPU Utilization"
             peakLabel={`${Math.round(peak(cpuVals))}%`}
@@ -642,8 +1090,8 @@ function MetricChartCard({
   return (
     <DashCard padding={false} className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
-        <span className="text-[13px] font-medium text-white">{label}</span>
-        <span className="font-mono text-[11px] text-text-muted">Peak: {peakLabel}</span>
+        <span className="text-sm font-medium text-white">{label}</span>
+        <span className="font-mono text-xs text-text-muted">Peak: {peakLabel}</span>
       </div>
       <div className="bg-bg/40 px-2 pb-2 pt-3">
         <SmoothBarChart data={data} height={120} color={color} valueFormatter={valueFormatter} showAxes />
@@ -652,22 +1100,523 @@ function MetricChartCard({
   );
 }
 
-function NetworkingTab({ ip }: { ip: string }) {
+function platformWebsiteUrl(instance: Instance): string | null {
+  const web = instance.routes?.find((r) => r.label === "web") ?? instance.routes?.[0];
+  if (web?.url) return web.url;
+  if (instance.websiteUrl) return instance.websiteUrl;
+  if (web?.sslipUrl) return web.sslipUrl;
+  const host = instance.hostname?.trim();
+  if (!host) return null;
+  return `https://${host}.nairacloud.xyz`;
+}
+
+function NetworkingTab({
+  instance,
+  onChanged,
+}: {
+  instance: Instance;
+  onChanged: () => Promise<void> | void;
+}) {
+  const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
+  const routes =
+    instance.routes && instance.routes.length > 0
+      ? instance.routes
+      : [
+          {
+            label: "web",
+            originPort: instance.webOriginPort || 80,
+            hostname: "",
+            url: platformWebsiteUrl(instance) ?? "",
+            customDomains: instance.customDomains ?? [],
+          },
+        ];
+  const [containerPort, setContainerPort] = useState("8080");
+  const [domain, setDomain] = useState("");
+  const [domainRoute, setDomainRoute] = useState(routes[0]?.label ?? "web");
+  const [newLabel, setNewLabel] = useState("");
+  const [newOrigin, setNewOrigin] = useState("3000");
+  const [originDrafts, setOriginDrafts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const running = isRunningStatus(instance.status);
+  const atCap = (instance.portMappings?.length ?? 1) >= 10;
+  const atSiteCap = routes.length >= 10;
+
+  useEffect(() => {
+    setOriginDrafts((prev) => {
+      const next = { ...prev };
+      for (const r of routes) {
+        if (next[r.label] === undefined) next[r.label] = String(r.originPort);
+      }
+      return next;
+    });
+    if (!routes.some((r) => r.label === domainRoute)) {
+      setDomainRoute(routes[0]?.label ?? "web");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync when route set changes
+  }, [instance.routes, instance.webOriginPort, instance.customDomains]);
+
+  async function publish() {
+    const port = Number(containerPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      toast.error("Enter a container port between 1 and 65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = (await api().post(`/v1/instances/${instance.id}/ports`, {
+        containerPort: port,
+        protocol: "tcp",
+      })) as { hostPort?: number; publicUrl?: string };
+      toast.success(
+        res.publicUrl
+          ? `Published — open ${res.publicUrl}`
+          : `Published on host port ${res.hostPort ?? "?"}`,
+      );
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to publish port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveOrigin(label: string) {
+    const port = Number(originDrafts[label] ?? "");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      toast.error("Origin port must be 1–65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().patch(`/v1/instances/${instance.id}/routes/${encodeURIComponent(label)}`, {
+        originPort: port,
+      });
+      toast.success(`${label} origin set to :${port}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to set origin port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addSite() {
+    const label = newLabel.trim().toLowerCase();
+    const originPort = Number(newOrigin);
+    if (!label) {
+      toast.error("Enter a site label like api or docs");
+      return;
+    }
+    if (!Number.isInteger(originPort) || originPort < 1 || originPort > 65535) {
+      toast.error("Origin port must be 1–65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().post(`/v1/instances/${instance.id}/routes`, { label, originPort });
+      toast.success(`Site ${label} added`);
+      setNewLabel("");
+      setNewOrigin("3000");
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to add site";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeSite(label: string) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/routes/${encodeURIComponent(label)}`);
+      toast.success(`Removed site ${label}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove site";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function attachDomain() {
+    const host = domain.trim().toLowerCase();
+    if (host.length < 4) {
+      toast.error("Enter a hostname like app.example.com");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().post(`/v1/instances/${instance.id}/domains`, {
+        domain: host,
+        routeLabel: domainRoute,
+      });
+      toast.success(`Attached ${host} → ${domainRoute}`);
+      setDomain("");
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to attach domain";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function detachDomain(host: string) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/domains/${encodeURIComponent(host)}`);
+      toast.success(`Removed ${host}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove domain";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unpublish(hostPort: number) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/ports/${hostPort}`);
+      toast.success(`Removed public port ${hostPort}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="max-w-4xl space-y-4">
-      <div className="max-w-sm">
-        <CopyField value={ip || "—"} label="Public IP Address" />
+    <div className="max-w-4xl space-y-6">
+      <div className="max-w-sm min-w-0">
+        <CopyField value={instance.sshHost || "—"} label="Public IP Address" />
+        {instance.ipv6 ? (
+          <CopyField value={instance.ipv6} label="IPv6 Address" />
+        ) : null}
       </div>
 
       <div>
-        <h2 className="text-[14px] font-medium text-white">Platform network defaults</h2>
-        <p className="mt-1 text-[13px] text-text-muted">These are documented platform defaults for all instances — not live per-instance firewall rules.</p>
+        <h2 className="text-sm font-medium text-white">Sites</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Host several HTTP apps on this instance. Each site gets a NairaCloud HTTPS address and an origin port.
+          The default <span className="font-mono">web</span> site uses <span className="font-mono">{"{hostname}.nairacloud.xyz"}</span>;
+          other labels use <span className="font-mono">{"{label}-{hostname}.nairacloud.xyz"}</span>. If the
+          NairaCloud address is not resolving yet, use the <span className="font-mono">sslip.io</span> fallback next
+          to it. Run each app on its origin port bound to <span className="font-mono">0.0.0.0</span>. HTTPS is
+          handled for you; unknown hostnames return 404.
+        </p>
+
+        <ul className="mt-4 space-y-4">
+          {routes.map((r) => {
+            const primary = r.url || platformWebsiteUrl(instance) || r.sslipUrl || "—";
+            const fallback = r.sslipUrl && r.sslipUrl !== primary ? r.sslipUrl : null;
+            return (
+              <li key={r.label}>
+                <DashCard className="min-w-0 space-y-3 overflow-hidden">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-sm font-medium text-white" title={r.label}>
+                        {r.label}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-xs text-text-muted" title={r.hostname}>
+                        {r.hostname ||
+                          (r.label === "web"
+                            ? `${instance.hostname}.nairacloud.xyz`
+                            : `${r.label}-${instance.hostname}.nairacloud.xyz`)}
+                      </p>
+                    </div>
+                    {routes.length > 1 ? (
+                      <SecondaryButton
+                        onClick={() => void removeSite(r.label)}
+                        disabled={busy || !running}
+                        className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10"
+                      >
+                        Remove
+                      </SecondaryButton>
+                    ) : null}
+                  </div>
+                  <div className="min-w-0 max-w-xl">
+                    <CopyField value={primary} label="NairaCloud HTTPS URL" />
+                  </div>
+                  {fallback ? (
+                    <div className="min-w-0 max-w-xl">
+                      <CopyField value={fallback} label="sslip fallback (if .nairacloud.xyz is not resolving)" />
+                    </div>
+                  ) : null}
+                  <div className="flex min-w-0 flex-wrap items-end gap-3">
+                    <label className="min-w-0">
+                      <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                        Origin port
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={originDrafts[r.label] ?? String(r.originPort)}
+                        onChange={(e) =>
+                          setOriginDrafts((prev) => ({ ...prev, [r.label]: e.target.value }))
+                        }
+                        disabled={busy || !running}
+                        className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                      />
+                    </label>
+                    <SecondaryButton
+                      onClick={() => void saveOrigin(r.label)}
+                      disabled={busy || !running}
+                      className="shrink-0"
+                    >
+                      Save origin
+                    </SecondaryButton>
+                  </div>
+                  {(r.customDomains ?? []).length > 0 ? (
+                    <ul className="space-y-2 border-t border-border-faint pt-3">
+                      {(r.customDomains ?? []).map((d) => (
+                        <li key={d} className="flex min-w-0 items-center justify-between gap-3">
+                          <span className="min-w-0 truncate font-mono text-sm text-white" title={d}>
+                            {d}
+                          </span>
+                          <SecondaryButton onClick={() => void detachDomain(d)} disabled={busy}>
+                            Remove
+                          </SecondaryButton>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </DashCard>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="mt-4">
+          <h3 className="text-sm font-medium text-white">Add a site</h3>
+          <p className="mt-1 text-sm text-text-muted">
+            Example: label <span className="font-mono">api</span> on port{" "}
+            <span className="font-mono">3000</span> →{" "}
+            <span className="font-mono">api-{instance.hostname || "host"}.nairacloud.xyz</span>
+          </p>
+          <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+            <label className="min-w-0">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                Label
+              </span>
+              <input
+                type="text"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value.toLowerCase())}
+                disabled={busy || !running || atSiteCap}
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                placeholder="api"
+              />
+            </label>
+            <label className="min-w-0">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                Origin port
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={newOrigin}
+                onChange={(e) => setNewOrigin(e.target.value)}
+                disabled={busy || !running || atSiteCap}
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              />
+            </label>
+            <PrimaryButton
+              onClick={() => void addSite()}
+              disabled={busy || !running || atSiteCap || !newLabel.trim()}
+              className="shrink-0"
+            >
+              Add site
+            </PrimaryButton>
+          </div>
+          {atSiteCap ? (
+            <p className="mt-2 text-xs text-warning">Site limit reached (max 10 per instance).</p>
+          ) : null}
+        </div>
+      </div>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Custom domain</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Point an A record at{" "}
+          <span className="font-mono">{instance.sshHost || "the public IP"}</span>{" "}
+          {instance.ipv6 ? (
+            <>
+              <span className="text-text-muted">(or an AAAA record at </span>
+              <span className="font-mono">{instance.ipv6}</span>
+              <span className="text-text-muted">for IPv6)</span>
+            </>
+          ) : null}
+          , then attach the hostname to one of the sites above. Keep the record <strong>DNS-only</strong> if your
+          provider offers a proxy (Cloudflare orange cloud).
+        </p>
+        <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+          <label className="min-w-0 flex-1">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Hostname
+            </span>
+            <input
+              type="text"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value.toLowerCase())}
+              disabled={busy || !running}
+              className="w-full min-w-0 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              placeholder="app.example.com"
+            />
+          </label>
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Site
+            </span>
+            <select
+              value={domainRoute}
+              onChange={(e) => setDomainRoute(e.target.value)}
+              disabled={busy || !running}
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+            >
+              {routes.map((r) => (
+                <option key={r.label} value={r.label}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <PrimaryButton
+            onClick={() => void attachDomain()}
+            disabled={busy || !running || domain.trim().length < 4}
+            className="shrink-0"
+          >
+            Attach
+          </PrimaryButton>
+        </div>
+      </div>
+
+      <DashCard className="border-warning/30 bg-warning/5">
+        <p className="text-sm text-text">
+          Publish a TCP port only for databases, games, MQTT, or other non-HTTP traffic. Websites
+          use the HTTPS URLs above — they do not need a public host port.
+        </p>
+      </DashCard>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Publish a TCP port</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Your service listens inside the instance (for example <span className="font-mono">5432</span>).
+          We assign a public host port on the public IP —{" "}
+          <span className="font-mono">tcp://{instance.sshHost || "PUBLIC_IP"}:23080</span>.
+        </p>
+        <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Container port
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              value={containerPort}
+              onChange={(e) => setContainerPort(e.target.value)}
+              disabled={busy || !running || atCap}
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              placeholder="8080"
+            />
+          </label>
+          <PrimaryButton
+            onClick={() => void publish()}
+            disabled={busy || !running || atCap}
+            className="shrink-0"
+          >
+            {busy ? "Working…" : "Publish port"}
+          </PrimaryButton>
+        </div>
+        {!running ? (
+          <p className="mt-2 text-xs text-text-muted">Start the instance before publishing ports.</p>
+        ) : null}
+        {atCap ? (
+          <p className="mt-2 text-xs text-warning">Port limit reached (max 10 including SSH).</p>
+        ) : null}
+      </div>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Published ports</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          SSH stays on port {instance.sshPort || "—"}. Service ports below are reachable from the internet.
+        </p>
+      </div>
+
+      {servicePorts.length === 0 ? (
+        <p className="text-sm text-text-muted">No app ports published yet.</p>
+      ) : (
+        <DashCard padding={false} className="overflow-hidden">
+          <ul className="divide-y divide-border-faint">
+            {servicePorts.map((m) => {
+              const url = instance.sshHost ? `tcp://${instance.sshHost}:${m.hostPort}` : `:${m.hostPort}`;
+              return (
+                <li
+                  key={`${m.hostPort}:${m.containerPort}`}
+                  className="flex min-w-0 flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <CopyField value={url} label="Public URL" />
+                    <p className="font-mono text-xs text-text-muted">
+                      host {m.hostPort} → container {m.containerPort}
+                    </p>
+                  </div>
+                  <SecondaryButton
+                    onClick={() => void unpublish(m.hostPort)}
+                    disabled={busy}
+                    className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10"
+                  >
+                    Remove
+                  </SecondaryButton>
+                </li>
+              );
+            })}
+          </ul>
+        </DashCard>
+      )}
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Platform network defaults</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Documented platform defaults — not editable per-instance firewall rules.
+        </p>
       </div>
 
       <DashCard padding={false} className="overflow-x-auto">
-        <table className="w-full min-w-[600px] text-left text-[13px]">
+        <table className="w-full min-w-[600px] text-left text-sm">
           <thead>
-            <tr className="border-b border-border-subtle text-[11px] font-medium uppercase tracking-wider text-text-muted">
+            <tr className="border-b border-border-subtle text-xs font-medium uppercase tracking-wider text-text-muted">
               <th className="px-4 py-2.5 font-medium">Protocol</th>
               <th className="px-4 py-2.5 font-medium">Port Range</th>
               <th className="px-4 py-2.5 font-medium">Action</th>
@@ -676,11 +1625,12 @@ function NetworkingTab({ ip }: { ip: string }) {
           </thead>
           <tbody className="divide-y divide-border-faint">
             <FirewallRow p="TCP" port="22" rule="Allow" note="SSH access (platform default)" />
+            <FirewallRow p="TCP" port="80 / 443" rule="Allow" note="Node edge — Host routing + Let's Encrypt" />
             <FirewallRow p="TCP" port="25" rule="Block" note="Outbound SMTP blocked (anti-spam)" block />
+            <FirewallRow p="TCP" port="published" rule="Allow" note="Non-HTTP TCP on high host ports" />
           </tbody>
         </table>
       </DashCard>
-      <p className="text-[13px] text-text-muted">Per-instance firewall management is not available yet. Custom rules cannot be edited from this panel.</p>
     </div>
   );
 }
@@ -688,12 +1638,12 @@ function NetworkingTab({ ip }: { ip: string }) {
 function FirewallRow({ p, port, rule, note, block }: { p: string; port: string; rule: string; note: string; block?: boolean }) {
   return (
     <tr className={`transition-colors hover:bg-surface-hover/40 ${block ? "bg-danger/5" : ""}`}>
-      <td className={`px-4 py-3 font-mono text-[12px] ${block ? "text-danger" : "text-white"}`}>{p}</td>
-      <td className={`px-4 py-3 font-mono text-[12px] ${block ? "text-danger" : "text-white"}`}>{port}</td>
+      <td className={`px-4 py-3 font-mono text-xs ${block ? "text-danger" : "text-white"}`}>{p}</td>
+      <td className={`px-4 py-3 font-mono text-xs ${block ? "text-danger" : "text-white"}`}>{port}</td>
       <td className="px-4 py-3">
-        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider ${block ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>{rule}</span>
+        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${block ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>{rule}</span>
       </td>
-      <td className={`px-4 py-3 text-[12px] ${block ? "text-danger/80" : "text-text-muted"}`}>{note}</td>
+      <td className={`px-4 py-3 text-xs ${block ? "text-danger/80" : "text-text-muted"}`}>{note}</td>
     </tr>
   );
 }
@@ -704,8 +1654,8 @@ function BackupsTab({ planName }: { planName: string }) {
       <div className="mx-auto mb-4 flex h-10 w-10 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
         <HardDrive size={20} weight="fill" />
       </div>
-      <h2 className="text-[14px] font-medium text-white">Backups unavailable</h2>
-      <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
+      <h2 className="text-sm font-medium text-white">Backups unavailable</h2>
+      <p className="mt-2 text-sm leading-relaxed text-text-muted">
         Backups are not available yet{planName ? ` on the ${planName} plan` : " on this plan"}. Snapshot scheduling and restore will appear here when the backups API ships.
       </p>
     </DashCard>
@@ -748,9 +1698,9 @@ function SettingsTab({
   return (
     <div className="max-w-2xl space-y-6">
       <section>
-        <h2 className="mb-3 text-[14px] font-medium text-white">Rename instance</h2>
+        <h2 className="mb-3 text-sm font-medium text-white">Rename instance</h2>
         <DashCard>
-          <label htmlFor="rename" className="mb-2 block text-[13px] text-text-muted">Instance Hostname</label>
+          <label htmlFor="rename" className="mb-2 block text-sm text-text-muted">Instance Hostname</label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="flex h-9 flex-1 items-center rounded-sm border border-border-secondary bg-control px-3 focus-within:border-border-hover">
               <input
@@ -758,16 +1708,16 @@ function SettingsTab({
                 value={name}
                 onChange={(e) => setName(e.target.value.toLowerCase())}
                 spellCheck={false}
-                className="w-full bg-transparent font-mono text-[13px] text-text focus:outline-none"
+                className="w-full bg-transparent font-mono text-sm text-text focus:outline-none"
               />
-              <span className="font-mono text-[12px] text-text-muted">.nairacloud.app</span>
+              <span className="font-mono text-xs text-text-muted">.nairacloud.xyz</span>
             </div>
             <PrimaryButton
               disabled={!valid || name.trim() === hostname}
               onClick={async () => {
                 try {
                   await api().patch(`/v1/instances/${instanceId}`, { hostname: name.trim() });
-                  toast.success(`Renamed to ${name.trim()}.nairacloud.app`);
+                  toast.success(`Renamed to ${name.trim()}. The default site is now ${name.trim()}.nairacloud.xyz.`);
                 } catch {
                   toast.error("Rename failed");
                 }
@@ -780,11 +1730,11 @@ function SettingsTab({
       </section>
 
       <section>
-        <h2 className="mb-3 text-[14px] font-medium text-white">Billing & Renewal</h2>
+        <h2 className="mb-3 text-sm font-medium text-white">Billing & Renewal</h2>
         <DashCard className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h3 className="text-[13px] font-medium text-white">Auto-Renew Subscription</h3>
-            <p className="mt-1 max-w-sm text-[13px] text-text-muted">Automatically deduct the monthly fee from your Wallet balance to prevent the instance from pausing.</p>
+            <h3 className="text-sm font-medium text-white">Auto-Renew Subscription</h3>
+            <p className="mt-1 max-w-sm text-sm text-text-muted">Automatically deduct the monthly fee from your Wallet balance to prevent the instance from pausing.</p>
           </div>
           <button
             type="button"
@@ -800,12 +1750,12 @@ function SettingsTab({
       </section>
 
       <section>
-        <h2 className="mb-3 text-[14px] font-medium text-danger">Danger Zone</h2>
+        <h2 className="mb-3 text-sm font-medium text-danger">Danger Zone</h2>
         <div className="rounded-md border border-danger/30 bg-danger/5">
           <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
             <div>
-              <h3 className="text-[13px] font-medium text-white">Rebuild OS</h3>
-              <p className="mt-1 text-[13px] text-text-muted">Reinstall the operating system. <strong className="text-danger">Disk data will be permanently destroyed.</strong></p>
+              <h3 className="text-sm font-medium text-white">Rebuild OS</h3>
+              <p className="mt-1 text-sm text-text-muted">Reinstall the operating system. <strong className="text-danger">Disk data will be permanently destroyed.</strong></p>
             </div>
             <SecondaryButton onClick={onRequestRebuild} className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10">
               Rebuild...
@@ -814,13 +1764,13 @@ function SettingsTab({
           <div className="border-t border-danger/20" />
           <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
             <div>
-              <h3 className="text-[13px] font-medium text-danger">Destroy instance</h3>
-              <p className="mt-1 text-[13px] text-text-muted">Permanently delete the instance and all its data. <strong className="text-danger">This cannot be undone.</strong></p>
+              <h3 className="text-sm font-medium text-danger">Destroy instance</h3>
+              <p className="mt-1 text-sm text-text-muted">Permanently delete the instance and all its data. <strong className="text-danger">This cannot be undone.</strong></p>
             </div>
             <button
               type="button"
               onClick={onRequestDestroy}
-              className="press inline-flex h-9 shrink-0 items-center justify-center rounded-sm bg-danger px-3.5 text-[13px] font-medium text-bg transition-colors hover:opacity-90"
+              className="press inline-flex h-9 shrink-0 items-center justify-center rounded-sm bg-danger px-3.5 text-sm font-medium text-bg transition-colors hover:opacity-90"
             >
               Destroy...
             </button>

@@ -1,7 +1,10 @@
 package runtime
 
 import (
+	"bytes"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -9,12 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/nairacloud/node-agent/internal/config"
+	"github.com/nairacloud/node-agent/internal/edge"
 )
 
 // dockerCapSetSeccomp is the default Docker seccomp profile plus the syscalls
@@ -53,9 +58,6 @@ type Spec struct {
 	/** Friendly name of the host node, shown in the MOTD so users know which
 	 *  physical machine their instance lives on. */
 	NodeName string `json:"nodeName,omitempty"`
-	/** Number of instances/users on the host node at provision time, surfaced
-	 *  in the instance MOTD as "Users on node". */
-	NodeInstanceCount int `json:"nodeInstanceCount,omitempty"`
 	/**
 	 * PortMappings allows publishing multiple container ports to the host.
 	 * The first entry is the SSH port (always published). Additional entries
@@ -113,6 +115,16 @@ type InstanceHealth struct {
 	TotalServices   int           `json:"totalServices"`
 	CheckedAt       int64         `json:"checkedAt"`
 	Message         string        `json:"message,omitempty"`
+	PublishedPorts  []PortProbe   `json:"publishedPorts,omitempty"`
+	SSHPort         int           `json:"sshPort,omitempty"`
+	Image           string        `json:"image,omitempty"`
+}
+
+// PortProbe is a TCP check of a host-published port from the node itself.
+type PortProbe struct {
+	HostPort      int  `json:"hostPort"`
+	ContainerPort int  `json:"containerPort"`
+	Listening     bool `json:"listening"`
 }
 
 // Ensure DockerRuntime satisfies Runtime at compile time.
@@ -123,15 +135,20 @@ type DockerRuntime struct {
 	mu    sync.Mutex
 	ports map[string]int
 	next  int
+	// extras holds DNAT-published service ports per instance (not docker -p).
+	// SSH stays in ports/docker -p; extras survive without recreating the guest.
+	extras map[string][]PortMapping
+	// appNext is the next host port candidate for PublishPort (APP_PORT_START+).
+	appNext int
 	// secretsBase is the host directory that holds per-instance credential
 	// files. Each instance writes <secretsBase>/<instanceId>/credentials.conf
 	// (mode 0600) which is mounted read-only into the container as
 	// /run/nairacloud/credentials.conf so ssh keys and root passwords never
 	// appear in `docker inspect` or the process environment.
 	secretsBase string
-	// portsFile persists the instance->sshHostPort map so a rebuild or agent
-	// restart reuses the instance's original public port instead of handing
-	// out a new one (a customer's IPv4 address must not change on rebuild).
+	// portsFile persists SSH + extra published ports so rebuilds and agent
+	// restarts reuse the same public host ports (customer bookmarks must not
+	// break).
 	portsFile string
 	// breakout reports observed egress attempts from managed instances to
 	// denied destinations. Nil unless the operator configured a webhook.
@@ -139,9 +156,23 @@ type DockerRuntime struct {
 	// egressSeen tracks the last-seen packet counter of each deny rule so
 	// scanBreakouts can attribute new packets to a managed instance.
 	egressSeen map[string]int64
+	// quotaMnt caches the mount point of the filesystem holding container
+	// writable layers, used to query per-instance XFS project quotas. Resolved
+	// lazily so the agent still starts on a node without quota support.
+	quotaMnt string
+	// egressSeeded is set once the first breakout scan has recorded the current
+	// kernel counters as the baseline. The iptables counters are cumulative and
+	// outlive the agent process, so without this the first scan after every
+	// restart or upgrade would re-report every historical drop as a fresh
+	// breach (an operator restart must not page the on-call admin).
+	egressSeeded bool
 	// nodeIDPtr is the registered node id, updated by the heartbeat loop so
 	// breakout alerts can be routed to /internal/nodes/:id/breakouts.
 	nodeIDPtr *string
+	// edge owns the Host→instance Caddyfile and on-demand TLS ask map.
+	edge *edge.Manager
+	// domainsFile persists extra custom domains per instance (JSON map).
+	domainsFile string
 }
 
 func New(cfg config.Config) *DockerRuntime {
@@ -154,11 +185,14 @@ func New(cfg config.Config) *DockerRuntime {
 		nodeIDPtr:   &nodeID,
 	}
 	d.portsFile = filepath.Join(d.secretsBase, "ports.json")
-	if p, err := d.loadPorts(); err == nil {
-		d.ports = p
-	} else {
-		d.ports = map[string]int{}
+	d.domainsFile = filepath.Join(d.secretsBase, "domains.json")
+	d.edge = edge.NewManager()
+	ssh, extras, err := d.loadPortsFile()
+	if err != nil {
+		ssh, extras = map[string]int{}, map[string][]PortMapping{}
 	}
+	d.ports = ssh
+	d.extras = extras
 	next := cfg.SSHPortStart
 	for _, port := range d.ports {
 		if port >= next {
@@ -166,30 +200,63 @@ func New(cfg config.Config) *DockerRuntime {
 		}
 	}
 	d.next = next
+	appNext := cfg.AppPortStart
+	if appNext < 1024 {
+		appNext = 23000
+	}
+	for _, list := range d.extras {
+		for _, m := range list {
+			if m.HostPort >= appNext {
+				appNext = m.HostPort + 1
+			}
+		}
+	}
+	d.appNext = appNext
 	return d
 }
 
-// loadPorts restores the persisted instance->port map. Missing or corrupt
-// files degrade to an empty map; live container ports are still guarded at
-// allocation time via portTakenHost so a stale file cannot cause collisions.
-func (d *DockerRuntime) loadPorts() (map[string]int, error) {
+// portsFileV2 is the on-disk shape for SSH + DNAT-published extras.
+type portsFileV2 struct {
+	Version int                       `json:"version"`
+	SSH     map[string]int            `json:"ssh"`
+	Extras  map[string][]PortMapping  `json:"extras"`
+}
+
+// loadPortsFile restores SSH and extra published ports. Accepts the legacy
+// flat map[string]int (SSH only) and the v2 object form.
+func (d *DockerRuntime) loadPortsFile() (map[string]int, map[string][]PortMapping, error) {
 	b, err := os.ReadFile(d.portsFile)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return map[string]int{}, nil
+			return map[string]int{}, map[string][]PortMapping{}, nil
 		}
-		return map[string]int{}, err
+		return nil, nil, err
 	}
+	var v2 portsFileV2
+	if err := json.Unmarshal(b, &v2); err == nil && v2.Version >= 2 && v2.SSH != nil {
+		if v2.Extras == nil {
+			v2.Extras = map[string][]PortMapping{}
+		}
+		return v2.SSH, v2.Extras, nil
+	}
+	// Legacy: {"instanceId": 22001, ...}
 	m := map[string]int{}
 	if err := json.Unmarshal(b, &m); err != nil {
-		return map[string]int{}, err
+		return map[string]int{}, map[string][]PortMapping{}, err
 	}
-	return m, nil
+	return m, map[string][]PortMapping{}, nil
 }
 
-// savePorts atomically writes the reservation file.
+// savePorts atomically writes SSH + extras.
 func (d *DockerRuntime) savePorts() error {
-	b, err := json.Marshal(d.ports)
+	doc := portsFileV2{Version: 2, SSH: d.ports, Extras: d.extras}
+	if doc.SSH == nil {
+		doc.SSH = map[string]int{}
+	}
+	if doc.Extras == nil {
+		doc.Extras = map[string][]PortMapping{}
+	}
+	b, err := json.Marshal(doc)
 	if err != nil {
 		return err
 	}
@@ -223,26 +290,42 @@ func (d *DockerRuntime) reservePort(instanceID string) int {
 }
 
 // reserveExtraPorts allocates and returns persistent host ports for each
-// additional PortMapping (non-SSH). Like reservePort, the mapping is persisted
-// so rebuilds reuse the same host port. The caller must supply the full
-// PortMappings slice (including the SSH port at index 0) or [] if only SSH.
+// additional PortMapping (non-SSH). Reuses an existing extras entry for the
+// same containerPort when present so rebuilds keep customer bookmarks.
 func (d *DockerRuntime) reserveExtraPorts(instanceID string, mappings []PortMapping) []PortMapping {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	existingByContainer := map[int]int{}
+	for _, m := range d.extras[instanceID] {
+		existingByContainer[m.ContainerPort] = m.HostPort
+	}
 	var result []PortMapping
+	var extras []PortMapping
 	for _, m := range mappings {
 		if m.ContainerPort == 22 {
-			// SSH port — use the existing reservation mechanism.
 			sshPort := d.reservePortLocked(instanceID)
 			result = append(result, PortMapping{HostPort: sshPort, ContainerPort: 22})
 			continue
 		}
-		port := d.next
-		for d.portTakenHost(port) {
-			port++
+		hostPort := m.HostPort
+		if prev, ok := existingByContainer[m.ContainerPort]; ok {
+			hostPort = prev
+		} else if hostPort <= 0 {
+			hostPort = d.appNext
+			if hostPort < 1024 {
+				hostPort = 23000
+			}
+			for d.portTakenHost(hostPort) || d.hostPortReservedLocked(hostPort) {
+				hostPort++
+			}
+			d.appNext = hostPort + 1
 		}
-		d.next = port + 1
-		result = append(result, PortMapping{HostPort: port, ContainerPort: m.ContainerPort})
+		pm := PortMapping{HostPort: hostPort, ContainerPort: m.ContainerPort}
+		result = append(result, pm)
+		extras = append(extras, pm)
+	}
+	if len(extras) > 0 {
+		d.extras[instanceID] = extras
 	}
 	_ = d.savePorts()
 	return result
@@ -279,17 +362,50 @@ func (d *DockerRuntime) portTakenHost(port int) bool {
 
 // platformCapSet is the long-standing baseline of caps granted to every
 // managed instance; it stays in place regardless of the profile.
+//
+// MKNOD is required: containerd overlay mounts with nouserxattr create
+// whiteouts as char devices (0,0). Without MKNOD, unlink() of an image-layer
+// file (e.g. /var/lib/dpkg/status-old) fails with EXDEV ("Invalid cross-device
+// link") and every apt/dpkg install exits 2. Docker's own default set includes
+// MKNOD for the same reason.
+//
+// NET_RAW is deliberately omitted: raw sockets are an audit surface and are
+// not needed for SSH, HTTP, or package management. Nested DinD gets NET_RAW
+// via dockerExtraCaps when the plan asks for the docker profile.
 var platformCapSet = []string{
 	"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID",
-	"SETPCAP", "SETUID", "NET_BIND_SERVICE", "NET_RAW", "SYS_CHROOT",
+	"SETPCAP", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "MKNOD",
 	"AUDIT_WRITE",
 }
 
-// dockerExtraCaps grants what inner dockerd/runc need on shared hosts without
-// --privileged: bridge/iptables helpers, mounts, and SETFCAP so nested
-// containers can apply Docker's default capability set (CapBnd must include it).
+// dockerExtraCaps grants what inner dockerd/runc need without --privileged:
+// NET_ADMIN for bridge/iptables, SYS_ADMIN for mounts/namespaces, SETFCAP so
+// nested containers can apply Docker's default capability set (CapBnd must
+// include it), and NET_RAW for nested bridge diagnostics.
+//
+// CAP_DAC_READ_SEARCH is deliberately omitted: it lets a process bypass file
+// read and directory search/execute permission checks, and nested dockerd does
+// not need it — Docker's own default capability set excludes it too.
 var dockerExtraCaps = []string{
-	"NET_ADMIN", "SYS_ADMIN", "DAC_READ_SEARCH", "MKNOD", "SETFCAP",
+	"NET_ADMIN", "SYS_ADMIN", "SETFCAP", "NET_RAW",
+}
+
+// clampCapSet enforces the node's tenancy boundary on a resolved profile.
+// SYS_ADMIN/NET_ADMIN ("docker") and --privileged ("full") are escape and
+// spoofing surfaces that are only acceptable on single-tenant (dedicated)
+// nodes. On a shared node they are clamped to the minimal baseline so a
+// control-plane misconfiguration can never hand one tenant kernel-level
+// capabilities alongside other tenants on the same kernel.
+func (d *DockerRuntime) clampCapSet(profile string) string {
+	if d.cfg.Dedicated {
+		return profile
+	}
+	switch profile {
+	case "docker", "full":
+		return "minimal"
+	default:
+		return profile
+	}
 }
 
 // containerCapabilities returns the --cap-add list and whether to use
@@ -298,37 +414,41 @@ var dockerExtraCaps = []string{
 // (baseline + Docker caps, dedicated nodes only), or "full" (privileged).
 func (d *DockerRuntime) containerCapabilities(spec Spec) (caps []string, privileged bool) {
 	// Determine the effective cap set: per-instance override (from the plan)
-	// takes priority over the node-level default.
+	// takes priority over the node-level default, then clamped to what this
+	// node's tenancy boundary allows.
 	effective := spec.CapSet
 	if effective == "" {
 		effective = d.cfg.InstanceCapSet
 	}
+	effective = d.clampCapSet(effective)
 	switch effective {
 	case "full":
 		return nil, true
 	case "minimal":
 		return platformCapSet, false
 	case "docker":
-		fallthrough
-	default:
 		out := make([]string, 0, len(platformCapSet)+len(dockerExtraCaps))
 		out = append(out, platformCapSet...)
 		out = append(out, dockerExtraCaps...)
 		return out, false
+	default:
+		// Unknown or unset profile — fail closed to least privilege. A typo'd
+		// NAIRACLOUD_INSTANCE_CAP_SET must never silently grant SYS_ADMIN.
+		return platformCapSet, false
 	}
 }
 
 // effectiveCapSet returns the resolved capability profile string for labeling
 // and security-opt selection. Per-instance CapSet wins; otherwise the node
-// default; empty node default means "docker".
+// default; an empty/unknown node default fails closed to "minimal".
 func (d *DockerRuntime) effectiveCapSet(spec Spec) string {
 	if spec.CapSet != "" {
-		return spec.CapSet
+		return d.clampCapSet(spec.CapSet)
 	}
 	if d.cfg.InstanceCapSet != "" {
-		return d.cfg.InstanceCapSet
+		return d.clampCapSet(d.cfg.InstanceCapSet)
 	}
-	return "docker"
+	return "minimal"
 }
 
 // ensureDockerSeccomp writes the embedded shared-DinD seccomp profile to disk
@@ -346,22 +466,25 @@ func ensureDockerSeccomp() (string, error) {
 }
 
 // ensureAppArmorProfile writes the embedded instance profile to disk and
-// loads it into the kernel if it is not already loaded. It returns the
-// profile name Docker should apply via --security-opt apparmor=.
+// loads it into the kernel. It returns the profile name Docker should apply
+// via --security-opt apparmor=.
 //
-// The profile is skipped (returns an error) when AppArmor is not enabled on
-// the host, when the kernel refuses to load it, or when the host's
-// apparmor_parser does not support the `c` (create) modifier. That modifier
-// is required for mkdir/chown/chmod inside the instance, and on AppArmor
-// 4.0.1 it is rejected by the parser — without it every instance fails to
-// create /root/.ssh and crashes in a restart loop. Callers log and fall
-// back to the cap/seccomp-only hardening in that case.
+// The profile is skipped (returns an error) only when AppArmor is not enabled
+// on the host, when NAIRACLOUD_APPARMOR_MODE=off, or when the kernel refuses
+// to load the profile. Callers log and fall back to the cap/seccomp-only
+// hardening when loading fails.
 func ensureAppArmorProfile() (string, error) {
+	mode := apparmorMode()
+	if mode == "off" {
+		return "", fmt.Errorf("instance AppArmor profile disabled by NAIRACLOUD_APPARMOR_MODE")
+	}
 	dir := envDefault("NAIRACLOUD_SECRETS_DIR", "/var/lib/nairacloud")
 	path := filepath.Join(dir, "apparmor-instance-profile")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
+	// Keep the pristine profile on disk for audit, and load a generated variant
+	// matching this host's parser and the requested mode.
 	if err := os.WriteFile(path, instanceAppArmor, 0o644); err != nil {
 		return "", err
 	}
@@ -369,44 +492,80 @@ func ensureAppArmorProfile() (string, error) {
 	if enabled, err := apparmorEnabled(); err != nil || !enabled {
 		return "", fmt.Errorf("apparmor not enabled on this host")
 	}
-	if !apparmorSupportsCreate() {
-		return "", fmt.Errorf("apparmor_parser does not support the create (c) modifier; skipping instance AppArmor profile")
+	prof := instanceAppArmor
+	if mode == "complain" {
+		prof = apparmorComplain(prof)
+	}
+	gen := filepath.Join(dir, "apparmor-instance-profile.gen")
+	prev, _ := os.ReadFile(gen)
+	changed := !bytes.Equal(prev, prof)
+	if err := os.WriteFile(gen, prof, 0o644); err != nil {
+		return "", err
 	}
 	name := "nairacloud-instance"
-	if loaded, err := apparmorProfileLoaded(name); err == nil && loaded {
+	// Also install the profile where the host's boot-time AppArmor service
+	// picks it up (Ubuntu loads /etc/apparmor.d/* ahead of docker.service).
+	// Docker restarts --restart unless-stopped instances the moment it starts,
+	// which is long before this agent runs: without a boot-time load those
+	// starts die with "apparmor failed to apply profile ... no such file or
+	// directory" (writing an unknown profile name is ENOENT) and the restart
+	// manager treats the failure as permanent, so the guest never comes back
+	// after a host reboot.
+	if err := installBootAppArmorProfile(name, prof); err != nil {
+		log.Printf("apparmor: could not install boot-time profile for %s: %v", name, err)
+	}
+	if loaded, err := apparmorProfileLoaded(name); err == nil && loaded && !changed {
 		return name, nil
 	}
-	if out, err := exec.Command("apparmor_parser", "-L", path).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("apparmor_parser %s: %s: %w", path, strings.TrimSpace(string(out)), err)
+	// --replace (never -L, which is --skip-kernel-load): runc aborts with
+	// "apparmor failed to apply profile: label not found" when the profile was
+	// never loaded. Replace also means an upgraded agent applies a changed
+	// policy to hosts that already have the profile loaded.
+	if out, err := exec.Command("apparmor_parser", "-r", gen).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("apparmor_parser %s: %s: %w", gen, strings.TrimSpace(string(out)), err)
 	}
+	log.Printf("apparmor: instance profile loaded (mode=%s)", mode)
 	return name, nil
 }
 
-// apparmorSupportsCreate probes the host's apparmor_parser for the `c`
-// (create) modifier, which is required for mkdir/chown/chmod inside the
-// instance. AppArmor 4.0.1 rejects it; newer kernels (5.x+) support it.
-// The probe is cached for the lifetime of the agent process.
-var apparmorCreateSupported bool
+// bootAppArmorDir is where the host's AppArmor service loads profiles from
+// during early boot, before docker.service restarts managed instances.
+const bootAppArmorDir = "/etc/apparmor.d"
 
-func apparmorSupportsCreate() bool {
-	if apparmorCreateSupported {
-		return true
+// installBootAppArmorProfile persists prof at /etc/apparmor.d/<name> so a host
+// reboot loads the instance profile before Docker's restart policy starts
+// containers. Writing only when the bytes differ keeps the mtime (and the host's
+// cached parser output) stable across agent restarts.
+func installBootAppArmorProfile(name string, prof []byte) error {
+	if err := os.MkdirAll(bootAppArmorDir, 0o755); err != nil {
+		return err
 	}
-	dir, err := os.MkdirTemp("", "naa-apparmor-probe-")
-	if err != nil {
-		return false
+	path := filepath.Join(bootAppArmorDir, name)
+	if prev, err := os.ReadFile(path); err == nil && bytes.Equal(prev, prof) {
+		return nil
 	}
-	defer os.RemoveAll(dir)
-	probe := filepath.Join(dir, "probe")
-	if err := os.WriteFile(probe, []byte("profile na-create-probe {\n  /tmp rwlc,\n}\n"), 0o644); err != nil {
-		return false
+	return os.WriteFile(path, prof, 0o644)
+}
+
+// apparmorMode is the requested confinement mode for instances: "enforce"
+// (default), "complain" (denials logged to the audit log but allowed — used to
+// roll a policy change out without breaking workloads), or "off".
+func apparmorMode() string {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("NAIRACLOUD_APPARMOR_MODE"))) {
+	case "off", "disable", "disabled":
+		return "off"
+	case "complain":
+		return "complain"
+	default:
+		return "enforce"
 	}
-	if out, err := exec.Command("apparmor_parser", "-r", probe).CombinedOutput(); err != nil {
-		log.Printf("apparmor: create modifier unsupported (%s); skipping instance profile", strings.TrimSpace(string(out)))
-		return false
-	}
-	apparmorCreateSupported = true
-	return true
+}
+
+var apparmorFlags = regexp.MustCompile(`flags=\(([^)]*)\)`)
+
+// apparmorComplain rewrites the profile's flags to add complain mode.
+func apparmorComplain(profile []byte) []byte {
+	return apparmorFlags.ReplaceAll(profile, []byte("flags=($1,complain)"))
 }
 
 // apparmorEnabled reports whether the AppArmor module is enabled on the host.
@@ -480,6 +639,30 @@ func deleteEgressDrop(args ...string) {
 	_ = exec.Command("iptables", append([]string{"-D", egressChain}, args...)...).Run()
 }
 
+// ensureNetworkIsolation establishes the host-wide network invariants that keep
+// managed instances off each other and off the host:
+//
+//   - FORWARD docker0→docker0 DROP: an instance may not talk to another
+//     tenant's instance on the shared bridge (cross-tenant lateral movement),
+//     including via the host's published-port DNAT.
+//   - INPUT docker0 NEW DROP: an instance may not initiate a connection to the
+//     host itself (SSH :22, HTTP/HTTPS, the agent :8443, the Docker socket).
+//     Outbound internet is FORWARD (the host is the router, not the
+//     destination), and replies to inbound connections are ESTABLISHED, not
+//     NEW, so neither is affected.
+//
+// These are invariants, not instance-owned rules: idempotent, never removed by
+// clearInstanceEgress (a single instance delete must not re-open isolation for
+// the tenants that remain), and re-applied at startup by EnforceEgressPolicy.
+func ensureNetworkIsolation() {
+	// A FORWARD rule on bridged traffic is only consulted when br_netfilter is
+	// loaded; without it both invariants below are inert (see
+	// EnsureBridgeNetfilter in bridgenf.go).
+	EnsureBridgeNetfilter()
+	ensureEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+	ensureInputDrop("-i", "docker0", "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP")
+}
+
 // ensureInputDrop inserts an iptables DROP rule in the INPUT chain for
 // locally-destined traffic. Container traffic to IPs that are local to the
 // host (e.g. the control plane) bypasses FORWARD entirely — the kernel
@@ -533,9 +716,17 @@ func (d *DockerRuntime) applyInstanceEgress(ip string) {
 		ensureEgressDrop(egressDenyArgs(ip, "-d", dst)...)
 		ensureInputDrop(egressDenyArgs(ip, "-d", dst)...)
 	}
-	// Hairpin: a container must not talk to another managed container on the
-	// same bridge (cross-tenant lateral movement).
-	ensureEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+	// Cross-tenant and host isolation are host-wide invariants — never removed
+	// per-instance (see ensureNetworkIsolation).
+	ensureNetworkIsolation()
+}
+
+// egressDenyArgs builds a source-scoped DROP rule for an egress violation. The
+// `ctstate NEW` match keeps it to instance-initiated connections so replies to
+// inbound traffic are never dropped (see applyInstanceEgress).
+func egressDenyArgs(ip string, match ...string) []string {
+	args := append([]string{"-s", ip, "-m", "conntrack", "--ctstate", "NEW"}, match...)
+	return append(args, "-j", "DROP")
 }
 
 // egressDenyArgs builds a source-scoped DROP rule for an egress violation. The
@@ -558,7 +749,10 @@ func (d *DockerRuntime) clearInstanceEgress(ip string) {
 		deleteEgressDrop(egressDenyArgs(ip, "-d", dst)...)
 		deleteInputDrop(egressDenyArgs(ip, "-d", dst)...)
 	}
-	deleteEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+	// NOTE: the cross-tenant (docker0→docker0) and host (docker0→host) isolation
+	// rules are intentionally NOT removed here. They are host-wide invariants,
+	// not instance-owned rules; deleting them on instance teardown would
+	// re-open lateral movement and host access for every remaining tenant.
 }
 
 // EnforceEgressPolicy re-applies per-instance egress denies to every running
@@ -574,6 +768,9 @@ func (d *DockerRuntime) EnforceEgressPolicy() {
 	}
 	cids := strings.Fields(string(out))
 	log.Printf("egress: enforcing policy (deny list=%v) for %d managed container(s)", d.cfg.EgressDeny, len(cids))
+	// Establish host-wide network isolation unconditionally, even with zero
+	// managed containers, so the invariants hold before the first instance.
+	ensureNetworkIsolation()
 	for _, cid := range cids {
 		ip := inspectIP(cid)
 		d.applyInstanceEgress(ip)
@@ -682,6 +879,14 @@ func (d *DockerRuntime) scanOnce() {
 	// chains so a breakout attempt to either path triggers an alert. The
 	// counter is summed across both chains since each rule tracks independently.
 	type rule struct {
+		// key is the stable identifier the counter snapshot is stored under.
+		// It MUST be the same string used for both the `prev` lookup above and
+		// the write below, otherwise the baseline never advances and a rule
+		// whose counter is non-zero re-alerts on every scan (throttled to one
+		// per minute) forever — e.g. a single blocked SMTP SYN paging the team
+		// every 60s. dstIP cannot be used as the key because it is empty for
+		// the port-only SMTP rule.
+		key     string
 		ip      string
 		reason  string
 		dstIP   string
@@ -693,18 +898,18 @@ func (d *DockerRuntime) scanOnce() {
 	for _, ip := range keys(managed) {
 		// SMTP: port 25 on any destination
 		rules = append(rules, rule{
-			ip: ip, reason: "smtp", dstIP: "", port: 25,
+			key: "smtp", ip: ip, reason: "smtp", dstIP: "", port: 25,
 			prev: d.egressSeen[ruleKey(ip, "smtp")],
 		})
 		// Metadata: link-local cloud metadata endpoint
 		rules = append(rules, rule{
-			ip: ip, reason: "metadata", dstIP: "169.254.169.254/32", port: 80,
+			key: "metadata", ip: ip, reason: "metadata", dstIP: "169.254.169.254/32", port: 80,
 			prev: d.egressSeen[ruleKey(ip, "metadata")],
 		})
 		// EgressDeny: operator/control-plane destinations (may be hostnames)
 		for _, dst := range d.cfg.EgressDeny {
 			rules = append(rules, rule{
-				ip: ip, reason: "control-plane", dstIP: dst, dstHost: dst, port: 0,
+				key: dst, ip: ip, reason: "control-plane", dstIP: dst, dstHost: dst, port: 0,
 				prev: d.egressSeen[ruleKey(ip, dst)],
 			})
 		}
@@ -755,8 +960,17 @@ func (d *DockerRuntime) scanOnce() {
 				}
 			}
 		}
+		if !d.egressSeeded {
+			// Baseline pass: the kernel counters are cumulative and outlive
+			// this process, so record them without alerting. Anything already
+			// dropped was already reported by whichever agent process was
+			// running at the time; re-reporting it here would page the admin
+			// on every restart or upgrade.
+			d.egressSeen[ruleKey(r.ip, r.key)] = counter
+			continue
+		}
 		if counter > r.prev {
-			d.egressSeen[ruleKey(r.ip, r.dstIP)] = counter
+			d.egressSeen[ruleKey(r.ip, r.key)] = counter
 			dstDisplay := r.dstIP
 			if r.dstHost != "" {
 				dstDisplay = r.dstHost
@@ -773,6 +987,9 @@ func (d *DockerRuntime) scanOnce() {
 			})
 		}
 	}
+	// Every rule has now been recorded, so subsequent scans compare against a
+	// real baseline instead of zero.
+	d.egressSeeded = true
 }
 
 func ruleKey(ip, dst string) string {
@@ -847,21 +1064,30 @@ func (d *DockerRuntime) SetNodeID(id string) {
 	*d.nodeIDPtr = id
 }
 
-// writeCredentials writes SSH_PUBLIC_KEY / ROOT_PASSWORD for an instance into a
-// 0600 file owned by the current user and returns the host path. Setting a root
-// password only makes sense on its own; the entrypoint applies whichever are
-// present. Plan resources and node identity are also written so the MOTD can
-// show this instance's limits (not the host node's totals).
+// writeCredentials writes SSH_PUBLIC_KEY and plan identity for an instance into
+// a 0600 file mounted read-only at /run/nairacloud/credentials.conf.
+// ROOT_PASSWORD is never written here — it is applied via chpasswd and stored
+// in the control-plane DB (plus a host-only root.password for rebuilds).
 func (d *DockerRuntime) writeCredentials(spec Spec) (string, error) {
 	dir := filepath.Join(d.secretsBase, spec.InstanceID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	if spec.RootPassword != "" {
+		if err := d.writeRootPasswordSecret(spec.InstanceID, spec.RootPassword); err != nil {
+			return "", err
+		}
+	} else {
+		// SSH-key auth: remove any stale root password secret from a previous
+		// password-auth provisioning so the two auth methods never mix.
+		_ = os.Remove(d.rootPasswordPath(spec.InstanceID))
+	}
 	var sb strings.Builder
 	if spec.RootPassword != "" {
-		sb.WriteString("ROOT_PASSWORD=")
-		sb.WriteString(shellEscape(spec.RootPassword))
-		sb.WriteString("\n")
+		sb.WriteString("PASSWORD_AUTH=yes\n")
+	} else {
+		// SSH-key auth only: explicitly disable password auth.
+		sb.WriteString("PASSWORD_AUTH=no\n")
 	}
 	if spec.SSHPublicKey != "" {
 		sb.WriteString("SSH_PUBLIC_KEY=")
@@ -876,11 +1102,6 @@ func (d *DockerRuntime) writeCredentials(spec Spec) (string, error) {
 	if spec.NodeName != "" {
 		sb.WriteString("NAIRACLOUD_NODE_NAME=")
 		sb.WriteString(shellEscape(spec.NodeName))
-		sb.WriteString("\n")
-	}
-	if spec.NodeInstanceCount > 0 {
-		sb.WriteString("NAIRACLOUD_NODE_INSTANCES=")
-		sb.WriteString(strconv.Itoa(spec.NodeInstanceCount))
 		sb.WriteString("\n")
 	}
 	if spec.InstanceID != "" {
@@ -927,9 +1148,10 @@ func (d *DockerRuntime) removeCredentials(id string) {
 // readCredentials parses the on-disk credentials.conf for an existing
 // instance. Rebuild uses it so re-imaging an instance never loses SSH access.
 func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword, nodePublicIp, nodeName string) {
+	rootPassword = d.readRootPasswordSecret(id)
 	b, err := os.ReadFile(filepath.Join(d.secretsBase, id, "credentials.conf"))
 	if err != nil {
-		return "", "", "", ""
+		return sshKey, rootPassword, nodePublicIp, nodeName
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
@@ -937,7 +1159,10 @@ func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword, nodePu
 		case strings.HasPrefix(line, "SSH_PUBLIC_KEY="):
 			sshKey = unquoteShell(line[len("SSH_PUBLIC_KEY="):])
 		case strings.HasPrefix(line, "ROOT_PASSWORD="):
-			rootPassword = unquoteShell(line[len("ROOT_PASSWORD="):])
+			// Legacy guest-visible field. Prefer the host-only secret.
+			if rootPassword == "" {
+				rootPassword = unquoteShell(line[len("ROOT_PASSWORD="):])
+			}
 		case strings.HasPrefix(line, "NAIRACLOUD_PUBLIC_IP="):
 			nodePublicIp = unquoteShell(line[len("NAIRACLOUD_PUBLIC_IP="):])
 		case strings.HasPrefix(line, "NAIRACLOUD_NODE_NAME="):
@@ -945,6 +1170,38 @@ func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword, nodePu
 		}
 	}
 	return sshKey, rootPassword, nodePublicIp, nodeName
+}
+
+func (d *DockerRuntime) rootPasswordPath(id string) string {
+	return filepath.Join(d.secretsBase, id, "root.password")
+}
+
+func (d *DockerRuntime) writeRootPasswordSecret(id, password string) error {
+	if password == "" {
+		_ = os.Remove(d.rootPasswordPath(id))
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Join(d.secretsBase, id), 0o700); err != nil {
+		return err
+	}
+	p := d.rootPasswordPath(id)
+	if err := os.WriteFile(p, []byte(password+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Chown(p, os.Getuid(), os.Getgid())
+}
+
+func (d *DockerRuntime) readRootPasswordSecret(id string) string {
+	b, err := os.ReadFile(d.rootPasswordPath(id))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 func unquoteShell(s string) string {
@@ -970,32 +1227,43 @@ func (d *DockerRuntime) SetRootPassword(id string, password string) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("chpasswd: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	// Persist for rebuilds. Best-effort: the live password is already changed.
-	_ = d.updateStoredPassword(id, password)
+	// Host-only secret for rebuilds. Never written into the guest-visible file.
+	_ = d.writeRootPasswordSecret(id, password)
+	_ = d.stripGuestRootPassword(id)
 	return nil
 }
 
-// updateStoredPassword rewrites the ROOT_PASSWORD line in credentials.conf,
-// preserving every other key, and keeps the file at 0600.
-func (d *DockerRuntime) updateStoredPassword(id, password string) error {
+// stripGuestRootPassword removes ROOT_PASSWORD from credentials.conf and
+// records PASSWORD_AUTH=yes so the entrypoint keeps password SSH enabled.
+func (d *DockerRuntime) stripGuestRootPassword(id string) error {
 	p := filepath.Join(d.secretsBase, id, "credentials.conf")
 	b, err := os.ReadFile(p)
 	if err != nil {
-		if mkErr := os.MkdirAll(filepath.Dir(p), 0o700); mkErr != nil {
-			return mkErr
-		}
-		return os.WriteFile(p, []byte("ROOT_PASSWORD="+shellEscape(password)+"\n"), 0o600)
+		return err
 	}
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-	replaced := false
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "ROOT_PASSWORD=") {
-			lines[i] = "ROOT_PASSWORD=" + shellEscape(password)
-			replaced = true
+	var lines []string
+	hasAuth := false
+	changed := false
+	for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "ROOT_PASSWORD=") {
+			changed = true
+			if pw := unquoteShell(trim[len("ROOT_PASSWORD="):]); pw != "" && d.readRootPasswordSecret(id) == "" {
+				_ = d.writeRootPasswordSecret(id, pw)
+			}
+			continue
 		}
+		if trim == "PASSWORD_AUTH=yes" {
+			hasAuth = true
+		}
+		lines = append(lines, line)
 	}
-	if !replaced {
-		lines = append(lines, "ROOT_PASSWORD="+shellEscape(password))
+	if d.readRootPasswordSecret(id) != "" && !hasAuth {
+		lines = append(lines, "PASSWORD_AUTH=yes")
+		changed = true
+	}
+	if !changed {
+		return nil
 	}
 	out := strings.Join(lines, "\n") + "\n"
 	if err := os.WriteFile(p, []byte(out), 0o600); err != nil {
@@ -1009,16 +1277,37 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	// container name must all be derived from the bare id, never a prefixed
 	// one, or rebuilds fork into nc-nc-<id> duplicates with empty data.
 	spec.InstanceID = normalizeInstanceID(spec.InstanceID)
-	// Resolve port mappings: if the caller provides none, default to SSH-only.
+	// Resolve port mappings. SSH is published via docker -p (stable host port).
+	// Extra service ports are DNAT-published (hot-addable without wiping disk)
+	// and must not go through -p here.
 	mappings := spec.PortMappings
 	if len(mappings) == 0 {
 		sshPort := d.reservePort(spec.InstanceID)
 		mappings = []PortMapping{{HostPort: sshPort, ContainerPort: 22}}
 	} else {
-		// For rebuilds with existing mappings, reuse the persisted SSH port
-		// and any previously allocated extra ports.
 		mappings = d.reserveExtraPorts(spec.InstanceID, mappings)
 	}
+	var sshMappings, extraMappings []PortMapping
+	for _, m := range mappings {
+		if m.ContainerPort == 22 {
+			sshMappings = append(sshMappings, m)
+		} else if m.ContainerPort > 0 && m.HostPort > 0 {
+			extraMappings = append(extraMappings, m)
+		}
+	}
+	if len(sshMappings) == 0 {
+		sshPort := d.reservePort(spec.InstanceID)
+		sshMappings = []PortMapping{{HostPort: sshPort, ContainerPort: 22}}
+	}
+	d.mu.Lock()
+	if len(extraMappings) > 0 {
+		d.extras[spec.InstanceID] = append([]PortMapping(nil), extraMappings...)
+	} else if existing := d.extras[spec.InstanceID]; len(existing) > 0 {
+		extraMappings = append([]PortMapping(nil), existing...)
+	}
+	_ = d.savePorts()
+	d.mu.Unlock()
+	mappings = append(append([]PortMapping{}, sshMappings...), extraMappings...)
 
 	image := d.mapImage(spec.Image)
 	name := d.Name(spec.InstanceID)
@@ -1029,35 +1318,57 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		return Ref{}, fmt.Errorf("write credentials: %w", err)
 	}
 
-	// Create or reuse a fixed-size ext4 image for this instance's Docker storage.
-	// Users inside the instance see only this slice's GB, not the host's totals.
-	diskMount, diskImage, err := d.prepareDiskImage(spec.InstanceID, spec.StorageGb)
-	if err != nil {
-		return Ref{}, fmt.Errorf("prepare disk image: %w", err)
+	// Fail closed on an incomplete plan. Docker reads 0 as "unlimited" for both
+	// --memory and --cpus, so a plan row with a missing field would ship an
+	// instance with NO cap — the exact "more than you bought" gap. An instance
+	// is never created with a limit we cannot name.
+	if err := spec.ValidateCaps(); err != nil {
+		return Ref{}, err
 	}
 
-		args := []string{
+	args := []string{
 		"run", "-d",
 		"--name", name,
 		"--hostname", spec.Hostname,
 		"--restart", "unless-stopped",
 		"--init",
 		"--memory", fmt.Sprintf("%dm", spec.RAMMb),
+		// RAM + 2GiB swap so 512MB plans survive npm/MySQL instead of OOM at
+		// the sold RAM cap. Host onboard ensures a 2GiB swapfile.
+		"--memory-swap", fmt.Sprintf("%dm", MemorySwapLimitMb(spec.RAMMb)),
 		"--cpus", fmt.Sprintf("%.2f", spec.CPU),
 		"--pids-limit", "1024",
-		"--mount", "type=tmpfs,destination=/tmp",
+		// The instance's single storage pool: the container writable layer, which
+		// is also where its Docker data lives (/var/lib/docker). Capped with an
+		// overlay2 project quota on the node's data-root — verifyCaps below
+		// proves the cap is real instead of trusting the flag.
+		"--storage-opt", fmt.Sprintf("size=%dg", spec.StorageGb),
+		// /tmp MUST be executable. Docker's default tmpfs options include
+		// noexec, and any workload that unpacks a binary or shared object into
+		// /tmp and then loads it dies with "failed to map segment from shared
+		// object" (mmap(PROT_EXEC) refused). Confirmed with bun/opencode, and
+		// it equally breaks `go build`, npm postinstall helpers and pip
+		// wheels. Explicit exec keeps nosuid,nodev and the 1777 mode.
+		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,mode=1777",
 		"--mount", "type=tmpfs,destination=/dev/shm",
 		"--mount", "type=tmpfs,destination=/run",
 		"--mount", "type=tmpfs,destination=/var/run",
 		"-v", creds + ":/run/nairacloud/credentials.conf:ro",
-		"-v", diskMount + ":/var/lib/docker",
 		"-l", "nairacloud.instance=" + spec.InstanceID,
-		"--label", "nairacloud.disk-image=" + diskImage,
+		// Recorded so a rebuild restores the exact plan shape. Storage in
+		// particular cannot be read back from inspect on every engine, and a
+		// wrong guess silently resizes the tenant's disk.
+		"--label", "nairacloud.storage-gb=" + strconv.Itoa(spec.StorageGb),
+		"--label", "nairacloud.ram-mb=" + strconv.Itoa(spec.RAMMb),
+		"--label", "nairacloud.cpu=" + strconv.FormatFloat(spec.CPU, 'f', -1, 64),
 		"--label", "nairacloud.cap-set=" + d.effectiveCapSet(spec),
+		"--label", "nairacloud.hostname=" + spec.Hostname,
+		"--label", "nairacloud.image=" + spec.Image,
 	}
 
-	// Publish each port mapping: -p host:container for every entry (SSH + extras).
-	for _, pm := range mappings {
+	// Publish SSH only via docker -p. Service ports use iptables DNAT so they
+	// can be added/removed without recreating (and wiping) the guest.
+	for _, pm := range sshMappings {
 		args = append(args, "-p", fmt.Sprintf("%d:%d", pm.HostPort, pm.ContainerPort))
 	}
 
@@ -1123,16 +1434,54 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	cid := strings.TrimSpace(string(out))
 	ip := inspectIP(name)
 	d.blockSmtp(ip)
+	// Re-install DNAT for any persisted/requested service ports now that the
+	// container has an IP. Failure here is non-fatal for create (SSH still
+	// works); PublishPort / HealPublishedPorts can retry.
+	d.applyExtraDnats(spec.InstanceID, ip, extraMappings)
+	// Prove the caps we sold are actually in force before handing the instance
+	// over. A silently ignored limit — the classic case being --storage-opt on a
+	// data-root without project quotas — would hand the tenant more than they
+	// paid for, so fail the create rather than run it uncapped.
+	if err := d.verifyCaps(name, spec); err != nil {
+		_ = exec.Command("docker", "rm", "-f", name).Run()
+		d.removeCredentials(spec.InstanceID)
+		d.clearPublishedPorts(spec.InstanceID, ip)
+		return Ref{}, fmt.Errorf("cap verification failed for %s: %w", spec.InstanceID, err)
+	}
+	if err := d.enforceDiskQuota(name, spec.InstanceID, spec.StorageGb); err != nil {
+		_ = exec.Command("docker", "rm", "-f", name).Run()
+		d.removeCredentials(spec.InstanceID)
+		d.clearPublishedPorts(spec.InstanceID, ip)
+		return Ref{}, fmt.Errorf("cap verification failed for %s: %w", spec.InstanceID, err)
+	}
+	// Instances created before the single-pool change kept their Docker storage
+	// in a loop ext4 image bind-mounted at /var/lib/docker. Carry its contents
+	// into the new writable layer once, so re-creating an existing instance does
+	// not silently drop its inner-Docker state.
+	d.absorbLegacyDiskImage(spec.InstanceID, name)
 	// Self-heal guest sshd for Alpine/custom snapshots that skip the bootstrap
 	// entrypoint. Only touches the container; never DNATs or binds host :22.
 	// Instance SSH is published as -p <high>:22 above. Runs after a short wait
 	// so bootstrap images can exec sshd -D without racing a second daemon.
-	go func(containerName string) {
+	go func(containerName, rootPassword string) {
 		time.Sleep(5 * time.Second)
+		if err := remountProcSysReadOnly(containerName); err != nil {
+			log.Printf("remountProcSysReadOnly %s: %v", containerName, err)
+		}
 		if err := ensureGuestSshd(containerName); err != nil {
 			log.Printf("ensureGuestSshd %s: %v", containerName, err)
 		}
-	}(name)
+		if err := healGuestDpkgOverlay(containerName); err != nil {
+			log.Printf("healGuestDpkgOverlay %s: %v", containerName, err)
+		}
+		if rootPassword != "" {
+			if err := applyRootPassword(containerName, rootPassword); err != nil {
+				log.Printf("applyRootPassword %s: %v", containerName, err)
+			}
+		}
+		healPasswordAuth(containerName)
+		d.HealEdge()
+	}(name, spec.RootPassword)
 	sshPort := 0
 	for _, pm := range mappings {
 		if pm.ContainerPort == 22 {
@@ -1151,6 +1500,34 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	}, nil
 }
 
+// remountProcSysReadOnly remounts /proc/sys read-only inside the instance's
+// mount namespace, from the host, so it holds for every capability profile.
+// AppArmor already denies /proc/sys writes when it is loaded; this makes the
+// subtree read-only at the VFS layer so a root process inside the instance
+// cannot raise host-global sysctls even on hosts without AppArmor. Many
+// /proc/sys entries are host-global and writable by euid 0 without a specific
+// capability, so an in-container `mount` (which needs CAP_SYS_ADMIN and is a
+// no-op for "minimal" instances) is not enough — enter the namespace with
+// nsenter and use host privileges.
+func remountProcSysReadOnly(container string) error {
+	out, err := exec.Command("docker", "inspect", "-f", "{{.State.Pid}}", container).Output()
+	if err != nil {
+		return err
+	}
+	pid := strings.TrimSpace(string(out))
+	if pid == "" || pid == "0" {
+		return fmt.Errorf("container %s has no live pid", container)
+	}
+	// Bind /proc/sys over itself, then remount that bind read-only. This leaves
+	// the rest of /proc (oom_score_adj, the AppArmor exec transition,
+	// /proc/self/fd) writable — only the sysctl subtree becomes read-only.
+	script := `mount --bind /proc/sys /proc/sys && mount -o remount,ro,bind /proc/sys /proc/sys`
+	if o, err := exec.Command("nsenter", "--mount", "--target", pid, "--", "sh", "-c", script).CombinedOutput(); err != nil {
+		return fmt.Errorf("remount /proc/sys ro: %s: %w", strings.TrimSpace(string(o)), err)
+	}
+	return nil
+}
+
 // ensureGuestSshd installs and starts openssh inside the instance container when
 // missing (common on Alpine snapshots). Guest listens on container :22 only;
 // host port 22 is never modified — the agent already published a high host port.
@@ -1158,6 +1535,30 @@ func ensureGuestSshd(container string) error {
 	// Raw string: backslashes are literal. Shell sees \n as intended.
 	script := `
 set +e
+# --- sshd keepalive policy (normalized on every instance start) -----------
+# sshd_config is first-match-wins, so an override must EDIT the existing file,
+# never add a later one. The baked-in image config shipped ClientAliveCountMax
+# 3, i.e. sshd dropped any client that went quiet for ~180s — customers saw
+# that as being "logged out" of their instance a few minutes after connecting.
+# sshd re-reads its configuration for every new connection, so editing the file
+# is enough even when sshd is already running.
+CONF=/etc/ssh/sshd_config.d/10-nairacloud.conf
+if [ -d /etc/ssh/sshd_config.d ]; then
+  if [ ! -f "$CONF" ]; then
+    printf 'Port 22\nPubkeyAuthentication yes\n' > "$CONF"
+  fi
+  if grep -qE '^[[:space:]]*ClientAliveCountMax' "$CONF" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*ClientAliveCountMax[[:space:]].*/ClientAliveCountMax 60/' "$CONF"
+  else
+    printf 'ClientAliveCountMax 60\n' >> "$CONF"
+  fi
+  if grep -qE '^[[:space:]]*ClientAliveInterval' "$CONF" 2>/dev/null; then
+    sed -i 's/^[[:space:]]*ClientAliveInterval[[:space:]].*/ClientAliveInterval 60/' "$CONF"
+  else
+    printf 'ClientAliveInterval 60\n' >> "$CONF"
+  fi
+fi
+
 # Bootstrap entrypoint already brought sshd up — nothing to do.
 if pgrep -x sshd >/dev/null 2>&1; then exit 0; fi
 if command -v ss >/dev/null 2>&1 && ss -lnt 2>/dev/null | grep -qE ':22([^0-9]|$)'; then exit 0; fi
@@ -1221,55 +1622,387 @@ pgrep -x sshd >/dev/null 2>&1
 	return nil
 }
 
-// prepareDiskImage creates a fixed-size ext4 image on the host for the instance's
-// Docker storage. The image is bind-mounted at /var/lib/docker inside the container
-// so the instance sees only its allocated GB, not the host's full disk.
-// On privileged instances the host's loopback mount propagates correctly.
-// For non-privileged instances the ext4 file is bind-mounted (read-write) which
-// the granted SYS_ADMIN+NET_ADMIN caps permit.
-func (d *DockerRuntime) prepareDiskImage(instanceID string, storageGb int) (mountSource, imagePath string, err error) {
-	diskDir := filepath.Join(d.secretsBase, "disks")
-	if err := os.MkdirAll(diskDir, 0o755); err != nil {
-		return "", "", fmt.Errorf("mkdir disk dir: %w", err)
+// ValidateCaps rejects a spec whose resource caps are missing or nonsensical.
+// Docker reads 0 as "unlimited" for both --memory and --cpus, so an incomplete
+// plan row must fail here instead of producing an uncapped instance.
+func (s Spec) ValidateCaps() error {
+	if s.RAMMb <= 0 {
+		return fmt.Errorf("spec rejected: ramMb=%d (a zero or unset RAM limit means unlimited)", s.RAMMb)
 	}
-	imagePath = filepath.Join(diskDir, instanceID+".img")
+	if s.CPU <= 0 {
+		return fmt.Errorf("spec rejected: cpu=%g (a zero or unset CPU limit means unlimited)", s.CPU)
+	}
+	if s.StorageGb <= 0 {
+		return fmt.Errorf("spec rejected: storageGb=%d (refusing to create an instance without a disk cap)", s.StorageGb)
+	}
+	return nil
+}
 
-	// If image already exists (rebuild), reuse it but ensure it's mounted.
-	mountDir := filepath.Join(diskDir, instanceID+".mnt")
-	if _, stat := os.Stat(imagePath); stat == nil {
-		os.MkdirAll(mountDir, 0o755)
-		if !isMounted(mountDir) {
-			if out, e := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); e != nil {
-				return "", "", fmt.Errorf("remount loopback: %s: %w", strings.TrimSpace(string(out)), e)
+// verifyCaps reads the limits the kernel is actually enforcing for a running
+// instance and asserts they match the plan. A limit the engine quietly ignored
+// then fails provisioning instead of shipping a silently oversized instance.
+// Disk is enforced separately by enforceDiskQuota (a host-side project quota),
+// because Docker's containerd image store accepts --storage-opt size and does
+// not enforce it.
+func (d *DockerRuntime) verifyCaps(name string, spec Spec) error {
+	const probe = `m=""; ` +
+		`if [ -f /sys/fs/cgroup/memory.max ]; then m="2 $(cat /sys/fs/cgroup/memory.max) $(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null || echo -)"; ` +
+		`elif [ -f /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then m="1 $(cat /sys/fs/cgroup/memory/memory.limit_in_bytes) $(cat /sys/fs/cgroup/memory/memory.memsw.limit_in_bytes 2>/dev/null || echo -)"; fi; ` +
+		`echo "$m"`
+
+	wantMem := int64(spec.RAMMb) * 1024 * 1024
+
+	var lastErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Second)
+		}
+		out, err := exec.Command("docker", "exec", name, "sh", "-c", probe).Output()
+		if err != nil {
+			lastErr = fmt.Errorf("probe exec: %w", err)
+			continue
+		}
+		fields := strings.Fields(strings.TrimSpace(string(out)))
+		if len(fields) < 3 {
+			lastErr = fmt.Errorf("no memory cgroup visible inside the container (%q)", strings.TrimSpace(string(out)))
+			continue
+		}
+		memMax, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil {
+			lastErr = fmt.Errorf("unreadable memory limit %q: %w", fields[1], err)
+			continue
+		}
+		if memMax != wantMem {
+			return fmt.Errorf("RAM cap not applied: memory limit=%d bytes, plan=%d bytes", memMax, wantMem)
+		}
+		if fields[2] != "-" && fields[2] != "max" {
+			swap, err := strconv.ParseInt(fields[2], 10, 64)
+			if err != nil {
+				return fmt.Errorf("unreadable swap limit %q: %w", fields[2], err)
+			}
+			// cgroup v2: memory.swap.max is the swap budget alone.
+			// cgroup v1: memsw is memory+swap.
+			budget := swap
+			if fields[0] == "1" {
+				budget = swap - memMax
+			}
+			wantSwap := swapBudgetBytes()
+			if budget < wantSwap {
+				return fmt.Errorf("swap not applied: %d bytes of swap on top of a %d byte plan, want %d", budget, wantMem, wantSwap)
+			}
+		} else if fields[2] == "0" {
+			return fmt.Errorf("swap not applied: memory.swap.max=0 (plan ram=%d bytes)", wantMem)
+		}
+		return nil
+	}
+	return lastErr
+}
+
+// diskQuotaProjectID derives the XFS project ID that caps an instance's
+// writable layer. It is deterministic so a rebuild re-applies the same quota
+// instead of leaking a fresh one, and lives above the range container tooling
+// allocates from.
+func diskQuotaProjectID(instanceID string) int {
+	sum := sha256.Sum256([]byte("nairacloud-quota:" + instanceID))
+	return 100000 + int(binary.BigEndian.Uint32(sum[:4])%3900000)
+}
+
+// writableLayerPath returns the host directory holding everything a container
+// writes. Docker's containerd image store leaves GraphDriver empty, so the
+// upperdir is read from the container's own mount namespace instead.
+// overlayRootOptions returns the upperdir and workdir of the container's root
+// overlay mount, read from the init process's mountinfo. The workdir is where
+// overlayfs stages copy-up temp files before linking them into the upperdir,
+// so both must live in the same XFS project or every write that touches a
+// lower-layer file fails with EXDEV (XFS refuses cross-project hard links).
+func overlayRootOptions(name string) (upperdir, workdir string, err error) {
+	out, err := exec.Command("docker", "inspect", "-f", "{{.State.Pid}}", name).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("inspect pid: %w", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return "", "", fmt.Errorf("container %s has no running pid (%q)", name, strings.TrimSpace(string(out)))
+	}
+	mi, err := os.ReadFile(fmt.Sprintf("/proc/%d/mountinfo", pid))
+	if err != nil {
+		return "", "", fmt.Errorf("read mountinfo: %w", err)
+	}
+	upperdir, workdir = parseOverlayMountinfo(string(mi))
+	if upperdir == "" {
+		return "", "", fmt.Errorf("no overlay upperdir found for %s", name)
+	}
+	if workdir == "" {
+		// Refusing to proceed with only upperdir: Docker's --storage-opt size=
+		// (classic overlay2) tags the upperdir alone, and XFS then rejects the
+		// workdir→upperdir hard link overlayfs needs for copy-up. That surfaces
+		// inside the guest as apt/dpkg "Invalid cross-device link".
+		return "", "", fmt.Errorf("no overlay workdir found for %s (refusing upperdir-only quota; apt would break with EXDEV)", name)
+	}
+	return upperdir, workdir, nil
+}
+
+// parseOverlayMountinfo extracts upperdir and workdir from a /proc/PID/mountinfo
+// blob for the container's root mount. Superblock options are a single
+// comma-separated field (`rw,lowerdir=...,upperdir=...,workdir=...`); splitting
+// only on whitespace never sees the upperdir=/workdir= keys.
+func parseOverlayMountinfo(mountinfo string) (upperdir, workdir string) {
+	for _, line := range strings.Split(mountinfo, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 || f[4] != "/" {
+			continue // field 5 (1-based) is the mount point inside the container
+		}
+		for _, tok := range f {
+			for _, opt := range strings.Split(tok, ",") {
+				switch {
+				case strings.HasPrefix(opt, "upperdir="):
+					upperdir = strings.TrimPrefix(opt, "upperdir=")
+				case strings.HasPrefix(opt, "workdir="):
+					workdir = strings.TrimPrefix(opt, "workdir=")
+				}
 			}
 		}
-		return mountDir, imagePath, nil
 	}
+	return upperdir, workdir
+}
 
-	// Enforce minimum 1GB; default to 10GB if storageGb is unset/zero.
-	sizeGb := storageGb
-	if sizeGb < 1 {
-		sizeGb = 10
-	}
-	sizeBytes := int64(sizeGb) * 1024 * 1024 * 1024
+func (d *DockerRuntime) writableLayerPath(name string) (string, error) {
+	upperdir, _, err := overlayRootOptions(name)
+	return upperdir, err
+}
 
-	// Create sparse ext4 image.
-	cmd := exec.Command("truncate", "-s", fmt.Sprintf("%d", sizeBytes), imagePath)
-	if out, e := cmd.CombinedOutput(); e != nil {
-		return "", "", fmt.Errorf("create disk image: %s: %w", strings.TrimSpace(string(out)), e)
+// quotaMountFor returns the mount point of the filesystem hosting a path.
+func quotaMountFor(path string) (string, error) {
+	out, err := exec.Command("findmnt", "-n", "-o", "TARGET", "--target", path).Output()
+	if err != nil {
+		return "", fmt.Errorf("findmnt %s: %w", path, err)
 	}
-	// Format as ext4 (quiet, force, no reservation for superuser).
-	cmd = exec.Command("mkfs.ext4", "-q", "-F", "-m", "0", imagePath)
-	if out, e := cmd.CombinedOutput(); e != nil {
-		return "", "", fmt.Errorf("mkfs.ext4: %s: %w", strings.TrimSpace(string(out)), e)
+	mnt := strings.TrimSpace(strings.Split(strings.TrimSpace(string(out)), "\n")[0])
+	if mnt == "" {
+		return "", fmt.Errorf("no mount point for %s", path)
 	}
+	return mnt, nil
+}
 
-	// Loopback-mount the image on the host so Docker can bind-mount a directory.
-	os.MkdirAll(mountDir, 0o755)
-	if out, e := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); e != nil {
-		return "", "", fmt.Errorf("mount loopback: %s: %w", strings.TrimSpace(string(out)), e)
+// readProjectQuota returns the used and hard-limit bytes for a project ID.
+// xfs_quota reports in 1 KiB blocks.
+func readProjectQuota(mnt string, projid int) (usedBytes, hardBytes int64, err error) {
+	out, err := exec.Command("xfs_quota", "-x", "-c", "report -p -b -n", mnt).Output()
+	if err != nil {
+		return 0, 0, fmt.Errorf("xfs_quota report on %s: %w", mnt, err)
 	}
-	return mountDir, imagePath, nil
+	id := fmt.Sprintf("#%d", projid)
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || f[0] != id {
+			continue
+		}
+		used, e1 := strconv.ParseInt(f[1], 10, 64)
+		hard, e2 := strconv.ParseInt(f[3], 10, 64)
+		if e1 != nil || e2 != nil {
+			return 0, 0, fmt.Errorf("unparseable quota row %q", line)
+		}
+		return used * 1024, hard * 1024, nil
+	}
+	return 0, 0, fmt.Errorf("project %d missing from quota report on %s", projid, mnt)
+}
+
+// enforceDiskQuota applies the plan's storage as a hard XFS project quota on the
+// instance's writable layer — the single pool that also holds its Docker data —
+// and reads the quota back. Docker's containerd image store accepts
+// --storage-opt size= and silently ignores it, so the project quota is the cap
+// that actually holds; an unenforced cap fails provisioning.
+//
+// The overlay workdir is tagged with the same project as the upperdir: overlayfs
+// stages copy-up temp files in the workdir and then links them into the
+// upperdir, and XFS refuses hard links across projects (EXDEV), which would
+// otherwise break every write that touches a lower-layer file (apt, dpkg, pip).
+func (d *DockerRuntime) enforceDiskQuota(name, instanceID string, storageGb int) error {
+	upperdir, workdir, err := overlayRootOptions(name)
+	if err != nil {
+		return fmt.Errorf("disk cap: %w", err)
+	}
+	mnt, err := quotaMountFor(upperdir)
+	if err != nil {
+		return fmt.Errorf("disk cap: %w", err)
+	}
+	projid := diskQuotaProjectID(instanceID)
+	// Always tag both directories. workdir is a sibling of upperdir (…/diff vs
+	// …/work, or …/fs vs …/work), so tagging only the upperdir tree leaves
+	// copy-up temp files in a different XFS project and every apt/dpkg write
+	// that touches a lower-layer file fails with EXDEV.
+	args := []string{
+		"-x",
+		"-c", fmt.Sprintf("project -s -p %s %d", upperdir, projid),
+		"-c", fmt.Sprintf("project -s -p %s %d", workdir, projid),
+		"-c", fmt.Sprintf("limit -p bhard=%dg %d", storageGb, projid),
+		mnt,
+	}
+	if out, err := exec.Command("xfs_quota", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("disk cap: xfs_quota on %s: %s: %w", mnt, strings.TrimSpace(string(out)), err)
+	}
+	_, hard, err := readProjectQuota(mnt, projid)
+	if err != nil {
+		return fmt.Errorf("disk cap: %w", err)
+	}
+	want := int64(storageGb) * 1024 * 1024 * 1024
+	if hard != want {
+		return fmt.Errorf("disk cap not applied: project %d hard limit=%d bytes, plan=%d bytes", projid, hard, want)
+	}
+	d.mu.Lock()
+	d.quotaMnt = mnt
+	d.mu.Unlock()
+	return nil
+}
+
+// HealDiskQuotas re-applies the upperdir+workdir project tag on every running
+// managed instance. Existing guests that only got an upperdir tag (Docker's
+// --storage-opt size= on classic overlay2, or an agent that failed to parse
+// workdir out of mountinfo) cannot run apt/dpkg until both directories share a
+// project. Safe to call on every agent start; idempotent.
+func (d *DockerRuntime) HealDiskQuotas() {
+	for _, id := range d.InstanceIDs() {
+		name := d.Name(id)
+		running, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", name).Output()
+		if err != nil || strings.TrimSpace(string(running)) != "true" {
+			continue
+		}
+		st := d.InspectRebuildState(id)
+		storageGb := st.StorageGb
+		if storageGb <= 0 {
+			storageGb = 10
+		}
+		if err := d.enforceDiskQuota(name, id, storageGb); err != nil {
+			log.Printf("disk quota heal %s: %v", id, err)
+			continue
+		}
+		log.Printf("disk quota heal %s: upperdir+workdir tagged (project %d, %dG)", id, diskQuotaProjectID(id), storageGb)
+	}
+}
+
+// dpkgOverlayHook is installed into every guest so dpkg's status-old rotation
+// never calls unlink() on an image-layer inode. Moving the file onto the
+// guest's /tmp tmpfs is a copy+unlink that works even when overlay whiteouts
+// are broken (containerd overlay + nouserxattr + XFS project quotas).
+const dpkgOverlayHook = `DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};
+`
+
+// HealDpkgOverlay installs the apt Pre-Invoke hook and force-copy-ups the
+// dpkg status file into the overlay upperdir on every running guest. Without
+// this, the first `apt-get install` after boot often exits 2 with
+// "error removing old backup file status-old: Invalid cross-device link"
+// because status-old still lives in a lower (image) layer and overlay cannot
+// white it out. Idempotent; safe on every agent start and after Create.
+func (d *DockerRuntime) HealDpkgOverlay() {
+	for _, id := range d.InstanceIDs() {
+		name := d.Name(id)
+		running, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", name).Output()
+		if err != nil || strings.TrimSpace(string(running)) != "true" {
+			continue
+		}
+		if err := healGuestDpkgOverlay(name); err != nil {
+			log.Printf("dpkg overlay heal %s: %v", id, err)
+			continue
+		}
+		log.Printf("dpkg overlay heal %s: status copy-up + apt Pre-Invoke hook", id)
+	}
+}
+
+// healGuestDpkgOverlay runs inside one guest. It moves any lower-layer
+// status-old off the overlay, rewrites status so the inode lives in the
+// upperdir, clears interrupted dpkg updates, and installs the apt hook.
+func healGuestDpkgOverlay(container string) error {
+	script := `
+set +e
+mkdir -p /etc/apt/apt.conf.d /var/log/apt /var/lib/dpkg/updates
+# Persistent hook — must exist before the next apt/dpkg run.
+cat > /etc/apt/apt.conf.d/99-nairacloud-overlay <<'EOF'
+` + dpkgOverlayHook + `
+EOF
+# Move image-layer backups onto tmpfs so unlink does not need a whiteout.
+for f in /var/lib/dpkg/status-old /var/lib/dpkg/status-new; do
+  if [ -e "$f" ]; then
+    mv -f "$f" "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+    rm -f "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+  fi
+done
+if [ -e /var/log/apt/eipp.log.xz ]; then
+  mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true
+  rm -f /tmp/nc-eipp 2>/dev/null || true
+fi
+rm -f /var/lib/dpkg/updates/* 2>/dev/null || true
+# Force copy-up of status into the upperdir (rewrite via temp file on same FS).
+if [ -f /var/lib/dpkg/status ]; then
+  cp -a /var/lib/dpkg/status /var/lib/dpkg/status.__nc 2>/dev/null && \
+    mv -f /var/lib/dpkg/status.__nc /var/lib/dpkg/status 2>/dev/null || true
+fi
+# Finish any interrupted configure from a previous EXDEV failure.
+dpkg --configure -a >/dev/null 2>&1 || true
+exit 0
+`
+	out, err := exec.Command("docker", "exec", container, "bash", "-c", script).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}
+
+// quotaMount resolves (once) the filesystem that holds container writable
+// layers, so per-instance quotas can be read without re-resolving per sample.
+func (d *DockerRuntime) quotaMount() string {
+	d.mu.Lock()
+	mnt := d.quotaMnt
+	d.mu.Unlock()
+	if mnt != "" {
+		return mnt
+	}
+	// The containerd image store (Docker 29 default) and the classic overlay2
+	// driver keep layers in different places; probe both.
+	for _, p := range []string{
+		"/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs",
+		"/var/lib/docker/overlay2",
+	} {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		if m, err := quotaMountFor(p); err == nil {
+			d.mu.Lock()
+			d.quotaMnt = m
+			d.mu.Unlock()
+			return m
+		}
+	}
+	return ""
+}
+
+// absorbLegacyDiskImage migrates an instance created before the single-pool// change: its Docker storage lived in a loop ext4 image bind-mounted at
+// /var/lib/docker, which is no longer mounted. Copy the image's contents into
+// the container's writable layer once, then retire the image. Best effort —
+// a failure leaves the image in place rather than dropping tenant data.
+func (d *DockerRuntime) absorbLegacyDiskImage(instanceID, containerName string) {
+	diskDir := filepath.Join(d.secretsBase, "disks")
+	imagePath := filepath.Join(diskDir, instanceID+".img")
+	if _, err := os.Stat(imagePath); err != nil {
+		return // nothing to carry over: instance created after the change
+	}
+	mountDir := filepath.Join(diskDir, instanceID+".mnt")
+	if !isMounted(mountDir) {
+		if err := os.MkdirAll(mountDir, 0o755); err != nil {
+			log.Printf("legacy disk %s: mkdir %s: %v", instanceID, mountDir, err)
+			return
+		}
+		if out, err := exec.Command("mount", "-o", "loop", imagePath, mountDir).CombinedOutput(); err != nil {
+			log.Printf("legacy disk %s: mount: %s: %v", instanceID, strings.TrimSpace(string(out)), err)
+			return
+		}
+	}
+	if out, err := exec.Command("docker", "cp", mountDir+"/.", containerName+":/var/lib/docker").CombinedOutput(); err != nil {
+		log.Printf("legacy disk %s: carry-over failed, image left in place: %s: %v",
+			instanceID, strings.TrimSpace(string(out)), err)
+		return
+	}
+	log.Printf("legacy disk %s: contents carried into the writable layer; retiring image", instanceID)
+	d.removeDiskImage(instanceID)
 }
 
 // isMounted checks if the given path is already a mount point.
@@ -1289,7 +2022,7 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 		if err != nil {
 			return fmt.Errorf("node cannot run --privileged instances: %s: %w", strings.TrimSpace(string(out)), err)
 		}
-		return nil
+		return d.validateResourceCaps()
 	}
 	caps, _ := d.containerCapabilities(Spec{})
 	for _, c := range caps {
@@ -1327,18 +2060,126 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 	if _, err := ensureAppArmorProfile(); err != nil {
 		log.Printf("apparmor: instance profile unavailable on this host: %v", err)
 	}
+	return d.validateResourceCaps()
+}
+
+// validateResourceCaps proves the host can actually enforce the hard caps every
+// plan is sold on. Docker accepts --memory/--cpus/--storage-opt even when it
+// cannot honour them (a data-root without project quotas silently ignores the
+// disk cap), so the node must be probed rather than trusted: a node that cannot
+// cap RAM, swap or disk must not receive instances that advertise those limits.
+func (d *DockerRuntime) validateResourceCaps() error {
+	// RAM is a hard cap; swap is a 2GiB budget on top so 512MB plans do not
+	// OOM the moment they exceed sold RAM.
+	out, err := exec.Command("docker", "run", "--rm",
+		"--memory", "64m", "--memory-swap", fmt.Sprintf("%dm", MemorySwapLimitMb(64)),
+		"alpine:latest", "sh", "-c",
+		`t=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo none); s=$(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null || echo -); echo "$t $s"`).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("node cannot apply a memory limit: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	fields := strings.Fields(strings.TrimSpace(string(out)))
+	if len(fields) == 0 || fields[0] != "67108864" {
+		return fmt.Errorf("node does not enforce the requested memory limit (read %q, wanted 67108864)", strings.Join(fields, " "))
+	}
+	if len(fields) < 2 || fields[1] == "-" || fields[1] == "0" {
+		return fmt.Errorf("node does not apply an instance swap budget (memory.swap.max=%s)", strings.Join(fields, " "))
+	}
+
+	// Disk: prove a project-quota cap is enforced on the filesystem that holds
+	// container writable layers. Docker's containerd image store accepts
+	// --storage-opt size and silently ignores it, so the quota mechanism itself
+	// must be exercised: a directory capped at 16 MiB has to refuse a 48 MiB
+	// write, or the tenant could fill the host disk.
+	if _, err := exec.LookPath("xfs_quota"); err != nil {
+		return fmt.Errorf("xfs_quota is required to enforce per-instance disk caps: %w", err)
+	}
+	mnt := d.quotaMount()
+	if mnt == "" {
+		return fmt.Errorf("cannot locate the filesystem holding container layers for disk-cap validation")
+	}
+	probeDir, err := os.MkdirTemp(mnt, "nc-quota-probe-")
+	if err != nil {
+		return fmt.Errorf("disk-cap probe: create probe dir on %s: %w", mnt, err)
+	}
+	defer os.RemoveAll(probeDir)
+	const probeID = 3999999
+	defer func() {
+		_ = exec.Command("xfs_quota", "-x", "-c", fmt.Sprintf("limit -p bhard=0 %d", probeID), mnt).Run()
+	}()
+	if out, err := exec.Command("xfs_quota", "-x",
+		"-c", fmt.Sprintf("project -s -p %s %d", probeDir, probeID),
+		"-c", fmt.Sprintf("limit -p bhard=16m %d", probeID),
+		mnt).CombinedOutput(); err != nil {
+		return fmt.Errorf("disk-cap probe: cannot set a project quota on %s: %s: %w",
+			mnt, strings.TrimSpace(string(out)), err)
+	}
+	probeFile := filepath.Join(probeDir, "probe")
+	_, _ = exec.Command("dd", "if=/dev/zero", "of="+probeFile, "bs=1M", "count=48").CombinedOutput()
+	fi, statErr := os.Stat(probeFile)
+	if statErr != nil {
+		return fmt.Errorf("disk-cap probe: write failed before any bytes landed: %w", statErr)
+	}
+	if fi.Size() > 24*1024*1024 {
+		return fmt.Errorf(
+			"node does not enforce per-instance disk quotas: a directory capped at 16 MiB accepted %d bytes. "+
+				"Move container layers onto a project-quota filesystem (XFS mounted with pquota) before hosting storage-capped instances",
+			fi.Size())
+	}
 	return nil
 }
 
+// RecoverStrandedInstances starts managed containers that Docker abandoned
+// because the instance AppArmor profile was not loaded yet when the engine
+// restarted them at boot. runc reports that as "unable to apply apparmor
+// profile: ... no such file or directory" (writing an unknown profile name is
+// ENOENT), and Docker's restart manager treats an apparmor failure as
+// permanent, so the guest stays down until someone starts it by hand. Only
+// containers whose recorded start error is that AppArmor failure are touched:
+// an instance the operator or customer deliberately stopped stays stopped.
+func (d *DockerRuntime) RecoverStrandedInstances() {
+	out, err := exec.Command("docker", "ps", "-a",
+		"--filter", "label=nairacloud.instance", "--format", "{{.ID}}").Output()
+	if err != nil {
+		log.Printf("apparmor: cannot list instance containers for boot-race recovery: %v", err)
+		return
+	}
+	for _, id := range strings.Fields(string(out)) {
+		st, err := exec.Command("docker", "inspect", "-f",
+			`{{.State.Running}}|{{.State.Error}}`, id).Output()
+		if err != nil {
+			continue
+		}
+		running, startErr, ok := strings.Cut(strings.TrimSpace(string(st)), "|")
+		if !ok || running == "true" || !strings.Contains(startErr, "apparmor") {
+			continue
+		}
+		if e := exec.Command("docker", "start", id).Run(); e != nil {
+			log.Printf("apparmor: instance container %s was stranded at boot and could not be started: %v", id, e)
+			continue
+		}
+		log.Printf("apparmor: restarted instance container %s that Docker abandoned before the profile loaded", id)
+	}
+}
+
+// EnforceNetworkIsolation re-applies the host-wide cross-tenant and host
+// isolation rules. Idempotent and cheap (a few iptables existence checks), so
+// it runs on a timer: the FORWARD docker0→docker0 DROP has been observed
+// disappearing without the agent restarting, which would otherwise leave every
+// tenant able to reach every other tenant until the next agent start.
+func (d *DockerRuntime) EnforceNetworkIsolation() {
+	ensureNetworkIsolation()
+}
+
 func (d *DockerRuntime) Delete(id string) error {
-	d.unblockSmtp(inspectIP(d.Name(id)))
+	ip := inspectIP(d.Name(id))
+	d.unblockSmtp(ip)
+	d.clearPublishedPorts(id, ip)
 	err := run("docker", "rm", "-f", d.Name(id))
 	d.removeCredentials(id)
 	d.removeDiskImage(id)
-	d.mu.Lock()
-	delete(d.ports, id)
-	_ = d.savePorts()
-	d.mu.Unlock()
+	d.dropInstanceDomains(id)
+	d.HealEdge()
 	return err
 }
 
@@ -1357,32 +2198,77 @@ func (d *DockerRuntime) Start(id string) error {
 		return err
 	}
 	// A host reboot flushes iptables; re-apply the SMTP block on every start.
-	d.blockSmtp(inspectIP(d.Name(id)))
+	ip := inspectIP(d.Name(id))
+	d.blockSmtp(ip)
+	d.mu.Lock()
+	extras := append([]PortMapping(nil), d.extras[id]...)
+	d.mu.Unlock()
+	d.applyExtraDnats(id, ip, extras)
+	// Re-tag overlay dirs after start: a recreate/restart can leave workdir on
+	// a different XFS project than upperdir (Docker size= only tags upperdir).
+	st := d.InspectRebuildState(id)
+	storageGb := st.StorageGb
+	if storageGb <= 0 {
+		storageGb = 10
+	}
+	if err := d.enforceDiskQuota(d.Name(id), id, storageGb); err != nil {
+		log.Printf("disk quota on start %s: %v", id, err)
+	}
+	d.applySwap(id)
+	d.afterGuestStart(id)
+	d.HealEdge()
 	return nil
 }
 func (d *DockerRuntime) Stop(id string) error {
 	return run("docker", "stop", d.Name(id))
 }
 func (d *DockerRuntime) Restart(id string) error {
-	return run("docker", "restart", d.Name(id))
+	if err := run("docker", "restart", d.Name(id)); err != nil {
+		return err
+	}
+	d.afterGuestStart(id)
+	d.HealEdge()
+	return nil
+}
+
+func (d *DockerRuntime) afterGuestStart(id string) {
+	name := d.Name(id)
+	go func() {
+		time.Sleep(3 * time.Second)
+		healPasswordAuth(name)
+		if pass := d.readRootPasswordSecret(id); pass != "" {
+			if err := applyRootPassword(name, pass); err != nil {
+				log.Printf("applyRootPassword %s: %v", name, err)
+			}
+		}
+	}()
 }
 func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 	// Rebuilds must never lose the instance's SSH access: carry forward the
 	// stored credentials when the caller did not supply fresh ones.
-	if spec.SSHPublicKey == "" || spec.RootPassword == "" {
-		oldKey, oldPass, oldIp, oldName := d.readCredentials(id)
+	// SSH keys and root passwords are SEPARATE auth entities. Only carry
+	// forward the credential matching the selected auth method — never mix.
+	oldKey, oldPass, oldIp, oldName := d.readCredentials(id)
+	if spec.SSHPublicKey == "" && spec.RootPassword == "" {
+		// No auth specified at all — carry both from the old instance.
 		if spec.SSHPublicKey == "" {
 			spec.SSHPublicKey = oldKey
 		}
 		if spec.RootPassword == "" {
 			spec.RootPassword = oldPass
 		}
-		if spec.NodePublicIp == "" {
-			spec.NodePublicIp = oldIp
-		}
-		if spec.NodeName == "" {
-			spec.NodeName = oldName
-		}
+	} else if spec.RootPassword != "" {
+		// Password auth selected — do NOT carry forward the old SSH key.
+		spec.SSHPublicKey = ""
+	} else if spec.SSHPublicKey != "" {
+		// SSH key auth selected — do NOT carry forward the old root password.
+		spec.RootPassword = ""
+	}
+	if spec.NodePublicIp == "" {
+		spec.NodePublicIp = oldIp
+	}
+	if spec.NodeName == "" {
+		spec.NodeName = oldName
 	}
 	// Create re-uses the instance's reserved public port (the map entry is
 	// deliberately NOT released here), so re-imaging keeps the same IPv4.
@@ -1498,48 +2384,25 @@ func (d *DockerRuntime) instanceCPU(name string) float64 {
 	return 1
 }
 
-// instanceDiskUsedGb returns used space on the instance's isolated disk image
-// (bind-mounted at /var/lib/docker inside the container). Returns 0 if missing.
+// instanceDiskUsedGb returns the writable-layer usage the kernel accounts
+// against the instance's disk quota. Returns 0 when the quota is not readable
+// (e.g. an instance created before quotas were enforced, which a rebuild fixes).
 func (d *DockerRuntime) instanceDiskUsedGb(id string) float64 {
-	mount := filepath.Join(d.secretsBase, "disks", id+".mnt")
-	if _, err := os.Stat(mount); err != nil {
-		return 0
-	}
-	out, err := exec.Command("df", "-B1", "--output=used", mount).Output()
+	used, _, err := d.instanceDiskQuota(id)
 	if err != nil {
-		// BusyBox/older df without --output
-		out, err = exec.Command("df", "-B1", mount).Output()
-		if err != nil {
-			return 0
-		}
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) < 2 {
-			return 0
-		}
-		fields := strings.Fields(lines[1])
-		if len(fields) < 3 {
-			return 0
-		}
-		used, err := strconv.ParseFloat(fields[2], 64)
-		if err != nil {
-			return 0
-		}
-		return used / (1024 * 1024 * 1024)
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	// Header + value
-	val := ""
-	for i := len(lines) - 1; i >= 0; i-- {
-		if s := strings.TrimSpace(lines[i]); s != "" && !strings.EqualFold(s, "Used") {
-			val = s
-			break
-		}
-	}
-	used, err := strconv.ParseFloat(val, 64)
-	if err != nil || used <= 0 {
 		return 0
 	}
-	return used / (1024 * 1024 * 1024)
+	return float64(used) / (1024 * 1024 * 1024)
+}
+
+// instanceDiskQuota returns the instance's used and allowed storage in bytes,
+// read from the XFS project quota that caps its writable layer.
+func (d *DockerRuntime) instanceDiskQuota(id string) (usedBytes, limitBytes int64, err error) {
+	mnt := d.quotaMount()
+	if mnt == "" {
+		return 0, 0, fmt.Errorf("no quota mount resolved")
+	}
+	return readProjectQuota(mnt, diskQuotaProjectID(id))
 }
 
 // InstanceIDs returns the instance ids of all running managed containers
@@ -1586,6 +2449,7 @@ func (d *DockerRuntime) Health(id string) InstanceHealth {
 		}
 		return h
 	}
+	d.attachPublishedPortHealth(&h, id)
 
 	// Nested DinD: list customer services. Timeout so a stuck dockerd cannot
 	// block the agent heartbeat path forever.
@@ -1659,6 +2523,97 @@ func (d *DockerRuntime) Health(id string) InstanceHealth {
 		h.Message = fmt.Sprintf("%d/%d services running", h.RunningServices, h.TotalServices)
 	}
 	return h
+}
+
+func (d *DockerRuntime) attachPublishedPortHealth(h *InstanceHealth, id string) {
+	h.Image = inspectImage(d.Name(id))
+	mappings := d.GetPortMappings(id)
+	var dead []string
+	for _, m := range mappings {
+		ok := probeTCP(m.HostPort)
+		h.PublishedPorts = append(h.PublishedPorts, PortProbe{
+			HostPort: m.HostPort, ContainerPort: m.ContainerPort, Listening: ok,
+		})
+		if m.ContainerPort == 22 {
+			h.SSHPort = m.HostPort
+		}
+		if !ok {
+			dead = append(dead, fmt.Sprintf("%d→%d", m.HostPort, m.ContainerPort))
+		}
+	}
+	if len(dead) == 0 {
+		return
+	}
+	msg := "published port not accepting connections: " + strings.Join(dead, ", ")
+	if h.Status == "healthy" {
+		h.Status = "degraded"
+	}
+	if h.Message == "" || h.Message == "instance running" {
+		h.Message = msg
+	} else {
+		h.Message = h.Message + "; " + msg
+	}
+}
+
+func probeTCP(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 1500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+func inspectLabel(name, key string) string {
+	out, err := exec.Command("docker", "inspect", "-f", "{{index .Config.Labels \""+key+"\"}}", name).Output()
+	if err != nil {
+		return ""
+	}
+	v := strings.TrimSpace(string(out))
+	if v == "<no value>" {
+		return ""
+	}
+	return v
+}
+
+// inspectHostname prefers the nairacloud.hostname label (set on create) and
+// falls back to Config.Hostname so pre-label guests still get Host routing.
+func inspectHostname(name string) string {
+	if h := inspectLabel(name, "nairacloud.hostname"); h != "" {
+		return h
+	}
+	out, err := exec.Command("docker", "inspect", "-f", "{{.Config.Hostname}}", name).Output()
+	if err != nil {
+		return ""
+	}
+	h := strings.TrimSpace(string(out))
+	if h == "<no value>" {
+		return ""
+	}
+	return h
+}
+
+// inspectImage prefers the nairacloud.image label (ubuntu-24.04) over the
+// docker image ref so the panel OS field matches what the guest actually is.
+func inspectImage(name string) string {
+	if img := inspectLabel(name, "nairacloud.image"); img != "" {
+		return img
+	}
+	out, err := exec.Command("docker", "inspect", "-f", "{{.Config.Image}}", name).Output()
+	if err != nil {
+		return ""
+	}
+	ref := strings.TrimSpace(string(out))
+	if i := strings.LastIndex(ref, ":"); i >= 0 && i < len(ref)-1 {
+		tag := ref[i+1:]
+		if strings.Contains(tag, "ubuntu") || strings.Contains(tag, "debian") || strings.Contains(tag, "alma") {
+			return tag
+		}
+	}
+	return ""
 }
 
 func parseMemMiB(s string) (int, bool) {
@@ -1744,28 +2699,77 @@ func (d *DockerRuntime) List() ([]Container, error) {
 		if len(f) > 2 {
 			c.Image = f[2]
 		}
-		// Memory/CPU limits are not available as `docker ps` template fields;
-		// inspect each container individually.
+		// Memory/CPU limits and the disk quota are not available as `docker ps`
+		// template fields; inspect each container individually. The storage
+		// quota matters for capacity math: without it the control plane would
+		// think every node has its full storage pool free again. StorageOpt is
+		// rendered as JSON because `index` on a map that lacks the key aborts
+		// the whole inspect, which would silently drop the RAM/CPU limits too.
 		insp, err := exec.Command("docker", "inspect", "-f",
-			"{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}", c.ID).Output()
+			`{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}|{{index .Config.Labels "nairacloud.storage-gb"}}|{{json .HostConfig.StorageOpt}}`, c.ID).Output()
 		if err == nil {
-			lim := strings.Split(strings.TrimSpace(string(insp)), "|")
-			if len(lim) == 2 {
-				if m, err := strconv.ParseInt(strings.TrimSpace(lim[0]), 10, 64); err == nil && m > 0 {
-					c.RAMMb = int(m / (1024 * 1024))
-				}
-				if n, err := strconv.ParseInt(strings.TrimSpace(lim[1]), 10, 64); err == nil && n > 0 {
-					c.CPULimit = float64(n) / 1_000_000_000.0
-				}
-			}
+			c.RAMMb, c.CPULimit, c.StorageGb = containerLimits(string(insp))
 		}
 		cs = append(cs, c)
 	}
 	return cs, nil
 }
 
-func (d *DockerRuntime) mapImage(logical string) string {
-	switch logical {
+// containerLimits parses the `docker inspect -f` output List collects per
+// container: memory bytes, nano-CPUs, the nairacloud.storage-gb label and the
+// JSON-encoded StorageOpt map, separated by "|". A container predating the
+// storage-gb label (or created without --storage-opt) must still report its
+// RAM and CPU limits, so a missing or null StorageOpt is not an error.
+func containerLimits(out string) (ramMb int, cpu float64, storageGb int) {
+	lim := strings.SplitN(strings.TrimSpace(out), "|", 4)
+	if len(lim) >= 2 {
+		if m, err := strconv.ParseInt(strings.TrimSpace(lim[0]), 10, 64); err == nil && m > 0 {
+			ramMb = int(m / (1024 * 1024))
+		}
+		if n, err := strconv.ParseInt(strings.TrimSpace(lim[1]), 10, 64); err == nil && n > 0 {
+			cpu = float64(n) / 1_000_000_000.0
+		}
+	}
+	if len(lim) >= 3 {
+		if n, err := strconv.Atoi(strings.TrimSpace(lim[2])); err == nil && n > 0 {
+			storageGb = n
+		}
+	}
+	if storageGb == 0 && len(lim) == 4 {
+		// "40g" / "40G" → 40
+		var opts map[string]string
+		if json.Unmarshal([]byte(lim[3]), &opts) == nil {
+			storageGb = parseStorageOptSize(opts["size"])
+		}
+	}
+	return ramMb, cpu, storageGb
+}
+
+// parseStorageOptSize turns Docker's --storage-opt size value ("40g", "512m",
+// "1073741824") into whole gigabytes. Used for capacity accounting when an
+// older container predates the nairacloud.storage-gb label.
+func parseStorageOptSize(raw string) int {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return 0
+	}
+	mult := int64(1)
+	switch {
+	case strings.HasSuffix(v, "g"):
+		mult, v = 1024*1024*1024, strings.TrimSuffix(v, "g")
+	case strings.HasSuffix(v, "m"):
+		mult, v = 1024*1024, strings.TrimSuffix(v, "m")
+	case strings.HasSuffix(v, "k"):
+		mult, v = 1024, strings.TrimSuffix(v, "k")
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return int(n * mult / (1024 * 1024 * 1024))
+}
+
+func (d *DockerRuntime) mapImage(logical string) string {	switch logical {
 	case "ubuntu-24.04":
 		return d.cfg.ImageUbuntu2404
 	case "debian-12":
@@ -1833,46 +2837,213 @@ func (d *DockerRuntime) InspectRebuildState(id string) RebuildState {
 			st.StorageGb = n
 		}
 	}
+	if st.StorageGb == 10 {
+		// Legacy container predating the label: fall back to the loop ext4 image
+		// it was built with, so a rebuild does not silently shrink the disk.
+		img := filepath.Join(d.secretsBase, "disks", id+".img")
+		if fi, err := os.Stat(img); err == nil && fi.Size() > 0 {
+			if gb := int(fi.Size() / (1024 * 1024 * 1024)); gb > 0 {
+				st.StorageGb = gb
+			}
+		}
+	}
 	return st
 }
 
-// GetPortMappings introspects a running container's port bindings and returns
-// the host→container port pairs so Rebuild can preserve them across re-images.
+// GetPortMappings returns SSH (from docker -p / reserved port) plus any
+// DNAT-published service ports so Rebuild and the control plane see the full set.
 func (d *DockerRuntime) GetPortMappings(instanceID string) []PortMapping {
+	var mappings []PortMapping
 	name := d.Name(instanceID)
 	out, err := exec.Command("docker", "inspect", "-f",
-		`{{range $hp, $bps := .NetworkSettings.Ports}}{{range $bp := $bps}}{{$hp}}|{{$bp.HostPort}}{{"\n"}}{{end}}{{end}}`,
+		`{{range $p, $bps := .NetworkSettings.Ports}}{{range $bp := $bps}}{{$p}}|{{$bp.HostPort}}{{"\n"}}{{end}}{{end}}`,
 		name).Output()
-	if err != nil {
-		return nil
+	if err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, "|", 2)
+			if len(parts) < 2 {
+				continue
+			}
+			hostPort, _ := strconv.Atoi(parts[1])
+			binding := parts[0]
+			binding = strings.TrimSuffix(binding, "/tcp")
+			binding = strings.TrimSuffix(binding, "/udp")
+			if idx := strings.LastIndex(binding, ":"); idx >= 0 {
+				binding = binding[idx+1:]
+			}
+			containerPort, _ := strconv.Atoi(binding)
+			if hostPort > 0 && containerPort > 0 {
+				mappings = append(mappings, PortMapping{HostPort: hostPort, ContainerPort: containerPort})
+			}
+		}
 	}
-	var mappings []PortMapping
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line == "" {
+	d.mu.Lock()
+	if len(mappings) == 0 {
+		if ssh := d.ports[instanceID]; ssh > 0 {
+			mappings = append(mappings, PortMapping{HostPort: ssh, ContainerPort: 22})
+		}
+	}
+	extras := append([]PortMapping(nil), d.extras[instanceID]...)
+	d.mu.Unlock()
+	seenHost := map[int]struct{}{}
+	for _, m := range mappings {
+		seenHost[m.HostPort] = struct{}{}
+	}
+	for _, m := range extras {
+		if _, ok := seenHost[m.HostPort]; ok {
 			continue
 		}
-		parts := strings.SplitN(line, "|", 2)
-		if len(parts) < 2 {
-			continue
-		}
-		// parts[0] is like "0.0.0.0:22098/tcp" or ":::22098/tcp"
-		// parts[1] is the HostPort
-		hostPort, _ := strconv.Atoi(parts[1])
-		// Parse container port from the binding key
-		binding := parts[0]
-		// Strip protocol suffix
-		binding = strings.TrimSuffix(binding, "/tcp")
-		binding = strings.TrimSuffix(binding, "/udp")
-		// Strip IP prefix (e.g., 0.0.0.0: or :::)
-		if idx := strings.LastIndex(binding, ":"); idx >= 0 {
-			binding = binding[idx+1:]
-		}
-		containerPort, _ := strconv.Atoi(binding)
-		if hostPort > 0 && containerPort > 0 {
-			mappings = append(mappings, PortMapping{HostPort: hostPort, ContainerPort: containerPort})
-		}
+		mappings = append(mappings, m)
 	}
 	return mappings
+}
+
+func (d *DockerRuntime) applyExtraDnats(instanceID, containerIP string, extras []PortMapping) {
+	if containerIP == "" || net.ParseIP(containerIP) == nil {
+		return
+	}
+	for _, m := range extras {
+		if m.HostPort <= 0 || m.ContainerPort <= 0 {
+			continue
+		}
+		if err := ensureDnat(containerIP, m.HostPort, m.ContainerPort); err != nil {
+			log.Printf("publish-port: DNAT %s %d→%s:%d: %v", instanceID, m.HostPort, containerIP, m.ContainerPort, err)
+		}
+	}
+}
+
+func (d *DockerRuntime) clearPublishedPorts(instanceID, containerIP string) {
+	d.mu.Lock()
+	extras := append([]PortMapping(nil), d.extras[instanceID]...)
+	delete(d.extras, instanceID)
+	delete(d.ports, instanceID)
+	_ = d.savePorts()
+	d.mu.Unlock()
+	for _, m := range extras {
+		deleteDnat(containerIP, m.HostPort, m.ContainerPort)
+	}
+}
+
+// PublishPort allocates a high host port and DNATs it to containerPort inside
+// the running guest. No container recreate — disk is untouched.
+func (d *DockerRuntime) PublishPort(instanceID string, containerPort int, proto string) (PortMapping, error) {
+	instanceID = normalizeInstanceID(instanceID)
+	if proto == "" {
+		proto = "tcp"
+	}
+	if !strings.EqualFold(proto, "tcp") {
+		return PortMapping{}, fmt.Errorf("only tcp publish is supported")
+	}
+	if err := ValidatePublishContainerPort(containerPort); err != nil {
+		return PortMapping{}, err
+	}
+	name := d.Name(instanceID)
+	ip := inspectIP(name)
+	if ip == "" || net.ParseIP(ip) == nil {
+		return PortMapping{}, fmt.Errorf("instance %s has no container IP (is it running?)", instanceID)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, m := range d.extras[instanceID] {
+		if m.ContainerPort == containerPort {
+			return m, nil // idempotent
+		}
+	}
+	maxPorts := d.cfg.MaxPortsPerInstance
+	if maxPorts <= 0 {
+		maxPorts = 10
+	}
+	// SSH counts as one published port.
+	n := 1 + len(d.extras[instanceID])
+	if n >= maxPorts {
+		return PortMapping{}, fmt.Errorf("port limit exceeded: max %d ports per instance", maxPorts)
+	}
+	hostPort := d.appNext
+	if hostPort < 1024 {
+		hostPort = 23000
+	}
+	for d.portTakenHost(hostPort) || d.hostPortReservedLocked(hostPort) {
+		hostPort++
+		if hostPort > 65535 {
+			return PortMapping{}, fmt.Errorf("no free host ports for publish")
+		}
+	}
+	d.appNext = hostPort + 1
+	m := PortMapping{HostPort: hostPort, ContainerPort: containerPort}
+	if err := ensureDnat(ip, m.HostPort, m.ContainerPort); err != nil {
+		return PortMapping{}, err
+	}
+	d.extras[instanceID] = append(d.extras[instanceID], m)
+	_ = d.savePorts()
+	return m, nil
+}
+
+// UnpublishPort removes a DNAT-published service port. Refuses the SSH mapping.
+func (d *DockerRuntime) UnpublishPort(instanceID string, hostPort int) error {
+	instanceID = normalizeInstanceID(instanceID)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ssh, ok := d.ports[instanceID]; ok && ssh == hostPort {
+		return fmt.Errorf("refusing to unpublish SSH host port %d", hostPort)
+	}
+	list := d.extras[instanceID]
+	idx := -1
+	var victim PortMapping
+	for i, m := range list {
+		if m.HostPort == hostPort {
+			idx = i
+			victim = m
+			break
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("published host port %d not found", hostPort)
+	}
+	ip := inspectIP(d.Name(instanceID))
+	deleteDnat(ip, victim.HostPort, victim.ContainerPort)
+	d.extras[instanceID] = append(list[:idx], list[idx+1:]...)
+	if len(d.extras[instanceID]) == 0 {
+		delete(d.extras, instanceID)
+	}
+	_ = d.savePorts()
+	return nil
+}
+
+func (d *DockerRuntime) hostPortReservedLocked(hostPort int) bool {
+	for _, p := range d.ports {
+		if p == hostPort {
+			return true
+		}
+	}
+	for _, list := range d.extras {
+		for _, m := range list {
+			if m.HostPort == hostPort {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HealPublishedPorts re-installs DNAT rules for every running managed instance
+// after an agent restart or filter/nat table flush.
+func (d *DockerRuntime) HealPublishedPorts() {
+	for _, id := range d.InstanceIDs() {
+		name := d.Name(id)
+		running, err := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", name).Output()
+		if err != nil || strings.TrimSpace(string(running)) != "true" {
+			continue
+		}
+		ip := inspectIP(name)
+		d.mu.Lock()
+		extras := append([]PortMapping(nil), d.extras[id]...)
+		d.mu.Unlock()
+		d.applyExtraDnats(id, ip, extras)
+	}
 }
 
 func run(name string, args ...string) error {

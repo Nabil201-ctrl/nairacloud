@@ -3,11 +3,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { CreditCard, HardDrives, Stack, TerminalWindow } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
+import { PLAN_NAIRA, ngn } from "@/lib/plans";
 import { EASE, useLoopStep } from "./motion";
 
 const STAGES = [
   { icon: Stack, n: "01", title: "Choose a plan", body: "Five sizes, from free experiments to production boxes.", log: "plan=starter · 1 vCPU · 1 GB RAM · 25 GB NVMe" },
-  { icon: CreditCard, n: "02", title: "Pay in USD", body: "Card checkout. Receipts and invoices in your dashboard.", log: "charge.succeeded · $20.00 · invoice NC-2041" },
+  { icon: CreditCard, n: "02", title: "Pay in naira", body: "Paystack checkout. Receipts and invoices in your dashboard.", log: `paystack: charge.success · ${ngn(PLAN_NAIRA.starter)} · invoice NC-2041` },
   { icon: HardDrives, n: "03", title: "We provision", body: "We pick a host, write the disk, boot, and open the network — you watch progress in the dashboard.", log: "node=SRV-LAG-02 · image=ubuntu-24.04 · booting…" },
   { icon: TerminalWindow, n: "04", title: "SSH in", body: "Your key is already authorized. Root access, immediately.", log: "ssh root@197.210.29.4 -p 2201 · authorized_keys ✓" },
 ] as const;

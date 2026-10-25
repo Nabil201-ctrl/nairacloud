@@ -8,6 +8,8 @@ export type SessionUser = {
   status: "PENDING_VERIFICATION" | "ACTIVE" | "SUSPENDED" | "DELETED";
   orgId?: string;
   twoFactorEnabled?: boolean;
+  /** True when the customer already finished (or can skip) the SSH-key wizard. */
+  onboardingComplete?: boolean;
 };
 
 /**
@@ -31,7 +33,7 @@ export const DEV_USER: SessionUser = {
 
 /** Server-only: forward httpOnly session cookies to GET /v1/auth/me. */
 export async function getSessionUser(): Promise<SessionUser | null> {
-  if (DEV_BYPASS) return DEV_USER;
+  if (DEV_BYPASS) return { ...DEV_USER, onboardingComplete: true };
   const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
   const jar = cookies().toString();
   try {

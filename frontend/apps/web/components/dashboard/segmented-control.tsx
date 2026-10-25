@@ -32,6 +32,7 @@ export function SegmentedControl<T extends string>({
         className,
       )}
       role="tablist"
+      aria-label="Selection"
     >
       {options.map((opt) => {
         const active = opt.value === value;

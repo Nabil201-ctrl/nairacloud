@@ -71,6 +71,8 @@ const refreshTokenSchema = new Schema(
     hashedToken: { type: String },
     expiresAt: { type: Date },
     revokedAt: { type: Date },
+    /** Set only when revoked *by rotation* — lets a racing double-refresh retry. */
+    rotatedAt: { type: Date },
     userAgent: { type: String },
     ip: { type: String },
     createdAt: { type: Date, default: Date.now },
@@ -169,11 +171,11 @@ const planSchema = new Schema(
     sortOrder: { type: Number, default: 0 },
     /**
      * Capability profile granted to instances on this plan.
-     * "minimal" — strict baseline caps only.
-     * "docker"   — baseline + Docker-in-Docker caps (default for most plans).
+     * "minimal" — strict baseline caps only (default; least privilege).
+     * "docker"   — baseline + Docker-in-Docker caps (opt in for DinD plans).
      * "full"     — --privileged (dedicated/single-tenant plans only).
      */
-    capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'docker' },
+    capSet: { type: String, enum: ['minimal', 'docker', 'full'], default: 'minimal' },
     // Whether instances on this plan are dedicated (single-tenant, --privileged allowed).
     dedicated: { type: Boolean, default: false },
     /**
@@ -203,6 +205,8 @@ const nodeSchema = new Schema(
     agentVersion: { type: String },
     agentTargetVersion: { type: String },
     ip: { type: String },
+    /** Public IPv6 address of the node, if any. */
+    ipv6: { type: String },
     agentUrl: { type: String },
     agentHmacSecret: { type: String },
     sshUser: { type: String },
@@ -275,6 +279,25 @@ const instanceSchema = new Schema(
       },
     ],
     image: { type: String },
+    /** Extra hostnames this instance claims on the node edge (Caddy Host match). */
+    customDomains: { type: [String], default: [] },
+    /** Guest port Caddy reverse-proxies for the website (default 80). */
+    webOriginPort: { type: Number, default: 80 },
+    /**
+     * HTTP sites on this instance. Each route gets
+     * `{label}-{hostname}.nairacloud.xyz` → guest originPort via the node edge.
+     */
+    routes: {
+      type: [
+        {
+          label: { type: String },
+          originPort: { type: Number },
+          customDomains: { type: [String], default: [] },
+        },
+      ],
+      // Every instance starts with one "web" site on guest :80.
+      default: [{ label: 'web', originPort: 80, customDomains: [] }],
+    },
     sshKeyId: { type: String },
     authMethod: {
       type: String,
@@ -285,6 +308,20 @@ const instanceSchema = new Schema(
     status: { type: String, enum: Object.values(InstanceStatus), default: InstanceStatus.CREATING },
     providerRef: { type: String },
     errorMessage: { type: String },
+    /**
+     * Security/AUP quarantine. When active, the instance is suspended and the
+     * container stopped on its node; the reason is surfaced on the customer
+     * dashboard. `appealDeadline` is null/absent for indefinite (admin-lifted)
+     * quarantines. `source` records who initiated it.
+     */
+    quarantine: {
+      active: { type: Boolean, default: false },
+      reason: { type: String },
+      quarantinedAt: { type: Date },
+      appealDeadline: { type: Date },
+      source: { type: String, enum: ['security', 'admin', 'abuse'], default: 'admin' },
+      securityEventId: { type: String },
+    },
     autoRenew: { type: Boolean, default: true },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
@@ -526,6 +563,8 @@ const subscriptionSchema = new Schema(
     nextBillingDate: { type: Date },
     graceEndsAt: { type: Date },
     cancelledAt: { type: Date },
+    /** When the last expiry reminder email was sent (to avoid duplicates). */
+    expiryReminderSentAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
@@ -643,6 +682,8 @@ const referralHistorySchema = new Schema(
     email: { type: String },
     amount: { type: Number },
     status: { type: String, enum: Object.values(ReferralStatus), default: ReferralStatus.PENDING },
+    // Set when the referred customer's first paid purchase releases the reward.
+    paidAt: { type: Date, default: null },
     createdAt: { type: Date, default: Date.now },
   },
   baseOpts,

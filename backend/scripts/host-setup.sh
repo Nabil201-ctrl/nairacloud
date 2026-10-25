@@ -29,6 +29,30 @@ fi
 log "OS: $PRETTY_NAME ($(uname -r))"
 
 # ---------------------------------------------------------------------------
+# 0.5 Standard toolkit on every host (sudo, nodejs, python3, golang, curl)
+# ---------------------------------------------------------------------------
+log "Installing standard toolkit..."
+DEBIAN_FRONTEND=noninteractive apt-get update -qq 2>&1 | tail -1
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo nodejs python3 golang-go curl ca-certificates 2>&1 | tail -3
+log "Toolkit: $(command -v sudo) $(command -v node) $(command -v python3) $(command -v go) $(command -v curl)"
+
+# ---------------------------------------------------------------------------
+# 0.6 Swap: 512MB instance plans need headroom for npm/MySQL.
+# ---------------------------------------------------------------------------
+log "Ensuring 2G swap..."
+if ! swapon --show=NAME --noheadings 2>/dev/null | awk '{print $1}' | grep -qx /swapfile; then
+    if [ ! -f /swapfile ]; then
+        fallocate -l 2G /swapfile 2>/dev/null \
+            || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+        chmod 600 /swapfile
+        mkswap /swapfile >/dev/null
+    fi
+    swapon /swapfile
+fi
+grep -qE '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+log "Swap: $(free -h | awk '/^Swap:/{print $2}')"
+
+# ---------------------------------------------------------------------------
 # 1. Remove Docker (no more Docker on the host)
 # ---------------------------------------------------------------------------
 log "Removing Docker..."
@@ -105,8 +129,8 @@ cp /root/nairacloud/backend/deploy/falco/logrotate.conf /etc/logrotate.d/falco
 cat > /var/lib/nairacloud/watchdog.env <<ENVEOF
 NODE_ID=host-$(hostname -s)
 NAIRACLOUD_API_URL=https://api.nairacloud.xyz
-NAIRACLOUD_HMAC_SECRET=${AGENT_HMAC_SECRET:-zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVukjGXKtHF9RtTC}
-NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+NAIRACLOUD_HMAC_SECRET=${AGENT_HMAC_SECRET:?set AGENT_HMAC_SECRET (from backend/.env) — the node watchdog must share the control-plane secret}
+NAIRACLOUD_MFA_SECRET=${NAIRACLOUD_MFA_SECRET:?set NAIRACLOUD_MFA_SECRET to a base32 TOTP seed}
 ENVEOF
 chmod 600 /var/lib/nairacloud/watchdog.env
 

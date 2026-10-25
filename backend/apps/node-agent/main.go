@@ -9,7 +9,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/nairacloud/node-agent/internal/config"
+	"github.com/nairacloud/node-agent/internal/edge"
 	"github.com/nairacloud/node-agent/internal/heartbeat"
 	"github.com/nairacloud/node-agent/internal/runtime"
 	"github.com/nairacloud/node-agent/internal/server"
@@ -19,6 +21,18 @@ import (
 func main() {
 	checkMode := flag.Bool("check", false, "self-check mode: verify the agent can reach the docker daemon, then exit")
 	flag.Parse()
+
+	if sentryDsn := os.Getenv("SENTRY_DSN"); sentryDsn != "" {
+		err := sentry.Init(sentry.ClientOptions{
+			Dsn:         sentryDsn,
+			Environment: os.Getenv("NODE_ENV"),
+			Release:     os.Getenv("SENTRY_RELEASE"),
+		})
+		if err != nil {
+			log.Printf("sentry: init failed: %v", err)
+		}
+		defer sentry.Flush(2 * time.Second)
+	}
 
 	cfg := config.Load()
 
@@ -53,7 +67,53 @@ func main() {
 			cfg.Runtime, cfg.InstanceCapSet, err,
 		)
 	}
+	// Container network isolation depends on bridged frames reaching iptables;
+	// load/persist br_netfilter before any instance can be created.
+	runtime.EnsureBridgeNetfilter()
 	rt.EnforceSmtpPolicy()
+
+	// Docker restarts managed instances the moment it starts, which is before
+	// this agent loads the instance confinement profile. Anything the engine
+	// abandoned during that window is started again now that the profile (and
+	// with it the caps) is in place.
+	rt.RecoverStrandedInstances()
+
+	// Re-tag overlay upperdir+workdir with the same XFS project on every
+	// running guest. Guests that only got an upperdir tag (Docker size=, or a
+	// prior agent that missed workdir in mountinfo) cannot run apt until both
+	// directories share a project — this is the day-one "Invalid cross-device
+	// link" failure customers hit on apt install.
+	rt.HealDiskQuotas()
+	rt.HealDpkgOverlay()
+	rt.HealPublishedPorts()
+	rt.HealSwap()
+	rt.HealCredentials()
+	rt.HealEdge()
+
+	// The cross-tenant/host isolation rules live in the kernel's filter table,
+	// which a daemon restart or firewall reload can flush without restarting
+	// this agent. Re-apply them on a timer so a flushed rule set heals itself
+	// instead of leaving tenants able to reach each other until we next start.
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			rt.EnforceNetworkIsolation()
+			// Same for published service ports: iptables nat flushes remove
+			// the DNAT rules that map host:port → container:port. Re-applying
+			// them on the same timer keeps services reachable without an agent
+			// restart (Docker -p SSH mappings survive nat flushes; DNAT rules
+			// do not).
+			rt.HealPublishedPorts()
+			rt.HealEdge()
+		}
+	}()
+
+	go func() {
+		if err := edge.ListenAsk(edge.AskAddr, rt.TLSAskAllowed); err != nil {
+			log.Printf("tls-ask: %v", err)
+		}
+	}()
 
 	// Live breakout detection: watch FORWARD DROP-rule counters for
 	// managed-instance egress to denied destinations and page the on-call

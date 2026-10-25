@@ -7,7 +7,6 @@ set -euo pipefail
 # port (22000+) → 22. Never DNAT or bind the host node's own SSH port 22.
 
 SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
-ROOT_PASSWORD="${ROOT_PASSWORD:-}"
 
 # Setup root .ssh
 mkdir -p /root/.ssh /run/sshd /var/run/sshd
@@ -23,11 +22,52 @@ else
     echo "WARNING: No SSH_PUBLIC_KEY provided"
 fi
 
-# Set root password if provided (for break-glass console access)
-if [ -n "$ROOT_PASSWORD" ]; then
-    echo "root:$ROOT_PASSWORD" | chpasswd
-    echo "Root password set"
-fi
+# Guest sshd policy: key-only by default. Password login is never enabled here;
+# it is an explicit opt-in set through the control plane API after provisioning.
+# The root password is never written to the guest filesystem.
+mkdir -p /etc/ssh/sshd_config.d
+printf '%s\n' \
+  'Port 22' \
+  'PermitRootLogin prohibit-password' \
+  'PasswordAuthentication no' \
+  'PubkeyAuthentication yes' \
+  'KbdInteractiveAuthentication no' \
+  'UsePAM yes' \
+  'MaxAuthTries 4' \
+  'LoginGraceTime 20' \
+  'X11Forwarding no' \
+  'AllowTcpForwarding yes' \
+  'ClientAliveInterval 60' \
+  'ClientAliveCountMax 60' \
+  > /etc/ssh/sshd_config.d/10-nairacloud.conf
+echo "Password login disabled — key-only SSH"
+
+# Overlay EXDEV heal for apt/dpkg (containerd overlay + nouserxattr).
+# unlink() of image-layer files like status-old fails with
+# "Invalid cross-device link"; move backups to tmpfs and install a Pre-Invoke hook.
+heal_dpkg_overlay() {
+    command -v apt-get >/dev/null 2>&1 || return 0
+    mkdir -p /etc/apt/apt.conf.d /var/log/apt /var/lib/dpkg/updates
+    cat > /etc/apt/apt.conf.d/99-nairacloud-overlay <<'EOF'
+DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};
+EOF
+    for f in /var/lib/dpkg/status-old /var/lib/dpkg/status-new; do
+        if [ -e "$f" ]; then
+            mv -f "$f" "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+            rm -f "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+        fi
+    done
+    if [ -e /var/log/apt/eipp.log.xz ]; then
+        mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true
+        rm -f /tmp/nc-eipp 2>/dev/null || true
+    fi
+    rm -f /var/lib/dpkg/updates/* 2>/dev/null || true
+    if [ -f /var/lib/dpkg/status ]; then
+        cp -a /var/lib/dpkg/status /var/lib/dpkg/status.__nc 2>/dev/null && \
+            mv -f /var/lib/dpkg/status.__nc /var/lib/dpkg/status 2>/dev/null || true
+    fi
+}
+heal_dpkg_overlay || true
 
 # Ensure openssh-server is present (Alpine snapshots / custom images).
 if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ] && [ ! -x /usr/bin/sshd ]; then

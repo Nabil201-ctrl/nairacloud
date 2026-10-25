@@ -3,7 +3,21 @@
 import { useEffect, useState } from "react";
 import { Plus, Copy, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { formatUsd, cn, GridSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  PriceTag,
+  cn,
+  GridSkeleton,
+  Skeleton,
+  CardSkeleton,
+} from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
@@ -66,10 +80,11 @@ export default function ApiKeysPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
+        eyebrow="Account"
         title={loading ? "" : "API & keys"}
-        description={loading ? "" : "Keys for the deploy API are charged a flat fee under STARTER+, counted once, forever."}
+        description={loading ? "" : "Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever."}
         actions={
           <PrimaryButton onClick={() => setShowGenerate(true)} disabled={loading}>
             <Plus size={14} weight="bold" /> Generate key
@@ -91,12 +106,12 @@ export default function ApiKeysPage() {
 <DashCard padding={false} className="overflow-hidden">
             {secret && (
               <div className="border-b border-border-faint bg-surface px-4 py-5">
-                <p className="text-[15px] font-medium text-white">Copy this now.</p>
-                <p className="mt-1 text-[13px] text-text-muted">
+                <p className="text-base font-medium text-white">Copy this now.</p>
+                <p className="mt-1 text-sm text-text-muted">
                   The full secret shows once — we do not store it. If you lose it, generate a fresh key.
                 </p>
                 <div className="mt-3 flex items-center gap-2">
-                  <code className="flex-1 break-all rounded-sm border border-border-faint bg-bg px-3 py-2 font-mono text-[12px] text-white">
+                  <code className="flex-1 break-all rounded-sm border border-border-faint bg-bg px-3 py-2 font-mono text-xs text-white">
                     {secret}
                   </code>
                   <SecondaryButton
@@ -112,22 +127,22 @@ export default function ApiKeysPage() {
                 </div>
               </div>
             )}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {keys.map((k) => (
                 <div key={k.id} className={cn("elev-1", k.revoked && "opacity-40")}>
                   <DashCard className="p-4">
                     <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="flex items-center gap-2 text-[13px] font-medium text-white">
+                        <p className="flex items-center gap-2 text-sm font-medium text-white">
                           <Key size={14} aria-hidden className="text-text-muted" />
                           {k.name}
                         </p>
-                        {k.revoked && <p className="mt-0.5 text-[12px] text-danger">Revoked</p>}
-                        <p className="mt-1 font-mono text-[12px] text-text-muted">{k.prefix}</p>
-                        <p className="mt-1 text-[12px] text-text-muted">
+                        {k.revoked && <p className="mt-0.5 text-xs text-danger">Revoked</p>}
+                        <p className="mt-1 font-mono text-xs text-text-muted">{k.prefix}</p>
+                        <p className="mt-1 text-xs text-text-muted">
                           Created {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                         </p>
-                        <p className="mt-1 text-[12px] text-text-muted">
+                        <p className="mt-1 text-xs text-text-muted">
                           Last used {k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" }) : "—"}
                         </p>
                       </div>
@@ -135,7 +150,7 @@ export default function ApiKeysPage() {
                         <button
                           type="button"
                           onClick={() => setConfirmId(k.id)}
-                          className="press rounded-sm border border-border-faint px-3 py-1.5 text-[12px] text-text-muted transition-colors hover:border-danger hover:text-danger"
+                          className="press rounded-sm border border-border-faint px-3 py-1.5 text-xs text-text-muted transition-colors hover:border-danger hover:text-danger"
                         >
                           Revoke
                         </button>
@@ -147,47 +162,49 @@ export default function ApiKeysPage() {
             </div>
           </DashCard>
 
-      {showGenerate && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
-          <button type="button" aria-label="Close" onClick={() => setShowGenerate(false)} className="absolute inset-0 bg-black/60" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Generate API key"
-            className="relative w-full max-w-md rounded-md border border-border-faint bg-card p-5"
-          >
-            <h2 className="text-[15px] font-medium text-white">Generate API key</h2>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[13px] font-medium text-white">Key name</span>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="deploy-script"
-                autoFocus
-                className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-white focus:border-border-hover focus:outline-none"
-              />
-            </label>
-            <p className="mt-4 rounded-sm border border-border-faint bg-surface px-3 py-2 text-[12px] text-text-muted">
-              Scope is <span className="font-mono text-white">&quot;maintain&quot;</span> for now — full deploy/start/stop/rebuild/delete reach, same as the console. Fine-grained scopes arrive with the API.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <SecondaryButton onClick={() => setShowGenerate(false)}>Cancel</SecondaryButton>
-              <PrimaryButton onClick={() => void generate()}>Generate</PrimaryButton>
-            </div>
-          </div>
-        </div>
-      )}
+      <AlertDialog
+        open={showGenerate}
+        onOpenChange={(next) => {
+          if (!next) setShowGenerate(false);
+        }}
+      >
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Generate API key</AlertDialogTitle>
+            <AlertDialogDescription>
+              Keys for the deploy API are charged ₦200 flat under STARTER+, counted once, forever.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-sm font-medium text-white">Key name</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="deploy-script"
+              autoFocus
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-sm text-white focus:border-border-hover focus:outline-none"
+            />
+          </label>
+          <p className="mt-4 rounded-sm border border-border-faint bg-surface px-3 py-2 text-xs text-text-muted">
+            Scope is <span className="font-mono text-white">&quot;maintain&quot;</span> for now — full deploy/start/stop/rebuild/delete reach, same as the console. Fine-grained scopes arrive with the API.
+          </p>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setShowGenerate(false)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void generate()}>Generate</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <DashCard padding={false}>
         <div className="border-b border-border-faint px-4 py-3.5">
-          <h2 className="text-[13px] font-medium text-white">Costs by plan</h2>
+          <h2 className="text-sm font-medium text-white">Costs by plan</h2>
         </div>
         <ul className="divide-y divide-border-faint">
           {plans.map((p) => (
             <li key={p.id} className="flex items-center justify-between px-4 py-3">
-              <span className="font-mono text-[12px] text-text-secondary">{p.name}</span>
-              <span className="font-mono text-[13px] text-white">
-                {formatUsd(p.priceNgn)}
+              <span className="font-mono text-xs text-text-secondary">{p.name}</span>
+              <span className="font-mono text-sm text-white">
+                <PriceTag amount={p.priceNgn ? 200 : 0} />
               </span>
             </li>
           ))}

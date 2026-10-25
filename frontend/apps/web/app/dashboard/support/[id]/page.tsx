@@ -35,8 +35,8 @@ export default function TicketPage() {
   if (!ticket) {
     return (
       <div className="space-y-3">
-        <h1 className="text-[20px] font-medium tracking-tight text-white">Ticket not found</h1>
-        <p className="text-[13px] text-text-muted">It may have been archived.</p>
+        <h1 className="text-2xl font-medium tracking-tight text-white">Ticket not found</h1>
+        <p className="text-sm text-text-muted">It may have been archived.</p>
         <LinkButton href="/dashboard/support" variant="secondary" className="mt-2">
           Back to tickets
         </LinkButton>
@@ -59,18 +59,18 @@ export default function TicketPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Link href="/dashboard/support" className="press inline-flex items-center gap-1.5 text-[13px] text-text-muted transition-colors hover:text-white">
+      <Link href="/dashboard/support" className="press inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-white">
         <ArrowLeft size={14} aria-hidden /> Tickets
       </Link>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[20px] font-medium tracking-tight text-white sm:text-[22px]">{ticket.subject}</h1>
-          <p className="mt-1 text-[12px] text-text-muted">
+          <h1 className="text-2xl font-medium tracking-tight text-white sm:text-2xl">{ticket.subject}</h1>
+          <p className="mt-1 text-xs text-text-muted">
             {ticket.category} · {ticket.id}
           </p>
         </div>
-        <span className={`font-mono text-[12px] ${ticket.status === "open" ? "text-accent" : "text-text-muted"}`}>
+        <span className={`font-mono text-xs ${ticket.status === "open" ? "text-accent" : "text-text-muted"}`}>
           {ticket.status.toUpperCase()}
         </span>
       </div>
@@ -83,10 +83,10 @@ export default function TicketPage() {
                 m.author === "you" ? "border-border bg-surface" : "border-border-faint bg-card"
               }`}
             >
-              <p className="text-[11px] text-text-muted">
+              <p className="text-xs text-text-muted">
                 {m.author === "you" ? "You" : "NairaCloud support"} · {fmt(m.at)}
               </p>
-              <p className="mt-1.5 whitespace-pre-wrap text-[13px] text-white">{m.text}</p>
+              <p className="mt-1.5 whitespace-pre-wrap text-sm text-white">{m.text}</p>
             </div>
           </li>
         ))}
@@ -99,7 +99,7 @@ export default function TicketPage() {
             onChange={(e) => setReply(e.target.value)}
             rows={3}
             placeholder="Reply on the thread…"
-            className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-[13px] text-white focus:border-border-hover focus:outline-none"
+            className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
           />
           <div className="mt-3 flex justify-end">
             <PrimaryButton onClick={() => void send()} disabled={!reply.trim()}>
@@ -110,7 +110,7 @@ export default function TicketPage() {
       )}
       {ticket.status === "closed" && (
         <DashCard>
-          <p className="text-center text-[12px] text-text-muted">
+          <p className="text-center text-xs text-text-muted">
             This ticket is closed. Open a new one if the issue is still biting.
           </p>
         </DashCard>

@@ -32,6 +32,7 @@ import { PaystackClient } from './paystack.client';
 import { WalletService, type Tx } from './wallet.service';
 import { addMonth } from './billing-dates';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ReferralService } from '../referrals/referrals.service';
 
 @Injectable()
 export class BillingService {
@@ -47,6 +48,7 @@ export class BillingService {
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
     @InjectQueue(QUEUES.BILLING) private readonly billing: Queue,
     private readonly notifications: NotificationsService,
+    private readonly referrals: ReferralService,
   ) {}
 
   async checkout(userId: string, instanceId: string) {
@@ -323,6 +325,9 @@ export class BillingService {
           { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
         );
       }
+      // A confirmed instance payment — if the buyer was referred, this releases
+      // the referrer's reward (the referral row gates it to first purchase only).
+      await this.referrals.rewardOnFirstPurchase(payment.userId);
     }
   }
 

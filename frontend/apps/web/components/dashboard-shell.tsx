@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   BookOpen,
@@ -140,7 +141,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
       {NAV.map((group, gi) => (
         <div key={gi} className="mb-5 last:mb-0">
           {!collapsed && group.head ? (
-            <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-text-disabled">
+            <p className="px-2.5 pb-1.5 text-xs font-medium uppercase tracking-wider text-text-disabled">
               {group.head}
             </p>
           ) : null}
@@ -149,11 +150,11 @@ export function DashboardShell({ name, email, children }: { name: string | null;
               const active = isActivePath(pathname, it.href);
               return (
                 <li key={it.label}>
-                  <a
+                  <Link
                     href={it.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group flex h-10 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition-colors duration-150",
+                      "group relative flex h-10 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150",
                       active
                         ? "bg-nav-active text-white"
                         : "bg-transparent text-text-muted hover:bg-nav-hover hover:text-text-hover",
@@ -161,6 +162,12 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                     )}
                     onClick={() => setMoreOpen(false)}
                   >
+                    {active && !collapsed ? (
+                      <span
+                        aria-hidden
+                        className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-accent"
+                      />
+                    ) : null}
                     <it.icon
                       size={16}
                       weight={active ? "fill" : "regular"}
@@ -168,7 +175,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                       aria-hidden
                     />
                     {!collapsed && <span className="truncate font-medium">{it.label}</span>}
-                  </a>
+                  </Link>
                 </li>
               );
             })}
@@ -178,25 +185,29 @@ export function DashboardShell({ name, email, children }: { name: string | null;
     </>
   );
 
+  // Desktop locks the shell to the viewport height so only <main> scrolls.
+  // With a min-height-only root the *document* scrolled instead, and the
+  // sidebar (a full-height flex child) travelled up and down with the page.
+  // min-h-0 on the two scroll areas is what lets them shrink and clip.
   return (
-    <div className="dashboard min-h-[100dvh] bg-bg lg:flex">
+    <div className="dashboard min-h-[100dvh] bg-bg lg:flex lg:h-[100dvh] lg:overflow-hidden">
       {/* Desktop sidebar */}
       <aside
         ref={sidebarRef}
         onMouseEnter={() => setSidebarCollapsed(false)}
         onMouseLeave={() => setSidebarCollapsed(true)}
         className={cn(
-          "hidden shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex transition-all duration-200 ease-in-out",
-          sidebarCollapsed ? "w-16" : "w-[200px]"
+          "hidden shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex transition-colors duration-200 ease-in-out",
+          sidebarCollapsed ? "w-16" : "w-52"
         )}
       >
-        <div className={cn("flex h-12 items-center transition-all duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
+        <div className={cn("flex h-12 items-center transition-colors duration-200", sidebarCollapsed ? "px-3 justify-center" : "px-4")}>
           <Logo size="sm" showText={!sidebarCollapsed} />
         </div>
-        <nav aria-label="Dashboard" className="flex-1 overflow-y-auto px-2 py-3">
+        <nav aria-label="Dashboard" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
           <NavLinks collapsed={sidebarCollapsed} />
         </nav>
-        <div className={cn("space-y-2 border-t border-border-subtle transition-all duration-200", sidebarCollapsed ? "p-2" : "p-3")}>
+        <div className={cn("space-y-2 border-t border-border-subtle transition-colors duration-200", sidebarCollapsed ? "p-2" : "p-3")}>
           <LinkButton
             href="/dashboard/instances/new"
             className={cn("flex items-center justify-center gap-2", sidebarCollapsed ? "w-full px-0" : "w-full")}
@@ -216,7 +227,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
 
       {/* Main column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-border-subtle bg-topnav px-4 lg:h-14 lg:px-6">
+        <header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-border-subtle bg-topnav/80 px-4 backdrop-blur-xl lg:h-14 lg:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -226,12 +237,12 @@ export function DashboardShell({ name, email, children }: { name: string | null;
             >
               <List size={18} />
             </button>
-            <div className="hidden min-w-0 items-center gap-1.5 text-[13px] lg:flex">
+            <div className="hidden min-w-0 items-center gap-1.5 text-sm lg:flex">
               <span className="truncate text-text-muted">Workspace</span>
               <span className="text-text-disabled">/</span>
               <span className="truncate text-text-secondary">{title}</span>
             </div>
-            <p className="truncate text-[13px] font-medium text-white lg:hidden">{title}</p>
+            <p className="truncate text-sm font-medium text-white lg:hidden">{title}</p>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -242,7 +253,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                 aria-haspopup="menu"
                 aria-expanded={profileOpen}
                 aria-label={`Account menu for ${name ?? "customer"}`}
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-surface text-[12px] font-medium text-white transition-colors hover:border-border-hover"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-surface text-xs font-medium text-white transition-colors hover:border-border-hover"
               >
                 {initial}
               </button>
@@ -252,15 +263,15 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                   className="absolute right-0 top-10 z-50 w-56 overflow-hidden rounded-md border border-border bg-card elev-3"
                 >
                   <div className="border-b border-border-subtle px-3 py-2.5">
-                    <p className="truncate text-[13px] font-medium text-white">{name ?? "Customer"}</p>
-                    <p className="truncate text-[12px] text-text-muted">{email ?? "Signed in"}</p>
+                    <p className="truncate text-sm font-medium text-white">{name ?? "Customer"}</p>
+                    <p className="truncate text-xs text-text-muted">{email ?? "Signed in"}</p>
                   </div>
                   <div className="p-1.5">
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => void signOut()}
-                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-[13px] text-text-muted transition-colors hover:bg-surface-hover hover:text-white"
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white"
                     >
                       <SignOut size={14} />
                       Sign out
@@ -272,12 +283,10 @@ export function DashboardShell({ name, email, children }: { name: string | null;
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto outline-none" tabIndex={-1}>
+        <main className="min-h-0 flex-1 overflow-y-auto outline-none" tabIndex={-1}>
           <GraceBanner />
-          <div className="px-4 pb-24 pt-4 md:px-6 lg:px-6 lg:pb-8 lg:pt-5">
-            <div className="rounded-lg border border-border-faint bg-main p-4 md:p-6 lg:p-8 elev-1">
-              {children}
-            </div>
+          <div className="mx-auto w-full max-w-[1320px] px-5 pb-24 pt-8 sm:px-8 lg:px-10 lg:pb-10 lg:pt-10">
+            {children}
           </div>
         </main>
       </div>
@@ -293,7 +302,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                 <X size={18} />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto px-2 py-4">
+            <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-4">
               <NavLinks collapsed={false} />
             </nav>
             <div className="space-y-2 border-t border-border-subtle p-3">
@@ -317,23 +326,23 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         {MOBILE_PRIMARY.map((it) => {
           const active = isActivePath(pathname, it.href);
           return (
-            <a
+            <Link
               key={it.href}
               href={it.href}
               className={cn(
-                "flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-[11px] transition-colors duration-150",
+                "flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-xs transition-colors duration-150",
                 active ? "text-white" : "text-text-muted",
               )}
             >
               <it.icon size={18} weight={active ? "fill" : "regular"} />
               <span>{it.label}</span>
-            </a>
+            </Link>
           );
         })}
         <button
           type="button"
           onClick={() => setMoreOpen(true)}
-          className="flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-[11px] text-text-muted transition-colors hover:text-white"
+          className="flex min-w-[64px] flex-col items-center gap-0.5 rounded-md px-2 py-1.5 text-xs text-text-muted transition-colors hover:text-white"
         >
           <DotsThree size={18} weight="bold" />
           <span>More</span>

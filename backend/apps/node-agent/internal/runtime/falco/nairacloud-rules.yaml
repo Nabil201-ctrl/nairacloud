@@ -32,17 +32,43 @@
     proc.pname startswith "dockerd"
 
 # ---------------------------------------------------------------------------
-# RULE: Container escape via sensitive mount
+# MACRO: Ordinary mount tooling
+#
+# Instances are container *hosts*: they hold CAP_SYS_ADMIN because nested
+# Docker needs it, so mounting inside the instance's own mount namespace is
+# neither a host escape nor deniable. These tools mount as their normal job.
+# ---------------------------------------------------------------------------
+- macro: nairacloud_benign_mount_tools
+  condition: >
+    proc.name in ("mount", "umount", "losetup", "snap", "snapd", "bwrap",
+                  "flatpak", "fusermount", "fusermount3", "systemd-mount",
+                  "systemd-nspawn") or
+    proc.name startswith "snap" or
+    proc.name startswith "flatpak"
+
+# ---------------------------------------------------------------------------
+# RULE: mount syscall inside an instance
+#
+# Alert-only on purpose. This rule used to be CRITICAL + `breakout`, which the
+# watchdog turns into an automatic quarantine -- and since CAP_SYS_ADMIN is
+# granted, ordinary work trips it: assembling a loop image, snap/flatpak/bwrap
+# sandboxes, and even `mount -o remount`. That took a live instance offline in
+# production. A mount inside the instance's own namespaces is not containment-
+# worthy, so it is reported (ERROR, no breakout tag -> alert, never a stop) and
+# the obvious tooling is filtered to keep the feed readable. Automatic
+# containment is left to the rules that cannot fire from normal use: kernel
+# module loading, /dev/mem, /dev/kvm|vfio|dri and ptrace of other processes.
 # ---------------------------------------------------------------------------
 - rule: NairaCloud Sensitive Mount Detected
-  desc: Container attempting a mount syscall (privileged mounts are not granted to instances)
+  desc: Mount syscall by an instance outside Docker-in-Docker plumbing (alert only)
   condition: >
     nairacloud_instance and
     not nairacloud_dind_plumbing and
+    not nairacloud_benign_mount_tools and
     evt.type=mount
-  output: "BREAKOUT: Sensitive mount by %container.id (%container.image.repository) (instance=%container.name)"
-  priority: CRITICAL
-  tags: [breakout, container_escape, nairacloud]
+  output: "SUSPICIOUS: mount by %container.id (cmd=%proc.cmdline) instance=%container.name"
+  priority: ERROR
+  tags: [suspicious, mount, nairacloud]
 
 # ---------------------------------------------------------------------------
 # RULE: Container escape via ptrace
@@ -166,11 +192,15 @@
 # RULE: Container escape via cgroup manipulation
 # ---------------------------------------------------------------------------
 - rule: NairaCloud Cgroup Manipulation
-  desc: Container writing to cgroup vfs files (informational; alert only - escape path is covered by the mount rule)
+  desc: >
+    Container writing to cgroup vfs files (informational; alert only - escape
+    path is covered by the mount rule). Writes only: `openat` on its own
+    matches plain reads, and runtimes read memory.max/memory.high/cpu.max at
+    startup to size their heap (bun, node, the JVM), which is not suspicious.
   condition: >
     nairacloud_instance and
     not nairacloud_dind_plumbing and
-    evt.type in (write, openat, openat2) and
+    ((evt.type in (open, openat, openat2) and evt.is_open_write=true) or evt.type=write) and
     fd.name contains "/sys/fs/cgroup"
   output: "BREAKOUT: Cgroup manipulation by %container.id (fd=%fd.name) instance=%container.name"
   priority: ERROR

@@ -9,7 +9,8 @@ set -euo pipefail
 
 SERVICE="${1:-all}"
 TTL="${2:-300}"
-MFA_SECRET="${NAIRACLOUD_MFA_SECRET:-JBSWY3DPEHPK3PXP}"
+# No default: a published example seed would let anyone generate stop tokens.
+MFA_SECRET="${NAIRACLOUD_MFA_SECRET:-}"
 TOKEN_FILE="/run/nairacloud/mfa-stop-token"
 
 # Generate current TOTP

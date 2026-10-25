@@ -2,20 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CapacityBanner, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
+import { PriceTag, CapacityBanner, Skeleton, CardSkeleton } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight, Warning } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
-import {
-  DISTROS,
-  PLATFORMS,
-  allManagedCostUsd,
-  planFit,
-  ramLabel,
-  requiredServicesLabel,
-  type Platform,
-} from "@/lib/catalog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 import {
   PageHeader,
@@ -29,10 +20,19 @@ import {
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
-const OSES = DISTROS.map((d) => d.name);
-const DISTRO_BY_NAME = Object.fromEntries(DISTROS.map((d) => [d.name, d])) as Record<string, (typeof DISTROS)[number]>;
-const PLATFORM_BY_NAME = Object.fromEntries(PLATFORMS.map((p) => [p.name, p])) as Record<string, Platform>;
-const APPS = PLATFORMS;
+const OSES = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "AlmaLinux 9"] as const;
+const OS_SLUG: Record<string, string> = {
+  "Ubuntu 22.04": "ubuntu-22.04",
+  "Ubuntu 24.04": "ubuntu-24.04",
+  "Debian 12": "debian-12",
+  "AlmaLinux 9": "almalinux-9",
+};
+const APPS = [
+  { name: "WordPress", desc: "The world's most popular CMS on Ubuntu 22.04.", icon: Globe },
+];
+const APP_SLUG: Record<string, string> = {
+  WordPress: "wordpress",
+};
 type ProvisionStep = {
   id: string;
   title: string;
@@ -49,12 +49,6 @@ const PROVISION_STEPS: ProvisionStep[] = [
     detail: "tx_auto_confirmed · Wallet payment ok",
   },
   {
-    id: "server",
-    title: "Server assigned",
-    description: "Dedicated host node resources allocated for your instance.",
-    detail: "Host Region: —",
-  },
-  {
     id: "boot",
     title: "Instance booting",
     description: "Writing OS disk image to NVMe array and initializing kernel boot sequence.",
@@ -63,7 +57,7 @@ const PROVISION_STEPS: ProvisionStep[] = [
   {
     id: "network",
     title: "Network & Security",
-    description: "Opening SSH port 22, assigning public IPv4, and configuring host firewall rules.",
+    description: "Allocating a public HTTPS hostname, a unique SSH port, and host firewall rules.",
     showActions: true,
   },
   {
@@ -128,6 +122,9 @@ export default function DeployWizard() {
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [keyId, setKeyId] = useState<string | null>(null);
   const [hostname, setHostname] = useState("");
+  const [hostnameTaken, setHostnameTaken] = useState(false);
+  const [hostnameChecking, setHostnameChecking] = useState(false);
+  const [hostnameReason, setHostnameReason] = useState<string | null>(null);
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -137,8 +134,6 @@ export default function DeployWizard() {
   const [waitlisted, setWaitlisted] = useState(false);
   const [longWait, setLongWait] = useState(false);
   const [loading, setLoading] = useState(true);
-  /** Groq-written plan advice for the selected platform + plan (null until it loads). */
-  const [aiAdvice, setAiAdvice] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -158,56 +153,72 @@ export default function DeployWizard() {
     void load();
   }, []);
 
-  // Ask the recommendation engine (Groq-backed) for a sizing nudge whenever the
-  // chosen platform or plan changes. Failures simply fall back to the local hint.
-  useEffect(() => {
-    const platform = imageType === "app" && os ? PLATFORM_BY_NAME[os] : undefined;
-    if (!platform || !planId) {
-      setAiAdvice(null);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const r = (await api().get(
-          `/v1/clusters/recommend?appId=${encodeURIComponent(platform.slug)}&planId=${encodeURIComponent(planId)}`,
-        )) as { advice?: string };
-        if (!cancelled) setAiAdvice(r.advice ?? null);
-      } catch {
-        if (!cancelled) setAiAdvice(null);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [imageType, os, planId]);
-
   const planById = (id: string) => plans.find((p) => p.id === id);
 
-  const taken = false;
-  const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
+  const hostnameFormatValid =
+    !/[^a-z0-9-]/.test(hostname.trim()) &&
+    hostname.trim().length >= 3 &&
+    hostname.trim().length <= 24;
+  const hostnameInvalid = !hostnameFormatValid || hostnameTaken;
   const plan = planById(planId ?? "");
 
-  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) && !hostnameInvalid;
+  // Debounced availability probe so the wizard tells the user a hostname is
+  // taken before they hit "Pay & Deploy" and get a 409.
+  useEffect(() => {
+    const h = hostname.trim().toLowerCase();
+    if (!h || !hostnameFormatValid) {
+      setHostnameTaken(false);
+      setHostnameChecking(false);
+      setHostnameReason(null);
+      return;
+    }
+    setHostnameChecking(true);
+    setHostnameReason(null);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = (await api().get(
+          `/v1/instances/hostname/${encodeURIComponent(h)}/available`,
+        )) as { available?: boolean; reason?: string };
+        if (res.available) {
+          setHostnameTaken(false);
+        } else {
+          setHostnameTaken(true);
+          setHostnameReason(res.reason ?? "Hostname is not available");
+        }
+      } catch {
+        // Network failure shouldn't block the deploy; the server re-validates.
+        setHostnameTaken(false);
+      } finally {
+        setHostnameChecking(false);
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [hostname, hostnameFormatValid]);
 
-  // Marketplace fit: warn when the chosen plan is too small (or merely tight)
-  // for the selected platform, and point at the smallest plan that keeps it fast.
-  const selectedPlatform = imageType === "app" && os ? PLATFORM_BY_NAME[os] : undefined;
-  const appFit = selectedPlatform && plan ? planFit(selectedPlatform, plan, plans) : null;
+  const canDeploy =
+    planId !== null &&
+    plan?.status === "ACTIVE" &&
+    os !== null &&
+    (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) &&
+    !hostnameInvalid &&
+    !hostnameChecking;
 
   const missingStep = (): string | null => {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
     if (os === null) return "Choose an operating system to continue.";
     if (authMethod === "ssh-key" && keyId === null) return "Add or select an SSH key to continue.";
     if (authMethod === "password" && rootPassword.length < 8) return "Generate or enter a root password (min 8 chars with a letter, number and symbol) to continue.";
-    if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    if (hostnameInvalid) {
+      if (hostnameTaken) return hostnameReason || "Hostname is already taken";
+      return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    }
     return null;
   };
 
   const imageSlug = () => {
     if (!os) return null;
-    if (imageType === "os") return DISTRO_BY_NAME[os]?.slug ?? null;
-    return PLATFORM_BY_NAME[os]?.slug ?? null;
+    if (imageType === "os") return OS_SLUG[os] ?? null;
+    return APP_SLUG[os] ?? null;
   };
 
   // Must stay above any conditional return — changing hook count when loading flips crashes the page.
@@ -228,7 +239,7 @@ export default function DeployWizard() {
         const s = (inst.status ?? "").toUpperCase();
         if (s === "RUNNING" || s === "BOOTING" || s === "STOPPED") {
           setProgress(PROVISION_STEPS.length);
-          toast.success(`${hostname.trim()}.nairacloud.app is provisioning`);
+          toast.success(`Instance ${hostname.trim()} is provisioning`);
           router.push(`/dashboard/instances/${pollInstanceId}`);
           return;
         }
@@ -239,6 +250,14 @@ export default function DeployWizard() {
         }
         if (s === "WAITLISTED") {
           setWaitlisted(true);
+          setProvisioning(false);
+          return;
+        }
+        // Stuck in CREATING past the polling window: surface it instead of
+        // spinning forever. The cluster safety net (creating-sweep) usually
+        // re-queues within 5 minutes; this just stops the hang.
+        if (polls > 60) {
+          toast.error("Instance is taking longer than expected — it's still being provisioned. Refresh the page to check again.");
           setProvisioning(false);
           return;
         }
@@ -324,7 +343,7 @@ export default function DeployWizard() {
           authorization_url?: string;
         };
         if (!checkout.authorization_url) {
-          toast.error("Could not start checkout");
+          toast.error("Could not start Paystack checkout");
           return;
         }
         window.location.href = checkout.authorization_url;
@@ -341,8 +360,23 @@ export default function DeployWizard() {
       setProgress(0);
       setProvisioning(true);
     } catch (err) {
-      const detail = err instanceof ApiError ? `${err.message}${err.code ? ` (${err.code})` : ""}` : "Unexpected error";
-      toast.error(`Deployment failed: ${detail}`);
+      if (err instanceof ApiError) {
+        if (err.code === "HOSTNAME_TAKEN" || err.code === "HOST_IN_USE") {
+          setHostnameTaken(true);
+          setHostnameReason(err.message);
+          setHostnameChecking(false);
+          toast.error(`Hostname taken: ${err.message}`);
+          return;
+        }
+        if (err.code === "NO_CAPACITY") {
+          setWaitlisted(true);
+          setProvisioning(false);
+          return;
+        }
+        toast.error(err.message);
+        return;
+      }
+      toast.error("Unexpected error");
     } finally {
       setDeploying(false);
     }
@@ -363,10 +397,10 @@ export default function DeployWizard() {
     return (
       <section className="mx-auto max-w-xl pt-8">
         <DashCard className="p-6">
-          <h2 className="text-[20px] font-medium tracking-tight text-white">Instance waitlisted</h2>
-          <p className="mt-3 text-[13px] leading-relaxed text-text-muted">
-            Every server is at capacity right now, so <span className="font-mono text-accent">{hostname.trim()}</span> was added to the
-            waitlist. It will be provisioned automatically the moment a server frees up — you&apos;ll get an email when it boots.
+          <h2 className="text-2xl font-medium tracking-tight text-white">Instance queued</h2>
+          <p className="mt-3 text-sm leading-relaxed text-text-muted">
+            <span className="font-mono text-accent">{hostname.trim()}</span> was added to the deployment queue. It
+            will be provisioned automatically as soon as we can place it — you&apos;ll get an email when it boots.
           </p>
           <LinkButton href="/dashboard/instances" variant="secondary" className="mt-6">
             Back to instances
@@ -381,7 +415,7 @@ export default function DeployWizard() {
       <section className="mx-auto max-w-xl pt-8">
         <Provisioning progress={progress} hostname={hostname.trim()} />
         {longWait && (
-          <p className="mt-4 text-center text-[13px] text-text-muted">
+          <p className="mt-4 text-center text-sm text-text-muted">
             This is taking a little longer than usual — your instance is still being created.
           </p>
         )}
@@ -395,17 +429,17 @@ export default function DeployWizard() {
         <button
           type="button"
           onClick={() => router.push("/dashboard/instances")}
-          className="mb-3 inline-flex items-center gap-1.5 text-[13px] text-text-muted transition-colors hover:text-white"
+          className="mb-3 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-white"
         >
           <ArrowLeft size={14} /> Back to Instances
         </button>
-        <PageHeader title="Deploy instance" description="Choose a plan, image, and access method." />
+        <PageHeader eyebrow="Compute" title="Deploy instance" description="Choose a plan, image, and access method." />
       </div>
 
       <div className="flex flex-col gap-8 lg:flex-row">
         <div className="flex-1 space-y-8">
           <StepSection title="1. Choose plan">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {plans.map((p: Plan) => {
                 const disabled = p.status !== "ACTIVE";
                 const selected = planId === p.id;
@@ -421,19 +455,19 @@ export default function DeployWizard() {
                       className={selectClass(selected, disabled)}
                     >
                       <div className="mb-2 flex items-center justify-between">
-                        <h3 className="text-[14px] font-medium text-white">{p.name}</h3>
+                        <h3 className="text-sm font-medium text-white">{p.name}</h3>
                         {p.name === "STARTER" && (
                           <span className="rounded-[4px] bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
                             Popular
                           </span>
                         )}
                       </div>
-                      <p className="mb-2 font-mono text-[12px] text-text-muted">
+                      <p className="mb-2 font-mono text-xs text-text-muted">
                         {p.cpu} vCPU · {p.ramMb / 1024}GB RAM · {p.storageGb}GB NVMe
                       </p>
                       <p>
-                        <span className="font-mono text-[18px] font-medium text-white">{formatUsd(p.priceNgn)}</span>
-                        <span className="text-[12px] text-text-muted"> / mo</span>
+                        <PriceTag amount={p.priceNgn} className="text-[18px] font-medium text-white" />
+                        <span className="text-xs text-text-muted"> / mo</span>
                       </p>
                     </button>
                     {limited && (
@@ -451,25 +485,14 @@ export default function DeployWizard() {
             <div className="mb-3">
               <SegmentedControl
                 value={imageType}
-                onChange={(v) => {
-                  setImageType(v);
-                  setOs(null);
-                }}
+                onChange={(v) => setImageType(v)}
                 options={[
                   { value: "os", label: "Operating System" },
-                  { value: "app", label: `Marketplace (${PLATFORMS.length})` },
+                  { value: "app", label: "Marketplace" },
                 ]}
               />
             </div>
-            {imageType === "app" && (
-              <p className="mb-3 text-[12px] leading-relaxed text-text-muted">
-                {PLATFORMS.length} open-source platforms we can host. Pick one and continue — it is
-                provisioned as a managed cluster with SSL, so there is nothing to install yourself.
-                Apps that need a database or cache ask you for it next, and you can bring your own
-                or let us host it for a monthly fee.
-              </p>
-            )}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {imageType === "os"
                 ? OSES.map((o) => (
                     <button
@@ -478,94 +501,30 @@ export default function DeployWizard() {
                       role="radio"
                       aria-checked={os === o}
                       onClick={() => setOs(o)}
-                      className={`${selectClass(os === o)} flex items-center gap-3`}
+                      className={selectClass(os === o)}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={DISTRO_BY_NAME[o]?.logo}
-                        alt=""
-                        width={18}
-                        height={18}
-                        className="h-[18px] w-[18px] shrink-0 object-contain"
-                        aria-hidden
-                      />
-                      <span className="font-mono text-[13px] font-medium text-white">{o}</span>
+                      <span className="font-mono text-sm font-medium text-white">{o}</span>
                     </button>
                   ))
-                : APPS.map((a) => {
-                    const services = requiredServicesLabel(a.dependencies);
-                    const hostedUsd = allManagedCostUsd(a.dependencies);
-                    return (
-                      <button
-                        key={a.slug}
-                        type="button"
-                        role="radio"
-                        aria-checked={os === a.name}
-                        onClick={() => setOs(a.name)}
-                        className={`${selectClass(os === a.name)} flex items-start gap-3`}
-                      >
-                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={a.logo} alt={`${a.name} logo`} width={18} height={18} className="h-[18px] w-[18px] object-contain" loading="lazy" />
-                        </div>
-                        <div className="min-w-0">
-                          <span className="block text-[13px] font-medium text-white">{a.name}</span>
-                          <span className="mt-0.5 block text-[11px] text-text-muted">{a.description}</span>
-                          <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-text-muted">
-                            {ramLabel(a.minRamMb)} RAM min · port {a.port}
-                          </span>
-                          {services && (
-                            <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-warning/80">
-                              Needs {services}
-                              {hostedUsd > 0 ? ` · or ${formatUsd(hostedUsd)}/mo hosted` : ""}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-            </div>
-            {appFit && (
-              <div
-                className={`mt-4 flex items-start gap-3 rounded-lg border p-3 ${
-                  appFit.status === "good"
-                    ? "border-accent/40 bg-accent/5"
-                    : appFit.status === "tight"
-                      ? "border-warning/40 bg-warning/5"
-                      : "border-danger/40 bg-danger/5"
-                }`}
-              >
-                {appFit.status === "good" ? (
-                  <Check size={15} weight="bold" className="mt-0.5 shrink-0 text-accent" />
-                ) : (
-                  <Warning size={15} weight="bold" className={`mt-0.5 shrink-0 ${appFit.status === "tight" ? "text-warning" : "text-danger"}`} />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-[12px] font-medium text-white">
-                    {appFit.status === "good" ? "Good fit" : appFit.status === "tight" ? "May feel slow" : "Plan too small"}
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-text-muted">
-                    {aiAdvice ?? appFit.message}
-                  </p>
-                  {aiAdvice && (
-                    <span className="mt-1 inline-block font-mono text-[10px] uppercase tracking-wider text-text-muted">
-                      AI suggestion · Groq
-                    </span>
-                  )}
-                  {appFit.suggested && planId !== appFit.suggested.id && (
+                : APPS.map((a) => (
                     <button
+                      key={a.name}
                       type="button"
-                      onClick={() => setPlanId(appFit.suggested!.id)}
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-2.5 py-1 font-mono text-[11px] text-white transition-colors hover:border-border-hover"
+                      role="radio"
+                      aria-checked={os === a.name}
+                      onClick={() => setOs(a.name)}
+                      className={`${selectClass(os === a.name)} flex items-start gap-3`}
                     >
-                      Use {appFit.suggested.name} · {ramLabel(appFit.suggested.ramMb)} RAM
-                      {appFit.suggested.priceNgn !== undefined && ` · ${formatUsd(appFit.suggested.priceNgn)}/mo`}
-                      <ArrowRight size={11} weight="bold" />
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
+                        <a.icon size={16} />
+                      </div>
+                      <div>
+                        <span className="block text-sm font-medium text-white">{a.name}</span>
+                        <span className="mt-0.5 block text-xs text-text-muted">{a.desc}</span>
+                      </div>
                     </button>
-                  )}
-                </div>
-              </div>
-            )}
+                  ))}
+            </div>
           </StepSection>
 
           <StepSection title="3. Configure access">
@@ -583,13 +542,13 @@ export default function DeployWizard() {
             {authMethod === "password" ? (
               <div className="space-y-3">
                 <DashCard>
-                  <p className="mb-2 text-[12px] text-text-muted">Your root password</p>
+                  <p className="mb-2 text-xs text-text-muted">Your root password</p>
                   <div className="flex flex-wrap items-center gap-2">
-                    <code className="min-w-0 flex-1 truncate rounded-sm border border-border-subtle bg-bg px-3 py-2 font-mono text-[13px] text-accent">
+                    <code className="min-w-0 flex-1 truncate rounded-sm border border-border-subtle bg-bg px-3 py-2 font-mono text-sm text-accent">
                       {rootPassword || "…"}
                     </code>
                     <SecondaryButton
-                      className="h-8 text-[12px]"
+                      className="h-8 text-xs"
                       onClick={() => {
                         if (!rootPassword) return;
                         void navigator.clipboard.writeText(rootPassword).then(() => {
@@ -601,7 +560,7 @@ export default function DeployWizard() {
                       <Copy size={13} /> {passwordCopied ? "Copied" : "Copy"}
                     </SecondaryButton>
                     <SecondaryButton
-                      className="h-8 text-[12px]"
+                      className="h-8 text-xs"
                       onClick={() => {
                         setRootPassword(generateRootPassword());
                         setCustomPassword("");
@@ -612,7 +571,7 @@ export default function DeployWizard() {
                     </SecondaryButton>
                   </div>
                   <div className="mt-3">
-                    <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-text-muted">
+                    <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-text-muted">
                       Or set your own password
                     </label>
                     <input
@@ -626,13 +585,13 @@ export default function DeployWizard() {
                       }}
                       placeholder="Min 8 characters (letter, number + symbol)"
                       spellCheck={false}
-                      className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-[13px] text-text focus:border-accent focus:outline-none"
+                      className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
                     />
                     {customPassword.length > 0 && customPassword.length < 8 && (
-                      <p className="mt-1 text-[11px] text-danger">Password must be at least 8 characters with a letter, number and symbol.</p>
+                      <p className="mt-1 text-xs text-danger">Password must be at least 8 characters with a letter, number and symbol.</p>
                     )}
                   </div>
-                  <p className="mt-3 text-[12px] leading-relaxed text-text-muted">
+                  <p className="mt-3 text-xs leading-relaxed text-text-muted">
                     Save this password somewhere safe — it will be shown on the instance page after boot so you can copy it again. You&apos;ll connect with{" "}
                     <code className="font-mono text-text-secondary">ssh root@&lt;public-ip&gt; -p &lt;port&gt;</code>.
                   </p>
@@ -640,7 +599,7 @@ export default function DeployWizard() {
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-[12px] text-text-muted">
+                <p className="text-xs text-text-muted">
                   Add a public key and we never store the private half, or switch to a root password above.
                 </p>
 
@@ -659,8 +618,8 @@ export default function DeployWizard() {
                       className="h-3.5 w-3.5 cursor-pointer accent-accent"
                     />
                     <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:justify-between">
-                      <span className="block text-[13px] font-medium text-white">{k.name}</span>
-                      <span className="mt-1 block truncate font-mono text-[11px] text-text-muted sm:mt-0">{k.fingerprint}</span>
+                      <span className="block text-sm font-medium text-white">{k.name}</span>
+                      <span className="mt-1 block truncate font-mono text-xs text-text-muted sm:mt-0">{k.fingerprint}</span>
                     </span>
                   </label>
                 ))}
@@ -682,29 +641,39 @@ export default function DeployWizard() {
                   spellCheck={false}
                   autoComplete="off"
                   placeholder="production-api"
-                  className="w-full bg-transparent py-2 font-mono text-[13px] text-text focus:outline-none sm:w-64"
+                  className="w-full bg-transparent py-2 font-mono text-sm text-text focus:outline-none sm:w-64"
                 />
+                <span className="font-mono text-sm text-text-muted">.nairacloud.xyz</span>
               </div>
-              <span className="rounded-sm border border-border-faint bg-card px-3 py-2 font-mono text-[13px] text-text-muted">
-                .nairacloud.app
-              </span>
             </div>
-            {hostname && hostnameInvalid && (
-              <p role="alert" className="mt-2 flex items-center gap-1.5 text-[13px] text-danger">
-                <span className="h-1.5 w-1.5 rounded-full bg-danger" />
-                Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.
-              </p>
-            )}
+            <p className="mt-2 text-sm text-text-muted">
+              Your default site will be{" "}
+              <span className="font-mono text-text">{hostname || "your-name"}.nairacloud.xyz</span>. Additional site
+              labels appear before the instance name, for example{" "}
+              <span className="font-mono text-text">api-{hostname || "your-name"}.nairacloud.xyz</span>.
+            </p>
+{hostname && hostnameInvalid && (
+            <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-danger">
+              <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+              {hostnameChecking ? "Checking availability…" : (hostnameReason || "Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.")}
+            </p>
+          )}
+          {hostname && !hostnameInvalid && !hostnameChecking && (
+            <p role="status" className="mt-2 flex items-center gap-1.5 text-sm text-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+              {hostname}.nairacloud.xyz is available
+            </p>
+          )}
           </StepSection>
         </div>
 
         <div className="shrink-0 lg:w-80">
           <DashCard className="sticky top-24 space-y-0">
-            <h2 className="mb-4 text-[12px] font-medium uppercase tracking-wider text-text-muted">Configuration summary</h2>
+            <h2 className="mb-4 text-xs font-medium uppercase tracking-wider text-text-muted">Configuration summary</h2>
 
-            <dl className="space-y-0 divide-y divide-border-faint text-[13px]">
+            <dl className="space-y-0 divide-y divide-border-faint text-sm">
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
-              <SummaryRow label={imageType === "os" ? "OS" : "Platform"} value={os ?? "Not selected"} />
+              <SummaryRow label="OS" value={os ?? "Not selected"} />
               <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
               <SummaryRow
                 label="Access"
@@ -720,17 +689,17 @@ export default function DeployWizard() {
 
             <div className="mt-6 border-t border-border-subtle pt-4">
               <div className="mb-4 flex items-end justify-between">
-                <span className="text-[13px] text-text-muted">Total</span>
-                <span className="font-mono text-[22px] font-medium tracking-tight text-white">
-                  {plan ? formatUsd(plan.priceNgn) : "$0"}
+                <span className="text-sm text-text-muted">Total</span>
+                <span className="font-mono text-2xl font-medium tracking-tight text-white">
+                  {plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}
                 </span>
               </div>
 
               {plan && plan.priceNgn > 0 && (
                 <div className="mb-4 space-y-2">
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-text-muted">Pay with</p>
+                  <p className="text-xs font-medium uppercase tracking-wider text-text-muted">Pay with</p>
                   <label
-                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-[13px] ${
+                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
                       payWith === "wallet" ? "border-border-hover bg-surface-hover" : "border-border-faint"
                     }`}
                   >
@@ -744,7 +713,7 @@ export default function DeployWizard() {
                     Wallet balance
                   </label>
                   <label
-                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-[13px] ${
+                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
                       payWith === "checkout" ? "border-border-hover bg-surface-hover" : "border-border-faint"
                     }`}
                   >
@@ -755,7 +724,7 @@ export default function DeployWizard() {
                       onChange={() => setPayWith("checkout")}
                       className="accent-accent"
                     />
-                    Card
+                    Paystack (card / transfer / USSD)
                   </label>
                 </div>
               )}
@@ -764,19 +733,6 @@ export default function DeployWizard() {
                 className="w-full"
                 disabled={deploying || provisioning}
                 onClick={() => {
-                  if (imageType === "app") {
-                    const platform = os ? PLATFORM_BY_NAME[os] : null;
-                    if (!platform) {
-                      toast.error("Pick a platform to continue.");
-                      return;
-                    }
-                    // Carry the suggested (fast-enough) plan through to the marketplace.
-                    const targetPlanId = appFit?.suggested?.id ?? planId;
-                    router.push(
-                      `/dashboard/clusters/new?app=${platform.slug}${targetPlanId ? `&plan=${targetPlanId}` : ""}`,
-                    );
-                    return;
-                  }
                   const missing = missingStep();
                   if (missing) {
                     toast.error(missing);
@@ -785,22 +741,14 @@ export default function DeployWizard() {
                   void deploy();
                 }}
               >
-                {imageType === "app" ? (
-                  <>Continue to marketplace <ArrowRight size={14} weight="bold" /></>
-                ) : deploying ? (
-                  "Starting…"
-                ) : (
-                  <>Pay &amp; Deploy <ArrowRight size={14} weight="bold" /></>
-                )}
+                {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={14} weight="bold" />
               </PrimaryButton>
-              <p className="mt-3 text-center text-[11px] text-text-muted">
-                {imageType === "app"
-                  ? "Platforms run as managed clusters — pick a plan that fits, then confirm in the marketplace."
-                  : plan && plan.priceNgn === 0
-                    ? "Free plan — no payment required."
-                    : payWith === "wallet"
-                      ? "Balance is debited only after the API confirms funds."
-                      : "You will complete checkout; redirect is not success."}
+              <p className="mt-3 text-center text-xs text-text-muted">
+                {plan && plan.priceNgn === 0
+                  ? "Free plan — no payment required."
+                  : payWith === "wallet"
+                    ? "Balance is debited only after the API confirms funds."
+                    : "You will complete Paystack checkout; redirect is not success."}
               </p>
             </div>
           </DashCard>
@@ -815,7 +763,7 @@ export default function DeployWizard() {
 function StepSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="mb-3 text-[14px] font-medium text-white">{title}</h2>
+      <h2 className="mb-3 text-sm font-medium text-white">{title}</h2>
       {children}
     </section>
   );
@@ -825,7 +773,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-4 py-2.5">
       <dt className="shrink-0 text-text-muted">{label}</dt>
-      <dd className="text-right font-mono text-[12px] text-white">{value}</dd>
+      <dd className="text-right font-mono text-xs text-white">{value}</dd>
     </div>
   );
 }
@@ -833,23 +781,22 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 function Provisioning({ progress, hostname }: { progress: number; hostname: string }) {
   return (
     <div className="mx-auto max-w-2xl py-4">
-      {/* Resend-style Top Header */}
+      {/* Top header */}
       <div className="mb-10 flex items-center gap-4">
-        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-b from-[#1c1c1c] to-[#0d0d0d] shadow-2xl shadow-black/60">
-          <div className="absolute inset-0 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:8px_8px] opacity-10" />
+        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-border bg-surface">
           <Globe size={32} className="relative z-10 text-white/90" weight="duotone" />
         </div>
         <div>
-          <h1 className="text-[24px] font-semibold tracking-tight text-white sm:text-[28px]">
+          <h1 className="text-[24px] font-medium tracking-tight text-white sm:text-[28px]">
             Provision server
           </h1>
-          <p className="mt-0.5 text-[13px] text-text-muted">
+          <p className="mt-0.5 text-sm text-text-muted">
             Setting up your virtual server on Nairacloud cloud network.
           </p>
         </div>
       </div>
 
-      {/* Resend-style Stepper Timeline */}
+      {/* Stepper timeline */}
       <div className="space-y-1">
         {PROVISION_STEPS.map((step, i) => {
           const isCompleted = i < progress || progress >= PROVISION_STEPS.length;
@@ -857,31 +804,31 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
 
           return (
             <div key={step.id} className="group relative flex items-start gap-5">
-              {/* Timeline vertical line & node */}
+              {/* Timeline vertical line & marker */}
               <div className="relative flex flex-col items-center self-stretch">
                 {/* Node Circle */}
                 <div className="relative z-10 mt-1 flex items-center justify-center">
                   {isCompleted ? (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-emerald-500/80 bg-[#0d1c15] text-emerald-400 shadow-sm shadow-emerald-950">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-accent/60 bg-accent/10 text-accent">
                       <Check size={11} weight="bold" />
                     </span>
                   ) : isActive ? (
                     <span className="relative flex h-5 w-5 items-center justify-center">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/40 opacity-75" />
-                      <span className="relative flex h-5 w-5 items-center justify-center rounded-full border-2 border-emerald-400 bg-emerald-950 text-emerald-400">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent/40 opacity-75" />
+                      <span className="relative flex h-5 w-5 items-center justify-center rounded-full border-2 border-accent bg-accent text-black">
+                        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                       </span>
                     </span>
                   ) : (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900/80" />
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface" />
                   )}
                 </div>
 
                 {/* Vertical Line to Next Step */}
                 {i < PROVISION_STEPS.length - 1 && (
                   <div
-                    className={`w-[1.5px] flex-1 my-1 transition-colors duration-300 ${
-                      i < progress ? "bg-emerald-500/40" : "bg-neutral-800"
+                    className={`w-[1.5px] flex-1 my-1 transition-colors duration-200 ${
+                      i < progress ? "bg-accent/40" : "bg-border"
                     }`}
                   />
                 )}
@@ -890,40 +837,40 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
               {/* Step Content Card / Row */}
               <div className="flex-1 pb-8">
                 {isActive ? (
-                  /* Active Step Card - Sleek dark green tinted card with border glow */
-                  <div className="rounded-2xl border border-emerald-500/40 bg-[#0c1a14] p-5 shadow-xl shadow-emerald-950/20 ring-1 ring-emerald-500/10">
+                  /* Active Step Card - Accent tinted card */
+                  <div className="rounded-lg border border-accent/40 bg-accent/10 p-5 ring-1 ring-accent/10">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-semibold text-white">{step.title}</h3>
-                      <CircleNotch size={15} className="animate-spin text-emerald-400" />
+                      <h3 className="text-base font-medium text-white">{step.title}</h3>
+                      <CircleNotch size={15} className="animate-spin text-accent" />
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-emerald-200/70">
+                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
                       {step.description}
                     </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-[#12241c] px-3.5 py-2 font-mono text-[13px] text-emerald-300">
-                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2 font-mono text-sm text-accent">
+                      <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
                     </div>
                   </div>
                 ) : isCompleted ? (
-                  /* Completed Step Card - Clean emerald dark card matching Resend reference */
-                  <div className="rounded-2xl border border-emerald-500/25 bg-[#091510] p-5">
+                  /* Completed Step Card */
+                  <div className="rounded-lg border border-border bg-surface p-5">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-semibold text-white">{step.title}</h3>
-                      <Check size={15} weight="bold" className="text-emerald-400" />
+                      <h3 className="text-base font-medium text-white">{step.title}</h3>
+                      <Check size={15} weight="bold" className="text-success" />
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-neutral-400">
+                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
                       {step.description}
                     </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-neutral-800 bg-[#141414] px-3.5 py-2 font-mono text-[13px] text-neutral-200">
-                      <span className="text-[14px]">🇳🇬</span>
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 py-2 font-mono text-sm text-text-secondary">
+                      <span className="text-sm">🇳🇬</span>
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
                     </div>
                   </div>
                 ) : (
                   /* Upcoming Step - Subtle unexpanded style */
                   <div className="pt-0.5">
-                    <h3 className="text-[15px] font-semibold text-neutral-400">{step.title}</h3>
-                    <p className="mt-1 text-[13px] leading-relaxed text-neutral-500">
+                    <h3 className="text-base font-medium text-text-muted">{step.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
                       {step.description}
                     </p>
                     {step.showActions && (
@@ -931,14 +878,14 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                         <button
                           type="button"
                           disabled
-                          className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-[12px] font-medium text-black opacity-80"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-black opacity-80"
                         >
                           <CaretRight size={12} weight="bold" /> Auto configure
                         </button>
                         <button
                           type="button"
                           disabled
-                          className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-[#161616] px-4 py-1.5 text-[12px] font-medium text-neutral-300 opacity-80"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-border-secondary bg-surface px-4 py-1.5 text-xs font-medium text-text-secondary opacity-80"
                         >
                           Manual setup
                         </button>

@@ -16,7 +16,10 @@ export function ResourceBar({ label, pct, color = "var(--accent)" }: { label: st
         aria-label={label}
         className="h-1.5 overflow-hidden rounded-sm bg-ring-track"
       >
-        <div className="h-full rounded-sm transition-all duration-500 ease-out" style={{ width: `${safe}%`, background: color }} />
+        <div
+          className="h-full w-full flex-1 origin-left rounded-sm transition-transform duration-150 ease-out"
+          style={{ transform: `scaleX(${safe / 100})`, background: color }}
+        />
       </div>
     </div>
   );

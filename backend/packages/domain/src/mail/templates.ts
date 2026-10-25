@@ -257,38 +257,44 @@ export function abuseSuspensionEmail(hostname: string | null): {
 }
 
 /**
- * Security-quarantine suspension notice: the instance was auto-contained after
- * a breakout and the user has a 2-day appeal window. After the deadline the
- * case is closed with no refunds.
+ * Security-quarantine suspension notice: the instance was contained after a
+ * security event (or manually quarantined by an operator). When an appeal
+ * deadline is set the user has that window to appeal; otherwise the quarantine
+ * is indefinite and lifted only by support.
  */
 export function quarantineSuspensionEmail(
   hostname: string,
   reason: string,
-  appealDeadline: Date,
+  appealDeadline: Date | null,
 ): { subject: string; html: string; text: string } {
   const safeHost = hostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const safeReason = (reason || 'a security incident')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-  const deadline = appealDeadline.toISOString().slice(0, 10);
-  return {
-    subject: `Instance ${hostname} suspended — security quarantine`,
-    text:
-      `Your instance ${hostname} has been suspended because ${safeReason}.\n\n` +
-      `If you believe this was a mistake you can appeal. Appeals must be submitted within ${deadline} (2 days from now). Reply to this email to start an appeal and an engineer will review your case.\n\n` +
-      `If no appeal is received by ${deadline} the case will be closed and no refunds will be issued.\n\n` +
-      `NairaCloud — https://${domain}`,
-    html: wrap(
-      'Instance suspended — security quarantine',
-      `<p>Your instance <strong style="color:#F4F4F6;">${safeHost}</strong> has been <strong style="color:#FCA5A5;">suspended</strong> because ${safeReason}.</p>
-       <p style="background:#1A1A1E;border-left:3px solid #EF4444;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
+  const deadline = appealDeadline ? appealDeadline.toISOString().slice(0, 10) : null;
+  const appealCopy = deadline
+    ? `If you believe this was a mistake you can appeal. Appeals must be submitted within ${deadline} (2 days from now). Reply to this email to start an appeal and an engineer will review your case.\n\nIf no appeal is received by ${deadline} the case will be closed and no refunds will be issued.\n\n`
+    : `If you believe this was a mistake, reply to this email or open a support ticket and an engineer will review your case.\n\n`;
+  const appealHtml = deadline
+    ? `<p style="background:#1A1A1E;border-left:3px solid #EF4444;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
          <strong style="color:#FCA5A5;">You can appeal.</strong> Appeals must be submitted by <strong style="color:#F4F4F6;">${deadline}</strong> — simply reply to this email or open a support ticket and an engineer will review your case.
        </p>
        <p style="border:1px solid #27272A;border-radius:8px;padding:12px 14px;font-size:13px;color:#A1A1AA;">
          If no appeal is received by <strong style="color:#F4F4F6;">${deadline}</strong>, the case will be closed and <strong style="color:#F4F4F6;">no refunds</strong> will be issued for the suspended period.
-       </p>`,
-      `Your instance ${hostname} was suspended (security quarantine). Appeal by ${deadline} or the case is closed with no refunds.`,
+       </p>`
+    : `<p style="background:#1A1A1E;border-left:3px solid #EF4444;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
+         If you believe this was a mistake, reply to this email or open a support ticket and an engineer will review your case.
+       </p>`;
+  return {
+    subject: `Instance ${hostname} suspended — quarantine`,
+    text:
+      `Your instance ${hostname} has been suspended because ${safeReason}.\n\n` + appealCopy + `NairaCloud — https://${domain}`,
+    html: wrap(
+      'Instance suspended — quarantine',
+      `<p>Your instance <strong style="color:#F4F4F6;">${safeHost}</strong> has been <strong style="color:#FCA5A5;">suspended</strong> because ${safeReason}.</p>
+       ${appealHtml}`,
+      `Your instance ${hostname} was suspended (quarantine).${deadline ? ` Appeal by ${deadline} or the case is closed with no refunds.` : ' Contact support to appeal.'}`,
     ),
   };
 }
@@ -765,41 +771,66 @@ ${supportEmail}`,
   };
 }
 
-export function clusterFullEmail(input: { name: string | null; hostname?: string }): {
+export function clusterFullEmail(input: {
+  name: string | null;
+  hostname?: string;
+  /** When false the instance was queued by a policy/config gate rather than a
+   *  full cluster, so the copy must not claim capacity. */
+  atCapacity?: boolean;
+}): {
   subject: string;
   html: string;
   text: string;
 } {
   const greeting = input.name ?? 'there';
+  const hostname = input.hostname ?? '—';
+  const atCapacity = input.atCapacity !== false;
+  const headline = atCapacity ? 'Your cluster is at capacity' : 'Your instance is queued';
+  const lead = atCapacity
+    ? "Your NairaCloud cluster is currently at capacity, so your instance cannot be provisioned just yet."
+    : 'Your instance is queued and will be created as soon as we can place it.';
+  const whatsHappening = atCapacity
+    ? "Our servers are fully booked at the moment. We can't place your new instance until some capacity frees up."
+    : "We could not place your instance automatically yet. Your request is saved and we are on it.";
+  const steps = atCapacity
+    ? [
+        "We'll email you the moment an instance slot opens up",
+        'Check the dashboard occasionally — freed capacity shows up there too',
+        "If you can't wait, contact support — we may be able to expedite",
+      ]
+    : [
+        "We'll email you the moment your instance is running",
+        'Check the dashboard occasionally — it updates as soon as we place it',
+        "If it's urgent, contact support and we'll take a look",
+      ];
   return {
-    subject: 'Your cluster is at capacity right now',
-    text: `Hi ${greeting},\n\nYour NairaCloud cluster is currently at capacity, so your instance (${input.hostname ?? '—'}) cannot be provisioned just yet.\n\nWhat this means: our servers are fully booked right now, and we can't place your new instance until space frees up.\n\nWhat you can do:
-- You will be emailed the moment an instance slot opens up.
-- If your work can't wait, you can check back in the dashboard occasionally for newly freed capacity.
-- For guaranteed capacity, you can also reach our support team — we may be able to help you expedite.\n\nNo action is required on your part; we'll notify you as soon as your instance can be created.\n\nThank you for your patience,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
+    subject: atCapacity ? 'Your cluster is at capacity right now' : 'Your instance is queued',
+    text: `Hi ${greeting},\n\n${lead}\n\nWhat this means: ${whatsHappening}\n\nWhat you can do:\n${steps
+      .map((s) => `- ${s}`)
+      .join('\n')}\n\nNo action is required on your part; we'll notify you as soon as your instance can be created.\n\nThank you for your patience,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
     html: wrap(
-      'Your cluster is at capacity',
+      headline,
       `<p>Hi ${greeting},</p>
-       <p><strong>Your NairaCloud cluster is currently at capacity</strong>, so we can't provision your instance right now.</p>
+       <p><strong>${lead}</strong></p>
        <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
          <p style="margin:0 0 6px 0;font-size:15px;font-weight:700;color:#00D9A0;">What's happening</p>
-         <p style="margin:0 0 10px 0;font-size:14px;color:#A1A1AA;">Our servers are fully booked at the moment. We can't place your new instance until some capacity frees up.</p>
-         <p style="margin:0;font-size:14px;color:#A1A1AA;">This affects your instance: <strong style="color:#F4F4F6;">${input.hostname ?? '—'}</strong></p>
+         <p style="margin:0 0 10px 0;font-size:14px;color:#A1A1AA;">${whatsHappening}</p>
+         <p style="margin:0;font-size:14px;color:#A1A1AA;">This affects your instance: <strong style="color:#F4F4F6;">${hostname}</strong></p>
        </div>
 
        <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
          <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#00D9A0;">What you can do</p>
          <ul style="margin:0;padding-left:18px;">
-           <li style="margin:6px 0;color:#A1A1AA;">We'll email you the moment an instance slot opens up</li>
-           <li style="margin:6px 0;color:#A1A1AA;">Check the dashboard occasionally — freed capacity shows up there too</li>
-           <li style="margin:6px 0;color:#A1A1AA;">If you can't wait, contact support — we may be able to expedite</li>
+           ${steps.map((s) => `<li style="margin:6px 0;color:#A1A1AA;">${s}</li>`).join('\n           ')}
          </ul>
        </div>
 
        <p style="font-size:14px;color:#A1A1AA;">No action is required on your part. You'll be notified as soon as your instance can be created.</p>
        <p style="margin:0;">Thank you for your patience.</p>
        <p style="margin:0;">Your NairaCloud Team</p>`,
-      `Your NairaCloud cluster is at capacity, so your instance cannot be provisioned right now.`,
+      atCapacity
+        ? 'Your NairaCloud cluster is at capacity, so your instance cannot be provisioned right now.'
+        : 'Your instance is queued — we will provision it as soon as we can place it.',
     ),
   };
 }
@@ -932,6 +963,42 @@ ${
        <p style="margin:0;">Thank you,</p>
        <p style="margin:0;">Your NairaCloud Team</p>`,
       `Your instance ${instanceHostname} is using ${usageDisplay}% of its allocated ${resourceLabel}.`,
+    ),
+  };
+}
+
+export function expiryReminderEmail(input: {
+  name: string | null;
+  hostname: string;
+  planName: string;
+  expiresAt: Date;
+  dashboardUrl: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = input.name ?? 'there';
+  const safeHost = input.hostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safePlan = input.planName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const expires = input.expiresAt.toLocaleString('en-NG', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  const safeUrl = input.dashboardUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return {
+    subject: `Your plan for ${input.hostname} expires in 5 days`,
+    text: `Hi ${greeting},\n\nYour plan for ${safeHost} (${safePlan}) expires on ${expires}.\n\nTo keep your instance running, make sure your payment method is up to date or your wallet has sufficient funds before the expiry date.\n\nUpdate your billing details:\n${safeUrl}\n\nThank you,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
+    html: wrap(
+      'Plan expiry reminder',
+      `<p>Hi ${greeting},</p>
+       <p>Your plan for <strong style="color:#F4F4F6;">${safeHost}</strong> (<strong style="color:#F4F4F6;">${safePlan}</strong>) expires on <strong style="color:#F4F4F6;">${expires}</strong>.</p>
+       <p>To keep your instance running, make sure your payment method is up to date or your wallet has sufficient funds before the expiry date.</p>
+       <p style="background:#1A1A1E;border-left:3px solid #F59E0B;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
+         <strong style="color:#FCD34D;">Action needed:</strong> review your billing details before ${expires}
+       </p>
+       <p style="text-align:center;padding:10px 0;">
+         <a href="${safeUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:10px;font-size:15px;">Open billing</a>
+       </p>`,
+      `Your plan for ${input.hostname} expires on ${expires}. Update your billing details to avoid service interruption.`,
     ),
   };
 }

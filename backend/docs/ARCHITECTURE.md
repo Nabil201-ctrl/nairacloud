@@ -1,6 +1,6 @@
-# NairaCloud Architecture — Control Plane & Runtime
+# NairaCloud Architecture — Control Plane, Nodes, and the Edge
 
-> **TL;DR** — The platform is split into a **control plane** (NestJS, MongoDB, BullMQ) and **compute nodes** (Go node-agent + Docker or Incus). Instances are the customer-facing abstraction; containers are an implementation detail. Opt-in `Node.runtime=incus` enables the secure controlled host stack — see [`SECURE_HOST.md`](./SECURE_HOST.md).
+> **TL;DR** — The platform is split into a **control plane** (NestJS, MongoDB, BullMQ) and **compute nodes** (Go node-agent + Docker or Incus). Every node runs one Caddy edge on `:80`/`:443`; sites are routed by Host header to the right instance. Many instances can host many sites on one node.
 
 ---
 
@@ -10,11 +10,11 @@
 CUSTOMER (Dashboard/API)
         │
         ▼
-CONTROL PLANE (api.nairacloud.com)
+CONTROL PLANE (api.nairacloud.xyz)
   ├── Auth / RBAC / MFA
   ├── Instances / Plans / Billing
   ├── Scheduler (best-fit, headroom)
-  ├── IPAM (routed IPv4 pools)
+  ├── Published-port allocation
   ├── Provisioning (engine + bridges)
   └── Audit / Metrics / Usage
         │
@@ -22,14 +22,16 @@ CONTROL PLANE (api.nairacloud.com)
 COMPUTE NODE (node-agent on the port recorded in `Node.agentUrl`)
   ├── Runtime: Docker (default) or Incus (secure controlled, Ubuntu LTS)
   ├── Storage: Docker disk images OR Incus ZFS/dir volume size
-  ├── Network RPCs (route/unroute/firewall)
+  ├── Edge: Caddy on :80/:443, Host-header routing, on-demand TLS
+  ├── Ports: unique SSH + published TCP ports (DNAT)
   ├── Host hardening (Incus): UFW + Fail2Ban + unattended-upgrades
   └── Falco + watchdog (both runtimes)
         │
         ▼
 INSTANCE (isolated container)
   ├── Private IP (10.20.0.x)
-  ├── Public IP (routed) or host port (shared)
+  ├── Shared node IPv4 + unique SSH host port
+  ├── Public HTTPS hosts: {hostname}.nairacloud.xyz (web) / {label}-{hostname}.nairacloud.xyz (+ sslip aliases); multi-site per instance
   ├── Disk quota sized to plan
   ├── Capability profile (minimal/docker/full) — DinD/full on Docker nodes only
   └── Customer workloads
@@ -45,18 +47,18 @@ INSTANCE (isolated container)
 | `apps/worker` | BullMQ jobs (provisioning, rebuild, billing, cleanup) |
 | `apps/ws-gateway` | Real-time logs, console, metrics streaming |
 | `packages/domain` | Business logic (Instances, Nodes, Plans, Billing, Scheduler) |
-| `packages/mongoose` | MongoDB schemas (User, Instance, Node, Plan, IpAllocation, AuditLog) |
+| `packages/mongoose` | MongoDB schemas (User, Instance, Node, Plan, AuditLog) |
 | `packages/provider-adapter` | Abstract runtime interface (`ProviderAdapter`) |
-| `packages/instance-platform` | Engine library (scheduler, IPAM, provisioning, security) |
+| `packages/instance-platform` | Engine library (scheduler, provisioning, security) |
 
 ### Key Services
 
 | Service | Role |
 |---------|------|
-| `InstancesService` | CRUD + ownership checks + provisioning trigger |
-| `ProvisioningService` | Legacy path (being migrated to engine) |
+| `InstancesService` | CRUD + ownership checks + website/domain/port controls |
+| `ProvisioningService` | Provisioning path (engine + legacy bridge) |
 | `SchedulerService` | Best-fit placement with headroom reservation |
-| `ResourceGovernorService` | Layer 11: per-tenant resource limits |
+| `ResourceGovernorService` | Per-tenant resource limits |
 | `AuditLogService` | Append-only audit trail |
 | `NodeService` | Node registration, health, capacity |
 
@@ -68,7 +70,9 @@ INSTANCE (isolated container)
 |-----------|------|----------------|
 | HTTP server | `internal/server/server.go` | HMAC auth, RPC handlers |
 | Docker runtime | `internal/runtime/docker.go` | Create/Delete/Start/Stop/Rebuild, disk images |
-| Network RPCs | `internal/server/network.go` | `routeIp`/`unrouteIp`/`applyFirewall` |
+| Edge manager | `internal/edge/edge.go` | Host routing, Caddyfile rendering, TLS ask, reload |
+| Docker edge integration | `internal/runtime/docker_edge.go` | Builds sites from running containers, origin port/domain persistence |
+| Network RPCs | `internal/server/network.go` | Legacy `routeIp`/`unrouteIp`/firewall helpers |
 | Seccomp/AppArmor | `internal/runtime/docker.go` | Profile loading + application |
 | Disk isolation | `internal/runtime/docker.go` | Sparse ext4 images, loop mount |
 
@@ -82,55 +86,67 @@ INSTANCE (isolated container)
 | `POST /agent/v1/instances/:id/rebuild` | Re-image, preserve disk + network identity |
 | `GET /agent/v1/instances/:id/metrics` | CPU/RAM/Disk/Net |
 | `GET /agent/v1/instances/:id/health` | Container + Docker health |
-| `POST /agent/v1/network/route` | `ip route add <pub>/32 via <priv>` |
-| `POST /agent/v1/network/unroute` | `ip route del` + drop iptables chain |
-| `POST /agent/v1/network/firewall-apply` | Per-instance iptables chain |
+| `PUT /agent/v1/instances/:id/domains` | Set custom domains + website origin port |
+| `POST /agent/v1/instances/:id/ports` | Publish a TCP port (DNAT) |
+| `DELETE /agent/v1/instances/:id/ports/:hostPort` | Remove a published TCP port |
 | `POST /agent/v1/redeploy` | Binary self-upgrade (zero instance downtime) |
-| `POST /agent/v1/fix-host-firewall` | Cleanup host DNAT rules |
+| `POST /agent/v1/fix-host-firewall` | Cleanup host firewall rules |
 
 ---
 
-## Engine Library (`packages/instance-platform`)
+## The Node Edge
 
-Runtime-agnostic orchestration core:
+A node can host many instances, so public HTTP(S) cannot be “first container on port 80”. Each node runs one Caddy process:
 
-| Component | File | Purpose |
-|-----------|------|---------|
-| `InstanceScheduler` | `engine/scheduler.ts` | Best-fit placement, headroom |
-| `ProvisioningEngine` | `engine/provisioning.ts` | Provision flow with rollback |
-| `SecureProvisioningEngine` | `security.ts` | AuthZ + audit + cleanup wrapper |
-| `IPAM` | `ipam.ts` | Pool management, allocate/release |
-| `InstanceStore` | `bridges.ts` | Mongoose-backed persistence |
-| `CapacityStore` | `bridges.ts` | Mongoose-backed capacity |
-| `ProviderAdapterBridge` | `bridges.ts` | Engine ↔ Backend adapter |
-| `IPAM` | `MongooseIpam` | Persistent IP allocation |
+```text
+Internet
+  │  Host: 62.171.155.107.my-site.sslip.io
+  ▼
+Caddy (:80/:443, node)
+  ├── Host match → 172.17.0.5:8080   (instance A)
+  ├── Host match → 172.17.0.6:3000   (instance B)
+  ├── custom domains → matching instance origin
+  └── node IP / unknown Host → 404
+```
+
+Key rules:
+
+1. **One Host maps to one origin.** Duplicate Host claims are dropped before rendering; Caddy would otherwise reject the entire config and take every site offline.
+2. **Unknown Hosts return 404.** A tenant never falls through to another tenant.
+3. **An instance may have many sites** (`routes[]`: label + originPort, max 10). The default `web` site gets `{hostname}.nairacloud.xyz`; other labels get `{label}-{hostname}.nairacloud.xyz`.
+4. **sslip alias is IP-first:** `<node-ip>.{hostname}.sslip.io` for `web`, `<node-ip>.{label}-{hostname}.sslip.io` otherwise. sslip.io reads the first four numeric labels, so a hostname-first URL breaks names that end in a digit.
+5. **TLS terminates at the edge.** The edge proxies plain HTTP to each site's origin port. Customer Caddy is optional (path routing on an internal port such as `8080`).
+6. **Custom domains use on-demand TLS** after DNS points at the node and the name is attached to a site (`routeLabel`).
+7. **Reloads are retried.** The agent records the applied config hash; a failed reload stays pending and is retried on the next heal.
 
 ---
 
-## Data Flow: Provisioning (Routed Mode)
+## Data Flow: Provisioning
 
 ```text
 1. Customer creates instance (API)
-   └── plan: capSet=docker, networkMode=routed
+   └── plan: capSet=docker (or minimal/full), shared node networking
 
 2. Control plane
    ├── Payment verification (payment-status endpoint)
-   ├── IPAM.allocate(instanceId, nodeId) → {ip: 185.0.0.11, nodeId}
    ├── Scheduler.selectNode(ask) → nodeId
    ├── CapacityStore.reserve(nodeId, ask) → atomic
    └── InstanceStore.assignToNode(instanceId, nodeId)
 
 3. Node agent (via ProviderAdapterBridge)
-   ├── DockerRuntime.Create(spec) → Ref {privateIp: 10.20.0.2, sshPort: 22}
-   ├── network/route {publicIp: 185.0.0.11, privateIp: 10.20.0.2}
-   │   └── ip route add 185.0.0.11/32 via 10.20.0.2
-   ├── network/firewall-apply {publicIp: 185.0.0.11, rules: [...]}
-   │   └── iptables: NAIRACLOUD-<id> chain + FORWARD jump
-   └── InstanceStore.setNetworking(instanceId, {publicIp, privateIp, sshPort, portMappings})
+   ├── DockerRuntime.Create(spec) → Ref {privateIp, sshPort}
+   ├── allocate unique SSH host port + optional published app ports
+   ├── seed routes: [{label: web, originPort: 80}] → SetRoutes Hosts
+   │   <hostname>.nairacloud.xyz + <node-ip>.<hostname>.sslip.io
+   └── InstanceStore.setNetworking(instanceId, {privateIp, sshPort, portMappings})
 
 4. Instance status → RUNNING
-   Customer connects: ssh root@185.0.0.11
+   Customer connects: ssh -p <sshPort> root@<node-ip>
+   Website: https://<hostname>.nairacloud.xyz
 ```
+
+The control plane pushes `SetRoutes` (or legacy `SetDomains`) when sites change;
+the node re-renders the edge config and reloads Caddy.
 
 ---
 
@@ -140,7 +156,7 @@ Runtime-agnostic orchestration core:
 |-------|---------------|------------|----------|
 | 1. Tenant isolation | `assertOwnership` (IDOR fail-closed) | N/A | Non-enumerable IDs |
 | 2. Host security | N/A | Caps/seccomp/AppArmor/read-only | Disk image isolation |
-| 3. Network | IPAM ownership, per-instance firewall | iptables chains, egress deny | Private IP + routed public |
+| 3. Network | Published-port ownership, domain ownership | iptables chains, egress deny, Host isolation | Private IP + shared public host |
 | 4. Control plane | MFA (layer 4), RBAC, audit | HMAC auth, command allow-list | N/A |
 | 5. API | Validation, rate limiting | N/A | N/A |
 | 6. Node auth | N/A | HMAC + timestamp + body | N/A |
@@ -163,14 +179,20 @@ Runtime-agnostic orchestration core:
 - Node agent on the per-node port recorded in `Node.agentUrl` (HMAC auth).
   `AGENT_PORT` (default 8443) is only the *start* of the scan — onboarding takes
   the first free port and stores it, so nodes do not necessarily share a port.
-- Control plane → node commands (provision, health, capacity)
-- Customers **never** access this
+- Control plane → node commands (provision, health, capacity).
+- Customers **never** access this.
 
 ### Data Plane (Customer ↔ Instance)
-- **Routed**: Customer → instance public IP → node routes to private IP
-- **Shared**: Customer → host IP:hostPort → DNAT → instance
-- Inter-instance traffic: **blocked** (FORWARD DROP docker0→docker0)
-- Egress: deny-by-default (SMTP, metadata, control plane)
+- **SSH**: `ssh -p <sshPort> root@<node-ip>` → DNAT to instance port 22.
+- **HTTP(S)**: `https://{hostname}.nairacloud.xyz` (web) or `https://{label}-{hostname}.nairacloud.xyz` → node edge → site origin port.
+- **Raw TCP**: `tcp://<node-ip>:<hostPort>` → DNAT to the published container port.
+- **Custom domains**: A record to node IP → edge Host match → chosen site origin.
+- Inter-instance traffic: **blocked** (`FORWARD DROP docker0→docker0`).
+- Egress: deny-by-default (SMTP, metadata, control plane).
+
+There is no cluster-wide load balancer or automatic failover yet. A site lives on
+one node; moving the instance changes its platform URL. A custom domain follows
+DNS, so it can be re-pointed at another node.
 
 ---
 
@@ -178,9 +200,13 @@ Runtime-agnostic orchestration core:
 
 | Profile | Runtime Flags | Use Case |
 |---------|---------------|----------|
-| `minimal` | `--read-only`, AppArmor, `no-new-privileges`, baseline caps | Untrusted, CI, shared |
-| `docker` | Custom seccomp, `systempaths=unconfined`, `cgroupns=host`, DinD caps | Apps, Docker Compose, DinD |
-| `full` | `--privileged` | KVM, GPU, dedicated |
+| `minimal` | AppArmor, `no-new-privileges`, baseline caps **with MKNOD, without NET_RAW**, `/proc/sys` RO, memory-swap=RAM+2Gi | Untrusted, CI, shared (default) |
+| `docker` | Custom seccomp, `systempaths=unconfined`, `cgroupns=host`, + `NET_ADMIN`/`SYS_ADMIN`/`SETFCAP`/`NET_RAW` (dedicated nodes only) | Apps, Docker Compose, DinD |
+| `full` | `--privileged` (dedicated nodes only) | KVM, GPU, dedicated |
+
+Disk: XFS project quota on overlay upperdir+workdir; guest apt healed for
+overlay whiteout EXDEV (`HealDpkgOverlay` + bootstrap hook). See
+[`SECURITY_MODEL.md`](./SECURITY_MODEL.md) and [`AGENT.md`](./AGENT.md).
 
 ---
 
@@ -189,9 +215,11 @@ Runtime-agnostic orchestration core:
 | Property | Behavior |
 |----------|----------|
 | Instance ID | `cuid` (non-enumerable) |
-| Public IP | IPAM-allocated, stable across rebuild/migration |
-| Private IP | Reassigned on rebuild, node routes to new |
+| Public IPv4 | Shared node IP |
+| Private IP | Reassigned on rebuild; node routes edge traffic to the new address |
 | SSH port | Persisted across rebuild |
+| Website hosts | `routes[]` → `{hostname}.nairacloud.xyz` (web) / `{label}-{hostname}.nairacloud.xyz`; custom domains per site |
+| Website origin ports | Persisted per route; default `web` → 80 |
 | Service ports | Persisted via `portMappings` |
 
 ---
@@ -206,6 +234,7 @@ Runtime-agnostic orchestration core:
 | Audit trail | `AuditLog` collection (append-only) |
 | Billing/usage | `UsageMetric` + `UsageRollup` (per-minute rollups) |
 | Real-time logs | WebSocket gateway → instance Docker logs |
+| Edge health | `systemctl status caddy`, `journalctl -u caddy`, `GET /agent/v1/health` |
 
 ---
 
@@ -213,15 +242,10 @@ Runtime-agnostic orchestration core:
 
 | Guide | Path |
 |-------|------|
-| Web App (compose + Caddy) | `docs/WEB_APP.md` |
-| API Service | `docs/API_DEPLOYMENT.md` |
-| Backend Worker | `docs/BACKEND_SERVICE.md` |
-| Static Website / SPA | `docs/WEBSITE_DEPLOYMENT.md` |
-| WebSocket Service | `docs/WEBSOCKET_DEPLOYMENT.md` |
-| Caddy Reference | `docs/CADDY_GUIDE.md` |
-
----
-
-## Security Model (User-Facing)
-
-See `docs/SECURITY_MODEL.md` for capability profiles, network isolation, disk isolation, and threat model.
+| Website hosting (start here) | `docs/WEBSITE_DEPLOYMENT.md` |
+| Web app (frontend + backend) | `docs/WEB_APP.md` |
+| API service | `docs/API_DEPLOYMENT.md` |
+| WebSocket service | `docs/WEBSOCKET_DEPLOYMENT.md` |
+| Caddy reference | `docs/CADDY_GUIDE.md` |
+| Node onboarding | `docs/NODE_ONBOARDING.md` |
+| Security model | `docs/SECURITY_MODEL.md` |

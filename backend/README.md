@@ -16,6 +16,7 @@ Compute is behind `ProviderAdapter`. InterServer and Contabo adapters both call 
 API is bound to `0.0.0.0:3000` (Compose) and published at `https://api.nairacloud.xyz`.
 
 - Health: https://api.nairacloud.xyz/health
+- Root: https://api.nairacloud.xyz/ (service info for uptime probes)
 - OpenAPI UI: https://api.nairacloud.xyz/docs
 - Spec: https://api.nairacloud.xyz/openapi.json
 - Public stats: https://api.nairacloud.xyz/v1/public/stats
@@ -43,6 +44,7 @@ npm run start:ws:dev        # another terminal, :3002
 - OpenAPI UI: http://localhost:3000/docs
 - OpenAPI JSON: http://localhost:3000/openapi.json
 - Health: `GET /health`  Ready: `GET /ready`  Metrics: `GET /metrics`
+- Root: `GET /` (service info, public)
 
 Default seed admin: `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` from `.env`.
 

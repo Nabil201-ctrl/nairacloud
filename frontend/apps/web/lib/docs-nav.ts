@@ -15,22 +15,31 @@ export type DocNavSection = {
 export const DOC_NAV_SECTIONS: DocNavSection[] = [
   {
     label: "Getting started",
-    slugs: ["getting-started", "account", "creating-an-instance", "ssh-access", "capability-profiles", "quarantine-appeals"],
+    slugs: ["getting-started", "get-set-up", "account", "creating-an-instance", "ssh-access"],
   },
   {
     label: "Deploying services",
     slugs: [
+      "website-hosting",
+      "deploy-website",
       "deploy-web-app",
       "deploy-api",
-      "deploy-backend",
       "deploy-websocket",
-      "deploy-website",
+      "deploy-backend",
       "caddy",
+      "docker-caddy",
     ],
   },
   {
     label: "Networking & ops",
-    slugs: ["networking-firewall", "docker-caddy", "vps-monitoring"],
+    slugs: [
+      "networking-firewall",
+      "custom-domains",
+      "tcp-ports",
+      "platform-limits",
+      "capability-profiles",
+      "quarantine-appeals",
+    ],
   },
   {
     label: "Billing",
@@ -38,7 +47,7 @@ export const DOC_NAV_SECTIONS: DocNavSection[] = [
   },
   {
     label: "Reference",
-    slugs: ["api-reference"],
+    slugs: ["api-reference", "vps-monitoring"],
   },
 ];
 

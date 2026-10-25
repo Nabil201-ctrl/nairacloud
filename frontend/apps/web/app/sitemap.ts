@@ -5,7 +5,18 @@ export const dynamic = "force-static";
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = (process.env.NEXT_PUBLIC_WEB_URL ?? "https://www.nairacloud.xyz").replace(/\/$/, "");
   const lastModified = new Date();
-  const docPages: MetadataRoute.Sitemap = ["getting-started", "creating-an-instance", "ssh-access", "networking-firewall", "billing-subscriptions", "api-reference"].map((slug) => ({
+  const docPages: MetadataRoute.Sitemap = [
+    "getting-started",
+    "creating-an-instance",
+    "ssh-access",
+    "website-hosting",
+    "networking-firewall",
+    "custom-domains",
+    "tcp-ports",
+    "platform-limits",
+    "billing-subscriptions",
+    "api-reference",
+  ].map((slug) => ({
     url: `${base}/docs/${slug}`,
     lastModified,
     changeFrequency: "monthly",
@@ -21,5 +32,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${base}/terms`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${base}/privacy`, lastModified, changeFrequency: "yearly", priority: 0.2 },
     { url: `${base}/aup`, lastModified, changeFrequency: "yearly", priority: 0.2 },
+    { url: `${base}/cookies`, lastModified, changeFrequency: "yearly", priority: 0.2 },
+    { url: `${base}/dpa`, lastModified, changeFrequency: "yearly", priority: 0.2 },
   ];
 }

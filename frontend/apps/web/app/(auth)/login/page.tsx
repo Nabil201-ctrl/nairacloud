@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
@@ -11,7 +10,6 @@ import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
 import { WarningCircle } from "@phosphor-icons/react";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -27,12 +25,22 @@ export default function LoginPage() {
     setError("");
 
     try {
-      await api().post("/v1/auth/login", { email, password });
+      const result = await api().post<{
+        user?: { onboardingComplete?: boolean };
+        onboardingComplete?: boolean;
+        mfaRequired?: boolean;
+      }>("/v1/auth/login", { email, password });
       toast.success("Welcome back to NairaCloud");
-      router.push("/dashboard");
+      // Full navigation so middleware sees the new httpOnly cookies immediately.
+      // Skip the dashboard→onboarding bounce when the wizard is still required.
+      const onboarded =
+        result?.onboardingComplete === true ||
+        result?.user?.onboardingComplete === true;
+      window.location.assign(onboarded ? "/dashboard" : "/onboarding");
+      return;
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_UNVERIFIED") {
-        router.push(`/verify-email?email=${encodeURIComponent(email)}`);
+        window.location.assign(`/verify-email?email=${encodeURIComponent(email)}`);
         return;
       }
       setError(

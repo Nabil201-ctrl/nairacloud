@@ -1,3 +1,5 @@
+import { withSentryConfig } from "@sentry/nextjs";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -50,4 +52,10 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+const sentryWebpackConfig = {
+  silent: true,
+  org: "nabil-abubakar",
+  project: "nairacloud-admin",
+};
+
+export default withSentryConfig(nextConfig, sentryWebpackConfig);

@@ -32,6 +32,30 @@ FORCE_LEGACY_EBPF="${FORCE_LEGACY_EBPF:-0}"
 log() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"; }
 fail() { log "ERROR: $*"; echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] ACTION REQUIRED: $*" >&2; exit 1; }
 
+# unattended-upgrades grabbed the dpkg frontend lock on the test node and
+# held it for >10 min. apt-get then errored with "waiting for cache lock"
+# *before* dropping into its pre-lock install hold, and python3's postinst
+# (py3clean) was left hanging for the rest of the package transaction,
+# corrupting the package state (14 packages half-configured). Pause
+# unattended-upgrades for the whole install and ensure dpkg is quiescent
+# before we start.
+sleep_unattended_upgrades() {
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then
+            log "dpkg lock held — pausing unattended-upgrades (attempt ${_}/10)"
+            systemctl stop unattended-upgrades 2>/dev/null || true
+            systemctl stop unattended-upgrade 2>/dev/null || true
+            pkill -f 'unattended-upgr' 2>/dev/null || true
+            sleep 10
+        else
+            return 0
+        fi
+    done
+    if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then
+        log "WARN: dpkg lock still held after pausing unattended-upgrades; apt mustExec may hit its 5 min timeout"
+    fi
+}
+
 # Noninteractive apt with lock wait + force new package configs (avoids hangs
 # on /etc/falcoctl/falcoctl.yaml prompts during falco upgrades).
 aptget() {
@@ -400,11 +424,18 @@ install_nairacloud_config() {
         cur_mfa=$(sed -n 's/^NAIRACLOUD_MFA_SECRET=//p' "$WATCHDOG_ENV" | head -1)
         cur_node=$(sed -n 's/^NODE_ID=//p' "$WATCHDOG_ENV" | head -1)
     fi
+    # Never fall back to a published example seed: generate a per-node secret
+    # instead. The operator reads it from $WATCHDOG_ENV to enrol an authenticator.
+    local mfa_secret="${NAIRACLOUD_MFA_SECRET:-$cur_mfa}"
+    if [ -z "$mfa_secret" ]; then
+        mfa_secret="$(head -c 20 /dev/urandom | base32 | tr -d '=\n')"
+        log "WARN: NAIRACLOUD_MFA_SECRET not provided; generated a random per-node seed (stored in $WATCHDOG_ENV)"
+    fi
     cat > "$WATCHDOG_ENV" <<EOF
 NODE_ID=${NODE_ID:-${cur_node:-$(cat /var/lib/nairacloud/node-id 2>/dev/null || echo "")}}
 NAIRACLOUD_API_URL=${NAIRACLOUD_API_URL:-${cur_url:-https://api.nairacloud.xyz}}
 NAIRACLOUD_HMAC_SECRET=${NAIRACLOUD_HMAC_SECRET:-$cur_hmac}
-NAIRACLOUD_MFA_SECRET=${NAIRACLOUD_MFA_SECRET:-${cur_mfa:-JBSWY3DPEHPK3PXP}}
+NAIRACLOUD_MFA_SECRET=$mfa_secret
 EOF
     chmod 600 "$WATCHDOG_ENV"
 }
@@ -495,6 +526,7 @@ verify_falco_streams() {
 
 main() {
     log "=== NairaCloud Falco + Watchdog install (driver-aware) ==="
+    sleep_unattended_upgrades
     select_engine
     install_falco_runtime
     ensure_legacy_probe

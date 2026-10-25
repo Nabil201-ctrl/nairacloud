@@ -1,13 +1,14 @@
 "use client";
 
 import { forwardRef, type ButtonHTMLAttributes, type AnchorHTMLAttributes } from "react";
+import Link from "next/link";
 import { cn } from "@nairacloud/ui";
 
 const primaryClass =
-  "press inline-flex h-9 items-center justify-center gap-2 rounded-sm bg-white px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40";
+  "press inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40";
 
 const secondaryClass =
-  "press inline-flex h-9 items-center justify-center gap-2 rounded-sm border border-border-secondary bg-surface px-3.5 text-[13px] font-medium text-white transition-colors hover:border-border hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40";
+  "press inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border-secondary bg-surface px-3.5 text-[13px] font-medium text-white transition-colors hover:border-border hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { className?: string };
 
@@ -25,8 +26,12 @@ export const SecondaryButton = forwardRef<HTMLButtonElement, ButtonProps>(functi
   return <button ref={ref} type={type} className={cn(secondaryClass, className)} {...props} />;
 });
 
-type LinkButtonProps = AnchorHTMLAttributes<HTMLAnchorElement> & { variant?: "primary" | "secondary" };
+type LinkButtonProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
+  href: string;
+  variant?: "primary" | "secondary";
+};
 
 export function LinkButton({ className, variant = "primary", ...props }: LinkButtonProps) {
-  return <a className={cn(variant === "primary" ? primaryClass : secondaryClass, className)} {...props} />;
+  const linkProps = props as React.ComponentProps<typeof Link>;
+  return <Link className={cn(variant === "primary" ? primaryClass : secondaryClass, className)} {...linkProps} />;
 }

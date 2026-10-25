@@ -12,7 +12,8 @@ import {
   SquaresFour,
   TerminalWindow,
 } from "@phosphor-icons/react/dist/ssr";
-import { StatusDot, cn } from "@nairacloud/ui";
+import { StatusDot, cn, formatNaira } from "@nairacloud/ui";
+import { PLAN_NAIRA } from "@/lib/plans";
 import { EASE } from "./motion";
 
 const NAV = [
@@ -25,7 +26,7 @@ const NAV = [
 
 const ACTIVITY = [
   { icon: ArrowClockwise, text: "Instance restarted", at: "2m ago" },
-  { icon: CreditCard, text: "Payment received · $20.00", at: "3d ago" },
+  { icon: CreditCard, text: `Payment received · ${formatNaira(PLAN_NAIRA.basic)}`, at: "3d ago" },
   { icon: Key, text: "SSH key “laptop” added", at: "5d ago" },
 ];
 

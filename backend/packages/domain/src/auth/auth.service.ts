@@ -26,6 +26,7 @@ import {
   OrganizationModel,
   RefreshTokenModel,
   Role,
+  SshKeyModel,
   UserModel,
   UserStatus,
 } from '@nairacloud/mongoose';
@@ -38,6 +39,13 @@ import { CookieConsentService } from '../cookie-consent/cookie-consent.service';
 import type { SignupDto } from './dto/auth.dto';
 
 const ARGON_OPTS: argon2.Options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 };
+
+/**
+ * How long a refresh token revoked *by rotation* may still be presented before
+ * it is treated as stolen. Covers two tabs refreshing in the same instant; it
+ * never applies to logout / password-change revocations.
+ */
+const REFRESH_REUSE_GRACE_MS = 30_000;
 
 @Injectable()
 export class AuthService {
@@ -123,10 +131,14 @@ export class AuthService {
 
     await this.legalAcceptance.acceptMultiple(userId, legalAcceptances as any, 'signup', ip);
 
-    await this.issueAndSendOtp(user.email, user.name);
+    // Store OTP then send mail in the background so signup returns quickly.
+    await this.issueAndSendOtp(user.email, user.name, { waitForMail: false });
 
     if (dto.referralCode) {
-      await this.referrals.processReferralSignup(user.id, dto.referralCode);
+      void this.referrals.processReferralSignup(user.id, dto.referralCode).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`referral signup side-effect failed: ${msg}`);
+      });
     }
 
     return { message: 'Check your email for a verification code.' };
@@ -204,7 +216,7 @@ export class AuthService {
     if (!user || user.emailVerifiedAt) {
       return { message: 'If the account exists and is unverified, a code was sent.' };
     }
-    await this.issueAndSendOtp(user.email, user.name);
+    await this.issueAndSendOtp(user.email, user.name, { waitForMail: false });
     return { message: 'If the account exists and is unverified, a code was sent.' };
   }
 
@@ -231,18 +243,22 @@ export class AuthService {
     }
 
     await this.clearLoginAttempts(email, ip);
-    await UserModel.updateOne(
-      { _id: user.id },
-      { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
-    );
 
-    await this.cookieConsent.mergeSessionToUser(email, user.id);
-
-    const pendingLegal = await this.legalAcceptance.getPendingAcceptances(user.id);
-    const hasPendingLegal = pendingLegal.length > 0;
-
-    const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
     const requiresMfa = user.twoFactorEnabled === true;
+    const [, , pendingLegal, org, sshKeyCount] = await Promise.all([
+      UserModel.updateOne(
+        { _id: user.id },
+        { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
+      ),
+      this.cookieConsent.mergeSessionToUser(email, user.id).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`cookie consent merge failed: ${msg}`);
+      }),
+      this.legalAcceptance.getPendingAcceptances(user.id),
+      OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 }),
+      SshKeyModel.countDocuments({ userId: user.id }),
+    ]);
+
     const tokens = await this.issueTokens(
       {
         id: user.id,
@@ -255,11 +271,13 @@ export class AuthService {
       { mfa: !requiresMfa },
     );
 
+    const onboardingComplete = user.role !== Role.CUSTOMER || sshKeyCount > 0;
     return {
-      user: this.safeUser(user, org?.organizationId ?? ''),
+      user: { ...this.safeUser(user, org?.organizationId ?? ''), onboardingComplete },
       pendingLegalAcceptances: pendingLegal,
-      hasPendingLegal,
+      hasPendingLegal: pendingLegal.length > 0,
       mfaRequired: requiresMfa,
+      onboardingComplete,
       ...tokens,
     };
   }
@@ -272,6 +290,58 @@ export class AuthService {
       );
     }
     return { message: 'Logged out' };
+  }
+
+  /**
+   * Resolve the caller's identity for the server-side session gate
+   * (`GET /v1/auth/me`).
+   *
+   * Access tokens are short-lived by design, and the server components that
+   * gate /dashboard (Next middleware + dashboard layout) cannot rotate cookies,
+   * so a live access token cannot be the only accepted credential or every
+   * session is killed when the JWT expires. We therefore also accept a valid,
+   * *unrevoked* refresh token. That grants no capability the holder did not
+   * already have — anyone with the refresh cookie can call
+   * `POST /v1/auth/refresh` and mint an access token — and revocation still
+   * holds because the refresh-token row is checked on every call.
+   */
+  async resolveSessionUserId(cookies: Record<string, string | undefined>): Promise<string> {
+    const accessName = this.config.get<string>('COOKIE_ACCESS', 'nc_access');
+    const refreshName = this.config.get<string>('COOKIE_REFRESH', 'nc_refresh');
+
+    const access = cookies?.[accessName];
+    if (access) {
+      try {
+        const payload = await this.jwt.verifyAsync<JwtPayload>(access, {
+          secret: this.config.getOrThrow('JWT_ACCESS_SECRET'),
+        });
+        if (payload.typ === 'access') return payload.sub;
+      } catch {
+        // Expired/invalid access token — fall through to the refresh cookie.
+      }
+    }
+
+    const refresh = cookies?.[refreshName];
+    if (!refresh) throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwt.verifyAsync<JwtPayload>(refresh, {
+        secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    }
+    if (payload.typ !== 'refresh') throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+
+    const stored = await RefreshTokenModel.findOne({ hashedToken: sha256(refresh) });
+    if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
+      throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    }
+    const user = await UserModel.findOne({ _id: payload.sub });
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new AppError('UNAUTHORIZED', 'Unauthorized', 401);
+    }
+    return user.id;
   }
 
   async refresh(refreshToken: string, ip: string, userAgent?: string) {
@@ -290,10 +360,26 @@ export class AuthService {
       throw new AppError('UNAUTHORIZED', 'Invalid token type', 401);
     }
     const stored = await RefreshTokenModel.findOne({ hashedToken: sha256(refreshToken) });
-    if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
+    if (!stored || stored.expiresAt < new Date()) {
       throw new AppError('UNAUTHORIZED', 'Refresh token revoked', 401);
     }
-    await RefreshTokenModel.updateOne({ _id: stored.id }, { $set: { revokedAt: new Date() } });
+    if (stored.revokedAt) {
+      // Rotation is single-use, but two tabs (or a navigation racing a poll) can
+      // present the same token in the same instant. A token revoked *by
+      // rotation* seconds ago is a benign race, so re-issue instead of failing.
+      // Tokens revoked by logout / password change carry no rotatedAt, so those
+      // stay instantly invalid.
+      const rotatedAgo = stored.rotatedAt ? Date.now() - stored.rotatedAt.getTime() : Infinity;
+      const benignRace = Boolean(stored.rotatedAt) && rotatedAgo <= REFRESH_REUSE_GRACE_MS;
+      if (!benignRace) {
+        throw new AppError('UNAUTHORIZED', 'Refresh token revoked', 401);
+      }
+    } else {
+      await RefreshTokenModel.updateOne(
+        { _id: stored.id },
+        { $set: { revokedAt: new Date(), rotatedAt: new Date() } },
+      );
+    }
     const user = await UserModel.findOne({ _id: payload.sub });
     if (!user || user.status !== UserStatus.ACTIVE) {
       throw new AppError('UNAUTHORIZED', 'Account is not active', 401);
@@ -354,7 +440,10 @@ export class AuthService {
   async me(userId: string) {
     const user = await UserModel.findOne({ _id: userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
-    const members = await OrganizationMemberModel.find({ userId }).sort({ createdAt: 1 });
+    const [members, sshKeyCount] = await Promise.all([
+      OrganizationMemberModel.find({ userId }).sort({ createdAt: 1 }),
+      SshKeyModel.countDocuments({ userId }),
+    ]);
     const orgIds = members.map((m) => m.organizationId);
     const orgs = await OrganizationModel.find({ _id: { $in: orgIds } });
     const orgById = new Map(orgs.map((o) => [o.id, o]));
@@ -363,7 +452,10 @@ export class AuthService {
       organization: orgById.get(m.organizationId),
     }));
     const orgId = organizations[0]?.organizationId ?? '';
-    return this.safeUser(user, orgId);
+    // Customers with an SSH key (or non-customers) skip the post-login wizard
+    // even when the browser lost the nc_onboarded cookie.
+    const onboardingComplete = user.role !== Role.CUSTOMER || sshKeyCount > 0;
+    return { ...this.safeUser(user, orgId), onboardingComplete };
   }
 
   async changePassword(userId: string, current: string, next: string) {
@@ -506,12 +598,24 @@ export class AuthService {
     };
   }
 
-  private async issueAndSendOtp(email: string, name: string | null) {
+  private async issueAndSendOtp(
+    email: string,
+    name: string | null,
+    opts: { waitForMail?: boolean } = {},
+  ) {
     const otp = randomOtp(6);
     await this.redis.set(REDIS_KEYS.emailOtp(email), otp, 'EX', OTP_TTL_SECONDS);
     await this.redis.del(REDIS_KEYS.emailOtpAttempts(email));
     const tpl = otpEmail(name, otp);
-    await this.mail.send({ to: email, ...tpl });
+    const send = this.mail.send({ to: email, ...tpl });
+    if (opts.waitForMail === false) {
+      void send.catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(`OTP email failed for ${email}: ${msg}`);
+      });
+      return;
+    }
+    await send;
   }
 
   private async assertNotLocked(email: string, ip: string) {

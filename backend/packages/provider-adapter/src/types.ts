@@ -10,8 +10,8 @@ export type InstanceSpec = {
   nodeId: string;
   /**
    * Capability profile for this instance. Passed through from the plan:
-   * "minimal" — strict baseline caps only.
-   * "docker"   — baseline + Docker-in-Docker caps (default).
+   * "minimal" — strict baseline caps only (default; least privilege).
+   * "docker"   — baseline + Docker-in-Docker caps (opt in for DinD plans).
    * "full"     — --privileged (dedicated/single-tenant plans only).
    * Overrides the node's default NAIRACLOUD_INSTANCE_CAP_SET when set.
    */
@@ -22,9 +22,6 @@ export type InstanceSpec = {
   /** Friendly name of the host node, shown in the MOTD so users know which
    *  physical machine their instance lives on. */
   nodeName?: string;
-  /** Number of instances/users on the host node at provision time, surfaced
-   *  in the instance MOTD so users see how busy the cluster node is. */
-  nodeInstanceCount?: number;
   /**
    * Port mappings for publishing container ports to the host. The first entry
    * is always the SSH port (containerPort=22). Additional entries enable
@@ -73,6 +70,9 @@ export type InstanceHealth = {
   totalServices: number;
   checkedAt: number;
   message?: string;
+  publishedPorts?: Array<{ hostPort: number; containerPort: number; listening: boolean }>;
+  sshPort?: number;
+  image?: string;
 };
 
 export type NodeCapacity = {

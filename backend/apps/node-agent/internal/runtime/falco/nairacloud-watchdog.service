@@ -23,6 +23,11 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
+# /run is a tmpfs: empty on every boot. ReadWritePaths=/run/nairacloud without
+# RuntimeDirectory= made systemd fail namespace setup (status=226/NAMESPACE)
+# and the watchdog restart-looped forever. Let systemd own the directory.
+RuntimeDirectory=nairacloud
+RuntimeDirectoryMode=0700
 ReadWritePaths=/var/lib/nairacloud /run/nairacloud /var/log/falco
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
 

@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
-import { createHmac } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { JOBS, QUEUES, aes256GcmDecrypt, aes256GcmEncrypt } from '@nairacloud/common';
@@ -15,7 +15,7 @@ import { pushCommandLog, type CommandLogEntry } from './command-log';
 
 type OnboardJob = { nodeId: string };
 
-const AGENT_VERSION = '0.1.0';
+const AGENT_VERSION = '0.2.12';
 
 type BootstrapImage = {
   logical: string;
@@ -78,10 +78,21 @@ if [ -n "$SSH_PUBLIC_KEY" ]; then
   printf '%s\\n' "$SSH_PUBLIC_KEY" > /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
 fi
+cat > /etc/ssh/sshd_config.d/10-nairacloud.conf <<'EOF'
+Port 22
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+EOF
+printf 'MaxAuthTries 6\\nLoginGraceTime 30\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
 cat > /etc/profile.d/nairacloud-motd.sh <<'NAIRACLOUD_MOTD'
 #!/bin/sh
 # Instance welcome banner. Stats come from this instance's cgroup limits and
 # plan credentials — never from the host node's /proc MemTotal or root df.
+# Deliberately says nothing about other tenants or how many instances share
+# the host node: node occupancy is infrastructure, not customer-visible.
 if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD_SHOWN-}" != "1" ]; then
   export NAIRACLOUD_MOTD_SHOWN=1
   if [ -f /run/nairacloud/credentials.conf ]; then
@@ -93,7 +104,6 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
 
   hostname_label="\${NAIRACLOUD_HOSTNAME:-$(hostname 2>/dev/null || printf instance)}"
   instance_id="\${NAIRACLOUD_INSTANCE_ID:-unknown}"
-  node_instances="\${NAIRACLOUD_NODE_INSTANCES:-N/A}"
   public_ip="\${NAIRACLOUD_PUBLIC_IP:-N/A}"
   plan_cpu="\${NAIRACLOUD_CPU:-}"
   plan_ram_mb="\${NAIRACLOUD_RAM_MB:-}"
@@ -190,7 +200,6 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
   printf '  Host:            %s\\n' "$hostname_label"
   printf '  Time:            %s\\n' "$(LC_ALL=C date '+%a %b %-d %H:%M:%S %Z %Y' 2>/dev/null || date)"
   printf '  Instance ID:     %s\\n' "$instance_id"
-  printf '  Users on node:   %s\\n' "$node_instances"
   printf '  Public IPv4:     %s\\n' "$public_ip"
   printf '  Internet:        %s\\n' "$internet"
   printf '  --------------------------------------------------------\\n'
@@ -207,6 +216,35 @@ if [ -n "\${SSH_CONNECTION-}" ] && [ -t 0 ] && [ -t 1 ] && [ "\${NAIRACLOUD_MOTD
 fi
 NAIRACLOUD_MOTD
 chmod 644 /etc/profile.d/nairacloud-motd.sh
+# Overlay EXDEV heal for apt/dpkg. containerd overlay mounts with nouserxattr
+# cannot whiteout image-layer files, so unlink(/var/lib/dpkg/status-old) fails
+# with "Invalid cross-device link" and every apt install exits 2. Move backups
+# onto the guest tmpfs and install a persistent Pre-Invoke hook. The node agent
+# also runs this on heal, but baking it into the entrypoint covers first boot
+# before the agent goroutine fires (and any image that skips the agent heal).
+heal_dpkg_overlay() {
+  command -v apt-get >/dev/null 2>&1 || return 0
+  mkdir -p /etc/apt/apt.conf.d /var/log/apt /var/lib/dpkg/updates
+  cat > /etc/apt/apt.conf.d/99-nairacloud-overlay <<'NC_DPKG_HOOK'
+DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};
+NC_DPKG_HOOK
+  for f in /var/lib/dpkg/status-old /var/lib/dpkg/status-new; do
+    if [ -e "$f" ]; then
+      mv -f "$f" "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+      rm -f "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+    fi
+  done
+  if [ -e /var/log/apt/eipp.log.xz ]; then
+    mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true
+    rm -f /tmp/nc-eipp 2>/dev/null || true
+  fi
+  rm -f /var/lib/dpkg/updates/* 2>/dev/null || true
+  if [ -f /var/lib/dpkg/status ]; then
+    cp -a /var/lib/dpkg/status /var/lib/dpkg/status.__nc 2>/dev/null && \
+      mv -f /var/lib/dpkg/status.__nc /var/lib/dpkg/status 2>/dev/null || true
+  fi
+}
+heal_dpkg_overlay || true
 # Ensure openssh-server is present. Snapshots (especially Alpine) and custom
 # images may lack sshd even when the bootstrap Dockerfile installed it.
 # Guest sshd listens on container :22 only. The node agent publishes a high
@@ -236,13 +274,23 @@ mkdir -p /run/sshd /var/run/sshd /etc/ssh/sshd_config.d
 if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ ! -f /etc/ssh/ssh_host_rsa_key ]; then
   ssh-keygen -A 2>/dev/null || true
 fi
-if [ -n "$ROOT_PASSWORD" ]; then
-  printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
-  printf 'Port 22\\nPermitRootLogin yes\\nPasswordAuthentication yes\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
-else
-  printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM no\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
-fi
-printf 'MaxAuthTries 4\\nLoginGraceTime 20\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 3\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
+# Key-only SSH by default. Password login is never enabled in the bootstrap
+# image; it is an explicit opt-in set through the control plane API after
+# provisioning (see SetRootPassword on the node agent).
+cat > /etc/ssh/sshd_config.d/10-nairacloud.conf <<'EOF'
+Port 22
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+EOF
+printf 'MaxAuthTries 6\\nLoginGraceTime 30\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
+# Keepalive policy: the server probes an idle client every 60s (this keeps NAT
+# mappings warm) but only disconnects after 60 unanswered probes (~1 hour).
+# The previous ClientAliveCountMax 3 gave up after ~180s, so every idle SSH
+# session died "a few minutes" after login — customers reported that as being
+# logged out of their instance.
 # Alpine may lack sshd_config.d Include; append Port 22 to the main config too.
 if [ -f /etc/ssh/sshd_config ] && ! grep -qE '^Include.*/sshd_config\\.d' /etc/ssh/sshd_config 2>/dev/null; then
   if ! grep -qE '^Port[[:space:]]+22' /etc/ssh/sshd_config 2>/dev/null; then
@@ -308,7 +356,9 @@ if [ -z "$SSHD" ]; then
   exit 1
 fi
 # Guest-only: listen inside the container on :22. Host :22 is never touched.
-exec "$SSHD" -D
+# -e logs to stderr, i.e. the container's docker logs. These images have no
+# syslog, so without it a dropped SSH session leaves no diagnostic trace.
+exec "$SSHD" -e -D
 `;
 
 function bootstrapDockerfile(img: BootstrapImage): string {
@@ -322,18 +372,25 @@ function bootstrapDockerfile(img: BootstrapImage): string {
   // minimal variant and only fall back to full curl.
   const pkg =
     img.install === 'dnf'
-      ? 'RUN dnf -y install openssh-server ca-certificates && (dnf -y install curl-minimal || dnf -y install curl) && dnf clean all'
-      : 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server ca-certificates curl && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd';
+      ? 'RUN dnf -y install openssh-server ca-certificates iproute && (dnf -y install curl-minimal || dnf -y install curl) && dnf clean all'
+      : 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server ca-certificates curl iproute2 iputils-ping && rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd';
   // Install Docker CE so instances with the "full" capability profile can run
   // Docker-in-Docker. The entrypoint starts dockerd on boot if present.
   const dockerInstall =
     img.install === 'dnf'
       ? 'RUN dnf -y install dnf-plugins-core && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo && dnf -y install docker-ce docker-ce-cli containerd.io && dnf clean all'
       : `RUN install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'}/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${img.dockerRepo ?? 'ubuntu'} ${img.dockerSuite ?? 'noble'} stable" > /etc/apt/sources.list.d/docker.list && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io && rm -rf /var/lib/apt/lists/*`;
+  // Bake the apt Pre-Invoke hook into the image and drop status-old so the
+  // first guest apt run never hits the overlay whiteout EXDEV on status-old.
+  const dpkgOverlayHeal =
+    img.install === 'dnf'
+      ? ''
+      : `RUN mkdir -p /etc/apt/apt.conf.d && printf '%s\\n' 'DPkg::Pre-Invoke {"if [ -e /var/lib/dpkg/status-old ]; then mv -f /var/lib/dpkg/status-old /tmp/nc-dpkg-status-old 2>/dev/null || true; rm -f /tmp/nc-dpkg-status-old 2>/dev/null || true; fi; rm -f /var/lib/dpkg/updates/* 2>/dev/null || true; if [ -e /var/log/apt/eipp.log.xz ]; then mv -f /var/log/apt/eipp.log.xz /tmp/nc-eipp 2>/dev/null || true; rm -f /tmp/nc-eipp 2>/dev/null || true; fi";};' > /etc/apt/apt.conf.d/99-nairacloud-overlay && rm -f /var/lib/dpkg/status-old /var/lib/dpkg/status-new /var/log/apt/eipp.log.xz`;
   return [
     `FROM ${img.base}`,
     pkg,
     dockerInstall,
+    ...(dpkgOverlayHeal ? [dpkgOverlayHeal] : []),
     'COPY entrypoint.sh /entrypoint.sh',
     'RUN chmod +x /entrypoint.sh',
     'EXPOSE 22',
@@ -372,6 +429,19 @@ function systemdUnit(cfg: Record<string, string>, runtime: 'docker' | 'incus' = 
 /** Quote a value for a POSIX env file / shell assignment. */
 function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * A random 32-char base32 seed usable as a TOTP shared secret
+ * (`oathtool --base32 --totp`). Used when no MFA secret is configured so we
+ * never ship a published example seed to a node.
+ */
+function randomBase32Seed(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  return Array.from(randomBytes(32))
+    .map((b) => alphabet[b % 32])
+    .join('')
+    .slice(0, 32);
 }
 
 /**
@@ -538,7 +608,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const agentHmacSecret = this.config.getOrThrow<string>('AGENT_HMAC_SECRET');
 
       const host = node.ip as string;
-      const runtime: 'docker' | 'incus' = (node as { runtime?: string }).runtime === 'incus' ? 'incus' : 'docker';
+      const runtime: 'docker' | 'incus' =
+        (node as { runtime?: string }).runtime === 'incus' ? 'incus' : 'docker';
       this.logger.log(`onboarding node=${node.name} host=${host} runtime=${runtime}`);
       this.publish(node, host, { step: 'connecting' });
 
@@ -583,6 +654,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
       } else {
         await this.installPrereqs(exec, mustExec);
       }
+      // Minimum 2G swap: 512MB plans OOM instantly without it.
+      await this.ensureSwap(exec, mustExec);
+      // ACME-safe Caddy helper + open 80/443/8443 when UFW is active (Docker + Incus).
+      await this.installNodeEdgeHelpers(session, exec, mustExec);
       const binary = this.resolveAgentBinary();
       await mustExec('mkdir -p /opt/nairacloud /var/lib/nairacloud');
       await mustExec(`printf '%s\n' '${runtime}' > /var/lib/nairacloud/runtime`);
@@ -622,6 +697,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
         NAIRACLOUD_RUNTIME: runtime,
         // Incus secure nodes default to minimal; DinD stays on Docker nodes.
         NAIRACLOUD_INSTANCE_CAP_SET: runtime === 'incus' ? 'minimal' : 'minimal',
+        // Only single-tenant (dedicated) nodes may grant SYS_ADMIN/NET_ADMIN
+        // ("docker") or --privileged ("full") profiles; the agent clamps to
+        // minimal unless this flag is set.
+        NAIRACLOUD_DEDICATED: node.purpose === 'dedicated' ? 'true' : 'false',
       };
       await session.writeFile(
         '/etc/systemd/system/nairacloud-agent.service',
@@ -879,10 +958,23 @@ export class NodeOnboardingProcessor extends WorkerHost {
       30_000,
     );
 
+    // Never distribute a published example seed. If the control plane has no
+    // MFA secret configured, mint a random per-node base32 seed and tell the
+    // operator where to read it (it is what mfa-gate.sh verifies against).
     const mfaSecret =
       this.config.get<string>('NAIRACLOUD_MFA_SECRET') ??
       this.config.get<string>('MFA_SECRET') ??
-      'JBSWY3DPEHPK3PXP';
+      randomBase32Seed();
+    if (
+      !this.config.get<string>('NAIRACLOUD_MFA_SECRET') &&
+      !this.config.get<string>('MFA_SECRET')
+    ) {
+      this.logger.warn(
+        `NAIRACLOUD_MFA_SECRET is not configured: generated a random per-node seed for ${node.name}. ` +
+          `Set NAIRACLOUD_MFA_SECRET on the control plane, or read the seed from ` +
+          `/var/lib/nairacloud/watchdog.env on the node to enrol the MFA stop gate.`,
+      );
+    }
     const falcoVersion = this.config.get<string>('FALCO_VERSION') ?? '0.45.0';
     const env = [
       `NODE_ID=${shellQuote(node.id)}`,
@@ -984,9 +1076,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
   ): Promise<void> {
     const osRelease = (await exec('cat /etc/os-release 2>/dev/null || true')).out;
     const id = (osRelease.match(/^ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
-    const versionId = (osRelease.match(/^VERSION_ID=(.*)$/m)?.[1] || '')
-      .replace(/"/g, '')
-      .trim();
+    const versionId = (osRelease.match(/^VERSION_ID=(.*)$/m)?.[1] || '').replace(/"/g, '').trim();
     if (id !== 'ubuntu' || (versionId !== '22.04' && versionId !== '24.04')) {
       throw new Error(
         `Incus secure nodes require Ubuntu 22.04 or 24.04 LTS (got ID=${id || 'unknown'} VERSION_ID=${versionId || 'unknown'}). Do not use 25.x beta for public nodes.`,
@@ -1004,10 +1094,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
     const bundleDir = resolveRuntimeBundleDir('incus');
     const remoteDir = '/opt/nairacloud/incus-install';
     await exec(`mkdir -p ${remoteDir}`, 30_000);
-    await session.writeFile(
-      `${remoteDir}/harden.sh`,
-      readFileSync(join(bundleDir, 'harden.sh')),
-    );
+    await session.writeFile(`${remoteDir}/harden.sh`, readFileSync(join(bundleDir, 'harden.sh')));
     await mustExec(`chmod +x ${remoteDir}/harden.sh`, 15_000);
     this.logger.log('running host hardening (UFW + Fail2Ban + unattended-upgrades)');
     await mustExec(`bash ${remoteDir}/harden.sh`, 600_000);
@@ -1022,13 +1109,58 @@ export class NodeOnboardingProcessor extends WorkerHost {
     const bundleDir = resolveRuntimeBundleDir('incus');
     const remoteDir = '/opt/nairacloud/incus-install';
     await exec(`mkdir -p ${remoteDir}`, 30_000);
-    await session.writeFile(
-      `${remoteDir}/install.sh`,
-      readFileSync(join(bundleDir, 'install.sh')),
-    );
+    await session.writeFile(`${remoteDir}/install.sh`, readFileSync(join(bundleDir, 'install.sh')));
     await mustExec(`chmod +x ${remoteDir}/install.sh`, 15_000);
     this.logger.log('installing Incus stack');
     await mustExec(`bash ${remoteDir}/install.sh`, 900_000);
+  }
+
+  /** Standard toolkit installed on every onboarded host so operators and the
+   *  node agent never depend on a minimal base image missing basic tools:
+   *  sudo (privilege delegation), nodejs (JS tooling), python3 (scripting),
+   *  golang (Go toolchain), curl (HTTP probes / downloads).
+   *  Idempotent — re-running is a no-op when packages are already present.
+   */
+  private async installStandardToolkit(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+    isDnf: boolean,
+  ): Promise<void> {
+    const pkgs = isDnf
+      ? 'sudo nodejs python3 golang curl'
+      : 'sudo nodejs python3 golang-go curl ca-certificates';
+    const installCmd = isDnf
+      ? `dnf -y install ${pkgs}`
+      : `apt-get update -qq || true && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs} || DEBIAN_FRONTEND=noninteractive apt-get install -f -y || true`;
+    try {
+      await mustExec(installCmd, 600_000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`installStandardToolkit had issues: ${msg.slice(0, 200)}`);
+    }
+  }
+
+  /** Ensure a 2 GiB swapfile. Idempotent; safe on every onboard. */
+  private async ensureSwap(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    const active = await exec(
+      "swapon --show=NAME --noheadings 2>/dev/null | awk '{print $1}' | grep -qx /swapfile",
+    );
+    if (active.code === 0) {
+      this.logger.log('swapfile already active (/swapfile)');
+      return;
+    }
+    await mustExec(
+      'if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none; chmod 600 /swapfile; mkswap /swapfile >/dev/null; fi; swapon /swapfile',
+      180_000,
+    );
+    await exec(
+      "grep -qE '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab",
+      15_000,
+    );
+    this.logger.log('swapfile enabled (/swapfile, 2G)');
   }
 
   private async installPrereqs(
@@ -1037,7 +1169,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
   ): Promise<void> {
     // Check internet connectivity before attempting downloads.
     if (!(await this.hasInternet(exec))) {
-      this.logger.warn('node has no internet — skipping Docker install');
+      this.logger.warn('node has no internet — skipping standard toolkit and Docker install');
       return;
     }
 
@@ -1046,17 +1178,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
     const isDnf =
       id === 'centos' || id === 'rhel' || id === 'rocky' || id === 'almalinux' || id === 'fedora';
 
-    const curlCheck = await exec('curl --version');
-    if (curlCheck.code !== 0) {
-      if (isDnf) {
-        await mustExec('dnf -y install curl', 300_000);
-      } else {
-        await mustExec(
-          'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates',
-          300_000,
-        );
-      }
-    }
+    // Standard toolkit on every node (sudo, nodejs, python3, golang, curl).
+    await this.installStandardToolkit(exec, mustExec, isDnf);
 
     const dockerCheck = await exec('docker --version');
     if (dockerCheck.code !== 0) {
@@ -1123,6 +1246,79 @@ export class NodeOnboardingProcessor extends WorkerHost {
     // used to run first and had drifted out of sync with the bundle.
   }
 
+  /**
+   * Install /opt/nairacloud/scripts/node-edge-caddy.sh + ensure-swap.sh and
+   * ensure UFW allows 80/443/agent-port when UFW is active.
+   *
+   * The edge is installed AND started in idle mode: the node agent owns
+   * 80/443 and Host-routes every instance, so a freshly-onboarded node can
+   * host a site as soon as its agent starts. (PublishPort uses 23000+ and no
+   * longer competes with the edge for 80/443.)
+   */
+  private async installNodeEdgeHelpers(
+    session: SshSession,
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    const candidates = [
+      join(process.cwd(), 'scripts/node-edge-caddy.sh'),
+      join(process.cwd(), 'backend/scripts/node-edge-caddy.sh'),
+    ];
+    const scriptPath = candidates.find((p) => existsSync(p));
+    if (!scriptPath) {
+      this.logger.warn(
+        `node-edge-caddy.sh not found (tried: ${candidates.join(', ')}) — skipping edge helper upload`,
+      );
+      return;
+    }
+    const body = readFileSync(scriptPath, 'utf8');
+    if (!body.includes('auto_https disable_redirects')) {
+      this.logger.warn('node-edge-caddy.sh missing ACME-safe marker — refusing to upload');
+      return;
+    }
+    await mustExec('mkdir -p /opt/nairacloud/scripts', 15_000);
+    await session.writeFile('/opt/nairacloud/scripts/node-edge-caddy.sh', body);
+    await mustExec('chmod +x /opt/nairacloud/scripts/node-edge-caddy.sh', 15_000);
+
+    // Idle edge: caddy is installed, enabled and listening on :80/:443 with a
+    // 404 fallback. The agent's HealEdge rewrites the Caddyfile and adds the
+    // per-instance Host routes on its next tick, so no manual step is needed.
+    const edge = await exec(
+      '/opt/nairacloud/scripts/node-edge-caddy.sh --install-only',
+      240_000,
+    );
+    if (edge.code !== 0) {
+      this.logger.warn(
+        `node edge install failed (${edge.code}); sites will not be served until Caddy is installed: ${edge.out
+          .trim()
+          .slice(-500)}`,
+      );
+    }
+
+    const swapScriptPath = [
+      join(process.cwd(), 'scripts/ensure-swap.sh'),
+      join(process.cwd(), 'backend/scripts/ensure-swap.sh'),
+    ].find((p) => existsSync(p));
+    if (swapScriptPath) {
+      await session.writeFile(
+        '/opt/nairacloud/scripts/ensure-swap.sh',
+        readFileSync(swapScriptPath),
+      );
+      await mustExec('chmod +x /opt/nairacloud/scripts/ensure-swap.sh', 15_000);
+    }
+
+    // Open customer-facing + agent ports when UFW is in use (idempotent).
+    for (const port of [80, 443, 8443]) {
+      await exec(
+        `(ufw status 2>/dev/null | grep -q 'Status: active') && ufw allow ${port}/tcp || true`,
+        30_000,
+      );
+    }
+    this.logger.log(
+      'node edge installed (Caddy enabled on :80/:443 in idle 404 mode; the agent Host-routes instances)',
+    );
+  }
+
   private async getFalcoRules(): Promise<string> {
     const fromBundle = readFalcoBundleFile('nairacloud-rules.yaml');
     if (fromBundle !== null) return fromBundle;
@@ -1179,20 +1375,38 @@ exit 1`;
     const fromBundle = readFalcoBundleFile('falco.service');
     if (fromBundle !== null) return fromBundle;
     // NOTE: falco takes the config via `-c`; there is no `--config` option.
+    // This mirrors the shipped bundle unit. systemd has no ExecStopPre, so the
+    // MFA gate must be the first ExecStop=; secrets are never hardcoded here —
+    // they come from EnvironmentFile written during onboarding.
     return `[Unit]
-Description=Falco Container Security Monitor
+Description=Falco Container Security Monitor (NairaCloud)
+Documentation=https://falco.org/docs/
 After=network.target docker.service
-Requires=docker.service
+Wants=docker.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/falco \
-    -c /etc/falco/falco.yaml \
-    --pidfile=/run/falco/falco.pid
-ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh falco
+User=root
+ExecStart=/usr/bin/falco -c /opt/nairacloud/falco/falco.yaml -o engine.kind=modern_ebpf --pidfile=/run/falco/falco.pid
+ExecStop=/opt/nairacloud/falco/mfa-gate.sh falco
 Restart=always
 RestartSec=10
-Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+StandardOutput=journal
+StandardError=journal
+LimitNOFILE=1048576
+LimitMEMLOCK=infinity
+UMask=0077
+EnvironmentFile=-/var/lib/nairacloud/watchdog.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+# /run is a tmpfs (empty on boot); systemd must own the pidfile dir or the
+# unit fails namespace setup with status=226/NAMESPACE.
+RuntimeDirectory=falco
+RuntimeDirectoryMode=0755
+ReadWritePaths=/run/falco /var/log/falco /opt/nairacloud/falco /var/lib/nairacloud
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_NET_ADMIN CAP_IPC_LOCK CAP_IPC_OWNER
 
 [Install]
 WantedBy=multi-user.target`;
@@ -1201,6 +1415,9 @@ WantedBy=multi-user.target`;
   private async getWatchdogService(): Promise<string> {
     const fromBundle = readFalcoBundleFile('nairacloud-watchdog.service');
     if (fromBundle !== null) return fromBundle;
+    // Mirrors the shipped bundle unit: NODE_ID / HMAC / MFA secrets are
+    // injected into watchdog.env during onboarding and read via EnvironmentFile
+    // — a shipped unit must never hardcode the control-plane secret.
     return `[Unit]
 Description=NairaCloud Falco Watchdog
 After=falco.service
@@ -1209,12 +1426,23 @@ Requires=falco.service
 [Service]
 Type=simple
 ExecStart=/opt/nairacloud/falco/watchdog.sh
-ExecStopPre=/opt/nairacloud/falco/mfa-gate.sh nairacloud-watchdog
+ExecStop=/opt/nairacloud/falco/mfa-gate.sh nairacloud-watchdog
 Restart=always
 RestartSec=5
+StandardOutput=journal
+StandardError=journal
 Environment=NAIRACLOUD_API_URL=https://api.nairacloud.xyz
-Environment=NAIRACLOUD_HMAC_SECRET=zjV+eVvtpMUGZBUR9gzrjqwxHT4EL7LNtqVuKjGXKtHF9RtTC
-Environment=NAIRACLOUD_MFA_SECRET=JBSWY3DPEHPK3PXP
+EnvironmentFile=-/var/lib/nairacloud/watchdog.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+# /run is a tmpfs (empty on boot); systemd must own the dir for the watchdog's
+# state/quarantine files or the unit fails namespace setup (226/NAMESPACE).
+RuntimeDirectory=nairacloud
+RuntimeDirectoryMode=0700
+ReadWritePaths=/var/lib/nairacloud /run/nairacloud /var/log/falco
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
 
 [Install]
 WantedBy=multi-user.target`;

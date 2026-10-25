@@ -1,5 +1,5 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '@nairacloud/common';
 import { MongooseService } from '@nairacloud/mongoose';
 import Redis from 'ioredis';
@@ -12,6 +12,26 @@ export class HealthController {
     private readonly db: MongooseService,
     @injectRedis() private readonly redis: Redis,
   ) {}
+
+  /**
+   * Root path. Answers probes that check the API host itself, so `GET /`
+   * never falls through to the Express default 404.
+   */
+  @Public()
+  @Get()
+  @ApiOperation({ summary: 'Service info; entry point for uptime probes' })
+  root() {
+    return {
+      status: 'ok',
+      service: 'nairacloud-api',
+      endpoints: {
+        health: '/health',
+        ready: '/ready',
+        metrics: '/metrics',
+        docs: '/docs',
+      },
+    };
+  }
 
   @Public()
   @Get('health')

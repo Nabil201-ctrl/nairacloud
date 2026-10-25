@@ -31,6 +31,14 @@ export type Incident = {
   resolvedAt: string | null;
 };
 
+export type LegalDocument = {
+  type: string;
+  version: string;
+  lastUpdated: string;
+  content: string;
+  contentHtml?: string;
+};
+
 function base(): string {
   return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 }
@@ -52,6 +60,9 @@ export const getPlans = (): Promise<Plan[] | null> => getJSON<Plan[]>("/v1/plans
 /** Status page (30s cache per backend). Incident history (5min cache). */
 export const getPublicStatus = (): Promise<PublicStatus | null> => getJSON<PublicStatus>("/v1/public/status", 30);
 export const getIncidents = (): Promise<Incident[] | null> => getJSON<Incident[]>("/v1/public/incidents", 300);
+/** Legal policies, authored as markdown in backend/legal-docs (5min cache). */
+export const getLegalDocument = (type: string): Promise<LegalDocument | null> =>
+  getJSON<LegalDocument>(`/v1/legal/${type}`, 300);
 
 export function formatSpecs(p: Plan): string {
   const ram = p.ramMb >= 1024 ? `${p.ramMb / 1024}GB RAM` : `${p.ramMb}MB RAM`;

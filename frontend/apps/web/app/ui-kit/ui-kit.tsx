@@ -69,6 +69,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
+  formatNaira,
   Input,
   Label,
   Pagination,
@@ -123,6 +124,7 @@ import {
   toast,
   type Plan,
 } from "@nairacloud/ui";
+import { PLAN_NAIRA } from "@/lib/plans";
 
 const SWATCHES: { group: string; items: [label: string, className: string][] }[] = [
   {
@@ -233,7 +235,7 @@ export function UiKit() {
             <Separator />
             <div className="space-y-1">
               <p className="text-sm">Sans: interface text, labels, headings.</p>
-              <p className="font-mono text-sm text-text-secondary">Mono: 102.89.4.12 · api-prod-01.nairacloud.app · 2 vCPU / 4 GB</p>
+              <p className="font-mono text-sm text-text-secondary">Mono: 102.89.4.12 · api-prod-01.nairacloud.xyz · 2 vCPU / 4 GB</p>
               <PriceTag amount={1250000} className="text-xl font-medium" />
             </div>
           </div>
@@ -623,7 +625,7 @@ export function UiKit() {
             <Timeline
               items={[
                 { id: "1", title: "Instance created", at: "2 min ago" },
-                { id: "2", title: "Payment verified", at: "3 min ago", body: "₦9,000 · Paystack ref NC-81F2" },
+                { id: "2", title: "Payment verified", at: "3 min ago", body: `${formatNaira(PLAN_NAIRA.starter)} · Paystack ref NC-81F2` },
               ]}
             />
           </div>

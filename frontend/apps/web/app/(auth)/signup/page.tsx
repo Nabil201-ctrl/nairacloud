@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
@@ -12,7 +12,6 @@ import { PasswordStrength } from "@/components/password-strength";
 import { WarningCircle } from "@phosphor-icons/react";
 
 function SignupForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const referralCode = params.get("ref")?.trim() || undefined;
   const [email, setEmail] = useState("");
@@ -47,7 +46,11 @@ function SignupForm() {
         ...(referralCode ? { referralCode } : {}),
       });
       toast.success("Account created");
-      router.push(`/onboarding?email=${encodeURIComponent(email)}`);
+      // Signup does not set a session cookie — verify-email is public and
+      // issues cookies after OTP. /onboarding requires auth and would bounce
+      // straight back to /login.
+      window.location.assign(`/verify-email?email=${encodeURIComponent(email)}`);
+      return;
     } catch (err) {
       setError(
         err instanceof ApiError

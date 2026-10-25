@@ -9,7 +9,7 @@ import (
 )
 
 // defaultAgentVersion is the fallback when no env override or install stamp exists.
-const defaultAgentVersion = "0.2.0"
+const defaultAgentVersion = "0.2.13"
 
 type Config struct {
 	ListenAddr        string
@@ -31,12 +31,23 @@ type Config struct {
 	ImageDebian12     string
 	ImageAlma9        string
 	SSHPortStart      int
-	AgentVersion      string
+	// AppPortStart is the first host port allocated for customer-published
+	// service ports (HTTP apps etc.). Kept above the SSH range so the two
+	// pools never collide. Customers never choose the host port.
+	AppPortStart int
+	// MaxPortsPerInstance caps SSH + published service ports on one guest.
+	MaxPortsPerInstance int
+	AgentVersion        string
 	// InstanceCapSet controls how restrictive created instances are.
 	//   "minimal"  = strict baseline caps only.
 	//   "docker"   = baseline + Docker-in-Docker caps (DinD nodes only).
 	//   "full"     = --privileged instances (unrestricted, like a normal VPS).
 	InstanceCapSet string
+	// Dedicated marks this node as single-tenant. Only dedicated nodes may
+	// grant the "docker" (SYS_ADMIN/NET_ADMIN) or "full" (--privileged)
+	// profiles; on a shared node those are clamped to "minimal" so a tenant is
+	// never handed kernel-level capabilities alongside other tenants.
+	Dedicated bool
 	// Runtime selects the compute backend: "docker" (default) or "incus"
 	// (secure controlled system containers on Ubuntu LTS hosts).
 	Runtime string
@@ -47,39 +58,45 @@ type Config struct {
 	// AlertWebhookURL, when set, receives a signed breakout/egress attempt
 	// notification so the control plane can page the on-call admin.
 	AlertWebhookURL string
+	// NodePublicIP is the address clients use (Caddy IP cert + Host routing).
+	NodePublicIP string
 }
 
 func Load() Config {
 	cpURL := env("CONTROL_PLANE_URL", "http://localhost:3000")
 	nodeID := env("NODE_ID", "")
 	cfg := Config{
-		ListenAddr:        env("AGENT_LISTEN", ":8443"),
-		ControlPlaneURL:   cpURL,
-		NodeName:          env("NODE_NAME", "NODE-01"),
-		NodeID:            nodeID,
-		Provider:          env("NODE_PROVIDER", "interserver"),
-		Region:            env("NODE_REGION", "us-east"),
-		HMACSecret:        env("AGENT_HMAC_SECRET", "change-me-agent-hmac-secret-min-32"),
-		HeartbeatEvery:    time.Duration(envInt("HEARTBEAT_SECONDS", 15)) * time.Second,
-		TotalCPU:          envFloat("TOTAL_CPU", 8),
-		TotalRAMMb:        envInt("TOTAL_RAM_MB", 32768),
-		TotalStorageGb:    envInt("TOTAL_STORAGE_GB", 500),
-		ReservedCPU:       envFloat("RESERVED_CPU", 1),
-		ReservedRAMMb:     envInt("RESERVED_RAM_MB", 4096),
-		ReservedStorageGb: envInt("RESERVED_STORAGE_GB", 50),
-		ImageUbuntu2204:   env("IMAGE_UBUNTU_2204", "nairacloud/bootstrap:ubuntu-22.04"),
-		ImageUbuntu2404:   env("IMAGE_UBUNTU_2404", "nairacloud/bootstrap:ubuntu-24.04"),
-		ImageDebian12:     env("IMAGE_DEBIAN_12", "nairacloud/bootstrap:debian-12"),
-		ImageAlma9:        env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
-		SSHPortStart:      envInt("SSH_PORT_START", 22000),
-		AgentVersion:      agentVersion(),
+		ListenAddr:          env("AGENT_LISTEN", ":8443"),
+		ControlPlaneURL:     cpURL,
+		NodeName:            env("NODE_NAME", "NODE-01"),
+		NodeID:              nodeID,
+		Provider:            env("NODE_PROVIDER", "interserver"),
+		Region:              env("NODE_REGION", "us-east"),
+		HMACSecret:          env("AGENT_HMAC_SECRET", "change-me-agent-hmac-secret-min-32"),
+		HeartbeatEvery:      time.Duration(envInt("HEARTBEAT_SECONDS", 15)) * time.Second,
+		TotalCPU:            envFloat("TOTAL_CPU", 8),
+		TotalRAMMb:          envInt("TOTAL_RAM_MB", 32768),
+		TotalStorageGb:      envInt("TOTAL_STORAGE_GB", 500),
+		ReservedCPU:         envFloat("RESERVED_CPU", 1),
+		ReservedRAMMb:       envInt("RESERVED_RAM_MB", 4096),
+		ReservedStorageGb:   envInt("RESERVED_STORAGE_GB", 50),
+		ImageUbuntu2204:     env("IMAGE_UBUNTU_2204", "nairacloud/bootstrap:ubuntu-22.04"),
+		ImageUbuntu2404:     env("IMAGE_UBUNTU_2404", "nairacloud/bootstrap:ubuntu-24.04"),
+		ImageDebian12:       env("IMAGE_DEBIAN_12", "nairacloud/bootstrap:debian-12"),
+		ImageAlma9:          env("IMAGE_ALMALINUX_9", "nairacloud/bootstrap:almalinux-9"),
+		SSHPortStart:        envInt("SSH_PORT_START", 22000),
+		AppPortStart:        envInt("APP_PORT_START", 23000),
+		MaxPortsPerInstance: envInt("NAIRACLOUD_MAX_PORTS_PER_INSTANCE", 10),
+		AgentVersion:        agentVersion(),
 		// Shared clusters default to minimal; DinD nodes set NAIRACLOUD_INSTANCE_CAP_SET=docker.
 		InstanceCapSet: env("NAIRACLOUD_INSTANCE_CAP_SET", "minimal"),
+		Dedicated:      envBool("NAIRACLOUD_DEDICATED", false),
 		Runtime:        env("NAIRACLOUD_RUNTIME", "docker"),
 		// The breakout webhook defaults to the control plane's own
 		// HMAC-gated /internal endpoint, signed with the same secret the
 		// control plane already trusts — no separate webhook infrastructure.
 		AlertWebhookURL: env("NAIRACLOUD_ALERT_WEBHOOK_URL", cpURL+"/internal/nodes/"+nodeID+"/breakouts"),
+		NodePublicIP:    env("NODE_PUBLIC_IP", ""),
 	}
 	cfg.EgressDeny = egressDenyList(cfg.ControlPlaneURL)
 	return cfg
@@ -169,4 +186,12 @@ func envFloat(k string, d float64) float64 {
 		}
 	}
 	return d
+}
+
+func envBool(k string, d bool) bool {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return d
+	}
+	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes") || strings.EqualFold(v, "on")
 }

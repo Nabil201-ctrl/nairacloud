@@ -95,7 +95,11 @@ export class AuthController {
       refresh: result.refresh,
       csrf: result.csrf,
     });
-    return { user: result.user, mfaRequired: result.mfaRequired };
+    return {
+      user: result.user,
+      mfaRequired: result.mfaRequired,
+      onboardingComplete: result.onboardingComplete === true,
+    };
   }
 
   @SkipCsrf()
@@ -201,10 +205,16 @@ export class AuthController {
     return this.auth.mfaDisable(user.id, dto.token);
   }
 
+  @Public()
+  @SkipCsrf()
   @Get('me')
-  @ApiCookieAuth('access-cookie')
-  me(@CurrentUser() user: AuthenticatedUser) {
-    return this.auth.me(user.id);
+  @ApiOperation({
+    summary:
+      'Current session identity. Accepts a live access token, or a valid unrevoked refresh token so the server-rendered dashboard gates can still identify a session after the short-lived access token expires.',
+  })
+  async me(@Req() req: Request) {
+    const userId = await this.auth.resolveSessionUserId(req.cookies ?? {});
+    return this.auth.me(userId);
   }
 }
 

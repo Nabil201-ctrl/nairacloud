@@ -112,8 +112,9 @@ export default function InvoicesPage() {
   };
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="max-w-6xl space-y-8">
       <PageHeader
+        eyebrow="Billing"
         title={loading ? "" : "Invoices"}
         description={loading ? "" : "A complete history of your account charges, generated monthly."}
       />
@@ -134,9 +135,9 @@ export default function InvoicesPage() {
         />
       ) : (
         <DashCard padding={false} className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-[13px]">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border-faint text-[11px] font-medium uppercase tracking-wider text-text-muted">
+              <tr className="border-b border-border-faint text-xs font-medium uppercase tracking-wider text-text-muted">
                 <th className="px-4 py-3">Invoice Number</th>
                 <th className="px-4 py-3">Issue Date</th>
                 <th className="px-4 py-3">Amount</th>
@@ -147,15 +148,15 @@ export default function InvoicesPage() {
             <tbody className="divide-y divide-border-faint">
               {invoices.map((inv) => (
                 <tr key={inv.id} className="group transition-colors hover:bg-surface-hover/50">
-                  <td className="px-4 py-3.5 font-mono text-[13px] font-medium text-white">{inv.number}</td>
+                  <td className="px-4 py-3.5 font-mono text-sm font-medium text-white">{inv.number}</td>
                   <td className="px-4 py-3.5 text-text-muted">
                     {new Date(inv.createdAt ?? inv.dueDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                   </td>
-                  <td className="px-4 py-3.5 font-mono text-[13px] text-white">
+                  <td className="px-4 py-3.5 font-mono text-sm text-white">
                     <PriceTag amount={inv.amountNgn} />
                   </td>
                   <td className="px-4 py-3.5">
-                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>
+                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>
                       {statusLabel(inv.status)}
                     </span>
                   </td>

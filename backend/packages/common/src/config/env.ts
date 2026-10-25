@@ -65,6 +65,11 @@ export const envSchema = z.object({
   /** Base URL the node agent reports/heartbeats to (e.g. https://api.nairacloud.xyz). */
   CONTROL_PLANE_URL: z.string().optional().default(''),
 
+  /** Vercel DNS automation for customer site hostnames. */
+  VERCEL_API_TOKEN: z.string().optional().default(''),
+  VERCEL_TEAM_ID: z.string().optional().default(''),
+  PLATFORM_DNS_ZONE: z.string().default('nairacloud.xyz'),
+
   /** When true, onboarding builds the nairacloud/bootstrap:* images on the node. */
   NODE_ONBOARD_BUILD_IMAGES: z
     .union([z.boolean(), z.string()])
@@ -120,11 +125,13 @@ export const envSchema = z.object({
 
   /**
    * Quarantine enforcement for falco-reported security events.
-   *  - `dry-run` (default): record the event + alert admins, but DO NOT suspend
-   *    the instance or notify its owner. Safe until false-positive rate is known.
-   *  - `enforce`: suspend the instance and notify the owner with the appeal window.
+   *  - `enforce` (default): suspend the instance, stop its container, and notify
+   *    the owner with the appeal window.
+   *  - `dry-run`: record the event + alert admins, but DO NOT suspend the
+   *    instance or notify its owner. Set this only while validating a new rule
+   *    set; production runs enforce.
    */
-  SECURITY_QUARANTINE_MODE: z.enum(['dry-run', 'enforce']).default('dry-run'),
+  SECURITY_QUARANTINE_MODE: z.enum(['dry-run', 'enforce']).default('enforce'),
 
   GROQ_API_KEY: z.string().optional().default(''),
   GROQ_MODEL: z.string().optional().default('qwen/qwen3.8-27b'),

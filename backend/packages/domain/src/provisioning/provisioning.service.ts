@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AppError, aes256GcmDecrypt } from '@nairacloud/common';
+import { AppError, aes256GcmDecrypt, JOBS } from '@nairacloud/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import {
   InstanceModel,
   InstanceStatus,
@@ -13,10 +15,12 @@ import {
   UserModel,
   WaitlistEntryModel,
 } from '@nairacloud/mongoose';
-import { AdapterRegistry, type InstanceSpec } from '@nairacloud/provider-adapter';
+import { AdapterRegistry, type InstanceSpec, type ProviderInstanceRef } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
+import { hostsForRoute, normalizeRoutes } from '../instances/site-routes';
 
 @Injectable()
 export class ProvisioningService {
@@ -28,6 +32,8 @@ export class ProvisioningService {
     private readonly notifications: NotificationsService,
     private readonly realtime: RealtimePublisher,
     private readonly config: ConfigService,
+    private readonly platformDns: PlatformDnsService,
+    @InjectQueue('provisioning') private readonly provisioningQueue: Queue,
   ) {}
 
   async provision(instanceId: string): Promise<void> {
@@ -59,7 +65,7 @@ export class ProvisioningService {
     const selected = await this.scheduler.selectNode(ask, {
       userId: instance.userId,
       image: instance.image,
-      capSet: (plan as { capSet?: string }).capSet ?? 'docker',
+      capSet: (plan as { capSet?: string }).capSet ?? 'minimal',
     });
     if (!selected.ok) {
       await InstanceModel.updateOne(
@@ -89,17 +95,19 @@ export class ProvisioningService {
           hostname: instance.hostname,
           planName: plan.name,
         });
-        // Explain why it's taking time: the cluster is at capacity and will
-        // email the user when an instance slot opens up. This is the only
-        // cluster-status email users receive; nothing about infrastructure
-        // outside their own cluster concerns them.
+        // Explain why it's taking time and that we'll email when a slot opens.
+        // The cause is operator-visible only: node occupancy, allowlists and
+        // free capacity are infrastructure details the customer never sees.
         await this.notifications.clusterFull({
           userId: instance.userId,
           hostname: instance.hostname,
           planName: plan.name,
+          reason: selected.reason,
         });
       }
-      this.logger.warn(`instance ${instance.id} waitlisted (NO_CAPACITY)`);
+      this.logger.warn(
+        `instance ${instance.id} waitlisted reason=${selected.reason} — ${selected.detail}`,
+      );
       return;
     }
 
@@ -143,12 +151,6 @@ export class ProvisioningService {
         // the container's docker0 address (172.17.x.x).
         nodePublicIp: (selected.node as any).ip ?? undefined,
         nodeName: (selected.node as any).name ?? undefined,
-        // How many instances already live on this node — shown in the MOTD.
-        nodeInstanceCount:
-          (await InstanceModel.countDocuments({
-            nodeId: selected.node.id,
-            deletedAt: null,
-          })) ?? 0,
         // Pass the plan's capability profile (minimal/docker/full) so the
         // node agent grants --privileged only for dedicated plans.
         capSet: (plan as any).capSet ?? undefined,
@@ -169,6 +171,7 @@ export class ProvisioningService {
           },
         },
       );
+      await this.pushSiteRoutes(instance as any, selected.node as any, adapter, ref.externalId);
       await WaitlistEntryModel.updateMany(
         { instanceId: instance.id },
         { $set: { status: 'fulfilled', fulfilledAt: new Date() } },
@@ -219,6 +222,103 @@ export class ProvisioningService {
     if (fulfilled) this.logger.log(`waitlist sweep: ${fulfilled} instance(s) provisioned`);
   }
 
+  /**
+   * Safety net: an instance can sit in CREATING forever if its provisioning
+   * job was lost (worker restart, queue purge, duplicate-add race). Re-queue
+   * any that have been stuck past the grace window. Paid instances are only
+   * re-queued when their payment is confirmed, so we never provision an
+   * unpaid order.
+   */
+  async sweepCreating(graceMs: number = 2 * 60 * 1000): Promise<void> {
+    const cutoff = new Date(Date.now() - graceMs);
+    const stuck = await InstanceModel.find({
+      status: InstanceStatus.CREATING,
+      deletedAt: null,
+      createdAt: { $lt: cutoff },
+    });
+    if (stuck.length === 0) return;
+    this.logger.log(`creating-sweep: ${stuck.length} stuck instance(s) — re-queuing`);
+    for (const instance of stuck) {
+      try {
+        // Only re-queue paid (or free) instances. A paid instance whose
+        // payment never succeeded must not be provisioned.
+        if (instance.partnerBuild) {
+          await this.provisioningQueue.add(
+            JOBS.PROVISION_INSTANCE,
+            { instanceId: instance.id },
+            { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          );
+          continue;
+        }
+        const plan = await PlanModel.findOne({ _id: instance.planId });
+        if (plan && plan.priceNgn === 0) {
+          await this.provisioningQueue.add(
+            JOBS.PROVISION_INSTANCE,
+            { instanceId: instance.id },
+            { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          );
+          continue;
+        }
+        const paid = await PaymentModel.findOne({
+          instanceId: instance.id,
+          status: PaymentStatus.SUCCESS,
+        });
+        if (paid) {
+          await this.provisioningQueue.add(
+            JOBS.PROVISION_INSTANCE,
+            { instanceId: instance.id },
+            { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          );
+        }
+      } catch (err) {
+        this.logger.warn(
+          `creating-sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Finalizer for instances that never completed deletion (worker crash mid-
+   * delete, queue purge). Marks them DELETED and releases capacity so the
+   * node can accept new placements. DNS + subscription cleanup are idempotent
+   * and best-effort, so a hard mark is safe even when the runtime is gone.
+   */
+  async sweepDeleting(graceMs: number = 15 * 60 * 1000): Promise<void> {
+    const cutoff = new Date(Date.now() - graceMs);
+    const stuck = await InstanceModel.find({
+      status: InstanceStatus.DELETING,
+      createdAt: { $lt: cutoff },
+    });
+    if (stuck.length === 0) return;
+    this.logger.log(`deleting-sweep: ${stuck.length} stuck instance(s) — hard-deleting`);
+    for (const instance of stuck) {
+      try {
+        const node = instance.nodeId ? await this.NodeById(instance.nodeId) : null;
+        const plan = await PlanModel.findOne({ _id: instance.planId });
+        if (node && plan) {
+          await this.scheduler.releaseCapacity(node.id, {
+            cpu: plan.cpu,
+            ramMb: plan.ramMb,
+            storageGb: plan.storageGb,
+          });
+        }
+        await InstanceModel.updateOne(
+          { _id: instance.id },
+          { $set: { status: InstanceStatus.DELETED, deletedAt: new Date() } },
+        );
+        await SubscriptionModel.updateMany(
+          { instanceId: instance.id, status: { $ne: 'CANCELLED' } },
+          { $set: { status: 'CANCELLED', cancelledAt: new Date() } },
+        );
+      } catch (err) {
+        this.logger.warn(
+          `deleting-sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+  }
+
   async destroy(instanceId: string): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) return;
@@ -247,6 +347,24 @@ export class ProvisioningService {
         storageGb: plan.storageGb,
       });
     }
+    // DNS cleanup is best-effort but must run even when the adapter delete
+    // failed — otherwise a deleted instance leaks A/AAAA records forever.
+    if (node) {
+      try {
+        await this.platformDns.syncInstance(
+          { id: instance.id, hostname: instance.hostname },
+          [],
+          node.ip,
+          node.ipv6,
+          normalizeRoutes(instance.routes ?? [], {
+            webOriginPort: instance.webOriginPort,
+            customDomains: instance.customDomains,
+          }),
+        );
+      } catch (err) {
+        this.logger.warn(`DNS cleanup failed for ${instance.id}: ${err}`);
+      }
+    }
     await InstanceModel.updateOne(
       { _id: instance.id },
       { $set: { status: InstanceStatus.DELETED, deletedAt: new Date() } },
@@ -258,32 +376,48 @@ export class ProvisioningService {
     await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.DELETED);
   }
 
-  async rebuild(instanceId: string, image: string): Promise<void> {
+  async rebuild(
+    instanceId: string,
+    image: string,
+    authMethod?: 'ssh-key' | 'password',
+    rootPassword?: string,
+    sshKeyId?: string,
+  ): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     const node = instance?.nodeId ? await this.NodeById(instance.nodeId) : null;
     if (!instance || !node || !instance.providerRef) {
       throw new AppError('NOT_PROVISIONED', 'Instance is not provisioned', 409);
     }
     const plan = await PlanModel.findOne({ _id: instance.planId });
+    if (!plan) {
+      throw new AppError('PLAN_MISSING', 'Cannot rebuild: the instance plan no longer exists', 409);
+    }
     const adapter = this.adapterFor(node as any);
 
-    // Recreate through the full-spec create path instead of the agent's
-    // inspect-derived rebuild. When the container no longer exists (deleted or
-    // quarantined) `docker inspect` returns nothing and the agent falls back to
-    // 512 MB with the instance id as hostname — silently shrinking the instance.
-    // Supplying the persisted identity + plan limits keeps a rebuild lossless;
-    // the agent reuses the existing disk image, so instance data is preserved.
-    const sshKey = instance.sshKeyId
-      ? await SshKeyModel.findOne({ _id: instance.sshKeyId })
-      : null;
-    let rootPassword: string | undefined;
-    if (instance.authMethod === 'password' && instance.rootPasswordEnc) {
-      const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-      if (encKey) {
-        try {
-          rootPassword = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
-        } catch (err) {
-          this.logger.error(`Could not decrypt root password for ${instance.id}: ${err}`);
+    // Use the rebuild-time auth choice when provided, falling back to the
+    // persisted instance values (the instances service updates the DB before
+    // queuing this job, so both paths converge).
+    const effectiveAuthMethod = authMethod ?? instance.authMethod;
+    const effectiveSshKeyId = sshKeyId ?? instance.sshKeyId;
+
+    let sshKey;
+    if (effectiveAuthMethod === 'ssh-key' && effectiveSshKeyId) {
+      sshKey = await SshKeyModel.findOne({ _id: effectiveSshKeyId });
+    }
+    let rootPasswordDecrypted: string | undefined;
+    if (effectiveAuthMethod === 'password') {
+      // Use the rebuild-time password if provided, otherwise decrypt the
+      // persisted one. Never leave a password-auth instance without a password.
+      if (rootPassword) {
+        rootPasswordDecrypted = rootPassword;
+      } else if (instance.rootPasswordEnc) {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        if (encKey) {
+          try {
+            rootPasswordDecrypted = aes256GcmDecrypt(instance.rootPasswordEnc, encKey);
+          } catch (err) {
+            this.logger.error(`Could not decrypt root password for ${instance.id}: ${err}`);
+          }
         }
       }
     }
@@ -302,19 +436,27 @@ export class ProvisioningService {
       instanceId: instance.id,
       hostname: instance.hostname,
       image,
-      cpu: plan?.cpu ?? 1,
-      ramMb: plan?.ramMb ?? 512,
-      storageGb: plan?.storageGb ?? 10,
-      sshPublicKey: instance.authMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
+      cpu: plan.cpu,
+      ramMb: plan.ramMb,
+      storageGb: plan.storageGb,
+      sshPublicKey: effectiveAuthMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
       nodeId: node.id,
-      ...(rootPassword !== undefined ? { rootPassword } : {}),
+      ...(rootPasswordDecrypted !== undefined ? { rootPassword: rootPasswordDecrypted } : {}),
       ...(capSet ? { capSet } : {}),
       ...(nodePublicIp ? { nodePublicIp } : {}),
       ...(nodeName ? { nodeName } : {}),
       ...(portMappings.length ? { portMappings } : {}),
     };
-    const ref = await adapter.createInstance(spec);
-
+    let ref: ProviderInstanceRef;
+    try {
+      ref = await adapter.createInstance(spec);
+    } catch (err) {
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        { $set: { status: InstanceStatus.ERROR, errorMessage: err instanceof Error ? err.message : String(err) } },
+      );
+      throw err;
+    }
     await InstanceModel.updateOne(
       { _id: instance.id },
       {
@@ -324,10 +466,64 @@ export class ProvisioningService {
           providerRef: ref.externalId || instance.providerRef,
           ip: ref.ip ?? instance.ip,
           sshPort: ref.sshPort ?? instance.sshPort,
+          portMappings: ref.portMappings ?? instance.portMappings ?? [],
         },
       },
     );
-    await this.notifications.instanceStatus(instance.id);
+    await this.pushSiteRoutes(instance as any, node as any, adapter, ref.externalId || instance.providerRef);
+    try {
+      await this.notifications.instanceStatus(instanceId);
+    } catch (err) {
+      this.logger.error(`Rebuild notification failed for ${instanceId}: ${err}`);
+    }
+  }
+
+  /** Push HTTP site routes (label → Hosts + origin) to the node edge. */
+  private async pushSiteRoutes(
+    instance: {
+      id: string;
+      hostname: string;
+      nodeId?: string | null;
+      routes?: unknown;
+      webOriginPort?: number;
+      customDomains?: string[];
+    },
+    node: { id: string; provider: string; ip?: string; ipv6?: string },
+    adapter: ReturnType<AdapterRegistry['forNode']>,
+    externalId?: string | null,
+  ) {
+    try {
+      const routes = normalizeRoutes(instance.routes, {
+        webOriginPort: instance.webOriginPort,
+        customDomains: instance.customDomains,
+      });
+      await this.platformDns.syncInstance(instance, routes, node.ip, node.ipv6);
+      const payload = routes.map((r) => ({
+        label: r.label,
+        originPort: r.originPort,
+        hosts: hostsForRoute(r, instance.hostname, node.ip, node.ipv6),
+      }));
+      const ref = {
+        instanceId: instance.id,
+        nodeId: instance.nodeId ?? node.id,
+        provider: node.provider,
+        externalId: externalId ?? instance.id,
+      };
+      if (typeof adapter.setInstanceRoutes === 'function') {
+        await adapter.setInstanceRoutes(ref, payload);
+        return;
+      }
+      const web = routes.find((r) => r.label === 'web') ?? routes[0];
+      await adapter.setInstanceDomains(
+        ref,
+        hostsForRoute(web, instance.hostname, node.ip, node.ipv6),
+        web?.originPort ?? 80,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `pushSiteRoutes ${instance.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   private async NodeById(id: string) {

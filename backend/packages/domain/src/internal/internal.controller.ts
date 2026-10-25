@@ -9,7 +9,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { AppError, Public, rawResponse, SkipCsrf } from '@nairacloud/common';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
 import { NodesService } from '../nodes/nodes.service';
@@ -34,6 +35,13 @@ class RegisterDto {
   @IsOptional() @IsNumber() instanceCount?: number;
 }
 
+class HeartbeatInstanceDto {
+  @IsString() id!: string;
+  @IsOptional() @IsNumber() sshPort?: number;
+  @IsOptional() @IsString() image?: string;
+  @IsOptional() @IsString() hostname?: string;
+}
+
 class HeartbeatDto {
   @IsOptional() @IsNumber() cpuPct?: number;
   @IsOptional() @IsNumber() ramUsedMb?: number;
@@ -44,6 +52,11 @@ class HeartbeatDto {
   @IsOptional() @IsNumber() usedRamMb?: number;
   @IsOptional() @IsNumber() usedStorageGb?: number;
   @IsOptional() @IsString() agentVersion?: string;
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HeartbeatInstanceDto)
+  instances?: HeartbeatInstanceDto[];
 }
 
 class MetricsPushDto {
@@ -130,6 +143,14 @@ export class InternalController {
       { $set: { status: AgentJobStatus.FAILED, error: body.error } },
     );
     return { ok: true };
+  }
+
+  @Get('nodes/:id/security-mode')
+  securityMode(@Param('id') nodeId: string) {
+    // Read by the node's falco watchdog before it contains anything, so a
+    // control-plane dry-run really is dry: unless this says "enforce" the
+    // watchdog records + alerts but never stops the instance.
+    return { nodeId, quarantineMode: this.nodes.quarantineMode };
   }
 
   @Post('nodes/:id/breakouts')

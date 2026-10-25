@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { ALLOWED_IMAGES, ALL_IMAGES } from '@nairacloud/common';
 
 export class CreateInstanceDto {
@@ -69,6 +79,23 @@ export class RebuildInstanceDto {
   @IsString()
   @IsIn([...ALLOWED_IMAGES])
   image!: string;
+
+  @ApiPropertyOptional({ enum: ['ssh-key', 'password'], description: 'Authentication method for the rebuilt instance.' })
+  @IsOptional()
+  @IsIn(['ssh-key', 'password'])
+  authMethod?: 'ssh-key' | 'password';
+
+  @ApiPropertyOptional({ description: 'Root password (required when authMethod is password). Omit to generate one.' })
+  @IsOptional()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  rootPassword?: string;
+
+  @ApiPropertyOptional({ description: 'SSH key id (required when authMethod is ssh-key).' })
+  @IsOptional()
+  @IsString()
+  sshKeyId?: string;
 }
 
 export class MetricsQueryDto {
@@ -76,4 +103,75 @@ export class MetricsQueryDto {
   @IsOptional()
   @IsIn(['1h', '24h', '7d'])
   range?: '1h' | '24h' | '7d' = '1h';
+}
+
+export class SetWebOriginDto {
+  @ApiProperty({ example: 80, description: 'Port the website listens on inside the instance' })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  originPort!: number;
+}
+
+export class CreateSiteRouteDto {
+  @ApiProperty({
+    example: 'api',
+    description:
+      'Site label. The default web route uses {hostname}.nairacloud.xyz; other labels use {label}-{hostname}.nairacloud.xyz',
+  })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  @Matches(/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/, {
+    message: 'label must be lowercase alphanumeric and dashes',
+  })
+  label!: string;
+
+  @ApiProperty({ example: 3000, description: 'Port the app listens on inside the instance' })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  originPort!: number;
+}
+
+export class UpdateSiteRouteDto {
+  @ApiProperty({ example: 3000 })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  originPort!: number;
+}
+
+export class AttachDomainDto {
+  @ApiProperty({ example: 'app.example.com' })
+  @IsString()
+  @MinLength(4)
+  @MaxLength(253)
+  @Matches(/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i, {
+    message: 'domain must be a DNS hostname (not an IP)',
+  })
+  domain!: string;
+
+  @ApiPropertyOptional({
+    example: 'web',
+    description: 'Which site on this instance receives the custom domain (default web)',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  routeLabel?: string;
+}
+
+export class PublishPortDto {
+  @ApiProperty({ example: 8080, description: 'Port the app listens on inside the instance' })
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  containerPort!: number;
+
+  @ApiPropertyOptional({ enum: ['tcp'], default: 'tcp' })
+  @IsOptional()
+  @IsIn(['tcp'])
+  protocol?: 'tcp' = 'tcp';
 }

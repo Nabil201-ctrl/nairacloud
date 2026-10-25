@@ -207,6 +207,101 @@ Report IP + status via WS to NestJS.
 
 ---
 
+## 4. Pricing — Naira Is the Anchor
+
+The naira price is the one we choose. Every other currency is derived from it, in one
+direction only.
+
+| Plan | Naira / month | USD / month |
+|------|---------------|-------------|
+| Free | ₦0 | $0.00 |
+| Starter | ₦3,500 | $2.63 |
+| Basic | ₦7,000 | $5.26 |
+| Standard | ₦14,000 | $10.51 |
+| Pro | ₦28,000 | $21.02 |
+
+USD is `naira / 1,332`, rounded to the cent. The rate was checked 2026-10-18 against two
+independent sources (exchangerate-api 1332.35, fawazahmed0 1331.90). Do not set the two
+currencies by hand: change the rate, or change the naira price, and let the other follow.
+
+---
+
+## 5. Tasks — Outstanding Work
+
+_Reviewed 2026-10-18. Naira prices are published and the USD side is derived; the work below
+is what is still open._
+
+**Pricing & money**
+
+- [ ] Naira is the anchor (₦3,500 / ₦7,000 / ₦14,000 / ₦28,000); USD is derived at a single
+      documented rate (₦1,332 = $1). Today that rate lives only in this document — move it into
+      one constant so nothing has to be recomputed by hand.
+- [ ] `backend/scripts/seed-paas.ts` still hardcodes the old USD ladder ($5 / $10 / $20 / $40).
+      Running it with `SEED_PLANS=1` would overwrite the live prices — make it derive from the
+      naira ladder, or drop prices from it entirely.
+- [ ] Dollar prices fall back to `priceNgn` when a region has no `regionPrices` entry, so any
+      region other than `eu-central` renders a naira amount as dollars.
+- [ ] Decide whether invoices need a VAT line (Nigeria VAT is 7.5%).
+
+**Data hygiene**
+
+- [ ] `Plan` documents carry a stray `currency: "USD"` field. It is not in the schema and no UI
+      reads it — remove it, since it now contradicts `priceNgn` holding naira.
+- [ ] Add a check that the published prices match `PLAN_NAIRA`
+      (`frontend/apps/web/lib/plans.ts`) so the marketing mockups and the database cannot drift.
+
+**Clusters & marketplace**
+
+- [ ] `cluster.processor.ts` is still a stub: it never runs an app's `dockerCompose`, so nothing
+      actually starts a cluster yet. This is the biggest gap.
+- [ ] `App.envVars` is declared and prompted but unused — wire it up or delete it.
+- [ ] `supabase`, `appwrite` and `plane` declare dependencies but ship no compose; the runner has
+      to inject their env directly.
+- [ ] Remove the credentials still baked into composes (Nextcloud
+      `NEXTCLOUD_ADMIN_PASSWORD=changeme`, plus n8n, Jenkins and Gitea).
+- [ ] Managed dependency pricing ($5/mo postgres/mysql/mariadb, $3/mo redis) is advertised in the
+      deploy wizard but never charged.
+
+**Node visibility & placement** (fixed 2026-10-18)
+
+- [x] The scheduler dropped private nodes silently: a private node with an empty allowlist is
+      unreachable by *every* caller, yet operators only ever saw a blanket `NO_CAPACITY`. It now
+      logs the precise reason plus which nodes were skipped and why, and `selectNode` returns
+      `NO_ONLINE_NODES` / `NOT_ALLOWLISTED` / `RUNTIME_INCOMPATIBLE` / `NO_ELIGIBLE_NODES` /
+      `NO_CAPACITY` instead of one misleading code.
+- [x] The admin node page derived its Public/Private badge from `purpose`, which can contradict
+      `isPrivate` — the flag the scheduler actually uses. The badge now follows `isPrivate`,
+      `purpose` is shown separately, and `nodes.service` exposes a derived `deadCapacity`
+      (private + empty allowlist) that both admin pages warn about.
+- [x] A policy gate is no longer reported to customers as "at capacity": the waitlist email and
+      the deploy banner no longer claim capacity when capacity was not the cause. The real reason
+      stays operator-side — allowlists and node state are infrastructure.
+- [x] Instances no longer disclose node occupancy: the MOTD `Users on node:` line is gone and
+      `nodeInstanceCount` was removed from the API → agent → instance-env path, so the number is
+      never handed to the guest at all.
+- [ ] Rollout for the MOTD change: rebuild the API from `main`, re-run onboarding ("Retry
+      Onboard") per node so the `nairacloud/bootstrap:*` images are rebuilt with the new
+      entrypoint, then recreate existing instances. The banner script is baked into those images,
+      so restarting a guest alone does not remove the line.
+- [ ] The node agent (Go) change (no longer passing `NAIRACLOUD_NODE_INSTANCES`) needs a release
+      under Agent Releases to ship; until then the control plane simply stops sending the value.
+- [ ] `mail/templates.ts` still carries the "noisy neighbour" email telling a customer they
+      "share this instance with other workloads on the same node". Decide whether that stays.
+
+**Dashboard**
+
+- [ ] `/dashboard/clusters` prints the raw app id and no logo — `listClusters` returns the App
+      `_id` with no name or slug, so the slug-keyed icon map never matches.
+
+**Housekeeping**
+
+- [ ] `apps/web` lint is broken: `.eslintrc.js` has an invalid top-level `ignores`, so
+      `next lint` stops before checking anything.
+- [x] Orphan `ghostnode` instance (`cmv8hbkgmh6zs1d27q8pbj`) purged 2026-10-18 — it was a
+      soft-deleted record still holding host port 22000 on `contabo-eu-01`.
+
+---
+
 ## Appendix: Recommended MVP Apps
 
 | App | Category | minRam | recommendedRam | defaultPort |

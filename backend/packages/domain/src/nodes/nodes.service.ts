@@ -75,6 +75,16 @@ export class NodesService {
     return (process.env.SECURITY_QUARANTINE_MODE ?? 'dry-run') === 'enforce';
   }
 
+  /**
+   * Enforcement mode for the node falco watchdog. The watchdog asks for this
+   * before it contains anything, so the control plane's `dry-run` really is
+   * dry: unless this says `enforce`, the node records + alerts but never stops
+   * an instance.
+   */
+  get quarantineMode(): 'dry-run' | 'enforce' {
+    return this.quarantineEnforce ? 'enforce' : 'dry-run';
+  }
+
   async register(dto: {
     name: string;
     provider: string;
@@ -130,6 +140,7 @@ export class NodesService {
       usedRamMb?: number;
       usedStorageGb?: number;
       agentVersion?: string;
+      instances?: Array<{ id: string; sshPort?: number; image?: string; hostname?: string }>;
     },
   ) {
     const node = await NodeModel.findOne({ _id: id });
@@ -149,10 +160,16 @@ export class NodesService {
     if (next === NodeStatus.ONLINE) {
       await this.alerts.resolved('node.offline', { nodeId: id });
       await this.alerts.resolved('node.degraded', { nodeId: id });
+      // Push lifecycle refresh so customer UIs drop ERROR/DEGRADED when the
+      // host recovers (display status is derived on the next GET).
+      if (node.status !== NodeStatus.ONLINE) {
+        await this.notifyNodeInstanceOwners(id, InstanceStatus.RUNNING);
+      }
     }
     // Reconcile allocated_* to observed usage so the scheduler never sells
     // capacity already consumed by live instances (incl. pre-existing ones).
     await this.reconcileCapacity(id, snapshot);
+    await this.reconcileInstanceIdentity(id, snapshot.instances);
     const ramOver85 = !!(
       snapshot.ramUsedMb &&
       node.totalRamMb &&
@@ -239,7 +256,7 @@ export class NodesService {
       // closed with no refunds. Dry-run events need no appeal window.
       const appealDeadline = enforce ? new Date(Date.now() + 2 * 86400_000) : undefined;
 
-      await SecurityEventModel.create({
+      const event = await SecurityEventModel.create({
         nodeId,
         nodeName: node.name,
         instanceId,
@@ -265,12 +282,22 @@ export class NodesService {
       if (enforce) {
         // Mirror the node-side containment on the control plane so the user
         // dashboard shows the instance as suspended (and reconciliers don't
-        // try to restart a quarantined container).
+        // try to restart a quarantined container). The quarantine block is the
+        // structured source of truth the dashboard banner reads; `errorMessage`
+        // is kept for back-compat with existing admin surfaces.
         await InstanceModel.updateOne(
           { $or: [{ _id: instanceId }, { hostname: instanceId }] },
           {
             status: InstanceStatus.SUSPENDED,
             errorMessage: `Security quarantine: ${rule || reason}`,
+            quarantine: {
+              active: true,
+              reason: rule || reason,
+              quarantinedAt: new Date(),
+              appealDeadline: appealDeadline ?? null,
+              source: 'security',
+              securityEventId: event.id,
+            },
           },
         );
         if (userId) {
@@ -279,7 +306,7 @@ export class NodesService {
               userId,
               instanceHostname: label,
               reason: rule || reason,
-              appealDeadline: appealDeadline!,
+              appealDeadline: appealDeadline ?? null,
             });
           } catch (err) {
             this.logger.error(`quarantine notification failed for ${userId}: ${err}`);
@@ -355,6 +382,14 @@ export class NodesService {
       { _id: id },
       { status: 'RESOLVED', resolvedAt: new Date(), resolvedBy },
     );
+    // Resolving an enforced quarantine releases the instance: clear its
+    // quarantine block and return it to STOPPED so the owner can start it again.
+    if (ev.kind === 'quarantine' && ev.enforcedAt && ev.instanceId) {
+      await InstanceModel.updateOne(
+        { $or: [{ _id: ev.instanceId }, { hostname: ev.instanceId }] },
+        { $set: { status: InstanceStatus.STOPPED, quarantine: { active: false } } },
+      );
+    }
     return SecurityEventModel.findOne({ _id: id });
   }
 
@@ -397,6 +432,7 @@ export class NodesService {
       if (age > 5 * 60_000 && node.status !== NodeStatus.OFFLINE) {
         await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.OFFLINE });
         await this.realtime.nodeStatus(node.id, NodeStatus.OFFLINE);
+        await this.notifyNodeInstanceOwners(node.id, InstanceStatus.ERROR);
         // Snapshot the node: export its instances + tied users + node metadata,
         // zip it, and ship it to S3 so the admin has a triage backup even though
         // the agent itself is unreachable. Fired async so it cannot block the
@@ -416,6 +452,7 @@ export class NodesService {
       } else if (age > 60_000 && node.status === NodeStatus.ONLINE) {
         await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.DEGRADED });
         await this.realtime.nodeStatus(node.id, NodeStatus.DEGRADED);
+        await this.notifyNodeInstanceOwners(node.id, InstanceStatus.DEGRADED);
         await this.alerts.admin('node.degraded', `Node ${node.name} is DEGRADED`, {
           nodeId: node.id,
           ip: node.ip,
@@ -548,9 +585,43 @@ export class NodesService {
     return { nodeId, containers: containers.length, cpu, ramMb: ram, storageGb: storage };
   }
 
-private toSafe(node: { id: string; [k: string]: unknown }) {
+  /** Fan out a status event to every customer with a live guest on this node. */
+  private async notifyNodeInstanceOwners(
+    nodeId: string,
+    status: string,
+  ): Promise<void> {
+    const rows = await InstanceModel.find({
+      nodeId,
+      deletedAt: null,
+      status: {
+        $in: [
+          InstanceStatus.RUNNING,
+          InstanceStatus.RESTARTING,
+          InstanceStatus.BOOTING,
+          InstanceStatus.CREATING,
+        ],
+      },
+    }).select({ _id: 1, userId: 1 });
+    await Promise.all(
+      rows.map((i) => this.realtime.instanceStatus(String(i._id), i.userId, status)),
+    );
+  }
+
+  private toSafe(node: { id: string; [k: string]: unknown }) {
     const out: Record<string, unknown> = {};
     for (const key of this.safeSelect) out[key] = node[key];
+    // Derived here so the admin UI can never disagree with the scheduler. The
+    // scheduler keys off `isPrivate`, and a private node with an EMPTY
+    // allowlist is unreachable by every caller: dead capacity, not reserved
+    // capacity. `purpose` is surfaced to admins and gates privileged/DinD
+    // scheduling (docker/full plans only land on `dedicated` nodes).
+    const isPrivate = node.isPrivate === true;
+    const allowlist = Array.isArray(node.privateAllowUserIds)
+      ? (node.privateAllowUserIds as unknown[])
+      : [];
+    out.isPrivate = isPrivate;
+    out.allowlistSize = allowlist.length;
+    out.deadCapacity = isPrivate && allowlist.length === 0;
     return out;
   }
 
@@ -599,6 +670,41 @@ private toSafe(node: { id: string; [k: string]: unknown }) {
    * are not counted as platform demand; they remain visible in
    * lastHeartbeatMeta for reporting.
    */
+  /**
+   * After a rebuild the agent may allocate a new SSH host port or boot a new
+   * image while the panel still shows the previous values. Heartbeat snapshots
+   * are the live inspect, so copy sshPort/image onto the Instance row.
+   */
+  private async reconcileInstanceIdentity(
+    nodeId: string,
+    snaps?: Array<{ id: string; sshPort?: number; image?: string; hostname?: string }>,
+  ): Promise<void> {
+    if (!snaps?.length) return;
+    await Promise.all(
+      snaps.map(async (s) => {
+        if (!s?.id) return;
+        const set: Record<string, unknown> = {};
+        if (typeof s.sshPort === 'number' && s.sshPort > 0) {
+          set.sshPort = s.sshPort;
+        }
+        if (s.image) set.image = s.image;
+        if (Object.keys(set).length === 0) return;
+        const inst = await InstanceModel.findOne({ _id: s.id, nodeId });
+        if (!inst) return;
+        if (typeof s.sshPort === 'number' && s.sshPort > 0) {
+          const mappings = Array.isArray((inst as any).portMappings)
+            ? ([...(inst as any).portMappings] as Array<{ hostPort: number; containerPort: number }>)
+            : [];
+          const sshIdx = mappings.findIndex((m) => m.containerPort === 22);
+          if (sshIdx >= 0) mappings[sshIdx] = { hostPort: s.sshPort, containerPort: 22 };
+          else mappings.unshift({ hostPort: s.sshPort, containerPort: 22 });
+          set.portMappings = mappings;
+        }
+        await InstanceModel.updateOne({ _id: s.id, nodeId }, { $set: set });
+      }),
+    );
+  }
+
   private async reconcileCapacity(nodeId: string, _usage: ObservedUsage): Promise<void> {
     const rows = await InstanceModel.aggregate([
       {

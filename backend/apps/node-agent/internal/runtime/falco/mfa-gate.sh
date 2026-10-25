@@ -52,7 +52,9 @@ verify_mfa_token() {
     fi
     
     # Verify TOTP (using the same secret as control plane MFA)
-    local mfa_secret="${NAIRACLOUD_MFA_SECRET:-JBSWY3DPEHPK3PXP}"
+    # Fail closed: no secret configured means oathtool cannot produce a code,
+    # so the gate denies the stop instead of accepting a public example seed.
+    local mfa_secret="${NAIRACLOUD_MFA_SECRET:-}"
     local current_totp=$(oathtool --base32 --totp "$mfa_secret" 2>/dev/null || echo "")
     
     if [ "$current_totp" != "$stored_totp" ]; then

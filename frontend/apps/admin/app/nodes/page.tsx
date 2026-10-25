@@ -61,6 +61,10 @@ type Node = {
   isPrivate?: boolean;
   purpose?: string;
   privateAllowUserIds?: string[];
+  /** Derived server-side: private node with an empty allowlist. Unreachable
+   *  by every caller — dead capacity, not reserved capacity. */
+  deadCapacity?: boolean;
+  allowlistSize?: number;
   _count?: { instances?: number };
 };
 
@@ -130,11 +134,26 @@ export default function NodesPage() {
 
   const { isConnected, probeProgress, error: socketError, clearProbeProgress } = useRealtime();
 
+  // Sync only NEW events from global probeProgress to local probeFeed
+  // Avoids re-displaying old historical events on mount/page changes
   useEffect(() => {
-    if (probeProgress.length > 0) {
-      setProbeFeed(probeProgress);
-    }
+    if (probeProgress.length === 0) return;
+    setProbeFeed((prev) => {
+      // Find the first event in probeProgress that's newer than our last event
+      const lastEvent = prev[prev.length - 1];
+      const lastLocalTime = lastEvent?.timestamp ? new Date(lastEvent.timestamp).getTime() : 0;
+      const newEvents = probeProgress.filter((e) => e.timestamp && new Date(e.timestamp).getTime() > lastLocalTime);
+      if (newEvents.length === 0) return prev;
+      return [...prev, ...newEvents].slice(-300); // Keep max 300 events
+    });
   }, [probeProgress]);
+
+  // Proactively refresh CSRF token on mount to ensure mutating requests work
+  useEffect(() => {
+    api().post("/v1/auth/refresh", {}).catch(() => {
+      // Silently fail - the retry mechanism in api client will handle CSRF errors
+    });
+  }, []);
 
   const loadNodes = async () => {
     try {
@@ -219,6 +238,9 @@ export default function NodesPage() {
 
   const handleRetryOnboard = async (node: Node) => {
     try {
+      // Clear the live feed so the new onboard shows fresh events
+      setProbeFeed([]);
+      clearProbeProgress();
       await api().post(`/v1/admin/nodes/${node.id}/retry-onboard`, {});
       toast.success(`Onboard re-queued for ${node.name}`, {
         description: "Watch the live feed and node page for the install log.",
@@ -258,7 +280,7 @@ export default function NodesPage() {
       const res = await api().post<{ isPrivate: boolean }>(`/v1/admin/nodes/${node.id}/toggle-private`, { notes });
       toast.success(`${node.name} marked as ${res.isPrivate ? "private" : "public"}`, {
         description: res.isPrivate
-          ? "Node excluded from automatic customer provisioning. Admins can still manually assign instances."
+          ? "Node excluded from customer provisioning — only allowlisted users can be scheduled onto it."
           : "Node available for automatic customer provisioning.",
       });
       await loadNodes();
@@ -270,11 +292,22 @@ export default function NodesPage() {
 
   const handleSetPurpose = async (node: Node, purpose: string, notes: string) => {
     try {
-      await api().patch<{ purpose: string; isPrivate: boolean }>(
+      const res = await api().patch<{ purpose: string; isPrivate: boolean; agentResync?: string }>(
         `/v1/admin/nodes/${node.id}/purpose`,
         { purpose, notes },
       );
-      toast.success(`${node.name} purpose set to ${PURPOSE_LABEL[purpose] ?? purpose}`);
+      const label = PURPOSE_LABEL[purpose] ?? purpose;
+      if (res.agentResync === "queued") {
+        toast.success(`${node.name} purpose set to ${label}`, {
+          description: "The node agent is being re-synced so dedicated/privileged limits take effect.",
+        });
+      } else if (res.agentResync === "failed") {
+        toast.warning(`${node.name} purpose set to ${label}`, {
+          description: "Saved, but the agent could not be re-synced. Use “Retry Onboard” to apply it.",
+        });
+      } else {
+        toast.success(`${node.name} purpose set to ${label}`);
+      }
       await loadNodes();
     } catch (err: any) {
       toast.error(err?.message || "Failed to set node purpose");
@@ -433,16 +466,25 @@ export default function NodesPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <Pill tone={tone} dot>
                         {node.status}
                       </Pill>
+                      {/* `purpose` classifies the host and now gates privileged
+                          scheduling: docker/full plans only land on `dedicated`
+                          nodes. Always show it so the admin can see where each
+                          host stands (public/partner/private/dedicated). */}
                       <Pill
-                        tone={PURPOSE_TONE[node.purpose ?? "public"]}
+                        tone={PURPOSE_TONE[node.purpose ?? "public"] ?? "muted"}
                         className="bg-surface border-border/60"
                       >
-                        {PURPOSE_LABEL[node.purpose ?? "public"]}
+                        {PURPOSE_LABEL[node.purpose ?? "public"] ?? "Public"}
                       </Pill>
+                      {node.isPrivate && (
+                        <Pill tone="muted" className="bg-surface border-border/60">
+                          Restricted
+                        </Pill>
+                      )}
                     </div>
                   </div>
 
@@ -485,6 +527,14 @@ export default function NodesPage() {
                   {node.onboardError && (
                     <p className="mt-3 whitespace-pre-wrap rounded-md border border-danger/40 bg-danger/10 p-2 font-mono text-[11px] text-danger">
                       Onboard failed: {node.onboardError}
+                    </p>
+                  )}
+
+                  {node.deadCapacity && (
+                    <p className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-2 text-[11px] text-warning">
+                      <strong>Dead capacity:</strong> this node is private with an{" "}
+                      <strong>empty allowlist</strong>, so no customer can ever be scheduled onto it.
+                      Make it public or add users to the allowlist.
                     </p>
                   )}
 
@@ -588,11 +638,11 @@ export default function NodesPage() {
                         statusUpper === "PROVISIONING" ||
                         statusUpper === "DRAINING" ||
                         statusUpper === "MAINTENANCE" ||
-                        node.purpose === "public"
+                        !node.isPrivate
                       }
                       title={
-                        node.purpose === "public"
-                          ? "Set a purpose (partner/private/dedicated) first to manage the allowlist"
+                        !node.isPrivate
+                          ? "Only private nodes use an allowlist — make this node private first"
                           : "Manage which users can be auto-scheduled onto this node"
                       }
                       className="press rounded-md border border-border/70 bg-surface/40 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted hover:border-border-hover hover:text-text disabled:opacity-40"
@@ -790,7 +840,7 @@ export default function NodesPage() {
                 {privateToggleNode.node.isPrivate ? "public" : "private/test"}.
                 {privateToggleNode.node.isPrivate
                   ? " It will be included in the scheduler pool for automatic customer instance placement."
-                  : " It will be excluded from automatic provisioning but admins can still manually assign instances to it."}
+                  : " It will be excluded from automatic provisioning. Only users on its allowlist can then be scheduled onto it — with an empty allowlist nobody can, so add users before customer deploys are expected to land."}
               </p>
               <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
                 {privateToggleNode.node.isPrivate ? (
@@ -801,7 +851,8 @@ export default function NodesPage() {
                 ) : (
                   <>
                     <li>Node excluded from automatic customer provisioning</li>
-                    <li>Admins can still manually assign instances via move action</li>
+                    <li>Only allowlisted users can be scheduled onto it</li>
+                    <li>Empty allowlist = nobody can be scheduled (dead capacity)</li>
                     <li>Useful for test clusters, reserved hardware, or staging</li>
                   </>
                 )}
@@ -877,8 +928,9 @@ export default function NodesPage() {
                   <strong className="text-text">Private</strong> — reserved for your platform's own users (allowlisted).
                 </li>
                 <li>
-                  <strong className="text-text">Dedicated</strong> — single customer; privileged plans allowed (requires
-                  <code className="font-mono text-xs">NAIRACLOUD_ALLOW_PRIVILEGED=true</code> on the control plane).
+                  <strong className="text-text">Dedicated</strong> — single customer; privileged/DinD (
+                  <code className="font-mono text-xs">docker</code>/<code className="font-mono text-xs">full</code>)
+                  plans allowed. The agent is re-synced on save.
                 </li>
               </ul>
             </div>
@@ -963,7 +1015,7 @@ export default function NodesPage() {
               </p>
               <ul className="mt-3 list-disc list-inside space-y-1 text-sm text-text-muted">
                 <li>Users must already have a NairaCloud account</li>
-                <li>Empty list = no users can be auto-scheduled (admins can still manually assign)</li>
+                <li>Empty list = no users can be auto-scheduled — the node becomes dead capacity</li>
                 <li>
                   Setting an allowlist automatically marks the node as <strong className="text-text">private</strong>
                 </li>
