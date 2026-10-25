@@ -229,7 +229,7 @@ export class ProvisioningService {
    * re-queued when their payment is confirmed, so we never provision an
    * unpaid order.
    */
-  async sweepCreating(graceMs: number = 10 * 60 * 1000): Promise<void> {
+  async sweepCreating(graceMs: number = 2 * 60 * 1000): Promise<void> {
     const cutoff = new Date(Date.now() - graceMs);
     const stuck = await InstanceModel.find({
       status: InstanceStatus.CREATING,

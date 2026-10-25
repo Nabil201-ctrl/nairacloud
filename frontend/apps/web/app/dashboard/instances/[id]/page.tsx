@@ -107,7 +107,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     sshHost,
     sshPort,
     portMappings: normalizePortMappings(raw.portMappings),
-    os: String(raw.actualImage ?? raw.os ?? raw.image ?? ""),
+    os: String(raw.actualImage ?? raw.os ?? raw.image ?? "").replace(/^nairacloud\/bootstrap:/, ""),
     customDomains: Array.isArray(raw.customDomains)
       ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
       : [],

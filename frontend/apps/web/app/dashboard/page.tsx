@@ -93,10 +93,10 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
   return {
     id: String(raw.id ?? ""),
     hostname: String(raw.hostname ?? ""),
-    status: String(raw.status ?? ""),
+    status: String(raw.containerStatus ?? raw.status ?? ""),
     plan: planNameOf(raw.plan),
     ip: String(raw.ip ?? ""),
-    os: String(raw.os ?? raw.image ?? ""),
+    os: String(raw.os ?? raw.image ?? "").replace(/^nairacloud\/bootstrap:/, ""),
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? ""),
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },

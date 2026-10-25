@@ -79,7 +79,7 @@ function normalizeInstance(i: ApiInstance): Instance {
     ip: String(i.ip ?? ""),
     sshHost: resolveInstanceSshHost(src),
     sshPort: resolveInstanceSshPort(src),
-    os: String((i as { actualImage?: string }).actualImage ?? i.os ?? i.image ?? ""),
+    os: String((i as { actualImage?: string }).actualImage ?? i.os ?? i.image ?? "").replace(/^nairacloud\/bootstrap:/, ""),
     createdAt: String(i.createdAt ?? ""),
     expiresAt: String(i.expiresAt ?? ""),
     usage: i.usage ?? { cpu: 0, ram: 0, disk: 0 },

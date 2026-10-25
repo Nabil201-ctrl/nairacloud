@@ -97,6 +97,7 @@ function sanitizeInstance(doc: unknown): unknown {
   const json = (doc as any)?.toJSON ? (doc as any).toJSON() : doc;
   const out = { ...(json as Record<string, unknown>) };
   delete out.rootPasswordEnc;
+  delete out.rootPassword;
   return out;
 }
 
@@ -300,7 +301,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       return {
         instance: sanitizeInstance(instance),
@@ -331,7 +332,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       return {
         instance: sanitizeInstance(instance),
@@ -467,7 +468,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: result.instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       if (result.invoice) {
         await this.notifications.invoicePaid({
@@ -664,7 +665,7 @@ export class InstancesService {
   }
 
   async start(userId: string, id: string, role?: string) {
-    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.STOPPED]);
+    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.STOPPED, InstanceStatus.ERROR, InstanceStatus.DEGRADED, InstanceStatus.STOPPING]);
     await this.lifecycle(instance, 'start', InstanceStatus.RUNNING);
     return { message: 'Start requested', id };
   }
@@ -685,6 +686,10 @@ export class InstancesService {
     const instance = await this.requireRunningCapable(userId, id, role, [
       InstanceStatus.RUNNING,
       InstanceStatus.STOPPED,
+      InstanceStatus.ERROR,
+      InstanceStatus.DEGRADED,
+      InstanceStatus.STOPPING,
+      InstanceStatus.REBUILDING,
     ]);
     await InstanceModel.updateOne(
       { _id: id },
@@ -693,7 +698,7 @@ export class InstancesService {
     await this.provisioning.add(
       JOBS.REBUILD_INSTANCE,
       { instanceId: id, image },
-      { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
     );
     return { message: 'Rebuild queued', id };
   }
@@ -814,7 +819,7 @@ export class InstancesService {
     await this.provisioning.add(
       JOBS.DELETE_INSTANCE,
       { instanceId: id },
-      { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
     );
     return { message: 'Deletion queued', id };
   }
@@ -1706,7 +1711,7 @@ export class InstancesService {
         await this.provisioning.add(
           JOBS.PROVISION_INSTANCE,
           { instanceId: instance.id },
-          { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
         );
       }
       return { status: 'SUCCESS', message: 'Payment verified — provisioning started' };
@@ -1731,7 +1736,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       return { status: 'SUCCESS', message: 'Payment verified — provisioning started' };
     }
