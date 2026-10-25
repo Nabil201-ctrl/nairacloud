@@ -316,11 +316,7 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "access-cookie": []
-          }
-        ],
+        "summary": "Current session identity. Accepts a live access token, or a valid unrevoked refresh token so the server-rendered dashboard gates can still identify a session after the short-lived access token expires.",
         "tags": [
           "Auth"
         ]
@@ -991,6 +987,197 @@
         ]
       }
     },
+    "/v1/instances/{id}/ports": {
+      "post": {
+        "operationId": "InstancesController_publishPort",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishPortDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Publish a container port on the node public IP (platform allocates a high host port)",
+        "tags": [
+          "Instances"
+        ]
+      }
+    },
+    "/v1/instances/{id}/ports/{hostPort}": {
+      "delete": {
+        "operationId": "InstancesController_unpublishPort",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hostPort",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Remove a previously published service port (not SSH)",
+        "tags": [
+          "Instances"
+        ]
+      }
+    },
+    "/v1/instances/{id}/domains": {
+      "post": {
+        "operationId": "InstancesController_attachDomain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachDomainDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Attach a custom hostname (DNS A/AAAA must point at the node IP)",
+        "tags": [
+          "Instances"
+        ]
+      }
+    },
+    "/v1/instances/{id}/domains/{domain}": {
+      "delete": {
+        "operationId": "InstancesController_detachDomain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domain",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Remove a previously attached custom hostname",
+        "tags": [
+          "Instances"
+        ]
+      }
+    },
+    "/v1/instances/{id}/web-origin": {
+      "patch": {
+        "operationId": "InstancesController_setWebOrigin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetWebOriginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Set the in-guest port Caddy reverse-proxies for the website",
+        "tags": [
+          "Instances"
+        ]
+      }
+    },
     "/v1/instances/{id}/rebuild": {
       "post": {
         "operationId": "InstancesController_rebuild",
@@ -1209,6 +1396,46 @@
           }
         ],
         "summary": "Verify OTP and cluster answer, then set a new root password",
+        "tags": [
+          "Instances"
+        ]
+      }
+    },
+    "/v1/instances/password-reset-all": {
+      "post": {
+        "operationId": "InstancesController_passwordResetAll",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Initiate mass password reset for all instances. Sends an email OTP to each instance owner; owners verify via the per-instance recovery/verify endpoint.",
+        "tags": [
+          "Instances"
+        ]
+      }
+    },
+    "/v1/instances/restart-all": {
+      "post": {
+        "operationId": "InstancesController_restartAll",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Restart all instances (cluster restart).",
         "tags": [
           "Instances"
         ]
@@ -2638,6 +2865,33 @@
         "tags": [
           "Admin"
         ]
+      },
+      "delete": {
+        "operationId": "AdminController_destroyInstance",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Destroy an instance: queues container, volume and route teardown on the owning node. Irreversible.",
+        "tags": [
+          "Admin"
+        ]
       }
     },
     "/v1/admin/instances/{id}/suspend": {
@@ -2663,6 +2917,74 @@
             "access-cookie": []
           }
         ],
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/v1/admin/instances/{id}/quarantine": {
+      "post": {
+        "operationId": "AdminController_quarantine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuarantineInstanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Quarantine an instance: stop its container, suspend it, and notify the owner with the reason.",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/v1/admin/instances/{id}/unquarantine": {
+      "post": {
+        "operationId": "AdminController_unquarantine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-cookie": []
+          }
+        ],
+        "summary": "Lift a quarantine: clear the block and return the instance to STOPPED.",
         "tags": [
           "Admin"
         ]
@@ -6693,6 +7015,51 @@
           }
         }
       },
+      "PublishPortDto": {
+        "type": "object",
+        "properties": {
+          "containerPort": {
+            "type": "number",
+            "example": 8080,
+            "description": "Port the app listens on inside the instance"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "tcp"
+            ],
+            "default": "tcp"
+          }
+        },
+        "required": [
+          "containerPort"
+        ]
+      },
+      "AttachDomainDto": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "example": "app.example.com"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "SetWebOriginDto": {
+        "type": "object",
+        "properties": {
+          "originPort": {
+            "type": "number",
+            "example": 80,
+            "description": "Port the website listens on inside the instance"
+          }
+        },
+        "required": [
+          "originPort"
+        ]
+      },
       "RebuildInstanceDto": {
         "type": "object",
         "properties": {
@@ -6825,6 +7192,10 @@
         "properties": {}
       },
       "SetNodePurposeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "QuarantineInstanceDto": {
         "type": "object",
         "properties": {}
       },

@@ -9,7 +9,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/nairacloud/node-agent/internal/config"
+	"github.com/nairacloud/node-agent/internal/edge"
 	"github.com/nairacloud/node-agent/internal/heartbeat"
 	"github.com/nairacloud/node-agent/internal/runtime"
 	"github.com/nairacloud/node-agent/internal/server"
@@ -19,6 +21,18 @@ import (
 func main() {
 	checkMode := flag.Bool("check", false, "self-check mode: verify the agent can reach the docker daemon, then exit")
 	flag.Parse()
+
+	if sentryDsn := os.Getenv("SENTRY_DSN"); sentryDsn != "" {
+		err := sentry.Init(sentry.ClientOptions{
+			Dsn:         sentryDsn,
+			Environment: os.Getenv("NODE_ENV"),
+			Release:     os.Getenv("SENTRY_RELEASE"),
+		})
+		if err != nil {
+			log.Printf("sentry: init failed: %v", err)
+		}
+		defer sentry.Flush(2 * time.Second)
+	}
 
 	cfg := config.Load()
 
@@ -72,6 +86,9 @@ func main() {
 	rt.HealDiskQuotas()
 	rt.HealDpkgOverlay()
 	rt.HealPublishedPorts()
+	rt.HealSwap()
+	rt.HealCredentials()
+	rt.HealEdge()
 
 	// The cross-tenant/host isolation rules live in the kernel's filter table,
 	// which a daemon restart or firewall reload can flush without restarting
@@ -88,6 +105,13 @@ func main() {
 			// restart (Docker -p SSH mappings survive nat flushes; DNAT rules
 			// do not).
 			rt.HealPublishedPorts()
+			rt.HealEdge()
+		}
+	}()
+
+	go func() {
+		if err := edge.ListenAsk(edge.AskAddr, rt.TLSAskAllowed); err != nil {
+			log.Printf("tls-ask: %v", err)
 		}
 	}()
 

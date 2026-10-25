@@ -140,6 +140,7 @@ export class NodesService {
       usedRamMb?: number;
       usedStorageGb?: number;
       agentVersion?: string;
+      instances?: Array<{ id: string; sshPort?: number; image?: string; hostname?: string }>;
     },
   ) {
     const node = await NodeModel.findOne({ _id: id });
@@ -168,6 +169,7 @@ export class NodesService {
     // Reconcile allocated_* to observed usage so the scheduler never sells
     // capacity already consumed by live instances (incl. pre-existing ones).
     await this.reconcileCapacity(id, snapshot);
+    await this.reconcileInstanceIdentity(id, snapshot.instances);
     const ramOver85 = !!(
       snapshot.ramUsedMb &&
       node.totalRamMb &&
@@ -668,6 +670,41 @@ export class NodesService {
    * are not counted as platform demand; they remain visible in
    * lastHeartbeatMeta for reporting.
    */
+  /**
+   * After a rebuild the agent may allocate a new SSH host port or boot a new
+   * image while the panel still shows the previous values. Heartbeat snapshots
+   * are the live inspect, so copy sshPort/image onto the Instance row.
+   */
+  private async reconcileInstanceIdentity(
+    nodeId: string,
+    snaps?: Array<{ id: string; sshPort?: number; image?: string; hostname?: string }>,
+  ): Promise<void> {
+    if (!snaps?.length) return;
+    await Promise.all(
+      snaps.map(async (s) => {
+        if (!s?.id) return;
+        const set: Record<string, unknown> = {};
+        if (typeof s.sshPort === 'number' && s.sshPort > 0) {
+          set.sshPort = s.sshPort;
+        }
+        if (s.image) set.image = s.image;
+        if (Object.keys(set).length === 0) return;
+        const inst = await InstanceModel.findOne({ _id: s.id, nodeId });
+        if (!inst) return;
+        if (typeof s.sshPort === 'number' && s.sshPort > 0) {
+          const mappings = Array.isArray((inst as any).portMappings)
+            ? ([...(inst as any).portMappings] as Array<{ hostPort: number; containerPort: number }>)
+            : [];
+          const sshIdx = mappings.findIndex((m) => m.containerPort === 22);
+          if (sshIdx >= 0) mappings[sshIdx] = { hostPort: s.sshPort, containerPort: 22 };
+          else mappings.unshift({ hostPort: s.sshPort, containerPort: 22 });
+          set.portMappings = mappings;
+        }
+        await InstanceModel.updateOne({ _id: s.id, nodeId }, { $set: set });
+      }),
+    );
+  }
+
   private async reconcileCapacity(nodeId: string, _usage: ObservedUsage): Promise<void> {
     const rows = await InstanceModel.aggregate([
       {

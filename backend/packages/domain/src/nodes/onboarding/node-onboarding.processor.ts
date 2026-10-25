@@ -15,7 +15,7 @@ import { pushCommandLog, type CommandLogEntry } from './command-log';
 
 type OnboardJob = { nodeId: string };
 
-const AGENT_VERSION = '0.1.0';
+const AGENT_VERSION = '0.2.12';
 
 type BootstrapImage = {
   logical: string;
@@ -78,6 +78,15 @@ if [ -n "$SSH_PUBLIC_KEY" ]; then
   printf '%s\\n' "$SSH_PUBLIC_KEY" > /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
 fi
+cat > /etc/ssh/sshd_config.d/10-nairacloud.conf <<'EOF'
+Port 22
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+EOF
+printf 'MaxAuthTries 6\\nLoginGraceTime 30\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
 cat > /etc/profile.d/nairacloud-motd.sh <<'NAIRACLOUD_MOTD'
 #!/bin/sh
 # Instance welcome banner. Stats come from this instance's cgroup limits and
@@ -265,12 +274,17 @@ mkdir -p /run/sshd /var/run/sshd /etc/ssh/sshd_config.d
 if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ ! -f /etc/ssh/ssh_host_rsa_key ]; then
   ssh-keygen -A 2>/dev/null || true
 fi
-if [ -n "$ROOT_PASSWORD" ]; then
-  printf 'root:%s\\n' "$ROOT_PASSWORD" | chpasswd
-  printf 'Port 22\\nPermitRootLogin yes\\nPasswordAuthentication yes\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
-else
-  printf 'Port 22\\nPermitRootLogin prohibit-password\\nPasswordAuthentication no\\nPubkeyAuthentication yes\\nKbdInteractiveAuthentication no\\nUsePAM yes\\n' > /etc/ssh/sshd_config.d/10-nairacloud.conf
-fi
+# Key-only SSH by default. Password login is never enabled in the bootstrap
+# image; it is an explicit opt-in set through the control plane API after
+# provisioning (see SetRootPassword on the node agent).
+cat > /etc/ssh/sshd_config.d/10-nairacloud.conf <<'EOF'
+Port 22
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+EOF
 printf 'MaxAuthTries 6\\nLoginGraceTime 30\\nX11Forwarding no\\nAllowTcpForwarding yes\\nClientAliveInterval 60\\nClientAliveCountMax 60\\n' >> /etc/ssh/sshd_config.d/10-nairacloud.conf
 # Keepalive policy: the server probes an idle client every 60s (this keeps NAT
 # mappings warm) but only disconnects after 60 unanswered probes (~1 hour).
@@ -1117,8 +1131,13 @@ export class NodeOnboardingProcessor extends WorkerHost {
       : 'sudo nodejs python3 golang-go curl ca-certificates';
     const installCmd = isDnf
       ? `dnf -y install ${pkgs}`
-      : `apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs}`;
-    await mustExec(installCmd, 600_000);
+      : `apt-get update -qq || true && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs} || DEBIAN_FRONTEND=noninteractive apt-get install -f -y || true`;
+    try {
+      await mustExec(installCmd, 600_000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`installStandardToolkit had issues: ${msg.slice(0, 200)}`);
+    }
   }
 
   /** Ensure a 2 GiB swapfile. Idempotent; safe on every onboard. */
@@ -1229,10 +1248,12 @@ export class NodeOnboardingProcessor extends WorkerHost {
 
   /**
    * Install /opt/nairacloud/scripts/node-edge-caddy.sh + ensure-swap.sh and
-   * ensure UFW allows 80/443/agent-port when UFW is active. Caddy is not started
-   * by default (DNAT may own 80/443); ops opt in by running the helper with an
-   * upstream, and the helper now proxies to that tenant instead of responding
-   * with a placeholder.
+   * ensure UFW allows 80/443/agent-port when UFW is active.
+   *
+   * The edge is installed AND started in idle mode: the node agent owns
+   * 80/443 and Host-routes every instance, so a freshly-onboarded node can
+   * host a site as soon as its agent starts. (PublishPort uses 23000+ and no
+   * longer competes with the edge for 80/443.)
    */
   private async installNodeEdgeHelpers(
     session: SshSession,
@@ -1259,6 +1280,21 @@ export class NodeOnboardingProcessor extends WorkerHost {
     await session.writeFile('/opt/nairacloud/scripts/node-edge-caddy.sh', body);
     await mustExec('chmod +x /opt/nairacloud/scripts/node-edge-caddy.sh', 15_000);
 
+    // Idle edge: caddy is installed, enabled and listening on :80/:443 with a
+    // 404 fallback. The agent's HealEdge rewrites the Caddyfile and adds the
+    // per-instance Host routes on its next tick, so no manual step is needed.
+    const edge = await exec(
+      '/opt/nairacloud/scripts/node-edge-caddy.sh --install-only',
+      240_000,
+    );
+    if (edge.code !== 0) {
+      this.logger.warn(
+        `node edge install failed (${edge.code}); sites will not be served until Caddy is installed: ${edge.out
+          .trim()
+          .slice(-500)}`,
+      );
+    }
+
     const swapScriptPath = [
       join(process.cwd(), 'scripts/ensure-swap.sh'),
       join(process.cwd(), 'backend/scripts/ensure-swap.sh'),
@@ -1279,7 +1315,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
       );
     }
     this.logger.log(
-      'node edge helpers installed (/opt/nairacloud/scripts/node-edge-caddy.sh + ensure-swap.sh); Caddy not started (run the helper with <host:port> when host-level proxying is wanted)',
+      'node edge installed (Caddy enabled on :80/:443 in idle 404 mode; the agent Host-routes instances)',
     );
   }
 

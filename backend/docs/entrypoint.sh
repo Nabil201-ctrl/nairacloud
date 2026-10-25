@@ -7,7 +7,6 @@ set -euo pipefail
 # port (22000+) → 22. Never DNAT or bind the host node's own SSH port 22.
 
 SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
-ROOT_PASSWORD="${ROOT_PASSWORD:-}"
 
 # Setup root .ssh
 mkdir -p /root/.ssh /run/sshd /var/run/sshd
@@ -23,48 +22,25 @@ else
     echo "WARNING: No SSH_PUBLIC_KEY provided"
 fi
 
-# Guest sshd policy. OpenSSH is first-match-wins; put overrides in
-# sshd_config.d and keep them consistent with whether a root password exists.
+# Guest sshd policy: key-only by default. Password login is never enabled here;
+# it is an explicit opt-in set through the control plane API after provisioning.
+# The root password is never written to the guest filesystem.
 mkdir -p /etc/ssh/sshd_config.d
-if [ -n "$ROOT_PASSWORD" ]; then
-    echo "root:$ROOT_PASSWORD" | chpasswd
-    printf '%s\n' \
-      'Port 22' \
-      'PermitRootLogin yes' \
-      'PasswordAuthentication yes' \
-      'PubkeyAuthentication yes' \
-      'KbdInteractiveAuthentication no' \
-      'UsePAM yes' \
-      'MaxAuthTries 6' \
-      'LoginGraceTime 30' \
-      'X11Forwarding no' \
-      'AllowTcpForwarding yes' \
-      'ClientAliveInterval 60' \
-      'ClientAliveCountMax 60' \
-      > /etc/ssh/sshd_config.d/10-nairacloud.conf
-    # Main file may still say PasswordAuthentication no (image default); force yes.
-    if [ -f /etc/ssh/sshd_config ]; then
-        sed -i -E 's/^#?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config || true
-        sed -i -E 's/^#?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config || true
-    fi
-    echo "Root password set; PasswordAuthentication enabled"
-else
-    printf '%s\n' \
-      'Port 22' \
-      'PermitRootLogin prohibit-password' \
-      'PasswordAuthentication no' \
-      'PubkeyAuthentication yes' \
-      'KbdInteractiveAuthentication no' \
-      'UsePAM yes' \
-      'MaxAuthTries 4' \
-      'LoginGraceTime 20' \
-      'X11Forwarding no' \
-      'AllowTcpForwarding yes' \
-      'ClientAliveInterval 60' \
-      'ClientAliveCountMax 60' \
-      > /etc/ssh/sshd_config.d/10-nairacloud.conf
-    echo "WARNING: No ROOT_PASSWORD — password login disabled (pubkey only)"
-fi
+printf '%s\n' \
+  'Port 22' \
+  'PermitRootLogin prohibit-password' \
+  'PasswordAuthentication no' \
+  'PubkeyAuthentication yes' \
+  'KbdInteractiveAuthentication no' \
+  'UsePAM yes' \
+  'MaxAuthTries 4' \
+  'LoginGraceTime 20' \
+  'X11Forwarding no' \
+  'AllowTcpForwarding yes' \
+  'ClientAliveInterval 60' \
+  'ClientAliveCountMax 60' \
+  > /etc/ssh/sshd_config.d/10-nairacloud.conf
+echo "Password login disabled — key-only SSH"
 
 # Overlay EXDEV heal for apt/dpkg (containerd overlay + nouserxattr).
 # unlink() of image-layer files like status-old fails with

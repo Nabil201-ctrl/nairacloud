@@ -20,7 +20,7 @@ This guide covers:
 
 | What         | How to get it                                                          |
 | ------------ | ---------------------------------------------------------------------- |
-| NairaCloud account | Sign up at `https://api.nairacloud.com`.                           |
+| NairaCloud account | Sign up at `https://www.nairacloud.xyz`.                           |
 | SSH key      | `ssh-keygen -t ed25519` → upload public key in the dashboard.          |
 | Service image| Pushed to Docker Hub, GitHub Container Registry, or another registry.  |
 
@@ -41,7 +41,7 @@ This guide covers:
 ### Via API
 
 ```bash
-curl -X POST https://api.nairacloud.com/v1/instances \
+curl -X POST https://api.nairacloud.xyz/v1/instances \
   -H "Content-Type: application/json" \
   -b "access-cookie=..." \
   -d '{
@@ -60,7 +60,7 @@ Poll for readiness:
 INSTANCE_ID="<instance-id>"
 while :; do
   status=$(curl -sb "access-cookie=..." \
-    "https://api.nairacloud.com/v1/instances/$INSTANCE_ID/payment-status" \
+    "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/payment-status" \
     | jq -r '.instanceStatus')
   echo "$status"; [ "$status" = "RUNNING" ] && break || sleep 5
 done
@@ -186,5 +186,5 @@ crontab -e
 ```bash
 # Check payment + provisioning status
 curl -sb "access-cookie=..." \
-  https://api.nairacloud.com/v1/instances/<id>/payment-status
+  https://api.nairacloud.xyz/v1/instances/<id>/payment-status
 ```

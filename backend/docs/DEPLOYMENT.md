@@ -52,17 +52,34 @@ The agent enforces the **SMTP port-25 egress block** at container create/start (
 
 The first agent binary on a host still has to be pushed by SSH (onboarding does this automatically); every update after that is a button press in the admin app. Verify a swap with `tail -f /opt/nairacloud/agent.log` (expect `verified … bytes`, `self-check ok`, `installed <version>`, `exec …`, `agent swap confirmed (ready)`) and `docker ps` showing untouched container uptimes.
 
-### Customer port publish (shared-IP HTTP apps)
+### Website edge (HTTP/HTTPS apps)
+
+One Caddy edge per node owns `:80`/`:443` and routes by Host header. HTTP sites do
+**not** publish a host port. Each instance has `routes[]` (max 10): default
+`web` → `:80` at `<hostname>.nairacloud.xyz` (+ sslip alias). More labels
+(e.g. `api`) map other origin ports. Custom domains attach to a chosen site.
+
+- Ports `80`/`443` are never DNAT'd to a guest.
+- Unknown Hosts return 404 so tenants cannot see each other's sites.
+- Duplicate Host claims are dropped before rendering the Caddyfile.
+- Agent **0.2.13+** (`SetRoutes`); the applied Caddyfile hash is recorded so a
+  failed reload is retried on the next heal.
+
+Install the edge during onboarding with `scripts/node-edge-caddy.sh --install-only`;
+the agent replaces the idle config with tenant routes.
+
+### Customer TCP port publish (non-HTTP apps)
 
 Shared-plan instances share the node's public IPv4. SSH is on a high host port
-(`SSH_PORT_START`, default 22000). Customers publish app ports from the dashboard
-**Networking** tab (`POST /v1/instances/:id/ports`):
+(`SSH_PORT_START`, default 22000). Customers publish raw TCP ports from the
+dashboard **Networking** tab (`POST /v1/instances/:id/ports`):
 
 - The agent allocates a host port from `APP_PORT_START` (default 23000) and installs
   an iptables DNAT to the container IP — **no guest recreate**, disk untouched.
 - Deny list: container ports 25, 137–139, 445, 1900, 5353 (and SSH 22).
 - Cap: `NAIRACLOUD_MAX_PORTS_PER_INSTANCE` (default 10, includes SSH).
-- Customers never choose the host port; public URL is `http://<node-ip>:<hostPort>`.
+- Customers never choose the host port; public address is `tcp://<node-ip>:<hostPort>`.
+- Use this for databases, game servers, MQTT, or raw gRPC — not for websites.
 
 Roll the node agent after this change so `HealPublishedPorts` and the ports API exist.
 

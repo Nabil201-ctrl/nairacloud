@@ -6,7 +6,7 @@ import { DotsThree, Play, Stop, ArrowClockwise, CreditCard, Monitor } from "@pho
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 
-export type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; node: string; region: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
+export type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
 
 export function InstanceMenu({ instance }: { instance: Instance }) {
   const router = useRouter();

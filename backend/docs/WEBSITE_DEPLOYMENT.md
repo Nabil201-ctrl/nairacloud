@@ -1,43 +1,67 @@
 # Deploying a Static Website / SPA on NairaCloud
 
-> **TL;DR** — Provision a minimal instance (~30 s), SSH in, run Caddy + static files (~2 min). Total: **~10 minutes** (including DNS).
+> **TL;DR** — Provision an instance, serve your files on a port inside it (for example
+> `8080`), set that port on a **site** in Networking, and open the HTTPS URL. One
+> instance can host several sites (different labels/ports). No DNS record,
+> certificate, or published port is needed for the platform name. Total: **~5 minutes**.
+
+---
+
+## How hosting works
+
+Every compute node runs one Caddy edge on `:80`/`:443`. The edge routes by the HTTP
+`Host` header. **One node hosts many instances**, and **one instance can host up to
+10 sites** (each `{label, originPort}`).
+
+| Access | Address |
+| --- | --- |
+| Website | `https://{hostname}.nairacloud.xyz` for the default `web` site; `https://{label}-{hostname}.nairacloud.xyz` for other labels |
+| sslip alias | `https://<node-ip>.{hostname}.sslip.io` for `web`; `https://<node-ip>.{label}-{hostname}.sslip.io` otherwise (IP-first) |
+| Custom domain | `https://your-domain.com` after an A record + attach to a site |
+| SSH | `ssh -p <sshPort> root@<node-ip>` |
+| Raw TCP | `tcp://<node-ip>:<hostPort>` via **Publish a TCP port** |
+
+The sslip.io name is **IP-first**: sslip.io reads the first four numeric labels as
+the address, so `62.171.155.107.my-site.sslip.io` resolves to `62.171.155.107`.
+
+The edge owns `:80`/`:443`. Do **not** publish those ports to the instance and do not
+run your own TLS proxy for the platform URL. The edge terminates TLS and proxies
+plain HTTP to each site's origin port. Unknown Hosts return `No site configured`.
 
 ---
 
 ## Prerequisites
 
-| What         | How to get it                                                          |
-| ------------ | ---------------------------------------------------------------------- |
-| NairaCloud account | Sign up at `https://api.nairacloud.com`.                           |
-| SSH key      | `ssh-keygen -t ed25519` → upload public key in the dashboard.          |
-| Static files | Built output (e.g., `dist/`, `build/`, `public/`).                     |
-| Domain name  | Register via Namecheap, Cloudflare, etc.                               |
+| What | How to get it |
+| --- | --- |
+| NairaCloud account | Sign up at `https://www.nairacloud.xyz`. |
+| SSH key | `ssh-keygen -t ed25519`, then upload the public key in the dashboard. |
+| Static files | Built output (`dist/`, `build/`, `public/`, or a plain HTML folder). |
 
-**Recommended plan:** `capSet: minimal`, `networkMode: routed` for dedicated IP, or `shared` for cost savings.
+A `minimal` instance is enough for static files. Use a `docker` capability profile
+if you want to serve the site from a container.
 
 ---
 
-## Step 1 — Provision an Instance (30 seconds)
+## Step 1 — Provision an Instance
 
-### Via Dashboard
+### Via dashboard
 
 1. Go to **Instances → Create**.
-2. Choose a minimal plan (e.g., 1 vCPU, 1 GB RAM, 10 GB storage, `capSet: minimal`).
-3. Set hostname, e.g. `my-website`.
-4. Select your SSH key.
-5. Click **Create**.
+2. Pick a plan and OS.
+3. Set a hostname, for example `my-website`.
+4. Select your SSH key and create the instance.
 
 ### Via API
 
 ```bash
-curl -X POST https://api.nairacloud.com/v1/instances \
+curl -X POST https://api.nairacloud.xyz/v1/instances \
   -H "Content-Type: application/json" \
-  -b "access-cookie=..." \
+  -H "Authorization: Bearer nc_live_..." \
   -d '{
-    "planId": "plan_minimal_1gb",
+    "planId": "plan_starter",
     "hostname": "my-website",
     "image": "ubuntu-24.04",
-    "imageType": "os",
     "authMethod": "ssh-key",
     "sshKeyId": "key_abc123"
   }'
@@ -48,169 +72,221 @@ Poll for readiness:
 ```bash
 INSTANCE_ID="<instance-id>"
 while :; do
-  status=$(curl -sb "access-cookie=..." \
-    "https://api.nairacloud.com/v1/instances/$INSTANCE_ID/payment-status" \
+  status=$(curl -s -H "Authorization: Bearer nc_live_..." \
+    "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/payment-status" \
     | jq -r '.instanceStatus')
   echo "$status"; [ "$status" = "RUNNING" ] && break || sleep 5
 done
 ```
 
+The instance detail response includes publicized `routes[]` (and legacy
+`websiteUrl` / `webOriginPort` for the default `web` site):
+
+```bash
+curl -s -H "Authorization: Bearer nc_live_..." \
+  "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID" \
+  | jq '{hostname, websiteUrl, webOriginPort, routes, sshPort, node: .node.ip}'
+```
+
 ---
 
-## Step 2 — SSH & Deploy
+## Step 2 — Serve the Files on a Port
 
-### SSH
+SSH in with the command shown in the dashboard, then put the files in `/root/site`.
 
 ```bash
-# Routed plan
-ssh root@<instance-ip>
-
-# Shared plan
-ssh -p <sshPort> root@<host-ip>
+ssh -p <sshPort> root@<node-ip>
+mkdir -p /root/site
 ```
 
-### Deploy static files with Caddy
+From your laptop:
 
 ```bash
-# Create site directory
-mkdir -p /var/www/html
+scp -P <sshPort> -r ./dist/* root@<node-ip>:/root/site/
+```
 
-# Copy your built files (scp, rsync, git clone, etc.)
-scp -r ./dist/* root@<ip>:/var/www/html/
-# Or inside instance:
-git clone https://github.com/yourorg/your-site.git /var/www/html
+Serve them on port `8080`. The listener must bind `0.0.0.0` (not `127.0.0.1`),
+because the edge connects from the node network to the instance container.
 
-# Run Caddy
+### Option A — nginx in Docker (recommended)
+
+```bash
 docker run -d \
-  --name caddy \
+  --name site \
   --restart unless-stopped \
-  -p 80:80 \
-  -p 443:443 \
-  -v /var/www/html:/usr/share/caddy \
-  -v caddy_data:/data \
-  -v caddy_config:/config \
-  caddy:2-alpine
+  -p 8080:80 \
+  -v /root/site:/usr/share/nginx/html:ro \
+  nginx:alpine
 ```
 
-### Caddyfile (auto-HTTPS, ACME-safe)
-
-Publish **80 and 443** (or a high host port mapped to guest 80/443) via dashboard
-Networking **before** expecting Let's Encrypt to succeed. Do not 308-redirect
-`/.well-known/acme-challenge/*`.
+### Option B — plain Python (quick test only)
 
 ```bash
-cat > /etc/caddy/Caddyfile <<'EOF'
-{
-	auto_https disable_redirects
-}
+cd /root/site
+python3 -m http.server 8080 --bind 0.0.0.0
+```
 
-http://your-domain.com {
-	@acme path /.well-known/acme-challenge/*
-	handle @acme {
-		# Caddy's ACME solver intercepts real tokens
-		respond "ok" 200
-	}
-	handle {
-		redir https://{host}{uri} 308
-	}
-}
+### Option C — SPA fallback with Caddy in Docker
 
-your-domain.com {
-	root * /usr/share/caddy
-	encode gzip
-	file_server
-	try_files {path} {path}/ /index.html
+A single-page app needs unknown paths to return `index.html`.
+
+```bash
+cat > /root/Caddyfile <<'EOF'
+:8080 {
+    root * /srv
+    encode gzip
+    try_files {path} /index.html
+    file_server
 }
 EOF
 
-docker restart caddy
+docker run -d \
+  --name site \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -v /root/site:/srv:ro \
+  -v /root/Caddyfile:/etc/caddy/Caddyfile:ro \
+  caddy:2
 ```
 
-Full patterns: [`CADDY_GUIDE.md`](./CADDY_GUIDE.md).
+Caddy here is only an in-instance file server. It does **not** terminate public TLS.
 
 ---
 
-## Step 3 — Map Your Domain
+## Step 3 — Set the Origin Port and Open the URL
 
-**Routed plan (dedicated IP):**
-| Record | Name | Value |
-|--------|------|-------|
-| A      | `@`  | `<instance-ip>` |
-| A      | `www`| `<instance-ip>` |
+In the dashboard:
 
-**Shared plan (host IP):**
-| Record | Name | Value |
-|--------|------|-------|
-| A      | `@`  | `<host-ip>` |
-| A      | `www`| `<host-ip>` |
+1. Open the instance → **Networking → Sites**.
+2. On the `web` site, set **Origin port** to `8080` and **Save origin**.
+3. Copy the **HTTPS URL**: `https://<hostname>.nairacloud.xyz` (or the sslip alias).
 
-Point DNS at the address that actually receives PublishPort / DNAT traffic.
-Caddy auto-provisions TLS via Let's Encrypt (ACME HTTP-01) once HTTP reaches the guest.
-
----
-
-## Routing Modes
-
-| Mode | Public IP | Access |
-|------|-----------|--------|
-| **Routed** | Dedicated IPv4 | `https://your-domain.com` → instance IP |
-| **Shared** | Host node IP | `https://your-domain.com` → host DNAT |
-
----
-
-## Capability Profile
-
-| CapSet | When to Use |
-|--------|-------------|
-| `minimal` | **Recommended** — static files only, max isolation, read-only rootfs |
-| `docker` | Need Docker Compose or build tools |
-| `full` | Dedicated plans only |
-
----
-
-## Step 4 — Verify
+Or via the API:
 
 ```bash
-curl -I https://your-domain.com
-# Should return 200 with TLS
+# Default web site
+curl -X PATCH "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/web-origin" \
+  -H "Authorization: Bearer nc_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"originPort":8080}'
+
+# Or add another site (e.g. api on :3000)
+curl -X POST "https://api.nairacloud.xyz/v1/instances/$INSTANCE_ID/routes" \
+  -H "Authorization: Bearer nc_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"label":"api","originPort":3000}'
 ```
 
----
-
-## Timing Summary
-
-| Step                  | Duration |
-| --------------------- | -------- |
-| Instance provisioning | ~30 s    |
-| SSH + file copy       | ~1 min   |
-| Caddy start + TLS     | ~30 s    |
-| DNS propagation       | 5–45 min |
-| **Total**             | **~10 min** |
-
----
-
-## Capability Profile
-
-| CapSet | When to Use |
-|--------|-------------|
-| `minimal` | **Recommended** — static files only, max isolation |
-| `docker` | Need build tools (npm run build) inside instance |
-| `full` | Dedicated plans only |
-
----
-
-## Security Notes
-
-- **Read-only rootfs** on `minimal` — static files in `/var/www/html` (bind-mounted volume).
-- **TLS auto-provisioned** by Caddy via Let's Encrypt.
-- **Egress restrictions** apply — no SMTP, no metadata, no control plane access.
-- **DNS A record** must point to instance IP (routed) or host IP (shared).
-
----
-
-## Payment Verification
+Verify from anywhere:
 
 ```bash
-curl -sb "access-cookie=..." \
-  https://api.nairacloud.com/v1/instances/<id>/payment-status
+curl -sI https://<hostname>.nairacloud.xyz
+curl -s https://<hostname>.nairacloud.xyz | head -1
+# If the NairaCloud address is not resolving yet, use the sslip alias from the API.
+```
+
+The first request may take a few seconds while the edge obtains a certificate.
+
+---
+
+## Step 4 — Optional: Use Your Own Domain
+
+1. Copy the node's public IPv4 from the instance's **Networking** tab.
+2. At your registrar, create an **A record** pointing at that IP:
+
+   | Record | Name | Value |
+   | --- | --- | --- |
+   | A | `@` | `<node-ip>` |
+   | A | `www` | `<node-ip>` |
+
+3. In the dashboard, attach the hostname under **Custom domain** in the same tab.
+4. The platform checks DNS and issues HTTPS automatically.
+
+If your DNS provider offers a proxy (for example Cloudflare's orange cloud), keep the
+record **DNS-only** until the certificate is issued. A TLS-terminating proxy can
+interfere with the platform's certificate challenge.
+
+You can attach multiple custom domains; pick which **site** (`routeLabel`) receives
+each name. Platform suffixes (`.sslip.io`, `.nairacloud.xyz`) are
+reserved and cannot be attached.
+
+---
+
+## Routing model
+
+```
+Internet
+  │  Host: my-site.nairacloud.xyz     →  172.17.0.5:80
+  │  Host: api-my-site.nairacloud.xyz     →  172.17.0.5:3000
+  ▼
+Node edge (Caddy, :80/:443)  ── Host match ──►  containerIP:originPort
+  │
+  └─ unknown Host / bare node IP ──► 404 "No site configured"
+```
+
+- Unknown Hosts always return **404**. This prevents one tenant from receiving
+  another's traffic.
+- Each site has its own Host set (`{hostname}.nairacloud.xyz` for `web` or
+  `{label}-{hostname}.nairacloud.xyz`, sslip alias, and custom domains on that route).
+- The edge drops duplicate Host claims rather than letting Caddy reject the whole
+  config, so one bad claim cannot take the node offline.
+
+---
+
+## Capability profile
+
+| CapSet | When to use |
+| --- | --- |
+| `minimal` | Static files, nginx, or a single static binary. Maximum isolation. |
+| `docker` | Docker Compose, container images, build tooling. |
+| `full` | Dedicated plans only (KVM, GPU, privileged workloads). |
+
+---
+
+## Timing summary
+
+| Step | Duration |
+| --- | --- |
+| Instance provisioning | ~30 s |
+| SSH + file copy | ~1 min |
+| Origin port + edge route | ~5 s |
+| First TLS certificate | a few seconds |
+| **Total** | **~5 min** |
+
+A custom domain adds DNS propagation time (typically 5–45 minutes) before the
+certificate can be issued.
+
+---
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| **404 "no site on this host"** | Use the exact HTTPS URL from the dashboard. The bare node IP returns 404 when the node hosts more than one site. |
+| **502 Bad Gateway** | Nothing is listening on the origin port, the app is bound to `127.0.0.1`, or the port is wrong. Test `curl http://127.0.0.1:<port>` inside the instance. |
+| **403 Forbidden** | Your app or its own firewall is rejecting the request. The platform edge does not add authentication. |
+| **Certificate not ready** | Wait a few seconds and reload. For a custom domain, confirm DNS includes the node IP and is DNS-only. |
+| **Custom domain will not attach** | DNS has not propagated, the name belongs to another instance, or it is a reserved platform name. |
+| **Works on the node but not outside** | Confirm UFW/firewall on the node allows 80/443 (onboarding opens them). |
+
+---
+
+## Security notes
+
+- **Read-only rootfs** on `minimal` — keep site files under a writable volume or
+  `/var/lib/docker` if the plan enforces read-only root.
+- **TLS is terminated by the platform edge**, not by the guest.
+- **Egress restrictions** apply — SMTP, cloud metadata, the control plane, and
+  inter-instance traffic are blocked.
+- **DNS A record** must point at the node's public IPv4.
+- **Do not publish 80/443** to the instance; the edge owns those ports.
+- **Do not treat the sslip.io URL as a secret** — it is public by design.
+
+---
+
+## Payment verification
+
+```bash
+curl -s -H "Authorization: Bearer nc_live_..." \
+  https://api.nairacloud.xyz/v1/instances/<id>/payment-status
 ```

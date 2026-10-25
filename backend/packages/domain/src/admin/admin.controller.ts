@@ -49,7 +49,8 @@ import { NodesService } from '../nodes/nodes.service';
 import { NodeOnboardingService } from '../nodes/onboarding/node-onboarding.service';
 import { OnboardNodeDto } from '../nodes/onboarding/onboard-node.dto';
 import { ProbeNodeDto } from '../nodes/onboarding/probe-node.dto';
-import { InstancesService } from '../instances/instances.service';
+import { InstancesService, platformWebsiteUrl } from '../instances/instances.service';
+import { publicizeRoutes, normalizeRoutes } from '../instances/site-routes';
 import { PlansService } from '../plans/plans.service';
 import { BillingService } from '../billing/billing.service';
 import { WalletService } from '../billing/wallet.service';
@@ -694,9 +695,21 @@ export class AdminController {
           (await UserModel.findOne({ _id: i.userId }).select({ email: 1 }).lean()) as any,
           (await NodeModel.findOne({ _id: i.nodeId }).lean()) as any,
         ]);
+        const routes = publicizeRoutes(
+          normalizeRoutes(i.routes, {
+            webOriginPort: i.webOriginPort,
+            customDomains: i.customDomains,
+          }),
+          i.hostname,
+          node?.ip,
+        );
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return {
           ...i,
           id: String(i._id),
+          routes,
+          webOriginPort: web?.originPort ?? 80,
+          websiteUrl: web?.url || platformWebsiteUrl(i.hostname, node?.ip),
           plan: plan ? { ...plan, id: String(plan._id) } : null,
           user: user ? { email: user.email } : null,
           node: node ? { ...node, id: String(node._id) } : null,
@@ -815,6 +828,14 @@ export class AdminController {
   async resume(@Param('id') id: string) {
     await InstanceModel.updateOne({ _id: id }, { $set: { status: 'STOPPED' } });
     return { message: 'Instance resumed (stopped). Customer can start it.' };
+  }
+
+  @Post('instances/:id/provision')
+  @Audit({ action: 'instance.provision', resource: 'Instance' })
+  @ApiOperation({ summary: 'Manually trigger provisioning for a pending/waitlisted instance.' })
+  async provisionInstance(@Param('id') id: string) {
+    await this.provisioning.provision(id);
+    return { message: 'Provisioning triggered' };
   }
 
   @Delete('instances/:id')

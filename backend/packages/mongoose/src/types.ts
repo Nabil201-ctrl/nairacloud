@@ -112,6 +112,8 @@ export interface Node {
   hostname?: string | null;
   agentVersion?: string | null;
   ip?: string | null;
+  /** Public IPv6 address of the node, if any. */
+  ipv6?: string | null;
   agentUrl?: string | null;
   agentHmacSecret?: string | null;
   sshUser?: string | null;
@@ -153,6 +155,9 @@ export interface Instance {
   ip?: string | null;
   sshPort?: number | null;
   image: string;
+  customDomains?: string[];
+  webOriginPort?: number;
+  routes?: Array<{ label: string; originPort: number; customDomains?: string[] }>;
   sshKeyId?: string | null;
   authMethod?: 'ssh-key' | 'password';
   rootPasswordEnc?: string | null;
@@ -198,6 +203,8 @@ export interface Subscription {
   nextBillingDate: Date;
   graceEndsAt?: Date | null;
   cancelledAt?: Date | null;
+  /** When the last expiry reminder email was sent (to avoid duplicates). */
+  expiryReminderSentAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

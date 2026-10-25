@@ -276,6 +276,11 @@ SENTRY_DSN=https://xxx@sentry.io/xxx
 AGENT_HMAC_SECRET=generate-with-openssl-rand-base64-32
 CONTROL_PLANE_URL=https://api.yourdomain.com
 
+# === SITE DNS AUTOMATION (optional; disables cleanly when blank) ===
+VERCEL_API_TOKEN=
+VERCEL_TEAM_ID=
+PLATFORM_DNS_ZONE=nairacloud.xyz
+
 # === APP ===
 PORT=3000
 NODE_ENV=production

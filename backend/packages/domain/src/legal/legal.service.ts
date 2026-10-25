@@ -46,21 +46,27 @@ export class LegalService {
     return {
       type,
       version: docVersion,
-      lastUpdated: this.getLastUpdated(type),
+      lastUpdated: this.extractLastUpdated(content) ?? this.getLastUpdated(type),
       content,
       contentHtml: this.markdownToHtml(content),
     };
   }
 
+  /**
+   * Minimal stand-in when the markdown file is missing. Deliberately contains no
+   * policy text or infrastructure detail; the canonical document is the markdown
+   * shipped in backend/legal-docs.
+   */
   private getDefaultDocument(type: string): string {
-    const defaults: Record<string, string> = {
-      terms: this.getDefaultTerms(),
-      privacy: this.getDefaultPrivacy(),
-      cookies: this.getDefaultCookies(),
-      'acceptable-use': this.getDefaultAcceptableUse(),
-      dpa: this.getDefaultDPA(),
+    const titles: Record<string, string> = {
+      terms: 'Terms of Use',
+      privacy: 'Privacy Policy',
+      cookies: 'Cookie Policy',
+      'acceptable-use': 'Acceptable Use Policy',
+      dpa: 'Data Processing Agreement',
     };
-    return defaults[type] || '# Document Not Found';
+    const title = titles[type] ?? 'Legal Document';
+    return `# ${title}\n\nThe current version of this document is available on our website.\n`;
   }
 
   private getLastUpdated(type: string): string {
@@ -74,414 +80,129 @@ export class LegalService {
     return dates[type] || new Date().toISOString().split('T')[0];
   }
 
+  private extractLastUpdated(content: string): string | undefined {
+    const match = content.match(/\*\*Last Updated:\s*([^*]+?)\*\*/i);
+    return match?.[1]?.trim();
+  }
+
+  /**
+   * Minimal block-level Markdown renderer covering what the legal docs use:
+   * headings, paragraphs (line breaks preserved), unordered/ordered lists,
+   * pipe tables and horizontal rules. Content is trusted (our own repo) but is
+   * still HTML-escaped before inline formatting is applied.
+   */
   private markdownToHtml(markdown: string): string {
-    return markdown
-      .replace(/^# (.*$)/gim, '<h1>$1</h1>')
-      .replace(/^## (.*$)/gim, '<h2>$1</h2>')
-      .replace(/^### (.*$)/gim, '<h3>$1</h3>')
-      .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
-      .replace(/\*(.*?)\*/gim, '<em>$1</em>')
-      .replace(
-        /\[([^\]]+)\]\(([^)]+)\)/gim,
-        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
-      )
-      .replace(/\n/gim, '<br>');
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    const blocks: string[] = [];
+    const isHr = (l: string) => /^ {0,3}(-{3,}|\*{3,}|_{3,})\s*$/.test(l);
+    const isHeading = (l: string) => /^(#{1,6})\s+/.test(l);
+    const isTable = (l: string) => /^\s*\|.*\|\s*$/.test(l);
+    const isUl = (l: string) => /^\s*[-*+]\s+/.test(l);
+    const isOl = (l: string) => /^\s*\d+\.\s+/.test(l);
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      if (line.trim() === '') {
+        i += 1;
+        continue;
+      }
+
+      if (isHr(line)) {
+        blocks.push('<hr />');
+        i += 1;
+        continue;
+      }
+
+      const heading = line.match(/^(#{1,6})\s+(.*)$/);
+      if (heading) {
+        const level = heading[1].length;
+        blocks.push(`<h${level}>${this.renderInline(heading[2].trim())}</h${level}>`);
+        i += 1;
+        continue;
+      }
+
+      if (isTable(line)) {
+        const rows: string[][] = [];
+        while (i < lines.length && isTable(lines[i])) {
+          rows.push(
+            lines[i]
+              .trim()
+              .replace(/^\|/, '')
+              .replace(/\|$/, '')
+              .split('|')
+              .map((cell) => cell.trim()),
+          );
+          i += 1;
+        }
+        const [header, , ...body] = rows;
+        const head = (header ?? []).map((c) => `<th>${this.renderInline(c)}</th>`).join('');
+        const bodyRows = body
+          .map((row) => `<tr>${row.map((c) => `<td>${this.renderInline(c)}</td>`).join('')}</tr>`)
+          .join('');
+        blocks.push(`<table><thead><tr>${head}</tr></thead><tbody>${bodyRows}</tbody></table>`);
+        continue;
+      }
+
+      if (isUl(line)) {
+        const items: string[] = [];
+        while (i < lines.length && isUl(lines[i])) {
+          items.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
+          i += 1;
+        }
+        blocks.push(`<ul>${items.map((it) => `<li>${this.renderInline(it)}</li>`).join('')}</ul>`);
+        continue;
+      }
+
+      if (isOl(line)) {
+        const items: string[] = [];
+        while (i < lines.length && isOl(lines[i])) {
+          items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
+          i += 1;
+        }
+        blocks.push(`<ol>${items.map((it) => `<li>${this.renderInline(it)}</li>`).join('')}</ol>`);
+        continue;
+      }
+
+      const paragraph: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() !== '' &&
+        !isHr(lines[i]) &&
+        !isHeading(lines[i]) &&
+        !isTable(lines[i]) &&
+        !isUl(lines[i]) &&
+        !isOl(lines[i])
+      ) {
+        paragraph.push(lines[i].trim());
+        i += 1;
+      }
+      blocks.push(`<p>${paragraph.map((l) => this.renderInline(l)).join('<br />')}</p>`);
+    }
+
+    return blocks.join('\n');
   }
 
-  private getDefaultTerms(): string {
-    return `# Terms of Use
-
-**Last Updated: January 15, 2024**
-**Version: 1.0.0**
-
-## 1. Acceptance of Terms
-
-By accessing or using NairaCloud services ("Services"), you agree to be bound by these Terms of Use ("Terms"). If you do not agree to these Terms, do not use our Services.
-
-## 2. Description of Services
-
-NairaCloud provides cloud computing infrastructure including virtual machines, storage, networking, and related services ("Services") through our platform.
-
-## 3. Account Registration
-
-### 3.1 Eligibility
-You must be at least 18 years old and have the legal capacity to enter into a binding contract.
-
-### 3.2 Registration
-You must provide accurate, current, and complete information during registration. You are responsible for maintaining the confidentiality of your account credentials.
-
-### 3.3 Organizations
-Accounts may be associated with organizations. Organization owners are responsible for all activity under their organization.
-
-## 4. Acceptable Use
-
-You agree not to use the Services for any unlawful or prohibited purpose. See our [Acceptable Use Policy](/legal/acceptable-use) for details.
-
-## 5. Billing and Payments
-
-### 5.1 Fees
-You agree to pay all fees associated with your use of the Services. Fees are subject to change with 30 days' notice.
-
-### 5.2 Billing Cycle
-Services are billed monthly in advance. Usage-based services are billed in arrears.
-
-### 5.3 Payment Methods
-We accept payments via Paystack and other methods we may offer.
-
-### 5.4 Late Payments
-Accounts with overdue payments may be suspended after 14 days' notice.
-
-### 5.5 Refunds
-Refunds are provided at our discretion per our refund policy.
-
-## 6. Intellectual Property
-
-### 6.1 Our Rights
-All rights, title, and interest in the Services (excluding your content) remain with NairaCloud.
-
-### 6.2 Your Content
-You retain ownership of your content. You grant us a license to host, store, and display your content as necessary to provide the Services.
-
-### 6.3 Feedback
-Any feedback you provide becomes our property.
-
-## 7. Service Level Agreement
-
-We strive to maintain 99.9% uptime. See our SLA for details on credits for downtime.
-
-## 8. Suspension and Termination
-
-### 8.1 By You
-You may terminate your account at any time from your dashboard.
-
-### 8.2 By Us
-We may suspend or terminate your access for material breach, non-payment, or legal requirements.
-
-### 8.3 Effect of Termination
-Upon termination, your right to use the Services ceases. We will delete your data within 90 days unless legally required to retain it.
-
-## 9. Disclaimers
-
-THE SERVICES ARE PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND.
-
-## 10. Limitation of Liability
-
-TO THE MAXIMUM EXTENT PERMITTED BY LAW, NAIRACLOUD SHALL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES.
-
-## 11. Indemnification
-
-You agree to indemnify and hold NairaCloud harmless from claims arising from your use of the Services.
-
-## 12. Governing Law
-
-These Terms are governed by the laws of Nigeria.
-
-## 13. Dispute Resolution
-
-Disputes will be resolved through binding arbitration in Lagos, Nigeria.
-
-## 14. Changes to Terms
-
-We may modify these Terms at any time. Continued use constitutes acceptance.
-
-## 15. Contact
-
-For questions about these Terms, contact legal@nairacloud.xyz`;
+  private renderInline(text: string): string {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, href: string) => {
+        const url = this.normalizeUrl(href.trim());
+        const attrs = /^https?:\/\//i.test(url)
+          ? ' target="_blank" rel="noopener noreferrer"'
+          : '';
+        return `<a href="${url}"${attrs}>${label}</a>`;
+      })
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>');
   }
 
-  private getDefaultPrivacy(): string {
-    return `# Privacy Policy
-
-**Last Updated: January 15, 2024**
-**Version: 1.0.0**
-
-## 1. Introduction
-
-NairaCloud ("we", "us", "our") respects your privacy. This Policy explains how we collect, use, and protect your information.
-
-## 2. Information We Collect
-
-### 2.1 Account Information
-- Name, email, password (hashed)
-- Organization details
-- Billing information
-
-### 2.2 Usage Data
-- API requests, resource consumption
-- Instance metadata, logs, metrics
-- IP addresses, browser info
-
-### 2.3 Communications
-- Support tickets, emails
-- Survey responses
-### 2.4 Automated Data
-
-- Cookies, tracking pixels
-
-## 3. How We Use Your Information
-
-- Provide and improve Services
-- Billing and account management
-- Security and fraud prevention
-- Legal compliance
-- Marketing (with consent)
-
-## 4. Legal Basis (GDPR)
-
-- Contract performance
-- Legitimate interests
-- Legal obligation
-- Consent
-
-## 5. Data Sharing
-
-We do not sell your data. We share with:
-- **Processors**: Cloud providers, payment processors, email services
-- **Legal**: When required by law
-- **Business transfers**: In case of merger/acquisition
-
-## 6. International Transfers
-
-Data may be processed outside Nigeria. We ensure adequate safeguards.
-
-## 7. Data Retention
-
-- Account data: Duration of account + 90 days
-- Billing: 7 years (tax law)
-- Logs: 13 months
-- Analytics: 26 months
-
-## 8. Your Rights
-
-- Access, rectification, erasure
-- Restriction, portability
-- Object to processing
-- Withdraw consent
-- Lodge complaint with NDPC (Nigeria Data Protection Commission)
-
-## 9. Security
-
-Encryption at rest (AES-256), in transit (TLS 1.3), access controls, audits.
-
-## 10. Children's Privacy
-
-Services not intended for under 18. We don't knowingly collect children's data.
-
-## 11. Changes
-
-We'll notify you of material changes via email or dashboard.
-
-## 12. Contact
-
-Data Protection Officer: dpo@nairacloud.xyz
-General: privacy@nairacloud.xyz`;
-  }
-
-  private getDefaultCookies(): string {
-    return `# Cookie Policy
-
-**Last Updated: January 15, 2024**
-**Version: 1.0.0**
-
-## 1. What Are Cookies
-
-Small text files stored on your device when you visit our website.
-
-## 2. Types We Use
-
-### 2.1 Essential (Required)
-- **nc_access**: Authentication token (httpOnly, secure, sameSite=lax)
-- **nc_refresh**: Refresh token (httpOnly, secure, sameSite=lax)
-- **nc_csrf**: CSRF protection (httpOnly, secure, sameSite=lax)
-
-### 2.2 Preferences (Optional)
-- Theme, language preferences
-
-## 3. Cookie Details
-
-| Name | Purpose | Duration | Type |
-|------|---------|----------|------|
-| nc_access | Session auth | 15 min | Essential |
-| nc_refresh | Token refresh | 30 days | Essential |
-| nc_csrf | CSRF protection | Session | Essential |
-
-## 4. Managing Cookies
-
-- Browser settings to block/delete
-- Cookie banner for optional cookies
-- Disabling essential cookies breaks functionality
-
-## 5. Third-Party Cookies
-
-We don't use third-party advertising cookies.
-
-## 6. Changes
-
-Updates posted here with revised date.
-
-## 7. Contact
-
-cookies@nairacloud.xyz`;
-  }
-
-  private getDefaultAcceptableUse(): string {
-    return `# Acceptable Use Policy
-
-**Last Updated: January 15, 2024**
-**Version: 1.0.0**
-
-## 1. Purpose
-
-This Policy defines acceptable and prohibited uses of NairaCloud Services.
-
-## 2. Prohibited Activities
-
-### 2.1 Illegal Activities
-- Copyright infringement, piracy
-- Fraud, phishing, identity theft
-- Distribution of malware, ransomware
-- Illegal gambling, drug sales
-
-### 2.2 Harmful Content
-- Child sexual abuse material (CSAM)
-- Terrorist content, extremist propaganda
-- Hate speech, harassment, doxxing
-- Non-consensual intimate imagery
-
-### 2.3 Network Abuse
-- DDoS attacks, botnet hosting
-- Port scanning, vulnerability exploitation
-- Spam, bulk unsolicited email
-- Brute force, credential stuffing
-
-### 2.4 Resource Abuse
-- Crypto mining without approval
-- Excessive resource consumption
-- Bypassing quotas/limits
-
-### 2.5 Reselling
-Reselling Services requires written agreement.
-
-## 3. Crypto Mining Policy
-
-Cryptocurrency mining requires:
-- Prior written approval
-- Dedicated instances only
-- Compliance with power/thermal limits
-
-## 4. Content Responsibility
-
-You are solely responsible for content on your instances. We don't pre-screen but will act on valid reports.
-
-## 5. Reporting Abuse
-
-Report to abuse@nairacloud.xyz or via dashboard. Include evidence.
-
-## 6. Enforcement
-
-We may:
-- Suspend/terminate violating services
-- Report to authorities
-- Pursue legal remedies
-
-## 7. Appeals
-
-Email appeals@nairacloud.xyz within 14 days.
-
-## 8. Changes
-
-Updates effective upon posting.
-
-## 9. Contact
-
-abuse@nairacloud.xyz`;
-  }
-
-  private getDefaultDPA(): string {
-    return `# Data Processing Agreement (DPA)
-
-**Last Updated: January 15, 2024**
-**Version: 1.0.0**
-
-## 1. Parties
-
-**Controller**: Customer (you)
-**Processor**: NairaCloud Technologies Limited
-
-## 2. Definitions
-
-Per GDPR Art. 4 and NDPR (Nigeria Data Protection Regulation).
-
-## 3. Scope and Duration
-
-Applies to personal data processed under the Terms. Duration: term of agreement + 90 days.
-
-## 4. Nature and Purpose
-
-Processing for: hosting, compute, storage, networking, monitoring, billing, support.
-
-## 5. Categories of Data
-
-- Contact, billing, account data
-- Instance metadata, logs, metrics
-- Support communications
-
-## 6. Data Subjects
-
-Customer employees, end users, website visitors.
-
-## 7. Processor Obligations
-
-### 7.1 Instructions
-Process only on documented instructions.
-
-### 7.2 Confidentiality
-Personnel bound by confidentiality.
-
-### 7.3 Security
-Per Art. 32 GDPR: encryption, access controls, testing.
-
-### 7.4 Subprocessors
-List maintained at nairacloud.xyz/subprocessors. 30-day notice for changes. Right to object.
-
-### 7.5 Data Subject Rights
-Assist Controller with access, rectification, erasure, portability requests.
-
-### 7.6 Breach Notification
-Notify Controller within 48 hours of awareness.
-
-### 7.7 Deletion/Return
-Delete or return data at end of service (90-day grace period).
-
-### 7.8 Audits
-Allow audits with reasonable notice.
-
-## 8. International Transfers
-
-Standard Contractual Clauses (SCCs) for transfers outside Nigeria/EEA.
-
-## 9. Liability
-
-Per Terms of Use limitation of liability.
-
-## 10. Governing Law
-
-Laws of Nigeria. Jurisdiction: Lagos courts.
-
-## 11. Contact
-
-dpo@nairacloud.xyz
-
----
-
-**EXHIBIT A: SUBPROCESSORS**
-
-| Subprocessor | Purpose | Location | Safeguard |
-|--------------|---------|----------|-----------|
-| Paystack | Payments | Nigeria | Contract |
-| SendGrid | Email | US | SCCs |
-| Cloud Providers | Infrastructure | Various | Contract |
-| MongoDB Atlas | Database | Various | Contract |
-| Redis Labs | Caching | Various | Contract |`;
+  private normalizeUrl(href: string): string {
+    if (/^(https?:|mailto:|tel:|\/|#)/i.test(href)) return href;
+    return `https://${href}`;
   }
 }

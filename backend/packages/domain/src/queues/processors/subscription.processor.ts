@@ -14,5 +14,7 @@ export class SubscriptionCronProcessor extends WorkerHost {
   async process(): Promise<void> {
     const result = await this.subscriptions.dailySweep();
     this.logger.log(`sweep ${JSON.stringify(result)}`);
+    const reminders = await this.subscriptions.sendExpiryReminders();
+    this.logger.log(`expiry reminders ${JSON.stringify(reminders)}`);
   }
 }

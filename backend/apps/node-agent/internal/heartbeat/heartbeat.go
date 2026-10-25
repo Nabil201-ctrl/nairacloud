@@ -155,6 +155,12 @@ func beat(client *http.Client, cfg config.Config, id string, rt runtime.Runtime)
 			instanceCount = len(cs)
 		}
 	}
+	var snaps []runtime.InstanceSnapshot
+	if rt != nil {
+		for _, id := range rt.InstanceIDs() {
+			snaps = append(snaps, rt.Snapshot(id))
+		}
+	}
 	body, _ := json.Marshal(map[string]any{
 		"cpuPct":        0,
 		"ramUsedMb":     usedRamMb,
@@ -164,6 +170,7 @@ func beat(client *http.Client, cfg config.Config, id string, rt runtime.Runtime)
 		"usedRamMb":     usedRamMb,
 		"usedStorageGb": usedStorageGb,
 		"agentVersion":  cfg.AgentVersion,
+		"instances":     snaps,
 	})
 	resp, err := signedWithRetry(client, cfg, http.MethodPost, "/internal/nodes/"+id+"/heartbeat", body, 4)
 	if err != nil {

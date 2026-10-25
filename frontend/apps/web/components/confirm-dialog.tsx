@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,7 +23,7 @@ export function ConfirmDialog({
 }: {
   open: boolean;
   title: string;
-  body: string;
+  body: ReactNode;
   confirmLabel: string;
   /** When set, the user must type this exact string before the confirm button enables. */
   requireText?: string;

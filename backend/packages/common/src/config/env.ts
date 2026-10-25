@@ -65,6 +65,11 @@ export const envSchema = z.object({
   /** Base URL the node agent reports/heartbeats to (e.g. https://api.nairacloud.xyz). */
   CONTROL_PLANE_URL: z.string().optional().default(''),
 
+  /** Vercel DNS automation for customer site hostnames. */
+  VERCEL_API_TOKEN: z.string().optional().default(''),
+  VERCEL_TEAM_ID: z.string().optional().default(''),
+  PLATFORM_DNS_ZONE: z.string().default('nairacloud.xyz'),
+
   /** When true, onboarding builds the nairacloud/bootstrap:* images on the node. */
   NODE_ONBOARD_BUILD_IMAGES: z
     .union([z.boolean(), z.string()])

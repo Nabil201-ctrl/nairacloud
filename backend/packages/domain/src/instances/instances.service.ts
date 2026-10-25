@@ -42,17 +42,62 @@ import { injectRedis } from '../redis/redis.module';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MailService } from '../mail/mail.service';
+import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { ResourceGovernorService } from '../security/resource-governor.service';
 
 import { WalletService } from '../billing/wallet.service';
 import { ReferralService } from '../referrals/referrals.service';
 import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
+import { promises as dns } from 'dns';
+import {
+  hostsForRoute,
+  MAX_ROUTES_PER_INSTANCE,
+  normalizeRoutes,
+  platformHostsForRoute,
+  platformRouteUrl,
+  publicizeRoutes,
+  type SiteRoute,
+  validateInstanceHostname,
+  validateOriginPort,
+  validateRouteLabel,
+} from './site-routes';
+
+/** Primary public website URL (web route on nairacloud.xyz). */
+export function platformWebsiteUrl(hostname?: string | null, _nodeIp?: string | null): string | null {
+  return platformRouteUrl('web', hostname ?? '');
+}
+
+/**
+ * Names the platform generates and routes itself. Allowing a customer to
+ * attach one as a *custom* domain would let a later instance claim an earlier
+ * instance's public Host, so reserve both suffixes at the control plane. The
+ * node edge still de-duplicates as a last line of defence.
+ */
+const RESERVED_SITE_SUFFIXES = ['.sslip.io', '.nairacloud.xyz'];
+
+function reservedSiteName(host: string): boolean {
+  return RESERVED_SITE_SUFFIXES.some(
+    (suffix) => host === suffix.slice(1) || host.endsWith(suffix),
+  );
+}
+
+function instanceRoutesOf(instance: {
+  routes?: unknown;
+  webOriginPort?: number;
+  customDomains?: string[];
+}): SiteRoute[] {
+  return normalizeRoutes(instance.routes, {
+    webOriginPort: instance.webOriginPort,
+    customDomains: instance.customDomains,
+  });
+}
 
 function sanitizeInstance(doc: unknown): unknown {
   const json = (doc as any)?.toJSON ? (doc as any).toJSON() : doc;
   const out = { ...(json as Record<string, unknown>) };
   delete out.rootPasswordEnc;
+  delete out.rootPassword;
   return out;
 }
 
@@ -130,6 +175,7 @@ export class InstancesService {
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
     private readonly governor: ResourceGovernorService,
     private readonly referrals: ReferralService,
+    private readonly platformDns: PlatformDnsService,
   ) {}
 
   async create(
@@ -203,6 +249,10 @@ export class InstancesService {
     let ssh = null;
     let rootPassword: string | undefined;
     let rootPasswordEnc: string | undefined;
+
+    // SSH keys and root passwords are completely separate auth entities.
+    // Choosing one never touches the other: password auth stores no SSH key,
+    // and SSH-key auth stores no root password. They are mutually exclusive.
     if (authMethod === 'password') {
       rootPassword =
         dto.rootPassword && dto.rootPassword.length >= 8 ? dto.rootPassword : randomPassword();
@@ -210,6 +260,7 @@ export class InstancesService {
       if (!encKey) throw new AppError('NOT_CONFIGURED', 'Credential encryption key not set', 500);
       rootPasswordEnc = aes256GcmEncrypt(rootPassword, encKey);
     } else {
+      rootPasswordEnc = undefined;
       if (!dto.sshKeyId) {
         throw new AppError(
           'SSH_KEY_REQUIRED',
@@ -222,8 +273,15 @@ export class InstancesService {
     }
 
     const hostname = dto.hostname ?? `vm-${randomToken(4)}`;
+    const reservedHostname = validateInstanceHostname(hostname);
+    if (reservedHostname) {
+      throw new AppError('HOSTNAME_RESERVED', reservedHostname, 400);
+    }
     const clash = await InstanceModel.findOne({ hostname, deletedAt: null });
     if (clash) throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
+    await this.assertPlatformHostsAvailable(null, hostname, [
+      { label: 'web', originPort: 80 },
+    ]);
 
     // Partner provisioning: hosting platforms provision instances on our
     // infrastructure for their customers. Wholesale pricing applies, there is
@@ -248,7 +306,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       return {
         instance: sanitizeInstance(instance),
@@ -279,7 +337,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       return {
         instance: sanitizeInstance(instance),
@@ -415,7 +473,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: result.instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       if (result.invoice) {
         await this.notifications.invoicePaid({
@@ -463,6 +521,7 @@ export class InstancesService {
                 region: 1,
                 provider: 1,
                 ip: 1,
+                ipv6: 1,
                 status: 1,
                 lastHeartbeatAt: 1,
               })
@@ -473,21 +532,26 @@ export class InstancesService {
         delete row.rootPasswordEnc;
         const lifecycleStatus = row.status as string;
         const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
+        const routes = publicizeRoutes(
+          instanceRoutesOf(row),
+          row.hostname,
+          node?.ip,
+          node?.ipv6,
+        );
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return {
           ...row,
+          os: row.image,
           status: displayStatus,
           lifecycleStatus,
+          routes,
+          webOriginPort: web?.originPort ?? 80,
+          websiteUrl: web?.url || platformWebsiteUrl(row.hostname, node?.ip),
+          node: {
+            ip: node?.ip ?? null,
+            ipv6: node?.ipv6 ?? null,
+          },
           plan: plan?.toJSON() ?? null,
-          node: node
-            ? {
-                name: node.name,
-                region: node.region,
-                provider: node.provider,
-                ip: node.ip,
-                status: node.status,
-                lastHeartbeatAt: node.lastHeartbeatAt,
-              }
-            : null,
           usage,
         };
       }),
@@ -528,34 +592,85 @@ export class InstancesService {
       displayStatus === InstanceStatus.RUNNING && instance.updatedAt
         ? Math.max(0, Math.floor((Date.now() - new Date(instance.updatedAt).getTime()) / 1000))
         : null;
-    // Slim node for the customer UI: public IP for SSH, never node.sshPort
-    // (that is the host's own SSH, almost always 22) or encrypted secrets.
-    const nodeJson = node
-      ? {
-          id: node.id,
-          name: node.name,
-          region: node.region,
+    // Best-effort runtime health from the node agent: real image tag,
+    // real SSH port, real container status. Falls back to DB values when the
+    // agent is unreachable so the panel never shows stale data.
+    let actualImage: string | undefined;
+    let containerStatus: string | undefined;
+    let actualSshPort: number | undefined;
+    if (node && instance.providerRef) {
+      try {
+        const hmacSecret = node.agentHmacSecret
+          ? aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''))
+          : undefined;
+        const adapter = this.adapters.forNode({
+          id: String(node.id),
           provider: node.provider,
-          ip: node.ip,
-          status: node.status,
-          lastHeartbeatAt: node.lastHeartbeatAt,
+          agentUrl: node.agentUrl ?? undefined,
+          hmacSecret,
+        });
+        const health = await adapter.getInstanceHealth({
+          instanceId: String(instance.id),
+          nodeId: String(node.id),
+          provider: node.provider,
+          externalId: instance.providerRef,
+        });
+        if (health.image) actualImage = health.image;
+        if (health.sshPort) actualSshPort = health.sshPort;
+        containerStatus = health.status;
+        // Trust the agent's running flag over the DB lifecycle status when they
+        // disagree: a container can be dead while the DB still says RUNNING.
+        if (!health.running && displayStatus === InstanceStatus.RUNNING) {
+          containerStatus = 'down';
         }
-      : null;
+      } catch {
+        /* agent unreachable — fall back to DB values below */
+      }
+    }
     return {
       ...json,
+      os: actualImage ?? json.image,
       status: displayStatus,
       lifecycleStatus,
+      actualImage,
+      actualSshPort: actualSshPort ?? json.sshPort,
+      containerStatus,
       rootPassword,
       uptimeSeconds,
+      node: {
+        ip: node?.ip ?? null,
+        ipv6: node?.ipv6 ?? null,
+      },
+      routes: publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6),
+      webOriginPort: (() => {
+        const routes = instanceRoutesOf(json as any);
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
+        return web?.originPort ?? 80;
+      })(),
+      websiteUrl: (() => {
+        const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6);
+        const web = routes.find((r) => r.label === 'web') ?? routes[0];
+        return web?.url || platformWebsiteUrl(json.hostname, node?.ip);
+      })(),
       plan: plan?.toJSON() ?? null,
-      node: nodeJson,
       subscription: subscription?.toJSON() ?? null,
       usage,
     };
   }
 
+  /** Lightweight availability probe for the deploy wizard's live hostname check. */
+  async checkHostnameAvailable(hostname: string): Promise<{ available: boolean; reason?: string }> {
+    const reserved = validateInstanceHostname(hostname);
+    if (reserved) return { available: false, reason: reserved };
+    const clash = await InstanceModel.findOne({ hostname, deletedAt: null })
+      .select({ hostname: 1 })
+      .lean();
+    if (clash) return { available: false, reason: 'Hostname already in use' };
+    return { available: true };
+  }
+
   async start(userId: string, id: string, role?: string) {
-    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.STOPPED]);
+    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.STOPPED, InstanceStatus.ERROR, InstanceStatus.DEGRADED, InstanceStatus.STOPPING]);
     await this.lifecycle(instance, 'start', InstanceStatus.RUNNING);
     return { message: 'Start requested', id };
   }
@@ -572,19 +687,74 @@ export class InstancesService {
     return { message: 'Restart requested', id };
   }
 
-  async rebuild(userId: string, id: string, image: string, role?: string) {
+  async rebuild(
+    userId: string,
+    id: string,
+    image: string,
+    role?: string,
+    authMethod?: 'ssh-key' | 'password',
+    rootPassword?: string,
+    sshKeyId?: string,
+  ) {
     const instance = await this.requireRunningCapable(userId, id, role, [
       InstanceStatus.RUNNING,
       InstanceStatus.STOPPED,
+      InstanceStatus.ERROR,
+      InstanceStatus.DEGRADED,
+      InstanceStatus.STOPPING,
+      InstanceStatus.REBUILDING,
     ]);
-    await InstanceModel.updateOne(
-      { _id: id },
-      { $set: { status: InstanceStatus.REBUILDING, image } },
-    );
+
+    // Apply auth-method changes before queueing so the provisioning job picks
+    // up the new SSH key / root password. A REBUILD re-images the instance, so
+    // switching auth method here is safe and expected.
+    const updateFields: Record<string, unknown> = { status: InstanceStatus.REBUILDING, image };
+    if (authMethod !== undefined && authMethod !== instance.authMethod) {
+      updateFields.authMethod = authMethod;
+      if (authMethod === 'ssh-key') {
+        if (!sshKeyId) throw new AppError('BAD_REQUEST', 'SSH key is required for ssh-key auth', 400);
+        const key = await SshKeyModel.findOne({ _id: sshKeyId, userId });
+        if (!key) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
+        updateFields.sshKeyId = key.id;
+        updateFields.rootPasswordEnc = undefined;
+      } else {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        const pass = rootPassword || randomPassword();
+        updateFields.rootPasswordEnc = encKey ? aes256GcmEncrypt(pass, encKey) : undefined;
+        updateFields.sshKeyId = undefined;
+      }
+    } else if (authMethod === undefined) {
+      // Keep existing auth method but allow key/password override.
+      if (sshKeyId) {
+        const key = await SshKeyModel.findOne({ _id: sshKeyId, userId });
+        if (!key) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
+        updateFields.sshKeyId = key.id;
+        updateFields.rootPasswordEnc = undefined;
+      }
+      if (rootPassword && instance.authMethod === 'password') {
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        updateFields.rootPasswordEnc = encKey ? aes256GcmEncrypt(rootPassword, encKey) : undefined;
+      }
+    }
+    await InstanceModel.updateOne({ _id: id }, { $set: updateFields });
+
+    // Notify the user that rebuild has started (status REBUILDING).
+    try {
+      await this.notifications.instanceStatus(id);
+    } catch (err) {
+      this.logger.error(`Rebuild-start notification failed for ${id}: ${err}`);
+    }
+
     await this.provisioning.add(
       JOBS.REBUILD_INSTANCE,
-      { instanceId: id, image },
-      { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      {
+        instanceId: id,
+        image,
+        authMethod: updateFields.authMethod ?? instance.authMethod,
+        rootPassword,
+        sshKeyId: updateFields.sshKeyId ?? instance.sshKeyId,
+      },
+      { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
     );
     return { message: 'Rebuild queued', id };
   }
@@ -595,6 +765,9 @@ export class InstancesService {
     action: 'START' | 'STOP' | 'REBOOT' | 'REBUILD',
     role?: string,
     image?: string,
+    authMethod?: 'ssh-key' | 'password',
+    rootPassword?: string,
+    sshKeyId?: string,
   ) {
     switch (action) {
       case 'START':
@@ -604,7 +777,7 @@ export class InstancesService {
       case 'REBOOT':
         return this.restart(userId, id, role);
       case 'REBUILD':
-        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role);
+        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role, authMethod, rootPassword, sshKeyId);
       default:
         throw new AppError('INVALID_ACTION', `Unknown action: ${action}`, 400);
     }
@@ -629,10 +802,19 @@ export class InstancesService {
           400,
         );
       }
+      const reservedHostname = validateInstanceHostname(patch.hostname);
+      if (reservedHostname) {
+        throw new AppError('HOSTNAME_RESERVED', reservedHostname, 400);
+      }
       const clash = await InstanceModel.findOne({ hostname: patch.hostname, deletedAt: null });
       if (clash && clash.id !== id) {
         throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
       }
+      await this.assertPlatformHostsAvailable(
+        id,
+        patch.hostname,
+        instanceRoutesOf(instance as any),
+      );
       data.hostname = patch.hostname;
     }
     if (patch.autoRenew !== undefined) {
@@ -646,11 +828,41 @@ export class InstancesService {
       { $set: data, $setOnInsert: {} },
       { new: true },
     );
+    if (updated && data.hostname && data.hostname !== instance.hostname) {
+      const routes = instanceRoutesOf(updated as any);
+      const node = await this.fullNodeFor(updated as any);
+      if (node) {
+        await this.platformDns.syncInstance(
+          { id, hostname: data.hostname },
+          routes,
+          node.ip,
+          node.ipv6,
+          routes,
+          instance.hostname,
+        );
+        try {
+          await this.pushInstanceRoutes(
+            {
+              id,
+              hostname: data.hostname,
+              nodeId: updated.nodeId ?? instance.nodeId,
+              providerRef: updated.providerRef ?? instance.providerRef,
+            },
+            node,
+            routes,
+          );
+        } catch (err) {
+          this.logger.warn(
+            `patch ${id}: hostname route push failed (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
+    }
     return {
       message: 'Instance updated',
       instance: updated
         ? {
-            ...updated.toJSON(),
+            ...(sanitizeInstance(updated) as Record<string, unknown>),
             plan: (await PlanModel.findOne({ _id: updated.planId }))?.toJSON() ?? null,
           }
         : null,
@@ -666,7 +878,7 @@ export class InstancesService {
     await this.provisioning.add(
       JOBS.DELETE_INSTANCE,
       { instanceId: id },
-      { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+      { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
     );
     return { message: 'Deletion queued', id };
   }
@@ -842,6 +1054,61 @@ export class InstancesService {
     return { token, expiresIn: CONSOLE_TOKEN_TTL_SECONDS, namespace: '/ws' };
   }
 
+  /**
+   * Resolve the persisted node document for agent calls.
+   *
+   * `get()` returns a slim node for the customer UI (no agentUrl / secrets),
+   * so using `instance.node` directly made adapter lookups fail with
+   * "No agent endpoint configured" after an API restart. Route and port
+   * updates must use the full node record, including its agent credentials.
+   */
+  private async fullNodeFor(instance: {
+    node?: unknown;
+    nodeId?: string | null;
+  }): Promise<any | null> {
+    const cached = instance.node as any;
+    const id = cached?.id ?? cached?._id ?? instance.nodeId;
+    if (!id) return null;
+    if (cached?.agentUrl && cached?.agentHmacSecret) return cached;
+    const node = await NodeModel.findOne({ _id: id }).lean();
+    if (!node) return cached ?? null;
+    return { ...(node as any), id: String((node as any)._id ?? id) };
+  }
+
+  /**
+   * The default web route now uses the bare instance hostname, so a route on
+   * another instance (`api-foo`) can collide with an instance named
+   * `api-foo`. Refuse the change rather than letting Caddy silently pick one.
+   */
+  private async assertPlatformHostsAvailable(
+    instanceId: string | null,
+    hostname: string,
+    routes: SiteRoute[],
+  ): Promise<void> {
+    const desired = platformHostsForRoute(routes, hostname);
+    if (desired.size === 0) return;
+    const filter: Record<string, unknown> = { deletedAt: null };
+    if (instanceId) filter._id = { $ne: instanceId };
+    const others = await InstanceModel.find(filter)
+      .select({ hostname: 1, routes: 1, webOriginPort: 1, customDomains: 1 })
+      .lean();
+    for (const other of others) {
+      const otherHosts = platformHostsForRoute(
+        instanceRoutesOf(other as any),
+        String((other as any).hostname ?? ''),
+      );
+      for (const host of desired) {
+        if (otherHosts.has(host)) {
+          throw new AppError(
+            'HOST_IN_USE',
+            `${host} is already used by another site. Choose a different instance hostname or route label.`,
+            409,
+          );
+        }
+      }
+    }
+  }
+
   private async requireRunningCapable(
     userId: string,
     id: string,
@@ -849,10 +1116,11 @@ export class InstancesService {
     allowed: InstanceStatus[],
   ) {
     const instance = await this.get(userId, id, role);
-    if (instance.status === InstanceStatus.SUSPENDED) {
+    const status = String(instance.status ?? '').toUpperCase();
+    if (status === InstanceStatus.SUSPENDED) {
       throw new AppError('SUSPENDED', 'Instance is suspended', 409);
     }
-    if (!allowed.includes(instance.status)) {
+    if (!allowed.includes(status as InstanceStatus)) {
       throw new AppError(
         'INVALID_STATE',
         `Cannot perform this action while instance is ${instance.status}`,
@@ -888,8 +1156,7 @@ export class InstancesService {
     }
     this.governor.assertInstanceCanPublishMore(Math.max(current.length, 1));
 
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -971,8 +1238,7 @@ export class InstancesService {
       throw new AppError('PORT_NOT_FOUND', `No published port on host port ${hostPort}`, 404);
     }
 
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -1014,6 +1280,298 @@ export class InstancesService {
     return { ok: true, portMappings: nextMappings };
   }
 
+  async attachDomain(userId: string, id: string, domain: string, role?: string, routeLabel = 'web') {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    const host = domain.trim().toLowerCase().replace(/\.$/, '');
+    if (reservedSiteName(host)) {
+      throw new AppError(
+        'DOMAIN_RESERVED',
+        `${host} is a NairaCloud-managed hostname. Attach a domain you control instead.`,
+        400,
+      );
+    }
+    const node = await this.fullNodeFor(instance);
+    if (!node?.ip) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    const nodeIp = String(node.ip);
+    const nodeIpv6 = node.ipv6 ? String(node.ipv6) : undefined;
+    await this.assertHostAvailable(instance.id, host);
+    await this.assertDnsPointsAt(host, nodeIp, nodeIpv6);
+
+    const routes = instanceRoutesOf(instance as any);
+    const label = String(routeLabel || 'web').toLowerCase();
+    const idx = routes.findIndex((r) => r.label === label);
+    if (idx < 0) {
+      throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
+    }
+    const custom = [...(routes[idx].customDomains ?? [])];
+    if (!custom.includes(host)) custom.push(host);
+    routes[idx] = { ...routes[idx], customDomains: custom };
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const published = publicizeRoutes(routes, instance.hostname, nodeIp, nodeIpv6);
+    return {
+      ok: true,
+      domain: host,
+      routeLabel: label,
+      routes: published,
+      websiteUrl: published.find((r) => r.label === 'web')?.url ?? published[0]?.url,
+    };
+  }
+
+  async setWebOrigin(userId: string, id: string, originPort: number, role?: string) {
+    return this.updateRoute(userId, id, 'web', originPort, role);
+  }
+
+  async createRoute(
+    userId: string,
+    id: string,
+    label: string,
+    originPort: number,
+    role?: string,
+  ) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    const errLabel = validateRouteLabel(label);
+    if (errLabel) throw new AppError('ROUTE_LABEL', errLabel, 400);
+    const errPort = validateOriginPort(originPort);
+    if (errPort) throw new AppError('PORT_DENIED', errPort, 400);
+    if (!platformRouteUrl(label, instance.hostname)) {
+      throw new AppError(
+        'ROUTE_LABEL',
+        `label+hostname exceeds DNS label length (63): ${label}-${instance.hostname}`,
+        400,
+      );
+    }
+    const routes = instanceRoutesOf(instance as any);
+    if (routes.length >= MAX_ROUTES_PER_INSTANCE) {
+      throw new AppError(
+        'ROUTE_LIMIT',
+        `At most ${MAX_ROUTES_PER_INSTANCE} sites per instance`,
+        400,
+      );
+    }
+    if (routes.some((r) => r.label === label.toLowerCase())) {
+      throw new AppError('ROUTE_EXISTS', `Site "${label}" already exists on this instance`, 409);
+    }
+    const node = await this.fullNodeFor(instance);
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    routes.push({ label: label.toLowerCase(), originPort, customDomains: [] });
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const published = publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6);
+    return { ok: true, routes: published };
+  }
+
+  async updateRoute(
+    userId: string,
+    id: string,
+    label: string,
+    originPort: number,
+    role?: string,
+  ) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+    ]);
+    const errPort = validateOriginPort(originPort);
+    if (errPort) throw new AppError('PORT_DENIED', errPort, 400);
+    const routes = instanceRoutesOf(instance as any);
+    const idx = routes.findIndex((r) => r.label === label.toLowerCase());
+    if (idx < 0) {
+      throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
+    }
+    routes[idx] = { ...routes[idx], originPort };
+    const node = await this.fullNodeFor(instance);
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const published = publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6);
+    return {
+      ok: true,
+      routes: published,
+      webOriginPort: published.find((r) => r.label === 'web')?.originPort ?? originPort,
+      websiteUrl: published.find((r) => r.label === 'web')?.url ?? published[0]?.url,
+    };
+  }
+
+  async deleteRoute(userId: string, id: string, label: string, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+      InstanceStatus.STOPPED,
+    ]);
+    const routes = instanceRoutesOf(instance as any);
+    if (routes.length <= 1) {
+      throw new AppError('ROUTE_REQUIRED', 'An instance must keep at least one site', 400);
+    }
+    const next = routes.filter((r) => r.label !== label.toLowerCase());
+    if (next.length === routes.length) {
+      throw new AppError('ROUTE_NOT_FOUND', `No site labeled "${label}" on this instance`, 404);
+    }
+    const node = await this.fullNodeFor(instance);
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    await this.persistAndPushRoutes(instance as any, node, next);
+    return { ok: true, routes: publicizeRoutes(next, instance.hostname, node.ip, node.ipv6) };
+  }
+
+  async detachDomain(userId: string, id: string, domain: string, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.RUNNING,
+      InstanceStatus.STOPPED,
+    ]);
+    const host = decodeURIComponent(domain).trim().toLowerCase().replace(/\.$/, '');
+    const routes = instanceRoutesOf(instance as any).map((r) => ({
+      ...r,
+      customDomains: (r.customDomains ?? []).filter((d) => d !== host),
+    }));
+    const node = await this.fullNodeFor(instance);
+    if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    await this.persistAndPushRoutes(instance as any, node, routes);
+    const flat = routes.flatMap((r) => r.customDomains ?? []);
+    return { ok: true, customDomains: flat, routes: publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6) };
+  }
+
+  private async assertHostAvailable(instanceId: string, host: string) {
+    const clash = await InstanceModel.findOne({
+      _id: { $ne: instanceId },
+      deletedAt: null,
+      $or: [{ customDomains: host }, { 'routes.customDomains': host }],
+    })
+      .select('id hostname')
+      .lean();
+    if (clash) {
+      throw new AppError(
+        'DOMAIN_IN_USE',
+        `${host} is already attached to another instance`,
+        409,
+      );
+    }
+  }
+
+  private async assertDnsPointsAt(host: string, nodeIp?: string | null, nodeIpv6?: string | null) {
+    let resolved: string[] = [];
+    try {
+      const recs = await dns.lookup(host, { all: true });
+      resolved = recs.map((r) => r.address);
+    } catch {
+      throw new AppError(
+        'DOMAIN_DNS',
+        `DNS lookup for ${host} failed. Point an A record at ${nodeIp} first.`,
+        400,
+      );
+    }
+    const expected = [nodeIp, nodeIpv6].filter(Boolean) as string[];
+    if (!resolved.some((r) => expected.includes(r))) {
+      throw new AppError(
+        'DOMAIN_DNS',
+        `${host} resolves to ${resolved.join(', ') || '(none)'}; it must include ${expected.join(', ')}`,
+        400,
+      );
+    }
+  }
+
+  private async persistAndPushRoutes(
+    instance: {
+      id: string;
+      hostname: string;
+      nodeId: string | null;
+      providerRef?: string | null;
+      routes?: unknown;
+      webOriginPort?: number;
+      customDomains?: string[];
+    },
+    node: {
+      id: string;
+      provider: string;
+      ip?: string;
+      ipv6?: string;
+      agentUrl?: string;
+      agentHmacSecret?: string;
+    },
+    routes: SiteRoute[],
+  ) {
+    await this.assertPlatformHostsAvailable(instance.id, instance.hostname, routes);
+    const previousRoutes = normalizeRoutes(instance.routes, {
+      webOriginPort: instance.webOriginPort,
+      customDomains: instance.customDomains,
+    });
+    const web = routes.find((r) => r.label === 'web') ?? routes[0];
+    const flatDomains = routes.flatMap((r) => r.customDomains ?? []);
+    await InstanceModel.updateOne(
+      { _id: instance.id },
+      {
+        $set: {
+          routes,
+          webOriginPort: web?.originPort ?? 80,
+          customDomains: flatDomains,
+        },
+      },
+    );
+    // Best-effort: create/update the A records before Caddy asks for a cert.
+    await this.platformDns.syncInstance(instance, routes, node.ip, node.ipv6, previousRoutes);
+    try {
+      await this.pushInstanceRoutes(instance, node, routes);
+    } catch (err) {
+      // Persist succeeded; agent may be mid-redeploy. Start/restart and HealEdge
+      // re-push, so do not roll back the customer's route change.
+      this.logger.warn(
+        `persistAndPushRoutes ${instance.id}: push failed (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+
+  private async pushInstanceRoutes(
+    instance: {
+      id: string;
+      hostname: string;
+      nodeId: string | null;
+      providerRef?: string | null;
+    },
+    node: {
+      id: string;
+      provider: string;
+      ip?: string;
+      ipv6?: string;
+      agentUrl?: string;
+      agentHmacSecret?: string;
+    },
+    routes: SiteRoute[],
+  ) {
+    let hmacSecret: string | undefined;
+    if (node.agentHmacSecret) {
+      hmacSecret = aes256GcmDecrypt(
+        node.agentHmacSecret,
+        this.config.get<string>('ONBOARD_ENC_KEY', ''),
+      );
+    }
+    const adapter = this.adapters.forNode({
+      id: node.id,
+      provider: node.provider,
+      agentUrl: node.agentUrl ?? undefined,
+      hmacSecret,
+    });
+    const ref = {
+      instanceId: instance.id,
+      nodeId: instance.nodeId!,
+      provider: node.provider,
+      externalId: instance.providerRef ?? instance.id,
+    };
+    const payload = routes.map((r) => ({
+      label: r.label,
+      originPort: r.originPort,
+      hosts: hostsForRoute(r, instance.hostname, node.ip, node.ipv6),
+    }));
+    if (typeof adapter.setInstanceRoutes === 'function') {
+      await adapter.setInstanceRoutes(ref, payload);
+      return;
+    }
+    // Older adapters: collapse to the web route for a single origin.
+    const web = routes.find((r) => r.label === 'web') ?? routes[0];
+    await adapter.setInstanceDomains(
+      ref,
+      hostsForRoute(web, instance.hostname, node.ip, node.ipv6),
+      web?.originPort ?? 80,
+    );
+  }
+
   private async lifecycle(
     instance: {
       id: string;
@@ -1024,8 +1582,7 @@ export class InstancesService {
     op: 'start' | 'stop' | 'restart',
     next: InstanceStatus,
   ) {
-    const node =
-      (instance.node as any) ?? (await NodeModel.findOne({ _id: instance.nodeId! }).lean());
+    const node = await this.fullNodeFor(instance);
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     let hmacSecret: string | undefined;
     if (node.agentHmacSecret) {
@@ -1053,6 +1610,39 @@ export class InstancesService {
     if (op === 'stop') await adapter.stopInstance(ref);
     if (op === 'restart') await adapter.restartInstance(ref);
     await InstanceModel.updateOne({ _id: instance.id }, { $set: { status: next } });
+    // Re-push HTTP sites after start/restart so multi-route Caddy Hosts survive
+    // agent restarts or a domains.json that only had the legacy single-site shape.
+    if (op === 'start' || op === 'restart') {
+      try {
+        const fresh = await InstanceModel.findOne({ _id: instance.id }).lean();
+        if (fresh) {
+          const routes = instanceRoutesOf(fresh as any);
+          await this.platformDns.syncInstance(
+            {
+              id: String((fresh as any)._id ?? (fresh as any).id ?? instance.id),
+              hostname: (fresh as any).hostname,
+            },
+            routes,
+            node.ip,
+            node.ipv6,
+          );
+          await this.pushInstanceRoutes(
+            {
+              id: String((fresh as any)._id ?? (fresh as any).id ?? instance.id),
+              hostname: (fresh as any).hostname,
+              nodeId: (fresh as any).nodeId ?? instance.nodeId,
+              providerRef: (fresh as any).providerRef ?? instance.providerRef,
+            },
+            node,
+            routes,
+          );
+        }
+      } catch (err) {
+        this.logger.warn(
+          `lifecycle ${op} ${instance.id}: push routes failed (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
+    }
     await this.notifications.instanceStatus(instance.id);
   }
 
@@ -1181,7 +1771,7 @@ export class InstancesService {
         await this.provisioning.add(
           JOBS.PROVISION_INSTANCE,
           { instanceId: instance.id },
-          { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+          { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
         );
       }
       return { status: 'SUCCESS', message: 'Payment verified — provisioning started' };
@@ -1206,7 +1796,7 @@ export class InstancesService {
       await this.provisioning.add(
         JOBS.PROVISION_INSTANCE,
         { instanceId: instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
       );
       return { status: 'SUCCESS', message: 'Payment verified — provisioning started' };
     }
@@ -1301,8 +1891,12 @@ export class InstancesService {
     }
 
     const redis = await this.redis;
-    const otpKey = REDIS_KEYS.emailOtp(instance.ownerEmail ?? '');
-    const attemptsKey = REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? '');
+    // Look up OTP by the instance owner's email (the address the OTP was sent to).
+    // instance.ownerEmail is not a schema field — always resolve via UserModel.
+    const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
+    const ownerEmail = owner?.email ?? '';
+    const otpKey = REDIS_KEYS.emailOtp(ownerEmail);
+    const attemptsKey = REDIS_KEYS.emailOtpAttempts(ownerEmail);
     const storedOtp = await redis.get(otpKey);
     const attempts = parseInt((await redis.get(attemptsKey)) || '0', 10);
 
@@ -1323,7 +1917,7 @@ export class InstancesService {
     const answerNum = parseFloat(answer);
     if (Number.isNaN(ramGb) || Math.abs(ramGb - answerNum) > 0.5) {
       // wrong answer, penalize attempts but keep OTP valid for another try
-      await redis.incr(REDIS_KEYS.emailOtpAttempts(instance.ownerEmail ?? ''));
+      await redis.incr(REDIS_KEYS.emailOtpAttempts(ownerEmail));
       throw new AppError(
         'INVALID_ANSWER',
         'Your answer does not match the plan resources. Try again.',
@@ -1375,8 +1969,7 @@ export class InstancesService {
     );
 
     // email the plain-text password to the user
-    const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
-    const recipient = owner?.email ?? instance.ownerEmail ?? '';
+    const recipient = ownerEmail ?? '';
     if (recipient) {
       await this.mail.send({
         to: recipient,
@@ -1387,9 +1980,144 @@ export class InstancesService {
     }
 
     // clear the OTP from Redis
-    const ownerEmail = owner?.email ?? instance.ownerEmail ?? '';
-    await redis.del(otpKey, REDIS_KEYS.emailOtpAttempts(ownerEmail ?? ''));
+    await redis.del(otpKey, REDIS_KEYS.emailOtpAttempts(ownerEmail));
 
     return { ok: true, password: strongPass, emailSent: !!recipient };
+  }
+
+  /** ---------------------------- mass password reset (all instances) ---------------------------- */
+
+  /** Initiate a mass password reset for every non-deleted instance.
+   *  Sends an email OTP to each instance owner. Owners then verify via
+   *  the per-instance recovery/verify endpoint (OTP + plan-knowledge answer)
+   *  to set a new root password. Admin-only.
+   */
+  async initiateMassPasswordReset(adminId: string): Promise<{
+    total: number;
+    sent: number;
+    failed: Array<{ instanceId: string; hostname: string; error: string }>;
+  }> {
+    const admin = await UserModel.findById(adminId);
+    if (!admin || admin.role !== Role.ADMIN) {
+      throw new AppError('FORBIDDEN', 'Mass password reset is admin-only', 403);
+    }
+
+    const instances = await InstanceModel.find({
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    }).lean();
+
+    const redis = await this.redis;
+    const failed: Array<{ instanceId: string; hostname: string; error: string }> = [];
+
+    for (const instance of instances) {
+      try {
+        const owner = await UserModel.findOne({ _id: instance.userId }).select('email');
+        const recipientEmail = owner?.email ?? '';
+        if (!recipientEmail) {
+          failed.push({
+            instanceId: instance.id,
+            hostname: instance.hostname,
+            error: 'no email on file for instance owner',
+          });
+          continue;
+        }
+
+        // 6-digit OTP
+        const digits = '0123456789';
+        let otp = '';
+        for (let i = 0; i < 6; i++) otp += digits[Math.floor(Math.random() * 10)];
+
+        const otpKey = REDIS_KEYS.emailOtp(recipientEmail);
+        const attemptsKey = REDIS_KEYS.emailOtpAttempts(recipientEmail);
+        await redis.set(otpKey, otp, 'EX', OTP_TTL_SECONDS);
+        await redis.set(attemptsKey, '0', 'EX', OTP_TTL_SECONDS);
+
+        await this.mail.send({
+          to: recipientEmail,
+          subject: '[NairaCloud] Mass password reset — your OTP',
+          text: `A mass password reset has been initiated for all instances. Your OTP for instance ${instance.hostname} is: ${otp}\n\nVerify via the instance recovery page (OTP + your plan's RAM in GB). This code expires in 10 minutes. If you did not request this, contact support immediately.`,
+          html: `<p>A mass password reset has been initiated for all instances.</p><p>Your OTP for instance <b>${instance.hostname}</b> is: <b>${otp}</b></p><p>Verify via the instance recovery page (OTP + your plan's RAM in GB). This code expires in 10 minutes.</p><p>If you did not request this, contact support immediately.</p>`,
+        });
+      } catch (err: any) {
+        failed.push({
+          instanceId: instance.id,
+          hostname: instance.hostname,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    return {
+      total: instances.length,
+      sent: instances.length - failed.length,
+      failed,
+    };
+  }
+
+  /** Restart every non-deleted instance (cluster restart).
+   *  Best-effort: unreachable nodes are logged but the instance is still
+   *  counted as attempted. Admin-only.
+   */
+  async restartAllInstances(adminId: string): Promise<{
+    total: number;
+    restarted: number;
+    failed: Array<{ instanceId: string; hostname: string; error: string }>;
+  }> {
+    const admin = await UserModel.findById(adminId);
+    if (!admin || admin.role !== Role.ADMIN) {
+      throw new AppError('FORBIDDEN', 'Cluster restart is admin-only', 403);
+    }
+
+    const instances = await InstanceModel.find({
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    }).lean();
+
+    const failed: Array<{ instanceId: string; hostname: string; error: string }> = [];
+    let restarted = 0;
+
+    for (const instance of instances) {
+      if (!instance.nodeId) {
+        failed.push({ instanceId: instance.id, hostname: instance.hostname, error: 'no node assigned' });
+        continue;
+      }
+      const node = (await NodeModel.findOne({ _id: instance.nodeId }).lean()) as any;
+      if (!node) {
+        failed.push({ instanceId: instance.id, hostname: instance.hostname, error: 'node not found' });
+        continue;
+      }
+      try {
+        let hmacSecret: string | undefined;
+        if (node.agentHmacSecret) {
+          hmacSecret = aes256GcmDecrypt(
+            node.agentHmacSecret,
+            this.config.get<string>('ONBOARD_ENC_KEY', ''),
+          );
+        }
+        const adapter = this.adapters.forNode({
+          id: node.id,
+          provider: node.provider,
+          agentUrl: node.agentUrl ?? undefined,
+          hmacSecret,
+        });
+        const ref = {
+          instanceId: instance.id,
+          nodeId: instance.nodeId!,
+          provider: node.provider,
+          externalId: instance.providerRef ?? instance.id,
+        };
+        await adapter.restartInstance(ref);
+        restarted++;
+      } catch (err: any) {
+        failed.push({
+          instanceId: instance.id,
+          hostname: instance.hostname,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    return { total: instances.length, restarted, failed };
   }
 }

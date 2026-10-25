@@ -7,13 +7,17 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Audit, CurrentUser, PaginationQueryDto, type AuthenticatedUser } from '@nairacloud/common';
+import { Audit, CurrentUser, PaginationQueryDto, Roles, type AuthenticatedUser } from '@nairacloud/common';
 import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import {
+  AttachDomainDto,
   CreateInstanceDto,
+  CreateSiteRouteDto,
   MetricsQueryDto,
   PublishPortDto,
   RebuildInstanceDto,
+  SetWebOriginDto,
+  UpdateSiteRouteDto,
 } from './dto/instance.dto';
 import { InstancesService } from './instances.service';
 
@@ -27,6 +31,21 @@ class InstanceActionDto {
   @IsOptional()
   @IsString()
   image?: string;
+
+  @ApiPropertyOptional({ enum: ['ssh-key', 'password'], description: 'Authentication method for rebuild.' })
+  @IsOptional()
+  @IsIn(['ssh-key', 'password'])
+  authMethod?: 'ssh-key' | 'password';
+
+  @ApiPropertyOptional({ description: 'Root password for rebuild when authMethod is password.' })
+  @IsOptional()
+  @IsString()
+  rootPassword?: string;
+
+  @ApiPropertyOptional({ description: 'SSH key id for rebuild when authMethod is ssh-key.' })
+  @IsOptional()
+  @IsString()
+  sshKeyId?: string;
 }
 
 class PatchInstanceDto {
@@ -69,6 +88,12 @@ export class InstancesController {
     return this.instances.fleetHealth(user.id);
   }
 
+  @Get('hostname/:hostname/available')
+  @ApiOperation({ summary: 'Check whether an instance hostname is free (deploy wizard live check)' })
+  hostnameAvailable(@Param('hostname') hostname: string) {
+    return this.instances.checkHostnameAvailable(hostname);
+  }
+
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.get(user.id, id, user.role, {
@@ -97,6 +122,9 @@ export class InstancesController {
       dto.action as 'START' | 'STOP' | 'REBOOT' | 'REBUILD',
       user.role,
       image,
+      dto.authMethod,
+      dto.rootPassword,
+      dto.sshKeyId,
     );
   }
 
@@ -154,6 +182,82 @@ export class InstancesController {
     @Param('hostPort') hostPort: string,
   ) {
     return this.instances.unpublishPort(user.id, id, Number(hostPort), user.role);
+  }
+
+  @Post(':id/domains')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.domain.attach', resource: 'Instance' })
+  @ApiOperation({ summary: 'Attach a custom hostname (DNS A/AAAA must point at the node IP)' })
+  attachDomain(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: AttachDomainDto,
+  ) {
+    return this.instances.attachDomain(user.id, id, dto.domain, user.role, dto.routeLabel ?? 'web');
+  }
+
+  @Delete(':id/domains/:domain')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.domain.detach', resource: 'Instance' })
+  @ApiOperation({ summary: 'Remove a previously attached custom hostname' })
+  detachDomain(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('domain') domain: string,
+  ) {
+    return this.instances.detachDomain(user.id, id, domain, user.role);
+  }
+
+  @Post(':id/routes')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.route.create', resource: 'Instance' })
+  @ApiOperation({
+    summary:
+      'Add an HTTP site on this instance (hostname.nairacloud.xyz for web, label-hostname.nairacloud.xyz otherwise → originPort)',
+  })
+  createRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: CreateSiteRouteDto,
+  ) {
+    return this.instances.createRoute(user.id, id, dto.label, dto.originPort, user.role);
+  }
+
+  @Patch(':id/routes/:label')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.route.update', resource: 'Instance' })
+  @ApiOperation({ summary: 'Change the in-guest origin port for a site' })
+  updateRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('label') label: string,
+    @Body() dto: UpdateSiteRouteDto,
+  ) {
+    return this.instances.updateRoute(user.id, id, label, dto.originPort, user.role);
+  }
+
+  @Delete(':id/routes/:label')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.route.delete', resource: 'Instance' })
+  @ApiOperation({ summary: 'Remove a site (instance must keep at least one)' })
+  deleteRoute(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('label') label: string,
+  ) {
+    return this.instances.deleteRoute(user.id, id, label, user.role);
+  }
+
+  @Patch(':id/web-origin')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.web.origin', resource: 'Instance' })
+  @ApiOperation({ summary: 'Set origin port for the default web site (alias of PATCH .../routes/web)' })
+  setWebOrigin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: SetWebOriginDto,
+  ) {
+    return this.instances.setWebOrigin(user.id, id, dto.originPort, user.role);
   }
 
   @Post(':id/rebuild')
@@ -231,5 +335,24 @@ export class InstancesController {
     @Body() dto: { otp: string; answer: string },
   ) {
     return this.instances.verifyRecovery(user.id, id, dto.otp, dto.answer);
+  }
+
+  @Post('password-reset-all')
+  @Roles('ADMIN')
+  @Audit({ action: 'instance.password_reset_all', resource: 'Instance' })
+  @ApiOperation({
+    summary:
+      'Initiate mass password reset for all instances. Sends an email OTP to each instance owner; owners verify via the per-instance recovery/verify endpoint.',
+  })
+  passwordResetAll(@CurrentUser() user: AuthenticatedUser) {
+    return this.instances.initiateMassPasswordReset(user.id);
+  }
+
+  @Post('restart-all')
+  @Roles('ADMIN')
+  @Audit({ action: 'instance.restart_all', resource: 'Instance' })
+  @ApiOperation({ summary: 'Restart all instances (cluster restart).' })
+  restartAll(@CurrentUser() user: AuthenticatedUser) {
+    return this.instances.restartAllInstances(user.id);
   }
 }

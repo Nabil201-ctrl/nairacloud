@@ -196,10 +196,18 @@ func (r *IncusRuntime) writeCredentials(spec Spec) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "credentials.conf")
+	authLine := ""
+	if spec.RootPassword != "" {
+		authLine = "PASSWORD_AUTH=yes\n"
+		_ = os.WriteFile(filepath.Join(dir, "root.password"), []byte(spec.RootPassword+"\n"), 0o600)
+	} else {
+		// SSH-key auth: remove any stale root password secret.
+		_ = os.Remove(filepath.Join(dir, "root.password"))
+	}
 	body := fmt.Sprintf(
-		"NAIRACLOUD_INSTANCE_ID=%s\nNAIRACLOUD_HOSTNAME=%s\nNAIRACLOUD_CPU=%g\nNAIRACLOUD_RAM_MB=%d\nNAIRACLOUD_STORAGE_GB=%d\nNAIRACLOUD_CAP_SET=%s\nNAIRACLOUD_PUBLIC_IP=%s\nNAIRACLOUD_NODE_NAME=%s\nSSH_PUBLIC_KEY=%s\nROOT_PASSWORD=%s\n",
+		"NAIRACLOUD_INSTANCE_ID=%s\nNAIRACLOUD_HOSTNAME=%s\nNAIRACLOUD_CPU=%g\nNAIRACLOUD_RAM_MB=%d\nNAIRACLOUD_STORAGE_GB=%d\nNAIRACLOUD_CAP_SET=%s\nNAIRACLOUD_PUBLIC_IP=%s\nNAIRACLOUD_NODE_NAME=%s\nSSH_PUBLIC_KEY=%s\n%s",
 		spec.InstanceID, spec.Hostname, spec.CPU, spec.RAMMb, spec.StorageGb,
-		"minimal", spec.NodePublicIp, spec.NodeName, spec.SSHPublicKey, spec.RootPassword,
+		"minimal", spec.NodePublicIp, spec.NodeName, spec.SSHPublicKey, authLine,
 	)
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		return "", err
@@ -238,13 +246,12 @@ func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 	_ = exec.Command("incus", "delete", "-f", name).Run()
 
 	storageGb := spec.StorageGb
+	swapMB := spec.RAMMb + InstanceSwapBudgetMb
 	args := []string{
 		"launch", image, name,
 		"--config", fmt.Sprintf("limits.cpu=%g", spec.CPU),
 		"--config", fmt.Sprintf("limits.memory=%dMB", spec.RAMMb),
-		// Hard limits: no swap on top of the memory the plan sells, and the
-		// kernel enforces rather than merely accounts the figure.
-		"--config", "limits.memory.swap=false",
+		"--config", fmt.Sprintf("limits.memory.swap=%dMB", swapMB),
 		"--config", "limits.memory.enforce=hard",
 		"--config", "security.nesting=false",
 		"--config", "security.syscalls.intercept.mknod=false",
@@ -260,7 +267,7 @@ func (r *IncusRuntime) Create(spec Spec) (Ref, error) {
 			"launch", image, name,
 			"--config", fmt.Sprintf("limits.cpu=%g", spec.CPU),
 			"--config", fmt.Sprintf("limits.memory=%dMB", spec.RAMMb),
-			"--config", "limits.memory.swap=false",
+			"--config", fmt.Sprintf("limits.memory.swap=%dMB", swapMB),
 			"--config", "limits.memory.enforce=hard",
 		}
 		out2, err2 := exec.Command("incus", args2...).CombinedOutput()
@@ -342,23 +349,15 @@ if [ -n "$SSH_PUBLIC_KEY" ]; then
   printf '%s\n' "$SSH_PUBLIC_KEY" > /root/.ssh/authorized_keys
   chmod 600 /root/.ssh/authorized_keys
 fi
-if [ -n "$ROOT_PASSWORD" ]; then
-  echo "root:$ROOT_PASSWORD" | chpasswd
-fi
 cat > /etc/ssh/sshd_config.d/99-nairacloud.conf <<'EOF'
 PermitRootLogin prohibit-password
 PasswordAuthentication no
 PubkeyAuthentication yes
 EOF
-if [ -n "$ROOT_PASSWORD" ]; then
-  sed -i 's/PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config.d/99-nairacloud.conf
-  sed -i 's/PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config.d/99-nairacloud.conf
-fi
 systemctl enable --now ssh || service ssh start || true
 `
 	cmd := exec.Command("incus", "exec", name, "--", "env",
 		"SSH_PUBLIC_KEY="+spec.SSHPublicKey,
-		"ROOT_PASSWORD="+spec.RootPassword,
 		"bash", "-lc", script)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -453,19 +452,34 @@ func (r *IncusRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 		spec.PortMappings = r.GetPortMappings(id)
 	}
 	// Preserve SSH credentials from host secret store when present.
+	// SSH keys and root passwords are SEPARATE auth entities — only carry
+	// forward the credential matching the selected auth method.
 	key, pass, _, _ := r.readCredentials(id)
-	if spec.SSHPublicKey == "" {
-		spec.SSHPublicKey = key
-	}
-	if spec.RootPassword == "" {
-		spec.RootPassword = pass
+	if spec.SSHPublicKey == "" && spec.RootPassword == "" {
+		// No auth specified — carry both from old instance.
+		if spec.SSHPublicKey == "" {
+			spec.SSHPublicKey = key
+		}
+		if spec.RootPassword == "" {
+			spec.RootPassword = pass
+		}
+	} else if spec.RootPassword != "" {
+		// Password auth selected — do NOT carry forward old SSH key.
+		spec.SSHPublicKey = ""
+	} else if spec.SSHPublicKey != "" {
+		// SSH key auth selected — do NOT carry forward old root password.
+		spec.RootPassword = ""
 	}
 	_ = r.Delete(id)
 	return r.Create(spec)
 }
 
 func (r *IncusRuntime) readCredentials(id string) (sshKey, rootPassword, nodePublicIp, nodeName string) {
-	b, err := os.ReadFile(filepath.Join(r.secretsBase, "creds", normalizeInstanceID(id), "credentials.conf"))
+	dir := filepath.Join(r.secretsBase, "creds", normalizeInstanceID(id))
+	if b, err := os.ReadFile(filepath.Join(dir, "root.password")); err == nil {
+		rootPassword = strings.TrimSpace(string(b))
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "credentials.conf"))
 	if err != nil {
 		return
 	}
@@ -473,7 +487,7 @@ func (r *IncusRuntime) readCredentials(id string) (sshKey, rootPassword, nodePub
 		if strings.HasPrefix(line, "SSH_PUBLIC_KEY=") {
 			sshKey = strings.TrimPrefix(line, "SSH_PUBLIC_KEY=")
 		}
-		if strings.HasPrefix(line, "ROOT_PASSWORD=") {
+		if strings.HasPrefix(line, "ROOT_PASSWORD=") && rootPassword == "" {
 			rootPassword = strings.TrimPrefix(line, "ROOT_PASSWORD=")
 		}
 		if strings.HasPrefix(line, "NAIRACLOUD_PUBLIC_IP=") {
@@ -662,6 +676,30 @@ func (r *IncusRuntime) UnpublishPort(instanceID string, hostPort int) error {
 	return fmt.Errorf("port unpublish is not supported on the incus runtime yet")
 }
 func (r *IncusRuntime) HealPublishedPorts() {}
+func (r *IncusRuntime) HealSwap() {
+	for _, id := range r.InstanceIDs() {
+		name := r.Name(id)
+		m := r.readMeta(id)
+		swapMB := m.RAMMb + InstanceSwapBudgetMb
+		_ = exec.Command("incus", "config", "set", name, "limits.memory.swap", fmt.Sprintf("%dMB", swapMB)).Run()
+	}
+}
+func (r *IncusRuntime) HealCredentials()                       {}
+func (r *IncusRuntime) HealEdge()                              {}
+func (r *IncusRuntime) SetDomains(string, []string, int) error { return nil }
+func (r *IncusRuntime) SetRoutes(string, []EdgeRoute) error    { return nil }
+func (r *IncusRuntime) TLSAskAllowed(string) bool              { return false }
+func (r *IncusRuntime) Snapshot(id string) InstanceSnapshot {
+	id = normalizeInstanceID(id)
+	s := InstanceSnapshot{ID: id, Hostname: r.readMeta(id).Hostname, Image: r.readMeta(id).Image}
+	for _, m := range r.GetPortMappings(id) {
+		if m.ContainerPort == 22 {
+			s.SSHPort = m.HostPort
+			break
+		}
+	}
+	return s
+}
 
 // EnforceNetworkIsolation is a no-op for Incus: the Docker bridge isolation
 // rules do not apply to the Incus bridge.
@@ -702,10 +740,8 @@ func (r *IncusRuntime) verifyCaps(name string, spec Spec) error {
 		if memMax != wantMem {
 			return fmt.Errorf("memory cap not applied: %d bytes, plan=%d bytes", memMax, wantMem)
 		}
-		if swap := strings.TrimSpace(fields[1]); swap != "-" && swap != "0" {
-			if n, err := strconv.ParseInt(swap, 10, 64); err == nil && n > 0 {
-				return fmt.Errorf("swap not removed: %d bytes of swap on top of a %d byte plan", n, wantMem)
-			}
+		if swap := strings.TrimSpace(fields[1]); swap == "0" {
+			return fmt.Errorf("swap not applied: memory.swap.max=0 (plan ram=%d bytes)", wantMem)
 		}
 		diskKb, _ := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
 		if diskKb <= 0 {

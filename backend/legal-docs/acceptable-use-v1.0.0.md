@@ -1,232 +1,110 @@
 # Acceptable Use Policy
 
-**Last Updated: January 15, 2024**
+**Last Updated: 21 October 2026**
 **Version: 1.0.0**
 
-## 1. Purpose
+## 1. The short version
 
-This Policy defines acceptable and prohibited uses of NairaCloud Services. It applies to all customers, users, trial accounts, and any party accessing our infrastructure. Violation may result in suspension, termination, and legal action.
+This policy is short on purpose. It applies to every instance, every plan, and every person who uses NairaCloud. If you break it, we may stop the offending site or instance, and we will tell you why by email. Serious violations can end your account without notice. That consequence is stated once, here.
 
-**Incorporated by reference**: Terms of Use, Privacy Policy, DPA, SLA.
+You are responsible for everything that runs on your instance and for everyone you give access to.
 
-## 2. Prohibited Activities
+## 2. What you may do
 
-### 2.1 Illegal Activities
-- **Copyright/Trademark Infringement**: Hosting/distributing pirated software, media, counterfeit goods, unauthorized streams
-- **Fraud & Financial Crime**: Phishing, carding, investment scams, money laundering, Ponzi schemes, BEC (Business Email Compromise)
-- **Identity Theft**: Credential harvesting, synthetic identity creation, PII trafficking
-- **Malware/Ransomware**: Hosting C2 servers, payload distribution, exploit kits, ransomware-as-a-service
-- **Illegal Goods/Services**: Drugs, weapons, counterfeit documents, endangered species, human trafficking
-- **Gambling**: Unlicensed online gambling, sports betting, casinos (per Nigerian/Nigerian State laws)
-- **Sanctions Evasion**: Transactions with sanctioned entities/countries (UN, EU, US OFAC, UK, NG lists)
+Run any lawful workload. These are all fine:
 
-### 2.2 Harmful Content (Zero Tolerance)
-| Category | Examples | Action |
-|----------|----------|--------|
-| **CSAM / CSEM** | Child sexual abuse material, sexualized minors | Immediate termination, NCMEC/LE report, preservation per law |
-| **Terrorism/Extremism** | Propaganda, recruitment, training materials, funding | Immediate termination, authorities notification |
-| **Hate Speech** | Incitement to violence/discrimination based on protected characteristics | Suspension, content removal, repeat = termination |
-| **Harassment/Doxxing** | Targeted abuse, stalking, publishing private info | Suspension, content removal |
-| **Non-Consensual Intimate Imagery (NCII)** | Revenge porn, deepfake porn | Immediate removal, termination |
-| **Self-Harm Promotion** | Suicide/self-harm encouragement, pro-ana/mia | Removal, wellness resources, escalation |
-| **Violent Content** | Real-world violence, gore, snuff (not fictional/gaming) | Contextual review, likely removal |
+- **Websites and APIs** -- a Laravel portfolio, a Django store, a Next.js SaaS, a FastAPI service.
+- **Webhooks and bots** -- a Paystack webhook listener, a WhatsApp bot, a Telegram bot, a Discord bot.
+- **Game servers** -- Minecraft, Valheim, or a private game server for your community.
+- **Chat and realtime** -- a WebSocket notification service, a live auction, a small chat app.
+- **Databases, caches, and workers** -- PostgreSQL, MySQL, Redis, a Celery worker, a queue consumer.
+- **Development, staging, and production on one instance** -- separate them with site labels or ports.
+- **Personal and commercial projects** -- your side project, your registered business, your client's app.
 
-### 2.3 Network & Infrastructure Abuse
-- **DDoS**: Launching, participating, reflecting/amplifying (DNS, NTP, memcached, CLDAP)
-- **Botnet Hosting**: C2 infrastructure, zombie networks, malware distribution
-- **Scanning/Recon**: Unauthorized port scanning, vulnerability scanning, credential stuffing, directory traversal
-- **Exploitation**: Exploiting vulnerabilities (CVEs) on our or third-party infrastructure
-- **Spam/Unsolicited Communications**: Bulk email (SMTP), SMS, messaging, social media spam
-- **Brute Force / Credential Stuffing**: Against our auth or third parties
-- **Traffic Manipulation**: IP spoofing, BGP hijacking, route leaks, amplification attacks
-- **Cryptojacking**: Unauthorized mining on compromised instances
+You own your instance. Configure it, reboot it, reinstall the OS image, and run Docker inside it, within the limits of your plan.
 
-### 2.4 Resource Abuse
-- **Unauthorized Crypto Mining**: Any mining without prior written approval (see §3)
-- **Excessive Consumption**: Sustained > 90% CPU/RAM/network without workload justification; impacts shared infrastructure
-- **Quota Bypassing**: Creating multiple accounts/instances to circumvent limits
-- **Resource Hoarding**: Idle instances consuming reserved capacity; auto-stop after 7 days inactivity (configurable)
-- **Storage Abuse**: Using block/object storage for non-active workloads (archival only on cold tier)
-- **API Abuse**: Excessive calls, scraping, automation beyond fair use (rate limits apply)
+## 3. What you may not do
 
-### 2.5 Reselling & Unauthorized Redistribution
-Reselling NairaCloud Services (VMs, storage, bandwidth, IPs) requires:
-- **Written Reseller Agreement** (contact sales@nairacloud.xyz)
-- **Compliance Program**: KYC on your customers, abuse forwarding, billing responsibility
-- **Branding**: No "white-label" without agreement; "Powered by NairaCloud" attribution required
+Do not use NairaCloud for any of the following.
 
-Unauthorized reselling = immediate termination + liability for damages.
+| Prohibited | Examples |
+|---|---|
+| **Illegal activity** | Fraud, "419" advance-fee schemes, money laundering, selling controlled or illegal goods, human trafficking. |
+| **Child sexual abuse material** | Any sexual content involving minors, in any form. We suspend immediately, preserve evidence, and report to the authorities. |
+| **Malware and ransomware** | Botnets, command-and-control servers, credential stealers, exploit kits, ransomware, malware distribution. |
+| **Phishing and fraud** | Fake login pages, credential harvesting, fake payment pages, investment scams, business email compromise. |
+| **Spam and bulk mail** | Unsolicited email, purchased lists, open relays, cold outreach through port 25. |
+| **Attacks on others** | DDoS, amplification, brute force, credential stuffing, exploiting vulnerabilities, scanning ports you do not own. |
+| **Unlawful content in Nigeria** | Material whose distribution is criminalised by Nigerian law. We act on valid notices and preserve evidence. |
+| **Unlicensed gambling** | Sports betting, casinos, or lotteries without the licence required in the relevant jurisdiction. |
+| **Unlicensed financial services** | Deposit-taking, FX trading, or payment processing without the required licence. |
+| **Copyright infringement** | Pirated films, music, software, games, or other protected works. |
+| **Proxy, VPN, Tor, or anonymiser abuse** | Public proxies, Tor exit nodes, open resolvers, or reselling our network without a written reseller agreement. |
+| **Crypto mining** | Any cryptocurrency mining, staking, validator, or mining pool. This is a capacity and abuse issue, so it is not allowed on shared plans. |
+| **Resource abuse** | Sustained CPU, RAM, disk, or network use that degrades the node for other customers, or creating accounts to bypass limits. |
+| **Security evasion** | Disabling the AppArmor profile, breaking out of the container, accessing the host or another tenant, or hiding abusive processes. |
 
-### 2.6 Email & Communication Abuse
-- **Open Relays**: Running unauthenticated SMTP relays
-- **Bulk Mail**: > 500 emails/hour without approved sending reputation (use SendGrid, etc.)
-- **Phishing/Spam Hosting**: Landing pages, form handlers, redirectors
-- **List Rental/Sale**: Using our IPs for third-party list mailing
+If you are unsure whether a workload is allowed, email **support@nairacloud.xyz** before you run it. Asking first is always cheaper than being suspended.
 
-### 2.7 Proxy/VPN/Anonymizer Services
-Hosting public VPNs, proxies (SOCKS, HTTP, Shadowsocks, WireGuard), Tor exit nodes, or anonymizers requires:
-- Written approval
-- Logging (connection metadata, not content) per Nigerian law
-- Abuse contact published
-- No criminal facilitation
+## 4. Email
 
-### 2.8 High-Risk Workloads (Require Approval)
-| Workflow | Requirements |
-|----------|--------------|
-| **Crypto Mining** | §3 below |
-| **AI/ML Training (Large)** | Dedicated GPU nodes, power/cooling confirmation |
-| **HPC/Scientific Compute** | Resource reservation, checkpointing |
-| **Financial Services** | PCI DSS scope review, enhanced logging |
-| **Healthcare/PHI** | BAA required, encryption, audit logging |
-| **Government/Defense** | Sovereign cloud option, data residency |
+Port **25 (SMTP) is blocked** on every instance. Your app can send transactional email -- password resets, receipts, notifications your users asked for -- through a provider such as Postmark, SendGrid, Mailgun, or Amazon SES.
 
-## 3. Cryptocurrency Mining Policy
+You may not use NairaCloud to send bulk marketing, cold outreach, or purchased-list email. Use a dedicated email provider and follow its acceptable-use rules.
 
-### 3.1 General Rule
-**All cryptocurrency mining (PoW, PoS validators, staking nodes, DeFi bots) requires prior written approval.** Unauthorized mining = AUP violation.
+## 5. Scanning and security research
 
-### 3.2 Approval Process
-1. Request via Dashboard → Support → "Mining Approval" or email mining@nairacloud.xyz
-2. Provide: Coin/algorithm, expected hashrate, power draw, instance types, duration
-3. We assess: Power capacity, thermal impact, noise, network, regulatory
-4. Approval = specific instance types, regions, power limits, monitoring
+- Do not scan the platform's shared IP, the node, or another customer's published ports. Ordinary health checks of your own site are fine.
+- We do not scan your instance or offer vulnerability scanning as a product without your explicit consent.
+- If you find a vulnerability in NairaCloud itself, we want to hear about it. Email **security@nairacloud.xyz** with enough detail to reproduce it. We will acknowledge good-faith reports within two business days, work with you on a fix, and will not take legal action against research conducted in good faith under this policy.
+- Safe harbour does not cover testing against other customers, data exfiltration, denial of service, or anything that damages the platform.
 
-### 3.3 Approved Mining Conditions
-- **Dedicated instances only** (no shared/cpu-burstable)
-- **Power limit enforced** via hypervisor (e.g., 80% TDP)
-- **Monitoring**: We monitor temperature, power, hash rate anomalies
-- **Compliance**: No sanctioned pools, KYC on pool payouts
-- **Termination**: 24-hour notice for policy violation; immediate for safety
+## 6. Enforcement
 
-### 3.4 Staking/Validators (PoS)
-- Generally permitted on approved instances
-- Must not degrade host/node performance
-- Slashing risk = your responsibility
+We investigate reports before acting where the situation allows it. We may rate-limit, restrict, suspend a site, suspend an instance, or terminate an account.
 
-### 3.5 Prohibited
-- Mining on shared/burstable instances
-- Mining malware, cryptojacking scripts
-- Mining pools open to public (unless approved reseller)
-- Evading detection (rootkits, process hiding)
+**Non-severe violations** -- for example a misconfigured crawler or a first resource-abuse incident -- get an email explaining the problem and **48 hours to fix it**.
 
-## 4. Content Responsibility
+**Severe violations** get immediate action, with notice as soon as it is safe to send one. Severe includes child sexual abuse material, active attacks, malware, phishing at scale, a container breakout, or a valid court order. For child sexual abuse material we do not notify the account before reporting to the authorities.
 
-### 4.1 Your Responsibility
-You are **solely responsible** for all content hosted, transmitted, or processed on your instances. This includes:
-- Applications, data, databases, logs
-- User-generated content on your platforms
-- Third-party software you install
-- Configurations, scripts, containers
+When we suspend an instance, we preserve evidence as required by law. Suspended time is not refunded. We keep the audit record of what we did, why, and who approved it.
 
-### 4.2 No Pre-Screening
-We do not monitor or pre-screen your content. We act on:
-- Valid legal notices (court orders, takedown requests)
-- Abuse reports with evidence
-- Automated detection (malware signatures, CSAM hashes, spam signals)
-- Security incidents
+## 7. Appeals and quarantine
 
-### 4.3 DMCA / Copyright Takedown
-- Designated Agent: copyright@nairacloud.xyz
-- Process: DMCA 512(c) + Nigerian Copyright Act 2022
-- Counter-notification: Restored after 10 business days unless lawsuit filed
-- Repeat infringers: Account termination (3 strikes)
+- **General enforcement appeals:** email **appeals@nairacloud.xyz** within **14 days** of the action. Include your account ID, the action, and the evidence you want us to review. A person independent of the original decision reviews it.
+- **Security quarantine:** if the runtime monitor auto-contains an instance after a suspected breakout, the notice includes a **2-day appeal window**. Reply to the notice or open a support ticket before the deadline. If we receive no appeal, the case is closed and the suspended period is not refunded.
 
-### 4.4 CSAM Detection
-We implement:
-- Hash matching (NCMEC, Project Arachnid)
-- ML classifiers (optional, opt-in)
-- Mandatory reporting to NCMEC + Nigerian Police (Cybercrime Unit)
+## 8. Reporting abuse
 
-## 5. Reporting Abuse
+Email **abuse@nairacloud.xyz** with:
 
-### 5.1 Channels
-- **Email**: abuse@nairacloud.xyz (PGP key: nairacloud.xyz/pgp)
-- **Dashboard**: Support → Report Abuse
-- **API**: `POST /v1/abuse/reports` (authenticated)
-- **Emergency**: +234-XXX-XXXXXX (24/7 security on-call)
+- your contact details;
+- the target IP, hostname, URL, or instance;
+- the time in UTC;
+- what you observed;
+- logs, headers, screenshots, or packet captures if you have them.
 
-### 5.2 Required Information
-- Your contact info
-- Target IP/instance/URL
-- Timestamp (UTC)
-- Evidence (logs, headers, screenshots, pcap)
-- Abuse type (see §2 categories)
+We acknowledge reports on this schedule:
 
-### 5.3 Response SLA
-| Severity | Acknowledgment | Action |
-|----------|----------------|--------|
-| Critical (CSAM, active DDoS, active breach) | 1 hour | Immediate mitigation |
-| High (malware, phishing, spam) | 4 hours | 24 hours |
-| Medium (scanning, policy violation) | 24 hours | 72 hours |
-| Low (general complaint) | 48 hours | 7 days |
+| Severity | Examples | Acknowledgment | Target action |
+|---|---|---|---|
+| Critical | Child sexual abuse material, active DDoS, active breach | 1 hour | Immediate mitigation |
+| High | Malware, phishing, spam | 4 hours | Within 24 hours |
+| Medium | Scanning, policy violation | 24 hours | Within 72 hours |
+| Low | General complaint | 48 hours | Within 7 days |
 
-### 5.4 False Reports
-Knowingly false abuse reports = your account termination + liability.
+Knowingly false abuse reports can lead to account termination.
 
-## 6. Enforcement Actions
+## 9. Law enforcement and legal requests
 
-### 6.1 Graduated Response (Non-Critical)
-1. **Warning**: Email + dashboard notice, 48h to cure
-2. **Rate Limiting / Quarantine**: Restrict network, suspend specific instance
-3. **Suspension**: Full service suspension, data preserved
-4. **Termination**: Account closure, data deletion per DPA
+Send legal process to **legal@nairacloud.xyz**. We verify the authority, jurisdiction, and scope of every request before disclosing anything. We produce only the records within scope, preserve evidence where required, and publish an annual transparency summary of requests received and how we responded.
 
-### 6.2 Immediate Action (Critical)
-- CSAM, terrorism, active DDoS, active breach, court order
-- **No prior notice**
-- Service suspended, data preserved for authorities
-- Account terminated after investigation
+## 10. Changes and contact
 
-### 6.3 Network-Level Mitigations
-- Null-route offending IP
-- Block port/protocol at edge
-- Rate-limit tenant
-- Sinkhole malicious domains
+We post changes on this page and update the date above. Material changes get 14 days' notice by email and in the dashboard. Continued use after the effective date means you accept the updated policy.
 
-### 6.4 Authority Cooperation
-- Nigerian Police (NPF-NCCC), EFCC, NDPC
-- INTERPOL, foreign LE via MLAT
-- Court orders, subpoenas — compliance per law
-- Transparency report: annually (requests received, complied, rejected)
-
-## 7. Appeals
-
-### 7.1 Process
-- Email: appeals@nairacloud.xyz within **14 days** of action
-- Include: Account ID, action taken, grounds for appeal, evidence
-- Reviewed by: Security + Legal (independent of enforcement team)
-
-### 7.2 Timeline
-- Acknowledgment: 2 business days
-- Decision: 10 business days (extendable to 30 for complex)
-- Outcome: Upheld, Modified, Reversed
-
-### 7.3 Escalation
-- Dissatisfied → Mediation (LCA) per Terms §14
-- Data subject rights: DPO (dpo@nairacloud.xyz) or NDPC
-
-## 8. Compliance & Regulatory References
-
-| Regulation | Relevance |
-|------------|-----------|
-| **Nigerian Cybercrimes Act 2015** | Sec. 6-10 (unauthorized access, interference), Sec. 24 (abuse reporting) |
-| **NDPR 2019** | Data processing principles, breach notification, lawful basis |
-| **Nigerian Copyright Act 2022** | Takedown, ISP liability safe harbor |
-| **GDPR Art. 6, 9, 32** | Lawful basis, special categories, security |
-| **ePrivacy Directive** | Communication confidentiality, spam |
-| **PCI DSS** | No cardholder data on instances unless SAQ D compliant |
-| **UN/US/EU/UK Sanctions** | Screening, blocking prohibited parties |
-
-## 9. Changes
-
-Updates posted at nairacloud.xyz/legal/acceptable-use with revised date. Material changes: 14-day notice via email/dashboard. Continued use = acceptance.
-
-## 10. Contact
-
-**Abuse Reports**: abuse@nairacloud.xyz
-**Appeals**: appeals@nairacloud.xyz
-**Legal Requests**: legal@nairacloud.xyz (subpoenas, court orders)
-**Copyright**: copyright@nairacloud.xyz
-**Mining Approval**: mining@nairacloud.xyz
-**Security Emergency**: +234-XXX-XXXXXX
-**PGP**: nairacloud.xyz/pgp
+**Abuse:** abuse@nairacloud.xyz
+**Appeals:** appeals@nairacloud.xyz
+**Legal:** legal@nairacloud.xyz
+**Security research:** security@nairacloud.xyz
+**Support:** support@nairacloud.xyz

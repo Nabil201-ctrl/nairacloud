@@ -70,6 +70,9 @@ export type InstanceHealth = {
   totalServices: number;
   checkedAt: number;
   message?: string;
+  publishedPorts?: Array<{ hostPort: number; containerPort: number; listening: boolean }>;
+  sshPort?: number;
+  image?: string;
 };
 
 export type NodeCapacity = {

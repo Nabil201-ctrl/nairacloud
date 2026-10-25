@@ -87,7 +87,11 @@
               "createdAt": "2026-09-21T09:00:00.000Z"
             }
           },
-          "cookiesSet": ["nc_access", "nc_refresh", "nc_csrf"]
+          "cookiesSet": [
+            "nc_access",
+            "nc_refresh",
+            "nc_csrf"
+          ]
         },
         "POST /v1/auth/logout": {
           "description": "Logout (clears cookies)",
@@ -95,7 +99,11 @@
           "response": {
             "message": "Logged out"
           },
-          "cookiesCleared": ["nc_access", "nc_refresh", "nc_csrf"]
+          "cookiesCleared": [
+            "nc_access",
+            "nc_refresh",
+            "nc_csrf"
+          ]
         },
         "POST /v1/auth/refresh": {
           "description": "Refresh access token using refresh cookie",
@@ -103,7 +111,11 @@
           "response": {
             "message": "Token refreshed"
           },
-          "cookiesSet": ["nc_access", "nc_refresh", "nc_csrf"]
+          "cookiesSet": [
+            "nc_access",
+            "nc_refresh",
+            "nc_csrf"
+          ]
         },
         "POST /v1/auth/forgot-password": {
           "description": "Request password reset",
@@ -219,7 +231,9 @@
     "Admin": {
       "basePath": "/v1/admin",
       "requiresAuth": true,
-      "roles": ["ADMIN"],
+      "roles": [
+        "ADMIN"
+      ],
       "routes": {
         "GET /v1/admin/overview": {
           "description": "Dashboard overview stats",
@@ -267,11 +281,15 @@
               "sellPlan": null,
               "status": "ONLINE",
               "lastHeartbeatAt": "2026-09-22T07:00:00.000Z",
-              "lastHeartbeatMeta": { "usedRamMb": 8192 },
+              "lastHeartbeatMeta": {
+                "usedRamMb": 8192
+              },
               "commandLog": null,
               "createdAt": "2026-09-20T08:00:00.000Z",
               "updatedAt": "2026-09-22T07:00:00.000Z",
-              "_count": { "instances": 3 }
+              "_count": {
+                "instances": 3
+              }
             }
           ]
         },
@@ -335,22 +353,47 @@
             "arch": "x86_64",
             "dockerInstalled": true,
             "containers": [
-              { "id": "a1b2c3d4", "name": "nginx", "image": "nginx:latest", "status": "Up 5 hours" }
+              {
+                "id": "a1b2c3d4",
+                "name": "nginx",
+                "image": "nginx:latest",
+                "status": "Up 5 hours"
+              }
             ],
             "useCase": "Two small boxes: best to split into halves",
             "plans": [
               {
                 "label": "Sell whole box",
-                "slices": [{ "cpu": 4, "ramMb": 8192, "storageGb": 160 }]
+                "slices": [
+                  {
+                    "cpu": 4,
+                    "ramMb": 8192,
+                    "storageGb": 160
+                  }
+                ]
               },
               {
                 "label": "Split into 4 equal halves",
-                "slices": [{ "cpu": 1, "ramMb": 2048, "storageGb": 40 }]
+                "slices": [
+                  {
+                    "cpu": 1,
+                    "ramMb": 2048,
+                    "storageGb": 40
+                  }
+                ]
               }
             ],
             "transcript": [
-              { "cmd": "nproc", "out": "4", "code": 0 },
-              { "cmd": "grep '^MemTotal' /proc/meminfo", "out": "MemTotal:        8192000 kB", "code": 0 }
+              {
+                "cmd": "nproc",
+                "out": "4",
+                "code": 0
+              },
+              {
+                "cmd": "grep '^MemTotal' /proc/meminfo",
+                "out": "MemTotal:        8192000 kB",
+                "code": 0
+              }
             ]
           }
         },
@@ -379,10 +422,18 @@
             "sellPlan": null,
             "status": "ONLINE",
             "lastHeartbeatAt": "2026-09-22T07:00:00.000Z",
-            "lastHeartbeatMeta": { "usedRamMb": 8192 },
+            "lastHeartbeatMeta": {
+              "usedRamMb": 8192
+            },
             "commandLog": null,
             "instances": [
-              { "id": "inst_001", "hostname": "web-01", "image": "ubuntu-24.04", "status": "RUNNING", "ip": "10.0.1.10" }
+              {
+                "id": "inst_001",
+                "hostname": "web-01",
+                "image": "ubuntu-24.04",
+                "status": "RUNNING",
+                "ip": "10.0.1.10"
+              }
             ],
             "createdAt": "2026-09-20T08:00:00.000Z",
             "updatedAt": "2026-09-22T07:00:00.000Z"
@@ -452,7 +503,10 @@
         },
         "GET /v1/admin/instances": {
           "description": "List all instances (admin, paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -460,12 +514,31 @@
                 "hostname": "web-01",
                 "image": "ubuntu-24.04",
                 "status": "RUNNING",
-                "plan": { "id": "plan_xyz", "name": "S-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000 },
-                "user": { "email": "ada@example.com" },
-                "node": { "id": "node_abc", "name": "node-1", "provider": "aws", "region": "us-east-1" }
+                "plan": {
+                  "id": "plan_xyz",
+                  "name": "S-1",
+                  "cpu": 1,
+                  "ramMb": 2048,
+                  "storageGb": 50,
+                  "priceNgn": 5000
+                },
+                "user": {
+                  "email": "ada@example.com"
+                },
+                "node": {
+                  "id": "node_abc",
+                  "name": "node-1",
+                  "provider": "aws",
+                  "region": "us-east-1"
+                }
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 87, "totalPages": 5 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 87,
+              "totalPages": 5
+            }
           }
         },
         "GET /v1/admin/instances/:id": {
@@ -488,8 +561,20 @@
             "createdAt": "2026-09-20T10:00:00.000Z",
             "updatedAt": "2026-09-22T07:00:00.000Z",
             "deletedAt": null,
-            "plan": { "id": "plan_xyz", "name": "S-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000 },
-            "node": { "id": "node_abc", "name": "node-1", "provider": "aws", "region": "us-east-1" },
+            "plan": {
+              "id": "plan_xyz",
+              "name": "S-1",
+              "cpu": 1,
+              "ramMb": 2048,
+              "storageGb": 50,
+              "priceNgn": 5000
+            },
+            "node": {
+              "id": "node_abc",
+              "name": "node-1",
+              "provider": "aws",
+              "region": "us-east-1"
+            },
             "subscription": {
               "id": "sub_001",
               "status": "ACTIVE",
@@ -511,7 +596,9 @@
         },
         "POST /v1/admin/instances/:id/move": {
           "description": "Move an instance to another node",
-          "requestBody": { "targetNodeId": "node_def" },
+          "requestBody": {
+            "targetNodeId": "node_def"
+          },
           "response": {
             "message": "Instance reassigned (live migrate is post-MVP)",
             "targetNodeId": "node_def"
@@ -525,7 +612,11 @@
               "userId": "user_abc123",
               "action": "instance.create",
               "resource": "Instance",
-              "metadata": { "params": { "id": "inst_001" } },
+              "metadata": {
+                "params": {
+                  "id": "inst_001"
+                }
+              },
               "ip": "192.0.2.1",
               "userAgent": "Mozilla/5.0",
               "timestamp": "2026-09-20T10:00:00.000Z"
@@ -534,7 +625,10 @@
         },
         "GET /v1/admin/customers": {
           "description": "List customers (admin, paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -543,10 +637,17 @@
                 "name": "Ada Lovelace",
                 "status": "ACTIVE",
                 "createdAt": "2026-09-20T09:00:00.000Z",
-                "_count": { "instances": 3 }
+                "_count": {
+                  "instances": 3
+                }
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 1250, "totalPages": 63 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 1250,
+              "totalPages": 63
+            }
           }
         },
         "GET /v1/admin/customers/:id": {
@@ -565,7 +666,13 @@
             "deletedAt": null,
             "createdAt": "2026-09-20T09:00:00.000Z",
             "updatedAt": "2026-09-22T06:00:00.000Z",
-            "wallet": { "id": "wallet_abc", "userId": "user_abc123", "balance": 2500, "createdAt": "2026-09-20T09:00:00.000Z", "updatedAt": "2026-09-22T06:00:00.000Z" },
+            "wallet": {
+              "id": "wallet_abc",
+              "userId": "user_abc123",
+              "balance": 2500,
+              "createdAt": "2026-09-20T09:00:00.000Z",
+              "updatedAt": "2026-09-22T06:00:00.000Z"
+            },
             "walletBalance": 2500,
             "instances": [],
             "subscriptions": [],
@@ -591,7 +698,10 @@
         },
         "GET /v1/admin/wallet-transactions": {
           "description": "Paginated wallet ledger",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -607,12 +717,19 @@
                 "createdAt": "2026-09-21T12:00:00.000Z"
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 128, "totalPages": 7 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 128,
+              "totalPages": 7
+            }
           }
         },
         "POST /v1/admin/wallet-transactions/:reference/retry-verify": {
           "description": "Re-verify a pending wallet funding reference via Paystack",
-          "response": { "status": "SUCCESS" }
+          "response": {
+            "status": "SUCCESS"
+          }
         },
         "POST /v1/admin/customers/:id/suspend": {
           "description": "Suspend a customer account",
@@ -622,7 +739,10 @@
         },
         "PATCH /v1/admin/plans/:id": {
           "description": "Update a plan",
-          "requestBody": { "priceNgn": 6000, "status": "ACTIVE" },
+          "requestBody": {
+            "priceNgn": 6000,
+            "status": "ACTIVE"
+          },
           "response": {
             "id": "plan_xyz",
             "name": "S-1",
@@ -640,7 +760,10 @@
         },
         "GET /v1/admin/payments": {
           "description": "List all payments (admin, paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -655,7 +778,12 @@
                 "createdAt": "2026-09-20T10:00:00.000Z"
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 412, "totalPages": 21 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 412,
+              "totalPages": 21
+            }
           }
         },
         "POST /v1/admin/payments/:reference/retry-verification": {
@@ -666,7 +794,10 @@
         },
         "GET /v1/admin/subscriptions": {
           "description": "List all subscriptions (admin, paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": [
             {
               "id": "sub_001",
@@ -679,9 +810,27 @@
               "cancelledAt": null,
               "createdAt": "2026-09-20T10:00:00.000Z",
               "updatedAt": "2026-09-20T10:00:00.000Z",
-              "user": { "email": "ada@example.com" },
-              "plan": { "id": "plan_xyz", "name": "S-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000, "status": "ACTIVE", "slug": "s-1", "sortOrder": 0 },
-              "instance": { "id": "inst_001", "userId": "user_abc123", "organizationId": "org_def456", "planId": "plan_xyz", "hostname": "web-01" }
+              "user": {
+                "email": "ada@example.com"
+              },
+              "plan": {
+                "id": "plan_xyz",
+                "name": "S-1",
+                "cpu": 1,
+                "ramMb": 2048,
+                "storageGb": 50,
+                "priceNgn": 5000,
+                "status": "ACTIVE",
+                "slug": "s-1",
+                "sortOrder": 0
+              },
+              "instance": {
+                "id": "inst_001",
+                "userId": "user_abc123",
+                "organizationId": "org_def456",
+                "planId": "plan_xyz",
+                "hostname": "web-01"
+              }
             }
           ]
         },
@@ -727,7 +876,9 @@
         },
         "PATCH /v1/admin/incidents/:id": {
           "description": "Update an incident",
-          "requestBody": { "status": "resolved" },
+          "requestBody": {
+            "status": "resolved"
+          },
           "response": {
             "id": "inc_def",
             "title": "API downtime",
@@ -741,7 +892,10 @@
         },
         "GET /v1/admin/abuse-queue": {
           "description": "List abuse cases (admin, paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -750,13 +904,20 @@
                 "userId": "user_abc123",
                 "reason": "DDoS activity",
                 "status": "OPEN",
-                "evidence": { "report": "Suspicious traffic pattern" },
+                "evidence": {
+                  "report": "Suspicious traffic pattern"
+                },
                 "createdAt": "2026-09-22T05:00:00.000Z",
                 "resolvedAt": null,
                 "resolvedBy": null
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 0, "totalPages": 0 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 0,
+              "totalPages": 0
+            }
           }
         },
         "POST /v1/admin/abuse-queue/:id/resolve": {
@@ -770,7 +931,12 @@
         },
         "GET /v1/admin/audit-logs": {
           "description": "List audit logs (admin, paginated)",
-          "queryParameters": { "page": 1, "limit": 20, "userId": "user_abc123", "resource": "Instance" },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20,
+            "userId": "user_abc123",
+            "resource": "Instance"
+          },
           "response": {
             "items": [
               {
@@ -778,13 +944,20 @@
                 "userId": "user_abc123",
                 "action": "instance.create",
                 "resource": "Instance",
-                "metadata": { "hostname": "web-01" },
+                "metadata": {
+                  "hostname": "web-01"
+                },
                 "ip": "192.0.2.1",
                 "userAgent": "Mozilla/5.0",
                 "timestamp": "2026-09-20T10:00:00.000Z"
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 540, "totalPages": 27 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 540,
+              "totalPages": 27
+            }
           }
         },
         "GET /v1/admin/settings": {
@@ -800,7 +973,9 @@
         },
         "PATCH /v1/admin/settings": {
           "description": "Update system settings",
-          "requestBody": { "maintenance_mode": true },
+          "requestBody": {
+            "maintenance_mode": true
+          },
           "response": [
             {
               "id": "setting_abc",
@@ -825,7 +1000,12 @@
               "hostname": "192.0.2.1",
               "status": "RUNNING",
               "ip": "10.0.1.10",
-              "plan": { "name": "S-1", "cpu": 1, "ramMb": 2048, "storageGb": 50 }
+              "plan": {
+                "name": "S-1",
+                "cpu": 1,
+                "ramMb": 2048,
+                "storageGb": 50
+              }
             }
           ]
         },
@@ -891,7 +1071,17 @@
               "createdAt": "2026-09-22T07:00:00.000Z",
               "updatedAt": "2026-09-22T07:00:00.000Z",
               "deletedAt": null,
-              "plan": { "id": "plan_xyz", "name": "S-1", "slug": "s-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000, "status": "ACTIVE", "sortOrder": 0 }
+              "plan": {
+                "id": "plan_xyz",
+                "name": "S-1",
+                "slug": "s-1",
+                "cpu": 1,
+                "ramMb": 2048,
+                "storageGb": 50,
+                "priceNgn": 5000,
+                "status": "ACTIVE",
+                "sortOrder": 0
+              }
             },
             "next": {
               "action": "provisioning",
@@ -901,7 +1091,10 @@
         },
         "GET /v1/instances": {
           "description": "List instances (paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -922,11 +1115,47 @@
                 "createdAt": "2026-09-20T10:00:00.000Z",
                 "updatedAt": "2026-09-22T07:00:00.000Z",
                 "deletedAt": null,
-                "plan": { "id": "plan_xyz", "name": "S-1", "slug": "s-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000, "status": "ACTIVE", "sortOrder": 0 },
-                "node": { "name": "node-1", "region": "us-east-1", "provider": "aws" }
+                "plan": {
+                  "id": "plan_xyz",
+                  "name": "S-1",
+                  "slug": "s-1",
+                  "cpu": 1,
+                  "ramMb": 2048,
+                  "storageGb": 50,
+                  "priceNgn": 5000,
+                  "status": "ACTIVE",
+                  "sortOrder": 0
+                },
+                "node": {
+                  "name": "node-1",
+                  "region": "us-east-1",
+                  "provider": "aws"
+                }
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 5, "totalPages": 1 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 5,
+              "totalPages": 1
+            }
+          }
+        },
+        "GET /v1/instances/health": {
+          "description": "Fleet health: instance + nested service status for the account",
+          "response": {
+            "instances": [
+              {
+                "id": "inst_001",
+                "status": "RUNNING",
+                "services": [
+                  {
+                    "name": "nginx",
+                    "status": "healthy"
+                  }
+                ]
+              }
+            ]
           }
         },
         "GET /v1/instances/:id": {
@@ -949,8 +1178,25 @@
             "createdAt": "2026-09-20T10:00:00.000Z",
             "updatedAt": "2026-09-22T07:00:00.000Z",
             "deletedAt": null,
-            "plan": { "id": "plan_xyz", "name": "S-1", "slug": "s-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000, "status": "ACTIVE", "sortOrder": 0 },
-            "node": { "id": "node_abc", "name": "node-1", "provider": "aws", "region": "us-east-1", "ip": "192.0.2.1", "agentUrl": "http://192.0.2.1:4477" },
+            "plan": {
+              "id": "plan_xyz",
+              "name": "S-1",
+              "slug": "s-1",
+              "cpu": 1,
+              "ramMb": 2048,
+              "storageGb": 50,
+              "priceNgn": 5000,
+              "status": "ACTIVE",
+              "sortOrder": 0
+            },
+            "node": {
+              "id": "node_abc",
+              "name": "node-1",
+              "provider": "aws",
+              "region": "us-east-1",
+              "ip": "192.0.2.1",
+              "agentUrl": "http://192.0.2.1:4477"
+            },
             "subscription": {
               "id": "sub_001",
               "userId": "user_abc123",
@@ -963,6 +1209,19 @@
               "createdAt": "2026-09-20T10:00:00.000Z",
               "updatedAt": "2026-09-20T10:00:00.000Z"
             }
+          }
+        },
+        "GET /v1/instances/:id/health": {
+          "description": "Live health of one instance and its nested Docker services",
+          "response": {
+            "id": "inst_001",
+            "status": "RUNNING",
+            "services": [
+              {
+                "name": "nginx",
+                "status": "healthy"
+              }
+            ]
           }
         },
         "POST /v1/instances/:id/action": {
@@ -988,7 +1247,14 @@
               "hostname": "web-02",
               "image": "ubuntu-24.04",
               "status": "RUNNING",
-              "plan": { "id": "plan_xyz", "name": "S-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000 }
+              "plan": {
+                "id": "plan_xyz",
+                "name": "S-1",
+                "cpu": 1,
+                "ramMb": 2048,
+                "storageGb": 50,
+                "priceNgn": 5000
+              }
             }
           }
         },
@@ -1013,6 +1279,56 @@
             "id": "inst_001"
           }
         },
+        "POST /v1/instances/:id/ports": {
+          "description": "Publish a container port on the node public IP (platform allocates a high host port)",
+          "requestBody": {
+            "containerPort": 5432,
+            "protocol": "tcp"
+          },
+          "response": {
+            "ok": true,
+            "hostPort": 23080,
+            "containerPort": 5432
+          }
+        },
+        "DELETE /v1/instances/:id/ports/:hostPort": {
+          "description": "Remove a previously published service port (not SSH)",
+          "response": {
+            "ok": true
+          }
+        },
+        "POST /v1/instances/:id/domains": {
+          "description": "Attach a custom hostname (DNS A/AAAA must point at the node IP; platform-managed .sslip.io/.nairacloud.xyz names are reserved)",
+          "requestBody": {
+            "domain": "app.example.com"
+          },
+          "response": {
+            "ok": true,
+            "domain": "app.example.com",
+            "customDomains": [
+              "app.example.com"
+            ],
+            "websiteUrl": "https://<node-ip>.<hostname>.sslip.io"
+          }
+        },
+        "DELETE /v1/instances/:id/domains/:domain": {
+          "description": "Remove a previously attached custom hostname",
+          "response": {
+            "ok": true,
+            "customDomains": []
+          }
+        },
+        "PATCH /v1/instances/:id/web-origin": {
+          "description": "Set the in-guest port the node edge reverse-proxies for the website (default 80)",
+          "requestBody": {
+            "originPort": 8080
+          },
+          "response": {
+            "ok": true,
+            "webOriginPort": 8080,
+            "websiteUrl": "https://<node-ip>.<hostname>.sslip.io"
+          }
+        },
         "POST /v1/instances/:id/rebuild": {
           "description": "Rebuild instance with new image",
           "requestBody": {
@@ -1021,6 +1337,52 @@
           "response": {
             "message": "Rebuild queued",
             "id": "inst_001"
+          }
+        },
+        "GET /v1/instances/:id/payment-status": {
+          "description": "Poll payment status while the instance is CREATING",
+          "response": {
+            "status": "PAID"
+          }
+        },
+        "POST /v1/instances/:id/verify-payment": {
+          "description": "Manual payment verification when the Paystack webhook is delayed or lost",
+          "response": {
+            "ok": true,
+            "status": "PAID"
+          }
+        },
+        "POST /v1/instances/:id/recovery/start": {
+          "description": "Start cluster password recovery (OTP emailed + cluster-knowledge question)",
+          "requestBody": {
+            "email": "owner@example.com",
+            "answer": "first school"
+          },
+          "response": {
+            "ok": true
+          }
+        },
+        "POST /v1/instances/:id/recovery/verify": {
+          "description": "Verify OTP and cluster answer, then set a new root password",
+          "requestBody": {
+            "otp": "123456",
+            "answer": "first school"
+          },
+          "response": {
+            "ok": true
+          }
+        },
+        "POST /v1/instances/password-reset-all": {
+          "description": "Admin: initiate mass password reset for all instances (OTP emailed per owner)",
+          "response": {
+            "ok": true,
+            "count": 12
+          }
+        },
+        "POST /v1/instances/restart-all": {
+          "description": "Admin: restart all instances (cluster restart)",
+          "response": {
+            "ok": true
           }
         },
         "DELETE /v1/instances/:id": {
@@ -1032,7 +1394,9 @@
         },
         "GET /v1/instances/:id/metrics": {
           "description": "Instance metrics",
-          "queryParameters": { "range": "1h" },
+          "queryParameters": {
+            "range": "1h"
+          },
           "response": {
             "range": "1h",
             "points": [
@@ -1199,7 +1563,9 @@
         },
         "POST /v1/billing/wallet/fund": {
           "description": "Initialize Paystack transaction to fund the wallet",
-          "requestBody": { "amount": 10000 },
+          "requestBody": {
+            "amount": 10000
+          },
           "response": {
             "checkoutUrl": "https://paystack.com/pay/wallet_fund_a1b2c3",
             "reference": "wallet_fund_a1b2c3d4"
@@ -1207,7 +1573,9 @@
         },
         "POST /v1/billing/wallet/verify": {
           "description": "Manually verify a wallet funding transaction",
-          "requestBody": { "reference": "wallet_fund_a1b2c3d4" },
+          "requestBody": {
+            "reference": "wallet_fund_a1b2c3d4"
+          },
           "response": {
             "status": "SUCCESS",
             "balance": 7500
@@ -1215,7 +1583,9 @@
         },
         "POST /v1/billing/checkout": {
           "description": "Create Paystack checkout session for instance",
-          "requestBody": { "instanceId": "inst_001" },
+          "requestBody": {
+            "instanceId": "inst_001"
+          },
           "response": {
             "authorization_url": "https://paystack.com/bc/nc_a1b2c3d4e5f6",
             "access_code": "def456",
@@ -1232,7 +1602,10 @@
         },
         "GET /v1/billing/subscriptions": {
           "description": "List user's subscriptions",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": [
             {
               "id": "sub_001",
@@ -1245,14 +1618,32 @@
               "cancelledAt": null,
               "createdAt": "2026-09-20T10:00:00.000Z",
               "updatedAt": "2026-09-20T10:00:00.000Z",
-              "plan": { "id": "plan_xyz", "name": "S-1", "slug": "s-1", "cpu": 1, "ramMb": 2048, "storageGb": 50, "priceNgn": 5000, "status": "ACTIVE", "sortOrder": 0 },
-              "instance": { "id": "inst_001", "hostname": "web-01", "image": "ubuntu-24.04", "status": "RUNNING", "ip": "10.0.1.10" }
+              "plan": {
+                "id": "plan_xyz",
+                "name": "S-1",
+                "slug": "s-1",
+                "cpu": 1,
+                "ramMb": 2048,
+                "storageGb": 50,
+                "priceNgn": 5000,
+                "status": "ACTIVE",
+                "sortOrder": 0
+              },
+              "instance": {
+                "id": "inst_001",
+                "hostname": "web-01",
+                "image": "ubuntu-24.04",
+                "status": "RUNNING",
+                "ip": "10.0.1.10"
+              }
             }
           ]
         },
         "PATCH /v1/billing/subscriptions/:id": {
           "description": "Update subscription (cancel/upgrade/downgrade)",
-          "requestBody": { "action": "cancel" },
+          "requestBody": {
+            "action": "cancel"
+          },
           "response": {
             "message": "Subscription cancelled at period end",
             "id": "sub_001"
@@ -1260,7 +1651,10 @@
         },
         "GET /v1/billing/invoices": {
           "description": "List user's invoices (paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -1278,7 +1672,12 @@
                 "createdAt": "2026-09-20T10:00:00.000Z"
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 3, "totalPages": 1 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 3,
+              "totalPages": 1
+            }
           }
         },
         "GET /v1/billing/invoices/:id/pdf": {
@@ -1356,7 +1755,10 @@
         },
         "GET /v1/support": {
           "description": "List tickets (paginated)",
-          "queryParameters": { "page": 1, "limit": 20 },
+          "queryParameters": {
+            "page": 1,
+            "limit": 20
+          },
           "response": {
             "items": [
               {
@@ -1369,7 +1771,12 @@
                 "updatedAt": "2026-09-22T07:00:00.000Z"
               }
             ],
-            "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+            "meta": {
+              "page": 1,
+              "limit": 20,
+              "total": 1,
+              "totalPages": 1
+            }
           }
         },
         "GET /v1/support/:id": {
@@ -1421,7 +1828,9 @@
         },
         "PATCH /v1/support/:id": {
           "description": "Update ticket",
-          "requestBody": { "status": "resolved" },
+          "requestBody": {
+            "status": "resolved"
+          },
           "response": {
             "id": "ticket_abc",
             "userId": "user_abc123",
@@ -1491,7 +1900,9 @@
         },
         "GET /v1/usage/history": {
           "description": "Usage history (rolled-up)",
-          "queryParameters": { "months": 6 },
+          "queryParameters": {
+            "months": 6
+          },
           "response": [
             {
               "id": "rollup_abc",
@@ -1594,21 +2005,33 @@
             "diskGb": 12.5,
             "networkMb": 50.3
           },
-          "response": { "ok": true }
+          "response": {
+            "ok": true
+          }
         },
         "POST /v1/internal/jobs/:jobId/ack": {
           "description": "Acknowledge a job (node agent only)",
-          "response": { "ok": true }
+          "response": {
+            "ok": true
+          }
         },
         "POST /v1/internal/jobs/:jobId/complete": {
           "description": "Complete a job (node agent only)",
-          "requestBody": { "result": "success" },
-          "response": { "ok": true }
+          "requestBody": {
+            "result": "success"
+          },
+          "response": {
+            "ok": true
+          }
         },
         "POST /v1/internal/jobs/:jobId/fail": {
           "description": "Fail a job (node agent only)",
-          "requestBody": { "error": "timeout waiting for SSH" },
-          "response": { "ok": true }
+          "requestBody": {
+            "error": "timeout waiting for SSH"
+          },
+          "response": {
+            "ok": true
+          }
         }
       }
     },
@@ -1699,19 +2122,31 @@
       "clientToServer": {
         "connect": {
           "description": "Authenticate with nc_access cookie",
-          "payload": { "cookie": "nc_access=<jwt_token>" }
+          "payload": {
+            "cookie": "nc_access=<jwt_token>"
+          }
         },
         "console.subscribe": {
           "description": "Subscribe to console data for an instance",
-          "payload": { "instanceId": "inst_001", "token": "console_token_a1b2c3d4e5f6g7h8" }
+          "payload": {
+            "instanceId": "inst_001",
+            "token": "console_token_a1b2c3d4e5f6g7h8"
+          }
         },
         "console.input": {
           "description": "Send input to the instance console",
-          "payload": { "instanceId": "inst_001", "input": "ls -la\n" }
+          "payload": {
+            "instanceId": "inst_001",
+            "input": "ls -la\n"
+          }
         },
         "console.resize": {
           "description": "Resize the console terminal",
-          "payload": { "instanceId": "inst_001", "cols": 80, "rows": 24 }
+          "payload": {
+            "instanceId": "inst_001",
+            "cols": 80,
+            "rows": 24
+          }
         }
       },
       "serverToClient": {
@@ -1775,27 +2210,75 @@
   "probeSteps": {
     "description": "Steps emitted by POST /v1/admin/nodes/probe via WebSocket (node.probe.progress)",
     "steps": [
-      { "step": "connecting", "description": "Connecting via SSH" },
-      { "step": "connected", "description": "SSH connected" },
-      { "step": "exec", "description": "Executing command" },
-      { "step": "output", "description": "Command output received" },
-      { "step": "docker-detected", "description": "Docker detected" },
-      { "step": "docker-ps", "description": "Listing Docker containers" },
-      { "step": "docker-ps-done", "description": "Docker containers listed" },
-      { "step": "complete", "description": "Probe complete" }
+      {
+        "step": "connecting",
+        "description": "Connecting via SSH"
+      },
+      {
+        "step": "connected",
+        "description": "SSH connected"
+      },
+      {
+        "step": "exec",
+        "description": "Executing command"
+      },
+      {
+        "step": "output",
+        "description": "Command output received"
+      },
+      {
+        "step": "docker-detected",
+        "description": "Docker detected"
+      },
+      {
+        "step": "docker-ps",
+        "description": "Listing Docker containers"
+      },
+      {
+        "step": "docker-ps-done",
+        "description": "Docker containers listed"
+      },
+      {
+        "step": "complete",
+        "description": "Probe complete"
+      }
     ]
   },
   "frontendRoutes": {
     "description": "Admin frontend routes (https://admin.nairacloud.xyz)",
     "routes": [
-      { "path": "/", "description": "Dashboard" },
-      { "path": "/nodes", "description": "Nodes list (with probe progress)" },
-      { "path": "/nodes/:id", "description": "Node detail" },
-      { "path": "/instances", "description": "Instances list" },
-      { "path": "/instances/:id", "description": "Instance detail" },
-      { "path": "/payments", "description": "Billing" },
-      { "path": "/ssh-keys", "description": "SSH keys" },
-      { "path": "/settings", "description": "Settings" }
+      {
+        "path": "/",
+        "description": "Dashboard"
+      },
+      {
+        "path": "/nodes",
+        "description": "Nodes list (with probe progress)"
+      },
+      {
+        "path": "/nodes/:id",
+        "description": "Node detail"
+      },
+      {
+        "path": "/instances",
+        "description": "Instances list"
+      },
+      {
+        "path": "/instances/:id",
+        "description": "Instance detail"
+      },
+      {
+        "path": "/payments",
+        "description": "Billing"
+      },
+      {
+        "path": "/ssh-keys",
+        "description": "SSH keys"
+      },
+      {
+        "path": "/settings",
+        "description": "Settings"
+      }
     ]
   },
   "errorResponse": {

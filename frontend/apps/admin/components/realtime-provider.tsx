@@ -36,15 +36,49 @@ export const RealtimeContext = createContext<RealtimeContextValue | null>(null);
  * Mounting useRealtime() per-component disconnected the socket on every
  * unmount, so navigating away from a running probe killed the feed and
  * restarting it on return made the page feel like it reset.
+ *
+ * Auth note: the gateway hard-disconnects sockets it cannot authenticate
+ * (`client.disconnect(true)`). Socket.IO deliberately does NOT auto-reconnect
+ * after a server-initiated disconnect, and this provider is mounted on the
+ * login page too — so the pre-login socket was rejected once and stayed dead
+ * for the rest of the session ("Invalid socket auth", empty live feed).
+ * We therefore retry server-initiated disconnects with backoff until cookies
+ * exist, and reuse the same socket instance on manual connect().
  */
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const socketRef = useRef<Socket | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retries = useRef(0);
   const [isConnected, setIsConnected] = useState(false);
   const [probeProgress, setProbeProgress] = useState<ProbeProgressData[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const clearRetry = useCallback(() => {
+    if (retryTimer.current) {
+      clearTimeout(retryTimer.current);
+      retryTimer.current = null;
+    }
+  }, []);
+
+  const scheduleReconnect = useCallback(() => {
+    if (retryTimer.current) return;
+    // 2s, 4s, 8s … capped at 30s. Reset on a successful connect.
+    const delay = Math.min(30_000, 2_000 * 2 ** Math.min(retries.current, 4));
+    retries.current += 1;
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = null;
+      const socket = socketRef.current;
+      if (socket && !socket.connected) socket.connect();
+    }, delay);
+  }, []);
+
   const connect = useCallback(() => {
-    if (socketRef.current?.connected) return;
+    // Reuse the existing socket: io() creates a brand-new connection each
+    // call, which would leak sockets and race the live feed.
+    if (socketRef.current) {
+      if (!socketRef.current.connected) socketRef.current.connect();
+      return;
+    }
 
     // nc_access is httpOnly, so JavaScript often cannot read it. The socket
     // still authenticates: the browser sends the cookie to the API host.
@@ -58,15 +92,25 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       ...(token ? { auth: { token } } : {}),
       transports: ["websocket", "polling"],
       withCredentials: true,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1_000,
+      reconnectionDelayMax: 10_000,
     });
 
     socket.on("connect", () => {
+      retries.current = 0;
+      clearRetry();
       setIsConnected(true);
       setError(null);
     });
 
-    socket.on("disconnect", () => {
+    socket.on("disconnect", (reason) => {
       setIsConnected(false);
+      // `io server disconnect` means the gateway rejected us (usually because
+      // login cookies did not exist yet). Socket.IO will not retry this case,
+      // so drive the retry ourselves once the session exists.
+      if (reason === "io server disconnect") scheduleReconnect();
     });
 
     socket.on("connect_error", (err) => {
@@ -83,16 +127,21 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
     socket.on("error", (err: { message?: string } | string) => {
       setError(typeof err === "string" ? err : err?.message || "WebSocket error");
+      // The gateway emits `error` then disconnects. Arm the reconnect here as
+      // well so we do not depend on the disconnect reason arriving first.
+      scheduleReconnect();
     });
 
     socketRef.current = socket;
-  }, []);
+  }, [clearRetry, scheduleReconnect]);
 
   const disconnect = useCallback(() => {
+    clearRetry();
+    retries.current = 0;
     socketRef.current?.disconnect();
     socketRef.current = null;
     setIsConnected(false);
-  }, []);
+  }, [clearRetry]);
 
   const clearProbeProgress = useCallback(() => {
     setProbeProgress([]);

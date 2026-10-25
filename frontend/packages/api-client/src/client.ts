@@ -1,4 +1,4 @@
-export type ApiErrorCode = "UNAUTHORIZED" | "FORBIDDEN" | "CSRF_REJECTED" | "EMAIL_UNVERIFIED" | "INVALID_CREDENTIALS" | "OTP_INVALID" | "OTP_EXPIRED" | "NO_CAPACITY" | "PAYMENT_REQUIRED" | "HOSTNAME_TAKEN" | "SUSPENDED" | "NOT_RUNNING" | "RATE_LIMITED" | "UNKNOWN";
+export type ApiErrorCode = "UNAUTHORIZED" | "FORBIDDEN" | "CSRF_REJECTED" | "EMAIL_UNVERIFIED" | "INVALID_CREDENTIALS" | "OTP_INVALID" | "OTP_EXPIRED" | "NO_CAPACITY" | "PAYMENT_REQUIRED" | "HOSTNAME_TAKEN" | "HOST_IN_USE" | "SUSPENDED" | "NOT_RUNNING" | "RATE_LIMITED" | "UNKNOWN";
 
 export type ApiEnvelope<T> = { success: true; data: T; meta?: { page: number; limit: number; total: number; totalPages: number }; requestId: string } | { success: false; error: { code: string; message: string; details?: unknown }; requestId: string };
 

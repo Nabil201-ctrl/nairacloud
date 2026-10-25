@@ -42,6 +42,25 @@ EOF
   systemctl restart fail2ban >/dev/null 2>&1 || true
 fi
 
+# --- Host SSH: key-only, no password authentication ---
+log "Hardening host SSH (key-only, no password auth)..."
+if [ -f /etc/ssh/sshd_config ]; then
+  sed -i -E 's/^#?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config || true
+  sed -i -E 's/^#?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config || true
+  sed -i -E 's/^#?PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config || true
+fi
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/99-nairacloud-host.conf <<'EOF'
+PasswordAuthentication no
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM yes
+MaxAuthTries 4
+LoginGraceTime 20
+EOF
+systemctl restart ssh >/dev/null 2>&1 || service ssh restart >/dev/null 2>&1 || systemctl restart sshd >/dev/null 2>&1 || true
+
 # --- Unattended upgrades ---
 log "Enabling unattended-upgrades..."
 cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'

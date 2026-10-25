@@ -54,5 +54,39 @@ type Runtime interface {
 	UnpublishPort(instanceID string, hostPort int) error
 	// HealPublishedPorts re-installs DNAT rules after agent restart / nat flush.
 	HealPublishedPorts()
+	// HealSwap applies the 2GiB instance swap budget on every running guest
+	// (docker update --memory-swap / cgroup memory.swap.max).
+	HealSwap()
+	// HealCredentials strips ROOT_PASSWORD from the guest-visible
+	// credentials.conf (password stays in the API/DB and a host-only secret).
+	HealCredentials()
+	// HealEdge rewrites the host Caddyfile: Host→instance routing, ACME
+	// forwarded to the guest, on-demand TLS for DNS-correct names.
+	HealEdge()
+	// SetDomains replaces extra hostnames and optional origin port (0 = keep).
+	// Deprecated: prefer SetRoutes for multi-site instances.
+	SetDomains(instanceID string, domains []string, originPort int) error
+	// SetRoutes replaces all HTTP edge routes for an instance (label + port + hosts).
+	SetRoutes(instanceID string, routes []EdgeRoute) error
+	// TLSAskAllowed is Caddy on-demand TLS ask (loopback).
+	TLSAskAllowed(domain string) bool
 	InspectRebuildState(id string) RebuildState
+	// Snapshot is identity the control plane reconciles (ssh port, image).
+	Snapshot(id string) InstanceSnapshot
+}
+
+// InstanceSnapshot is the live ssh/image the heartbeat pushes so the panel
+// cannot keep a stale port or OS after a rebuild.
+type InstanceSnapshot struct {
+	ID       string `json:"id"`
+	SSHPort  int    `json:"sshPort,omitempty"`
+	Image    string `json:"image,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
+}
+
+// EdgeRoute is one HTTP site on an instance (possibly many per guest).
+type EdgeRoute struct {
+	Label      string   `json:"label"`
+	OriginPort int      `json:"originPort"`
+	Hosts      []string `json:"hosts"`
 }

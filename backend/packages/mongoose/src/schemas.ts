@@ -211,6 +211,8 @@ const nodeSchema = new Schema(
     agentVersion: { type: String },
     agentTargetVersion: { type: String },
     ip: { type: String },
+    /** Public IPv6 address of the node, if any. */
+    ipv6: { type: String },
     agentUrl: { type: String },
     agentHmacSecret: { type: String },
     sshUser: { type: String },
@@ -283,6 +285,25 @@ const instanceSchema = new Schema(
       },
     ],
     image: { type: String },
+    /** Extra hostnames this instance claims on the node edge (Caddy Host match). */
+    customDomains: { type: [String], default: [] },
+    /** Guest port Caddy reverse-proxies for the website (default 80). */
+    webOriginPort: { type: Number, default: 80 },
+    /**
+     * HTTP sites on this instance. Each route gets
+     * `{label}-{hostname}.nairacloud.xyz` → guest originPort via the node edge.
+     */
+    routes: {
+      type: [
+        {
+          label: { type: String },
+          originPort: { type: Number },
+          customDomains: { type: [String], default: [] },
+        },
+      ],
+      // Every instance starts with one "web" site on guest :80.
+      default: [{ label: 'web', originPort: 80, customDomains: [] }],
+    },
     sshKeyId: { type: String },
     authMethod: {
       type: String,
@@ -548,6 +569,8 @@ const subscriptionSchema = new Schema(
     nextBillingDate: { type: Date },
     graceEndsAt: { type: Date },
     cancelledAt: { type: Date },
+    /** When the last expiry reminder email was sent (to avoid duplicates). */
+    expiryReminderSentAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },

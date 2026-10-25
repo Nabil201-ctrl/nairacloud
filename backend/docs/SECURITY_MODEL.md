@@ -8,7 +8,7 @@
 
 | Profile | Plans | Isolation | Use Case |
 |---------|-------|-----------|----------|
-| **minimal** | Basic / shared | Maximum: read-only rootfs, AppArmor, no-new-privileges, baseline caps only | Untrusted workloads, CI runners, shared hosting; **default for all plans** |
+| **minimal** | Basic / shared | Maximum: AppArmor, no-new-privileges, baseline caps only, `/proc/sys` read-only | Untrusted workloads, CI runners, shared hosting; **default for all plans** |
 | **docker** | Docker / DinD (opt-in) | High: custom seccomp, systempaths=unconfined, cgroupns=host, nested Docker support | Apps needing Docker-in-Docker, build pipelines (**Docker nodes only**) |
 | **full** | Dedicated / single-tenant | Privileged: `--privileged`, all caps | KVM/libvirt, kernel modules, full hardware access (**Docker nodes only**) |
 
@@ -30,7 +30,7 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 --cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,SETGID,SETUID,SETPCAP,NET_BIND_SERVICE,SYS_CHROOT,MKNOD,AUDIT_WRITE
 --pids-limit 1024
 --memory <plan-ram>
---memory-swap <plan-ram>             # equal to --memory: no extra host swap
+--memory-swap <plan-ram>+2Gi+2Gi         # 2GiB swap budget on top of sold RAM
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -70,7 +70,7 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 --cap-add NET_ADMIN,SYS_ADMIN,SETFCAP,NET_RAW
 --pids-limit 1024
 --memory <plan-ram>
---memory-swap <plan-ram>
+--memory-swap <plan-ram>+2Gi
 --cpus <plan-cpu>
 --mount type=tmpfs,destination=/tmp
 --mount type=tmpfs,destination=/dev/shm
@@ -124,12 +124,13 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 | Control | Implementation |
 |---------|----------------|
-| **Per-instance firewall** | iptables chain `NAIRACLOUD-<instanceId>` in FORWARD, scoped to instance public IP |
+| **Public HTTP(S)** | One Caddy edge per node on `:80`/`:443`; Host selects an instance **site** (label + origin port); unknown Hosts return 404 |
+| **Per-instance firewall** | iptables chain `NAIRACLOUD-<instanceId>` in FORWARD, scoped to the instance's traffic |
 | **Egress deny** | SMTP (25), cloud metadata (169.254.169.254), control plane IP blocked |
 | **Inter-instance isolation** | `docker0 → docker0` FORWARD DROP — no lateral movement, including via published-port DNAT. Host-wide invariant, re-applied on a 15 s timer so a filter-table flush cannot silently reopen it |
 | **Host isolation** | `docker0 → host` INPUT DROP (NEW only) — an instance cannot reach host SSH/HTTP/HTTPS or the agent |
-| **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing |
-| **Routed IPs** (plans with public IP) | `ip route add <publicIp>/32 via <privateIp>` + per-instance iptables chain |
+| **DNAT only** | Host ports DNAT to instance ports; no bridge-to-bridge routing. Customer port allocations start at 23000; ports 80/443 belong to the edge |
+| **Custom domains** | Attached to a site (`routeLabel`) after DNS points at the node; platform-managed `.sslip.io`/`.nairacloud.xyz` names cannot be attached as customer domains |
 
 ---
 
@@ -172,23 +173,25 @@ Container: writable layer (incl. /var/lib/docker) lives inside that quota
 | Property | Source |
 |----------|--------|
 | **Instance ID** | `cuid` (non-enumerable): `c<timestamp><random>` |
-| **Public IP** | Allocated from IPAM pool at provision; stable across rebuild |
-| **Private IP** | 10.20.0.x on node's data network |
-| **SSH port** | Published host port (auto-allocated if 0) |
+| **Public IPv4** | The node's IP; shared by instances on that node |
+| **Private IP** | 10.20.0.x on the node's data network |
+| **SSH port** | Unique published host port (auto-allocated if 0) |
+| **Website host** | `{hostname}.nairacloud.xyz` for the default `web` site, `{label}-{hostname}.nairacloud.xyz` for others (+ sslip alias); up to 10 sites per instance |
+| **Website origin port** | Per-site in-guest port the edge proxies (default `web` → 80) |
 | **Service ports** | Published via plan `portMappings` or rebuild |
 
 ---
 
 ## Plan Selection Guide
 
-| Need | Plan CapSet | Network Mode |
-|------|-------------|--------------|
-| Simple worker, no Docker | `minimal` | shared |
-| App with Docker Compose | `docker` | shared |
-| App with public IP + Docker | `docker` | routed |
-| Build pipeline / DinD | `docker` | shared/routed |
-| VM / KVM / GPU | `full` | routed |
-| Full hardware access | `full` | routed |
+| Need | Plan CapSet |
+|------|-------------|
+| Simple worker, no Docker | `minimal` |
+| Static site or single binary | `minimal` |
+| App with Docker Compose | `docker` |
+| Build pipeline / DinD | `docker` (dedicated node) |
+| VM / KVM / GPU | `full` (dedicated node) |
+| Full hardware access | `full` (dedicated node) |
 
 ---
 
@@ -196,7 +199,7 @@ Container: writable layer (incl. /var/lib/docker) lives inside that quota
 
 ```bash
 # Inside instance
-cat /run/nairacloud/credentials.conf
+cat /run/nairacloud/credentials.conf   # never contains ROOT_PASSWORD
 # Shows: NAIRACLOUD_CAP_SET=docker
 ```
 
@@ -209,7 +212,7 @@ Or from dashboard/API: check instance's `capSet` field.
 - **SMTP (port 25) is blocked** — use your provider's SMTP relay (port 587/465).
 - **Cloud metadata (169.254.169.254) is blocked** — no IMDS access.
 - **Control plane IP is blocked** — instance cannot reach platform APIs directly.
-- **Root filesystem is read-only** (minimal) or writable (docker/full) — persistent data **must** go in volumes or `/var/lib/docker`.
+- **The root filesystem is writable but capability-restricted (minimal)** — persistent data **must** still go in volumes or `/var/lib/docker`; Docker/full add the nested-Docker capabilities described above.
 - **SSH is keys-only by default** — root password is set only for break-glass
   console access. Passwords are **random per instance** (`randomPassword()`),
   stored as `rootPasswordEnc` (`v1.` AES-GCM). Never reuse a template password

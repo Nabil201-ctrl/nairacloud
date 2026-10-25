@@ -19,11 +19,27 @@ export const DOC_NAV_SECTIONS: DocNavSection[] = [
   },
   {
     label: "Deploying services",
-    slugs: ["deploy-web-app", "deploy-api", "deploy-backend", "deploy-website", "caddy"],
+    slugs: [
+      "website-hosting",
+      "deploy-website",
+      "deploy-web-app",
+      "deploy-api",
+      "deploy-websocket",
+      "deploy-backend",
+      "caddy",
+      "docker-caddy",
+    ],
   },
   {
     label: "Networking & ops",
-    slugs: ["networking-firewall", "capability-profiles", "quarantine-appeals"],
+    slugs: [
+      "networking-firewall",
+      "custom-domains",
+      "tcp-ports",
+      "platform-limits",
+      "capability-profiles",
+      "quarantine-appeals",
+    ],
   },
   {
     label: "Billing",

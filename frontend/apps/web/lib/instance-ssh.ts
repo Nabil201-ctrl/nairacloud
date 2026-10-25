@@ -8,6 +8,7 @@
 export type InstanceSshSource = {
   ip?: string | null | undefined;
   sshPort?: number | string | null | undefined;
+  actualSshPort?: number | string | null | undefined;
   portMappings?: Array<{ hostPort?: number | string | null | undefined }> | null | undefined;
   node?:
     | string
@@ -43,7 +44,8 @@ export function resolveInstanceSshHost(raw: InstanceSshSource): string {
 }
 
 export function resolveInstanceSshPort(raw: InstanceSshSource): number {
-  const direct = Number(raw.sshPort);
+  // Prefer the agent-reported port (real, current), then the DB value.
+  const direct = Number(raw.actualSshPort ?? raw.sshPort);
   if (Number.isFinite(direct) && direct > 0 && direct <= 65535) return direct;
 
   const mapped = raw.portMappings?.find((p) => {

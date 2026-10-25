@@ -967,6 +967,42 @@ ${
   };
 }
 
+export function expiryReminderEmail(input: {
+  name: string | null;
+  hostname: string;
+  planName: string;
+  expiresAt: Date;
+  dashboardUrl: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = input.name ?? 'there';
+  const safeHost = input.hostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safePlan = input.planName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const expires = input.expiresAt.toLocaleString('en-NG', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  const safeUrl = input.dashboardUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return {
+    subject: `Your plan for ${input.hostname} expires in 5 days`,
+    text: `Hi ${greeting},\n\nYour plan for ${safeHost} (${safePlan}) expires on ${expires}.\n\nTo keep your instance running, make sure your payment method is up to date or your wallet has sufficient funds before the expiry date.\n\nUpdate your billing details:\n${safeUrl}\n\nThank you,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
+    html: wrap(
+      'Plan expiry reminder',
+      `<p>Hi ${greeting},</p>
+       <p>Your plan for <strong style="color:#F4F4F6;">${safeHost}</strong> (<strong style="color:#F4F4F6;">${safePlan}</strong>) expires on <strong style="color:#F4F4F6;">${expires}</strong>.</p>
+       <p>To keep your instance running, make sure your payment method is up to date or your wallet has sufficient funds before the expiry date.</p>
+       <p style="background:#1A1A1E;border-left:3px solid #F59E0B;padding:12px 14px;border-radius:8px;font-size:13px;color:#F4F4F6;">
+         <strong style="color:#FCD34D;">Action needed:</strong> review your billing details before ${expires}
+       </p>
+       <p style="text-align:center;padding:10px 0;">
+         <a href="${safeUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:10px;font-size:15px;">Open billing</a>
+       </p>`,
+      `Your plan for ${input.hostname} expires on ${expires}. Update your billing details to avoid service interruption.`,
+    ),
+  };
+}
+
 export function planUpgradeEmail(input: {
   name: string | null;
   oldPlanName: string;

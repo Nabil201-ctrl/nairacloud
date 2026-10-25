@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
 import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, ShieldWarning, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
@@ -26,24 +27,40 @@ import {
   type ChartPoint,
 } from "@/components/dashboard";
 
+type SiteRoute = {
+  label: string;
+  originPort: number;
+  hostname: string;
+  url: string;
+  sslipHostname?: string | null;
+  sslipUrl?: string | null;
+  customDomains?: string[];
+};
+
 type Instance = {
   id: string;
   hostname: string;
   status: string;
   plan: string;
   ip: string;
+  /** Node public IPv6, if any. */
+  ipv6?: string | null;
   sshHost: string;
   sshPort: number;
   /** Ports this instance publishes: `{ hostPort, containerPort }`. First entry is the SSH mapping. */
   portMappings?: Array<{ hostPort: number; containerPort: number }> | undefined;
-  node: string;
-  region: string;
+  customDomains?: string[] | undefined;
+  websiteUrl?: string | undefined;
+  webOriginPort?: number | undefined;
+  /** HTTP sites on this instance (label → Host + origin port). */
+  routes?: SiteRoute[] | undefined;
   os: string;
   createdAt: string;
   expiresAt: string;
   autoRenew: boolean;
   authMethod: "ssh-key" | "password";
   rootPassword?: string;
+  sshKeyId?: string | null;
   uptimeSeconds?: number | null;
   usage: { cpu: number; ram: number; disk: number };
   quarantine?: {
@@ -76,7 +93,6 @@ type Tab = (typeof TABS)[number]["id"];
 
 function normalizeInstance(raw: Record<string, unknown>): Instance {
   const plan = raw.plan;
-  const node = raw.node as { name?: string; region?: string; ip?: string } | null | undefined;
   const subscription = raw.subscription as { nextBillingDate?: string } | null | undefined;
   const usage = raw.usage as Instance["usage"] | undefined;
   const privateIp = String(raw.ip ?? "");
@@ -85,20 +101,26 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
   return {
     id: String(raw.id ?? ""),
     hostname: String(raw.hostname ?? ""),
-    status: String(raw.status ?? ""),
+    status: String(raw.status ?? raw.containerStatus ?? ""),
     plan: typeof raw.plan === "string" ? raw.plan : String((raw.plan as { name?: string } | null)?.name ?? ""),
     ip: privateIp,
+    ipv6: typeof raw.ipv6 === "string" ? raw.ipv6 : null,
     sshHost,
     sshPort,
     portMappings: normalizePortMappings(raw.portMappings),
-    node: typeof node === "string" ? node : String(node?.name ?? ""),
-    region: String(raw.region ?? node?.region ?? ""),
-    os: String(raw.os ?? raw.image ?? ""),
+    os: String(raw.actualImage ?? raw.os ?? raw.image ?? "").replace(/^nairacloud\/bootstrap:/, ""),
+    customDomains: Array.isArray(raw.customDomains)
+      ? (raw.customDomains as unknown[]).map((d) => String(d)).filter(Boolean)
+      : [],
+    websiteUrl: raw.websiteUrl ? String(raw.websiteUrl) : undefined,
+    webOriginPort: typeof raw.webOriginPort === "number" ? raw.webOriginPort : 80,
+    routes: normalizeRoutes(raw.routes),
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? subscription?.nextBillingDate ?? ""),
     autoRenew: Boolean(raw.autoRenew ?? true),
     authMethod: raw.authMethod === "password" ? "password" : "ssh-key",
     rootPassword: String(raw.rootPassword ?? ""),
+    sshKeyId: (raw.sshKeyId as unknown as string | null) ?? null,
     uptimeSeconds: typeof raw.uptimeSeconds === "number" ? raw.uptimeSeconds : null,
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
     quarantine: normalizeQuarantine(raw.quarantine),
@@ -131,6 +153,29 @@ function normalizePortMappings(raw: unknown): Instance["portMappings"] {
     if (!Number.isFinite(hostPort) || hostPort < 1 || hostPort > 65535) continue;
     if (!Number.isFinite(containerPort) || containerPort < 1 || containerPort > 65535) continue;
     out.push({ hostPort, containerPort });
+  }
+  return out;
+}
+
+function normalizeRoutes(raw: unknown): SiteRoute[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SiteRoute[] = [];
+  for (const entry of raw) {
+    const r = entry as Partial<SiteRoute>;
+    const label = String(r.label ?? "").trim().toLowerCase();
+    const originPort = Number(r.originPort);
+    if (!label || !Number.isInteger(originPort) || originPort < 1) continue;
+    out.push({
+      label,
+      originPort,
+      hostname: String(r.hostname ?? ""),
+      url: String(r.url ?? ""),
+      sslipHostname: r.sslipHostname ? String(r.sslipHostname) : null,
+      sslipUrl: r.sslipUrl ? String(r.sslipUrl) : null,
+      customDomains: Array.isArray(r.customDomains)
+        ? r.customDomains.map((d) => String(d)).filter(Boolean)
+        : [],
+    });
   }
   return out;
 }
@@ -169,7 +214,10 @@ function InstanceDetailInner() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>(initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : "Overview");
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
-  const [showRecovery, setShowRecovery] = useState(false);
+  const [sshKeys, setSshKeys] = useState<{ id: string; name: string; fingerprint: string }[]>([]);
+  const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"keep" | "ssh-key" | "password">("keep");
+  const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
+  const [rebuildPassword, setRebuildPassword] = useState("");
 
   /** Guards against an out-of-order response after switching instances. */
   const instanceSeq = useRef(0);
@@ -200,14 +248,16 @@ function InstanceDetailInner() {
       const seq = ++instanceSeq.current;
       setLoading(true);
       try {
-        const [inst, pl] = await Promise.all([
+        const [inst, pl, keys] = await Promise.all([
           api().get(`/v1/instances/${params.id}`) as Promise<Record<string, unknown>>,
           api().get("/v1/plans") as Promise<Plan[]>,
+          api().get("/v1/ssh-keys") as Promise<{ id: string; name: string; fingerprint: string }[]>,
         ]);
         if (seq !== instanceSeq.current) return;
         lastFetchAt.current = Date.now();
         setInstance(inst ? normalizeInstance(inst) : null);
         setPlans(pl ?? []);
+        setSshKeys(Array.isArray(keys) ? keys : []);
       } catch (err) {
         console.error("Failed to load instance", err);
         if (seq === instanceSeq.current) setInstance(null);
@@ -332,8 +382,6 @@ function InstanceDetailInner() {
               </span>
               <span aria-hidden>·</span>
               <span className="truncate">{instance.os}</span>
-              <span aria-hidden>·</span>
-              <span className="truncate">{instance.region}</span>
               <span className="ml-1 inline-flex items-center gap-1 text-xs">
                 <span className={`h-1.5 w-1.5 rounded-full ${realtimeState === "connected" ? "bg-accent dot-live" : realtimeState === "reconnecting" ? "bg-warning" : "bg-text-muted"}`} />
                 <span className={realtimeState === "connected" ? "text-accent" : realtimeState === "reconnecting" ? "text-warning" : "text-text-muted"}>
@@ -380,6 +428,12 @@ function InstanceDetailInner() {
                 <ArrowClockwise size={14} /> Rebuild
               </SecondaryButton>
             )}
+            <Link
+              href={`/dashboard/usage?instance=${instance.id}`}
+              className="text-xs text-accent hover:text-accent/90 underline underline-offset-4"
+            >
+              View usage
+            </Link>
           </div>
         </div>
       </div>
@@ -415,7 +469,6 @@ function InstanceDetailInner() {
           <OverviewTab
             instance={instance}
             plan={plan ?? null}
-            setShowRecovery={setShowRecovery}
             now={now}
             lastFetchAt={lastFetchAt.current}
             onManageNetworking={() => setTab("Networking")}
@@ -440,10 +493,127 @@ function InstanceDetailInner() {
       <ConfirmDialog
         open={confirm === "rebuild"}
         title={`Rebuild ${instance.hostname}?`}
-        body="The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible."
+        body={
+          <div className="space-y-3">
+            <p className="text-sm text-text">
+              The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible.
+            </p>
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-text-secondary">Authentication method</p>
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "keep"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("keep")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "keep"}
+                      onChange={() => setRebuildAuthMethod("keep")}
+                      className="sr-only peer"
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">Keep current</span>
+                      <span className="font-mono text-xs text-text-muted">
+                        {instance.authMethod === "password" ? "root password" : `SSH key (${instance.sshKeyId ?? "—"})`}
+                      </span>
+                    </div>
+                  </label>
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "ssh-key"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("ssh-key")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "ssh-key"}
+                      onChange={() => setRebuildAuthMethod("ssh-key")}
+                      className="sr-only peer"
+                    />
+                    <span className="font-medium">Switch to SSH key</span>
+                  </label>
+                  <label
+                    className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                      rebuildAuthMethod === "password"
+                        ? "border-accent bg-accent/10"
+                        : "border-border-hover hover:border-border"
+                    }`}
+                    onClick={() => setRebuildAuthMethod("password")}
+                  >
+                    <input
+                      type="radio"
+                      name="rebuildAuth"
+                      checked={rebuildAuthMethod === "password"}
+                      onChange={() => setRebuildAuthMethod("password")}
+                      className="sr-only peer"
+                    />
+                    <span className="font-medium">Switch to root password</span>
+                  </label>
+                </div>
+                {rebuildAuthMethod === "ssh-key" && sshKeys.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-text-secondary">SSH key</p>
+                    <select
+                      value={rebuildSshKeyId ?? ""}
+                      onChange={(e) => setRebuildSshKeyId(e.target.value || null)}
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                    >
+                      <option value="">Select an SSH key</option>
+                      {sshKeys.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {rebuildAuthMethod === "password" && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-text-secondary">New root password</p>
+                    <input
+                      type="password"
+                      placeholder="Enter root password (min 8 chars, needs a letter, number and symbol)"
+                      value={rebuildPassword}
+                      onChange={(e) => setRebuildPassword(e.target.value)}
+                      autoComplete="new-password"
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                    />
+                    <p className="text-xs text-text-muted">
+                      Leave empty to auto-generate one.
+                    </p>
+                  </div>
+                )}
+              </div>
+          </div>
+        }
         confirmLabel="Rebuild instance"
-        onClose={() => setConfirm(null)}
-        onConfirm={async () => { try { await api().post(`/v1/instances/${instance.id}/action`, { action: "REBUILD" }); toast.success(`${instance.hostname} rebuild started`); } catch { toast.error("Rebuild failed"); } setConfirm(null); }}
+        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); setRebuildPassword(""); }}
+        onConfirm={async () => {
+          try {
+            const body: Record<string, unknown> = { action: "REBUILD", image: instance.os ?? "ubuntu-24.04" };
+            if (rebuildAuthMethod === "ssh-key") {
+              body.authMethod = "ssh-key";
+              if (rebuildSshKeyId) body.sshKeyId = rebuildSshKeyId;
+            } else if (rebuildAuthMethod === "password") {
+              body.authMethod = "password";
+              if (rebuildPassword.trim()) body.rootPassword = rebuildPassword.trim();
+            }
+            // "keep" sends no auth overrides → backend preserves current method
+            await api().post(`/v1/instances/${instance.id}/action`, body);
+            toast.success(`${instance.hostname} rebuild started`);
+          } catch {
+            toast.error("Rebuild failed");
+          }
+          setConfirm(null);
+        }}
       />
       <ConfirmDialog
         open={confirm === "destroy"}
@@ -484,12 +654,13 @@ function PublishedPorts({
       </div>
       {servicePorts.length === 0 ? (
         <p className="text-sm text-text-muted">
-          Only SSH is published. Open the Networking tab to expose an app port (for example 8080).
+          Only SSH is published. Websites use the HTTPS URL above; use Networking to publish raw TCP
+          ports for databases, games, or MQTT.
         </p>
       ) : (
         <ul className="overflow-hidden rounded-md border border-border-faint">
           {servicePorts.map((m) => {
-            const url = instance.sshHost ? `http://${instance.sshHost}:${m.hostPort}` : String(m.hostPort);
+            const url = instance.sshHost ? `tcp://${instance.sshHost}:${m.hostPort}` : String(m.hostPort);
             return (
               <li
                 key={`${m.hostPort}:${m.containerPort}`}
@@ -511,14 +682,12 @@ function PublishedPorts({
 function OverviewTab({
   instance,
   plan,
-  setShowRecovery,
   now,
   lastFetchAt,
   onManageNetworking,
 }: {
   instance: Instance;
   plan: Plan | null;
-  setShowRecovery: React.Dispatch<React.SetStateAction<boolean>>;
   now: number;
   lastFetchAt: number;
   onManageNetworking?: () => void;
@@ -531,26 +700,31 @@ function OverviewTab({
       <div className="space-y-6 lg:col-span-2">
         <section>
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Connection</h2>
+          {!isRunningStatus(instance.status) && (
+            <div className="flex-1 sm:col-span-2 rounded-md border border-warning/40 bg-warning/5 p-3">
+              <p className="text-sm text-text">
+                Instance is <strong className="text-warning">{instance.status}</strong>. Start it before SSH will work.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
             <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
+            {instance.ipv6 ? (
+              <div className="flex-1"><CopyField value={instance.ipv6} label="IPv6 Address" /></div>
+            ) : null}
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Command" /></div>
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
+            <div className="flex-1 sm:col-span-2">
+              <CopyField
+                value={platformWebsiteUrl(instance) ?? "—"}
+                label="Website (HTTPS)"
+              />
+            </div>
             <PublishedPorts
               instance={instance}
               {...(onManageNetworking ? { onManage: onManageNetworking } : {})}
             />
-            {instance.authMethod === "password" && instance.rootPassword ? (
-              <div className="flex-1 sm:col-span-2"><CopyField value={instance.rootPassword} label="Root Password" /></div>
-            ) : null}
-            {instance.authMethod === "password" && (
-              <PrimaryButton
-                onClick={() => setShowRecovery(true)}
-                className="mt-2 text-xs text-accent hover:text-accent/90"
-              >
-                Forgot password?
-              </PrimaryButton>
-            )}
           </div>
         </section>
 
@@ -571,8 +745,6 @@ function OverviewTab({
           <DashCard padding={false} className="overflow-hidden">
             <dl className="divide-y divide-border-faint">
               <SpecRow k="Status" v={instance.status} />
-              <SpecRow k="Region" v={instance.region || "—"} />
-              <SpecRow k="Server" v={instance.node || "—"} mono />
               <SpecRow k="Created" v={instance.createdAt ? new Date(instance.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—"} />
               <SpecRow k="Uptime" v={uptime ?? "—"} mono />
             </dl>
@@ -928,6 +1100,16 @@ function MetricChartCard({
   );
 }
 
+function platformWebsiteUrl(instance: Instance): string | null {
+  const web = instance.routes?.find((r) => r.label === "web") ?? instance.routes?.[0];
+  if (web?.url) return web.url;
+  if (instance.websiteUrl) return instance.websiteUrl;
+  if (web?.sslipUrl) return web.sslipUrl;
+  const host = instance.hostname?.trim();
+  if (!host) return null;
+  return `https://${host}.nairacloud.xyz`;
+}
+
 function NetworkingTab({
   instance,
   onChanged,
@@ -936,10 +1118,42 @@ function NetworkingTab({
   onChanged: () => Promise<void> | void;
 }) {
   const servicePorts = (instance.portMappings ?? []).filter((m) => m.containerPort !== 22);
+  const routes =
+    instance.routes && instance.routes.length > 0
+      ? instance.routes
+      : [
+          {
+            label: "web",
+            originPort: instance.webOriginPort || 80,
+            hostname: "",
+            url: platformWebsiteUrl(instance) ?? "",
+            customDomains: instance.customDomains ?? [],
+          },
+        ];
   const [containerPort, setContainerPort] = useState("8080");
+  const [domain, setDomain] = useState("");
+  const [domainRoute, setDomainRoute] = useState(routes[0]?.label ?? "web");
+  const [newLabel, setNewLabel] = useState("");
+  const [newOrigin, setNewOrigin] = useState("3000");
+  const [originDrafts, setOriginDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const running = isRunningStatus(instance.status);
   const atCap = (instance.portMappings?.length ?? 1) >= 10;
+  const atSiteCap = routes.length >= 10;
+
+  useEffect(() => {
+    setOriginDrafts((prev) => {
+      const next = { ...prev };
+      for (const r of routes) {
+        if (next[r.label] === undefined) next[r.label] = String(r.originPort);
+      }
+      return next;
+    });
+    if (!routes.some((r) => r.label === domainRoute)) {
+      setDomainRoute(routes[0]?.label ?? "web");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync when route set changes
+  }, [instance.routes, instance.webOriginPort, instance.customDomains]);
 
   async function publish() {
     const port = Number(containerPort);
@@ -970,6 +1184,119 @@ function NetworkingTab({
     }
   }
 
+  async function saveOrigin(label: string) {
+    const port = Number(originDrafts[label] ?? "");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      toast.error("Origin port must be 1–65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().patch(`/v1/instances/${instance.id}/routes/${encodeURIComponent(label)}`, {
+        originPort: port,
+      });
+      toast.success(`${label} origin set to :${port}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to set origin port";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addSite() {
+    const label = newLabel.trim().toLowerCase();
+    const originPort = Number(newOrigin);
+    if (!label) {
+      toast.error("Enter a site label like api or docs");
+      return;
+    }
+    if (!Number.isInteger(originPort) || originPort < 1 || originPort > 65535) {
+      toast.error("Origin port must be 1–65535");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().post(`/v1/instances/${instance.id}/routes`, { label, originPort });
+      toast.success(`Site ${label} added`);
+      setNewLabel("");
+      setNewOrigin("3000");
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to add site";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeSite(label: string) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/routes/${encodeURIComponent(label)}`);
+      toast.success(`Removed site ${label}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove site";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function attachDomain() {
+    const host = domain.trim().toLowerCase();
+    if (host.length < 4) {
+      toast.error("Enter a hostname like app.example.com");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().post(`/v1/instances/${instance.id}/domains`, {
+        domain: host,
+        routeLabel: domainRoute,
+      });
+      toast.success(`Attached ${host} → ${domainRoute}`);
+      setDomain("");
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to attach domain";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function detachDomain(host: string) {
+    setBusy(true);
+    try {
+      await api().del(`/v1/instances/${instance.id}/domains/${encodeURIComponent(host)}`);
+      toast.success(`Removed ${host}`);
+      await onChanged();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message)
+          : "Failed to remove domain";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function unpublish(hostPort: number) {
     setBusy(true);
     try {
@@ -991,21 +1318,222 @@ function NetworkingTab({
     <div className="max-w-4xl space-y-6">
       <div className="max-w-sm min-w-0">
         <CopyField value={instance.sshHost || "—"} label="Public IP Address" />
+        {instance.ipv6 ? (
+          <CopyField value={instance.ipv6} label="IPv6 Address" />
+        ) : null}
+      </div>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Sites</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Host several HTTP apps on this instance. Each site gets a NairaCloud HTTPS address and an origin port.
+          The default <span className="font-mono">web</span> site uses <span className="font-mono">{"{hostname}.nairacloud.xyz"}</span>;
+          other labels use <span className="font-mono">{"{label}-{hostname}.nairacloud.xyz"}</span>. If the
+          NairaCloud address is not resolving yet, use the <span className="font-mono">sslip.io</span> fallback next
+          to it. Run each app on its origin port bound to <span className="font-mono">0.0.0.0</span>. HTTPS is
+          handled for you; unknown hostnames return 404.
+        </p>
+
+        <ul className="mt-4 space-y-4">
+          {routes.map((r) => {
+            const primary = r.url || platformWebsiteUrl(instance) || r.sslipUrl || "—";
+            const fallback = r.sslipUrl && r.sslipUrl !== primary ? r.sslipUrl : null;
+            return (
+              <li key={r.label}>
+                <DashCard className="min-w-0 space-y-3 overflow-hidden">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-sm font-medium text-white" title={r.label}>
+                        {r.label}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-xs text-text-muted" title={r.hostname}>
+                        {r.hostname ||
+                          (r.label === "web"
+                            ? `${instance.hostname}.nairacloud.xyz`
+                            : `${r.label}-${instance.hostname}.nairacloud.xyz`)}
+                      </p>
+                    </div>
+                    {routes.length > 1 ? (
+                      <SecondaryButton
+                        onClick={() => void removeSite(r.label)}
+                        disabled={busy || !running}
+                        className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10"
+                      >
+                        Remove
+                      </SecondaryButton>
+                    ) : null}
+                  </div>
+                  <div className="min-w-0 max-w-xl">
+                    <CopyField value={primary} label="NairaCloud HTTPS URL" />
+                  </div>
+                  {fallback ? (
+                    <div className="min-w-0 max-w-xl">
+                      <CopyField value={fallback} label="sslip fallback (if .nairacloud.xyz is not resolving)" />
+                    </div>
+                  ) : null}
+                  <div className="flex min-w-0 flex-wrap items-end gap-3">
+                    <label className="min-w-0">
+                      <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                        Origin port
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={originDrafts[r.label] ?? String(r.originPort)}
+                        onChange={(e) =>
+                          setOriginDrafts((prev) => ({ ...prev, [r.label]: e.target.value }))
+                        }
+                        disabled={busy || !running}
+                        className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                      />
+                    </label>
+                    <SecondaryButton
+                      onClick={() => void saveOrigin(r.label)}
+                      disabled={busy || !running}
+                      className="shrink-0"
+                    >
+                      Save origin
+                    </SecondaryButton>
+                  </div>
+                  {(r.customDomains ?? []).length > 0 ? (
+                    <ul className="space-y-2 border-t border-border-faint pt-3">
+                      {(r.customDomains ?? []).map((d) => (
+                        <li key={d} className="flex min-w-0 items-center justify-between gap-3">
+                          <span className="min-w-0 truncate font-mono text-sm text-white" title={d}>
+                            {d}
+                          </span>
+                          <SecondaryButton onClick={() => void detachDomain(d)} disabled={busy}>
+                            Remove
+                          </SecondaryButton>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </DashCard>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="mt-4">
+          <h3 className="text-sm font-medium text-white">Add a site</h3>
+          <p className="mt-1 text-sm text-text-muted">
+            Example: label <span className="font-mono">api</span> on port{" "}
+            <span className="font-mono">3000</span> →{" "}
+            <span className="font-mono">api-{instance.hostname || "host"}.nairacloud.xyz</span>
+          </p>
+          <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+            <label className="min-w-0">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                Label
+              </span>
+              <input
+                type="text"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value.toLowerCase())}
+                disabled={busy || !running || atSiteCap}
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                placeholder="api"
+              />
+            </label>
+            <label className="min-w-0">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                Origin port
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={newOrigin}
+                onChange={(e) => setNewOrigin(e.target.value)}
+                disabled={busy || !running || atSiteCap}
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              />
+            </label>
+            <PrimaryButton
+              onClick={() => void addSite()}
+              disabled={busy || !running || atSiteCap || !newLabel.trim()}
+              className="shrink-0"
+            >
+              Add site
+            </PrimaryButton>
+          </div>
+          {atSiteCap ? (
+            <p className="mt-2 text-xs text-warning">Site limit reached (max 10 per instance).</p>
+          ) : null}
+        </div>
+      </div>
+
+      <div>
+        <h2 className="text-sm font-medium text-white">Custom domain</h2>
+        <p className="mt-1 text-sm text-text-muted">
+          Point an A record at{" "}
+          <span className="font-mono">{instance.sshHost || "the public IP"}</span>{" "}
+          {instance.ipv6 ? (
+            <>
+              <span className="text-text-muted">(or an AAAA record at </span>
+              <span className="font-mono">{instance.ipv6}</span>
+              <span className="text-text-muted">for IPv6)</span>
+            </>
+          ) : null}
+          , then attach the hostname to one of the sites above. Keep the record <strong>DNS-only</strong> if your
+          provider offers a proxy (Cloudflare orange cloud).
+        </p>
+        <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
+          <label className="min-w-0 flex-1">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Hostname
+            </span>
+            <input
+              type="text"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value.toLowerCase())}
+              disabled={busy || !running}
+              className="w-full min-w-0 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              placeholder="app.example.com"
+            />
+          </label>
+          <label className="min-w-0">
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              Site
+            </span>
+            <select
+              value={domainRoute}
+              onChange={(e) => setDomainRoute(e.target.value)}
+              disabled={busy || !running}
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+            >
+              {routes.map((r) => (
+                <option key={r.label} value={r.label}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <PrimaryButton
+            onClick={() => void attachDomain()}
+            disabled={busy || !running || domain.trim().length < 4}
+            className="shrink-0"
+          >
+            Attach
+          </PrimaryButton>
+        </div>
       </div>
 
       <DashCard className="border-warning/30 bg-warning/5">
         <p className="text-sm text-text">
-          Publishing a port exposes that service on your node IP to the public internet.
-          Only publish ports your app needs, and keep software patched.
+          Publish a TCP port only for databases, games, MQTT, or other non-HTTP traffic. Websites
+          use the HTTPS URLs above — they do not need a public host port.
         </p>
       </DashCard>
 
       <div>
-        <h2 className="text-sm font-medium text-white">Publish a port</h2>
+        <h2 className="text-sm font-medium text-white">Publish a TCP port</h2>
         <p className="mt-1 text-sm text-text-muted">
-          Your app listens inside the instance (for example <span className="font-mono">8080</span>).
-          We assign a public host port on the node IP —{" "}
-          <span className="font-mono">http://{instance.sshHost || "NODE_IP"}:23080</span>.
+          Your service listens inside the instance (for example <span className="font-mono">5432</span>).
+          We assign a public host port on the public IP —{" "}
+          <span className="font-mono">tcp://{instance.sshHost || "PUBLIC_IP"}:23080</span>.
         </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
           <label className="min-w-0">
@@ -1052,7 +1580,7 @@ function NetworkingTab({
         <DashCard padding={false} className="overflow-hidden">
           <ul className="divide-y divide-border-faint">
             {servicePorts.map((m) => {
-              const url = instance.sshHost ? `http://${instance.sshHost}:${m.hostPort}` : `:${m.hostPort}`;
+              const url = instance.sshHost ? `tcp://${instance.sshHost}:${m.hostPort}` : `:${m.hostPort}`;
               return (
                 <li
                   key={`${m.hostPort}:${m.containerPort}`}
@@ -1097,8 +1625,9 @@ function NetworkingTab({
           </thead>
           <tbody className="divide-y divide-border-faint">
             <FirewallRow p="TCP" port="22" rule="Allow" note="SSH access (platform default)" />
+            <FirewallRow p="TCP" port="80 / 443" rule="Allow" note="Node edge — Host routing + Let's Encrypt" />
             <FirewallRow p="TCP" port="25" rule="Block" note="Outbound SMTP blocked (anti-spam)" block />
-            <FirewallRow p="TCP" port="published" rule="Allow" note="Customer-published app ports on high host ports" />
+            <FirewallRow p="TCP" port="published" rule="Allow" note="Non-HTTP TCP on high host ports" />
           </tbody>
         </table>
       </DashCard>
@@ -1181,14 +1710,14 @@ function SettingsTab({
                 spellCheck={false}
                 className="w-full bg-transparent font-mono text-sm text-text focus:outline-none"
               />
-              <span className="font-mono text-xs text-text-muted">.nairacloud.app</span>
+              <span className="font-mono text-xs text-text-muted">.nairacloud.xyz</span>
             </div>
             <PrimaryButton
               disabled={!valid || name.trim() === hostname}
               onClick={async () => {
                 try {
                   await api().patch(`/v1/instances/${instanceId}`, { hostname: name.trim() });
-                  toast.success(`Renamed to ${name.trim()}.nairacloud.app`);
+                  toast.success(`Renamed to ${name.trim()}. The default site is now ${name.trim()}.nairacloud.xyz.`);
                 } catch {
                   toast.error("Rename failed");
                 }

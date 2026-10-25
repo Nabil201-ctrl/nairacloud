@@ -25,8 +25,6 @@ type Instance = {
   ip: string;
   sshHost: string;
   sshPort: number;
-  node: string;
-  region: string;
   os: string;
   createdAt: string;
   expiresAt: string;
@@ -57,12 +55,11 @@ type ApiInstance = {
   plan?: string | { name?: string } | null;
   ip?: string;
   sshPort?: number;
-  region?: string;
   os?: string;
+  image?: string;
   createdAt?: string;
   expiresAt?: string;
   usage?: { cpu: number; ram: number; disk: number };
-  node?: string | { ip?: string; name?: string; sshPort?: number } | null;
   portMappings?: Array<{ hostPort?: number }> | null;
   quarantine?: { active?: boolean; reason?: string } | null;
 };
@@ -71,21 +68,18 @@ function normalizeInstance(i: ApiInstance): Instance {
   const src: InstanceSshSource = {
     ip: i.ip,
     sshPort: i.sshPort,
+    actualSshPort: (i as { actualSshPort?: number }).actualSshPort,
     portMappings: i.portMappings,
-    node: typeof i.node === "string" ? { name: i.node } : i.node,
   };
-  const nodeObj = typeof i.node === "object" && i.node ? i.node : null;
   return {
     id: String(i.id ?? ""),
     hostname: String(i.hostname ?? ""),
-    status: String(i.status ?? ""),
+    status: String((i as { containerStatus?: string }).containerStatus ?? i.status ?? ""),
     plan: typeof i.plan === "string" ? i.plan : String(i.plan?.name ?? ""),
     ip: String(i.ip ?? ""),
     sshHost: resolveInstanceSshHost(src),
     sshPort: resolveInstanceSshPort(src),
-    node: typeof i.node === "string" ? i.node : String(nodeObj?.name ?? ""),
-    region: String(i.region ?? ""),
-    os: String(i.os ?? ""),
+    os: String((i as { actualImage?: string }).actualImage ?? i.os ?? i.image ?? "").replace(/^nairacloud\/bootstrap:/, ""),
     createdAt: String(i.createdAt ?? ""),
     expiresAt: String(i.expiresAt ?? ""),
     usage: i.usage ?? { cpu: 0, ram: 0, disk: 0 },
@@ -339,8 +333,6 @@ export default function InstancesPage() {
                           <p className="truncate font-mono text-text-secondary" title={i.plan}>{i.plan}</p>
                           <p className="flex min-w-0 items-center gap-1">
                             <span className="min-w-0 truncate font-mono" title={i.sshHost || i.ip}>{i.sshHost || i.ip}</span>
-                            <span className="shrink-0" aria-hidden>·</span>
-                            <span className="shrink-0 truncate">{i.region}</span>
                           </p>
                           <p className="truncate font-mono">
                             {plan ? `${plan.cpu}c / ${plan.ramMb / 1024}GB / ${plan.storageGb}GB` : "—"}

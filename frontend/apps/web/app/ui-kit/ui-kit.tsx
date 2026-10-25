@@ -235,7 +235,7 @@ export function UiKit() {
             <Separator />
             <div className="space-y-1">
               <p className="text-sm">Sans: interface text, labels, headings.</p>
-              <p className="font-mono text-sm text-text-secondary">Mono: 102.89.4.12 · api-prod-01.nairacloud.app · 2 vCPU / 4 GB</p>
+              <p className="font-mono text-sm text-text-secondary">Mono: 102.89.4.12 · api-prod-01.nairacloud.xyz · 2 vCPU / 4 GB</p>
               <PriceTag amount={1250000} className="text-xl font-medium" />
             </div>
           </div>

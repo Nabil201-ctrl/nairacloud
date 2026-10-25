@@ -35,7 +35,7 @@ export default function DocsIndexPage() {
         <div className="mb-10">
           <SectionLabel>Documentation</SectionLabel>
           <PageHeader title="Build on NairaCloud" className="mt-3" />
-          <PageDescription description="Guides for renting a cloud server, connecting over SSH, managing billing, and scripting your fleet — each with a practical walk-through you can do right now." />
+          <PageDescription description="Guides for renting a cloud server, hosting websites over HTTPS, connecting over SSH, managing billing, and scripting your fleet — each with a practical walk-through you can do right now." />
         </div>
 
         <div className="mb-10">

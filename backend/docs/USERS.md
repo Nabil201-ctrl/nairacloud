@@ -36,6 +36,12 @@ User-related endpoints in the control plane live under `POST https://api.nairacl
 
 An account in `SUSPENDED` or `TERMINATED` cannot authenticate (`POST /v1/auth/login` rejects it). `PENDING_VERIFICATION` accounts may authenticate only after email verification.
 
+### Acceptable Use Policy
+
+What you can and cannot run on your instances — written in plain English, with Nigerian-developer examples, and with the consequences stated once.
+
+See **`docs/ACCEPTABLE_USE.md`**.
+
 ### Organization membership
 
 The JWT carries `role` (`CUSTOMER` / `ADMIN` / `SUPPORT`) and `orgId`. An `admin` user (`role === 'ADMIN'`) may operate on any resource. On console attach (`console.subscribe`) a non-admin may only join `console:<instanceId>` for their own instance; admins may attach to any instance.

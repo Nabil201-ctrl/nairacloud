@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/nairacloud/node-agent/internal/config"
+	"github.com/nairacloud/node-agent/internal/edge"
 )
 
 // dockerCapSetSeccomp is the default Docker seccomp profile plus the syscalls
@@ -114,6 +115,16 @@ type InstanceHealth struct {
 	TotalServices   int           `json:"totalServices"`
 	CheckedAt       int64         `json:"checkedAt"`
 	Message         string        `json:"message,omitempty"`
+	PublishedPorts  []PortProbe   `json:"publishedPorts,omitempty"`
+	SSHPort         int           `json:"sshPort,omitempty"`
+	Image           string        `json:"image,omitempty"`
+}
+
+// PortProbe is a TCP check of a host-published port from the node itself.
+type PortProbe struct {
+	HostPort      int  `json:"hostPort"`
+	ContainerPort int  `json:"containerPort"`
+	Listening     bool `json:"listening"`
 }
 
 // Ensure DockerRuntime satisfies Runtime at compile time.
@@ -158,6 +169,10 @@ type DockerRuntime struct {
 	// nodeIDPtr is the registered node id, updated by the heartbeat loop so
 	// breakout alerts can be routed to /internal/nodes/:id/breakouts.
 	nodeIDPtr *string
+	// edge owns the Host→instance Caddyfile and on-demand TLS ask map.
+	edge *edge.Manager
+	// domainsFile persists extra custom domains per instance (JSON map).
+	domainsFile string
 }
 
 func New(cfg config.Config) *DockerRuntime {
@@ -170,6 +185,8 @@ func New(cfg config.Config) *DockerRuntime {
 		nodeIDPtr:   &nodeID,
 	}
 	d.portsFile = filepath.Join(d.secretsBase, "ports.json")
+	d.domainsFile = filepath.Join(d.secretsBase, "domains.json")
+	d.edge = edge.NewManager()
 	ssh, extras, err := d.loadPortsFile()
 	if err != nil {
 		ssh, extras = map[string]int{}, map[string][]PortMapping{}
@@ -1039,21 +1056,30 @@ func (d *DockerRuntime) SetNodeID(id string) {
 	*d.nodeIDPtr = id
 }
 
-// writeCredentials writes SSH_PUBLIC_KEY / ROOT_PASSWORD for an instance into a
-// 0600 file owned by the current user and returns the host path. Setting a root
-// password only makes sense on its own; the entrypoint applies whichever are
-// present. Plan resources and node identity are also written so the MOTD can
-// show this instance's limits (not the host node's totals).
+// writeCredentials writes SSH_PUBLIC_KEY and plan identity for an instance into
+// a 0600 file mounted read-only at /run/nairacloud/credentials.conf.
+// ROOT_PASSWORD is never written here — it is applied via chpasswd and stored
+// in the control-plane DB (plus a host-only root.password for rebuilds).
 func (d *DockerRuntime) writeCredentials(spec Spec) (string, error) {
 	dir := filepath.Join(d.secretsBase, spec.InstanceID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	if spec.RootPassword != "" {
+		if err := d.writeRootPasswordSecret(spec.InstanceID, spec.RootPassword); err != nil {
+			return "", err
+		}
+	} else {
+		// SSH-key auth: remove any stale root password secret from a previous
+		// password-auth provisioning so the two auth methods never mix.
+		_ = os.Remove(d.rootPasswordPath(spec.InstanceID))
+	}
 	var sb strings.Builder
 	if spec.RootPassword != "" {
-		sb.WriteString("ROOT_PASSWORD=")
-		sb.WriteString(shellEscape(spec.RootPassword))
-		sb.WriteString("\n")
+		sb.WriteString("PASSWORD_AUTH=yes\n")
+	} else {
+		// SSH-key auth only: explicitly disable password auth.
+		sb.WriteString("PASSWORD_AUTH=no\n")
 	}
 	if spec.SSHPublicKey != "" {
 		sb.WriteString("SSH_PUBLIC_KEY=")
@@ -1114,9 +1140,10 @@ func (d *DockerRuntime) removeCredentials(id string) {
 // readCredentials parses the on-disk credentials.conf for an existing
 // instance. Rebuild uses it so re-imaging an instance never loses SSH access.
 func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword, nodePublicIp, nodeName string) {
+	rootPassword = d.readRootPasswordSecret(id)
 	b, err := os.ReadFile(filepath.Join(d.secretsBase, id, "credentials.conf"))
 	if err != nil {
-		return "", "", "", ""
+		return sshKey, rootPassword, nodePublicIp, nodeName
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
@@ -1124,7 +1151,10 @@ func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword, nodePu
 		case strings.HasPrefix(line, "SSH_PUBLIC_KEY="):
 			sshKey = unquoteShell(line[len("SSH_PUBLIC_KEY="):])
 		case strings.HasPrefix(line, "ROOT_PASSWORD="):
-			rootPassword = unquoteShell(line[len("ROOT_PASSWORD="):])
+			// Legacy guest-visible field. Prefer the host-only secret.
+			if rootPassword == "" {
+				rootPassword = unquoteShell(line[len("ROOT_PASSWORD="):])
+			}
 		case strings.HasPrefix(line, "NAIRACLOUD_PUBLIC_IP="):
 			nodePublicIp = unquoteShell(line[len("NAIRACLOUD_PUBLIC_IP="):])
 		case strings.HasPrefix(line, "NAIRACLOUD_NODE_NAME="):
@@ -1132,6 +1162,38 @@ func (d *DockerRuntime) readCredentials(id string) (sshKey, rootPassword, nodePu
 		}
 	}
 	return sshKey, rootPassword, nodePublicIp, nodeName
+}
+
+func (d *DockerRuntime) rootPasswordPath(id string) string {
+	return filepath.Join(d.secretsBase, id, "root.password")
+}
+
+func (d *DockerRuntime) writeRootPasswordSecret(id, password string) error {
+	if password == "" {
+		_ = os.Remove(d.rootPasswordPath(id))
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Join(d.secretsBase, id), 0o700); err != nil {
+		return err
+	}
+	p := d.rootPasswordPath(id)
+	if err := os.WriteFile(p, []byte(password+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Chown(p, os.Getuid(), os.Getgid())
+}
+
+func (d *DockerRuntime) readRootPasswordSecret(id string) string {
+	b, err := os.ReadFile(d.rootPasswordPath(id))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 func unquoteShell(s string) string {
@@ -1157,32 +1219,43 @@ func (d *DockerRuntime) SetRootPassword(id string, password string) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("chpasswd: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	// Persist for rebuilds. Best-effort: the live password is already changed.
-	_ = d.updateStoredPassword(id, password)
+	// Host-only secret for rebuilds. Never written into the guest-visible file.
+	_ = d.writeRootPasswordSecret(id, password)
+	_ = d.stripGuestRootPassword(id)
 	return nil
 }
 
-// updateStoredPassword rewrites the ROOT_PASSWORD line in credentials.conf,
-// preserving every other key, and keeps the file at 0600.
-func (d *DockerRuntime) updateStoredPassword(id, password string) error {
+// stripGuestRootPassword removes ROOT_PASSWORD from credentials.conf and
+// records PASSWORD_AUTH=yes so the entrypoint keeps password SSH enabled.
+func (d *DockerRuntime) stripGuestRootPassword(id string) error {
 	p := filepath.Join(d.secretsBase, id, "credentials.conf")
 	b, err := os.ReadFile(p)
 	if err != nil {
-		if mkErr := os.MkdirAll(filepath.Dir(p), 0o700); mkErr != nil {
-			return mkErr
-		}
-		return os.WriteFile(p, []byte("ROOT_PASSWORD="+shellEscape(password)+"\n"), 0o600)
+		return err
 	}
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-	replaced := false
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "ROOT_PASSWORD=") {
-			lines[i] = "ROOT_PASSWORD=" + shellEscape(password)
-			replaced = true
+	var lines []string
+	hasAuth := false
+	changed := false
+	for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "ROOT_PASSWORD=") {
+			changed = true
+			if pw := unquoteShell(trim[len("ROOT_PASSWORD="):]); pw != "" && d.readRootPasswordSecret(id) == "" {
+				_ = d.writeRootPasswordSecret(id, pw)
+			}
+			continue
 		}
+		if trim == "PASSWORD_AUTH=yes" {
+			hasAuth = true
+		}
+		lines = append(lines, line)
 	}
-	if !replaced {
-		lines = append(lines, "ROOT_PASSWORD="+shellEscape(password))
+	if d.readRootPasswordSecret(id) != "" && !hasAuth {
+		lines = append(lines, "PASSWORD_AUTH=yes")
+		changed = true
+	}
+	if !changed {
+		return nil
 	}
 	out := strings.Join(lines, "\n") + "\n"
 	if err := os.WriteFile(p, []byte(out), 0o600); err != nil {
@@ -1252,9 +1325,9 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--restart", "unless-stopped",
 		"--init",
 		"--memory", fmt.Sprintf("%dm", spec.RAMMb),
-		// Deliberately equal to --memory: Docker's default is 2x, which lets an
-		// instance consume host swap on top of the RAM it was sold.
-		"--memory-swap", fmt.Sprintf("%dm", spec.RAMMb),
+		// RAM + 2GiB swap so 512MB plans survive npm/MySQL instead of OOM at
+		// the sold RAM cap. Host onboard ensures a 2GiB swapfile.
+		"--memory-swap", fmt.Sprintf("%dm", MemorySwapLimitMb(spec.RAMMb)),
 		"--cpus", fmt.Sprintf("%.2f", spec.CPU),
 		"--pids-limit", "1024",
 		// The instance's single storage pool: the container writable layer, which
@@ -1281,6 +1354,8 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		"--label", "nairacloud.ram-mb=" + strconv.Itoa(spec.RAMMb),
 		"--label", "nairacloud.cpu=" + strconv.FormatFloat(spec.CPU, 'f', -1, 64),
 		"--label", "nairacloud.cap-set=" + d.effectiveCapSet(spec),
+		"--label", "nairacloud.hostname=" + spec.Hostname,
+		"--label", "nairacloud.image=" + spec.Image,
 	}
 
 	// Publish SSH only via docker -p. Service ports use iptables DNAT so they
@@ -1380,7 +1455,7 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	// entrypoint. Only touches the container; never DNATs or binds host :22.
 	// Instance SSH is published as -p <high>:22 above. Runs after a short wait
 	// so bootstrap images can exec sshd -D without racing a second daemon.
-	go func(containerName string) {
+	go func(containerName, rootPassword string) {
 		time.Sleep(5 * time.Second)
 		if err := remountProcSysReadOnly(containerName); err != nil {
 			log.Printf("remountProcSysReadOnly %s: %v", containerName, err)
@@ -1391,7 +1466,14 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 		if err := healGuestDpkgOverlay(containerName); err != nil {
 			log.Printf("healGuestDpkgOverlay %s: %v", containerName, err)
 		}
-	}(name)
+		if rootPassword != "" {
+			if err := applyRootPassword(containerName, rootPassword); err != nil {
+				log.Printf("applyRootPassword %s: %v", containerName, err)
+			}
+		}
+		healPasswordAuth(containerName)
+		d.HealEdge()
+	}(name, spec.RootPassword)
 	sshPort := 0
 	for _, pm := range mappings {
 		if pm.ContainerPort == 22 {
@@ -1585,20 +1667,23 @@ func (d *DockerRuntime) verifyCaps(name string, spec Spec) error {
 		if memMax != wantMem {
 			return fmt.Errorf("RAM cap not applied: memory limit=%d bytes, plan=%d bytes", memMax, wantMem)
 		}
-		if fields[2] != "-" {
+		if fields[2] != "-" && fields[2] != "max" {
 			swap, err := strconv.ParseInt(fields[2], 10, 64)
 			if err != nil {
 				return fmt.Errorf("unreadable swap limit %q: %w", fields[2], err)
 			}
-			// cgroup v2: memory.swap.max is the swap budget alone (want 0).
-			// cgroup v1: memsw is memory+swap (want == memory).
+			// cgroup v2: memory.swap.max is the swap budget alone.
+			// cgroup v1: memsw is memory+swap.
 			budget := swap
 			if fields[0] == "1" {
 				budget = swap - memMax
 			}
-			if budget > 0 {
-				return fmt.Errorf("swap not removed: %d bytes of swap on top of a %d byte plan", budget, wantMem)
+			wantSwap := swapBudgetBytes()
+			if budget < wantSwap {
+				return fmt.Errorf("swap not applied: %d bytes of swap on top of a %d byte plan, want %d", budget, wantMem, wantSwap)
 			}
+		} else if fields[2] == "0" {
+			return fmt.Errorf("swap not applied: memory.swap.max=0 (plan ram=%d bytes)", wantMem)
 		}
 		return nil
 	}
@@ -1976,10 +2061,10 @@ func (d *DockerRuntime) ValidateCapabilities() error {
 // disk cap), so the node must be probed rather than trusted: a node that cannot
 // cap RAM, swap or disk must not receive instances that advertise those limits.
 func (d *DockerRuntime) validateResourceCaps() error {
-	// RAM and swap: the container must see exactly the limit it was given, and
-	// no swap budget on top of it.
+	// RAM is a hard cap; swap is a 2GiB budget on top so 512MB plans do not
+	// OOM the moment they exceed sold RAM.
 	out, err := exec.Command("docker", "run", "--rm",
-		"--memory", "64m", "--memory-swap", "64m",
+		"--memory", "64m", "--memory-swap", fmt.Sprintf("%dm", MemorySwapLimitMb(64)),
 		"alpine:latest", "sh", "-c",
 		`t=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo none); s=$(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null || echo -); echo "$t $s"`).CombinedOutput()
 	if err != nil {
@@ -1989,8 +2074,8 @@ func (d *DockerRuntime) validateResourceCaps() error {
 	if len(fields) == 0 || fields[0] != "67108864" {
 		return fmt.Errorf("node does not enforce the requested memory limit (read %q, wanted 67108864)", strings.Join(fields, " "))
 	}
-	if len(fields) > 1 && fields[1] != "-" && fields[1] != "0" {
-		return fmt.Errorf("node leaves a swap budget on top of the memory limit (memory.swap.max=%s)", fields[1])
+	if len(fields) < 2 || fields[1] == "-" || fields[1] == "0" {
+		return fmt.Errorf("node does not apply an instance swap budget (memory.swap.max=%s)", strings.Join(fields, " "))
 	}
 
 	// Disk: prove a project-quota cap is enforced on the filesystem that holds
@@ -2085,6 +2170,8 @@ func (d *DockerRuntime) Delete(id string) error {
 	err := run("docker", "rm", "-f", d.Name(id))
 	d.removeCredentials(id)
 	d.removeDiskImage(id)
+	d.dropInstanceDomains(id)
+	d.HealEdge()
 	return err
 }
 
@@ -2119,31 +2206,61 @@ func (d *DockerRuntime) Start(id string) error {
 	if err := d.enforceDiskQuota(d.Name(id), id, storageGb); err != nil {
 		log.Printf("disk quota on start %s: %v", id, err)
 	}
+	d.applySwap(id)
+	d.afterGuestStart(id)
+	d.HealEdge()
 	return nil
 }
 func (d *DockerRuntime) Stop(id string) error {
 	return run("docker", "stop", d.Name(id))
 }
 func (d *DockerRuntime) Restart(id string) error {
-	return run("docker", "restart", d.Name(id))
+	if err := run("docker", "restart", d.Name(id)); err != nil {
+		return err
+	}
+	d.afterGuestStart(id)
+	d.HealEdge()
+	return nil
+}
+
+func (d *DockerRuntime) afterGuestStart(id string) {
+	name := d.Name(id)
+	go func() {
+		time.Sleep(3 * time.Second)
+		healPasswordAuth(name)
+		if pass := d.readRootPasswordSecret(id); pass != "" {
+			if err := applyRootPassword(name, pass); err != nil {
+				log.Printf("applyRootPassword %s: %v", name, err)
+			}
+		}
+	}()
 }
 func (d *DockerRuntime) Rebuild(id, image string, spec Spec) (Ref, error) {
 	// Rebuilds must never lose the instance's SSH access: carry forward the
 	// stored credentials when the caller did not supply fresh ones.
-	if spec.SSHPublicKey == "" || spec.RootPassword == "" {
-		oldKey, oldPass, oldIp, oldName := d.readCredentials(id)
+	// SSH keys and root passwords are SEPARATE auth entities. Only carry
+	// forward the credential matching the selected auth method — never mix.
+	oldKey, oldPass, oldIp, oldName := d.readCredentials(id)
+	if spec.SSHPublicKey == "" && spec.RootPassword == "" {
+		// No auth specified at all — carry both from the old instance.
 		if spec.SSHPublicKey == "" {
 			spec.SSHPublicKey = oldKey
 		}
 		if spec.RootPassword == "" {
 			spec.RootPassword = oldPass
 		}
-		if spec.NodePublicIp == "" {
-			spec.NodePublicIp = oldIp
-		}
-		if spec.NodeName == "" {
-			spec.NodeName = oldName
-		}
+	} else if spec.RootPassword != "" {
+		// Password auth selected — do NOT carry forward the old SSH key.
+		spec.SSHPublicKey = ""
+	} else if spec.SSHPublicKey != "" {
+		// SSH key auth selected — do NOT carry forward the old root password.
+		spec.RootPassword = ""
+	}
+	if spec.NodePublicIp == "" {
+		spec.NodePublicIp = oldIp
+	}
+	if spec.NodeName == "" {
+		spec.NodeName = oldName
 	}
 	// Create re-uses the instance's reserved public port (the map entry is
 	// deliberately NOT released here), so re-imaging keeps the same IPv4.
@@ -2324,6 +2441,7 @@ func (d *DockerRuntime) Health(id string) InstanceHealth {
 		}
 		return h
 	}
+	d.attachPublishedPortHealth(&h, id)
 
 	// Nested DinD: list customer services. Timeout so a stuck dockerd cannot
 	// block the agent heartbeat path forever.
@@ -2397,6 +2515,97 @@ func (d *DockerRuntime) Health(id string) InstanceHealth {
 		h.Message = fmt.Sprintf("%d/%d services running", h.RunningServices, h.TotalServices)
 	}
 	return h
+}
+
+func (d *DockerRuntime) attachPublishedPortHealth(h *InstanceHealth, id string) {
+	h.Image = inspectImage(d.Name(id))
+	mappings := d.GetPortMappings(id)
+	var dead []string
+	for _, m := range mappings {
+		ok := probeTCP(m.HostPort)
+		h.PublishedPorts = append(h.PublishedPorts, PortProbe{
+			HostPort: m.HostPort, ContainerPort: m.ContainerPort, Listening: ok,
+		})
+		if m.ContainerPort == 22 {
+			h.SSHPort = m.HostPort
+		}
+		if !ok {
+			dead = append(dead, fmt.Sprintf("%d→%d", m.HostPort, m.ContainerPort))
+		}
+	}
+	if len(dead) == 0 {
+		return
+	}
+	msg := "published port not accepting connections: " + strings.Join(dead, ", ")
+	if h.Status == "healthy" {
+		h.Status = "degraded"
+	}
+	if h.Message == "" || h.Message == "instance running" {
+		h.Message = msg
+	} else {
+		h.Message = h.Message + "; " + msg
+	}
+}
+
+func probeTCP(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 1500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+func inspectLabel(name, key string) string {
+	out, err := exec.Command("docker", "inspect", "-f", "{{index .Config.Labels \""+key+"\"}}", name).Output()
+	if err != nil {
+		return ""
+	}
+	v := strings.TrimSpace(string(out))
+	if v == "<no value>" {
+		return ""
+	}
+	return v
+}
+
+// inspectHostname prefers the nairacloud.hostname label (set on create) and
+// falls back to Config.Hostname so pre-label guests still get Host routing.
+func inspectHostname(name string) string {
+	if h := inspectLabel(name, "nairacloud.hostname"); h != "" {
+		return h
+	}
+	out, err := exec.Command("docker", "inspect", "-f", "{{.Config.Hostname}}", name).Output()
+	if err != nil {
+		return ""
+	}
+	h := strings.TrimSpace(string(out))
+	if h == "<no value>" {
+		return ""
+	}
+	return h
+}
+
+// inspectImage prefers the nairacloud.image label (ubuntu-24.04) over the
+// docker image ref so the panel OS field matches what the guest actually is.
+func inspectImage(name string) string {
+	if img := inspectLabel(name, "nairacloud.image"); img != "" {
+		return img
+	}
+	out, err := exec.Command("docker", "inspect", "-f", "{{.Config.Image}}", name).Output()
+	if err != nil {
+		return ""
+	}
+	ref := strings.TrimSpace(string(out))
+	if i := strings.LastIndex(ref, ":"); i >= 0 && i < len(ref)-1 {
+		tag := ref[i+1:]
+		if strings.Contains(tag, "ubuntu") || strings.Contains(tag, "debian") || strings.Contains(tag, "alma") {
+			return tag
+		}
+	}
+	return ""
 }
 
 func parseMemMiB(s string) (int, bool) {

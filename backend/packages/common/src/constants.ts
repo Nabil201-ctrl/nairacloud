@@ -51,6 +51,8 @@ export const JOBS = {
   ROLLUP_METRICS: 'rollup-metrics',
   HEARTBEAT_WATCHDOG: 'heartbeat-watchdog',
   WAITLIST_SWEEP: 'waitlist-sweep',
+  CREATING_SWEEP: 'creating-sweep',
+  DELETING_SWEEP: 'deleting-sweep',
   EXPIRE_WALLET_PENDING: 'expire-wallet-pending',
   NODE_ONBOARD: 'node-onboard',
   ABUSE_SCAN: 'abuse-scan',

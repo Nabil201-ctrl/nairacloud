@@ -49,12 +49,6 @@ const PROVISION_STEPS: ProvisionStep[] = [
     detail: "tx_auto_confirmed · Wallet payment ok",
   },
   {
-    id: "server",
-    title: "Server assigned",
-    description: "Dedicated host node resources allocated for your instance.",
-    detail: "Host Region: —",
-  },
-  {
     id: "boot",
     title: "Instance booting",
     description: "Writing OS disk image to NVMe array and initializing kernel boot sequence.",
@@ -63,7 +57,7 @@ const PROVISION_STEPS: ProvisionStep[] = [
   {
     id: "network",
     title: "Network & Security",
-    description: "Opening SSH port 22, assigning public IPv4, and configuring host firewall rules.",
+    description: "Allocating a public HTTPS hostname, a unique SSH port, and host firewall rules.",
     showActions: true,
   },
   {
@@ -128,6 +122,9 @@ export default function DeployWizard() {
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [keyId, setKeyId] = useState<string | null>(null);
   const [hostname, setHostname] = useState("");
+  const [hostnameTaken, setHostnameTaken] = useState(false);
+  const [hostnameChecking, setHostnameChecking] = useState(false);
+  const [hostnameReason, setHostnameReason] = useState<string | null>(null);
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -158,18 +155,63 @@ export default function DeployWizard() {
 
   const planById = (id: string) => plans.find((p) => p.id === id);
 
-  const taken = false;
-  const hostnameInvalid = !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(hostname.trim()) || hostname.trim().length < 3 || hostname.trim().length > 24 || taken;
+  const hostnameFormatValid =
+    !/[^a-z0-9-]/.test(hostname.trim()) &&
+    hostname.trim().length >= 3 &&
+    hostname.trim().length <= 24;
+  const hostnameInvalid = !hostnameFormatValid || hostnameTaken;
   const plan = planById(planId ?? "");
 
-  const canDeploy = planId !== null && plan?.status === "ACTIVE" && os !== null && (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) && !hostnameInvalid;
+  // Debounced availability probe so the wizard tells the user a hostname is
+  // taken before they hit "Pay & Deploy" and get a 409.
+  useEffect(() => {
+    const h = hostname.trim().toLowerCase();
+    if (!h || !hostnameFormatValid) {
+      setHostnameTaken(false);
+      setHostnameChecking(false);
+      setHostnameReason(null);
+      return;
+    }
+    setHostnameChecking(true);
+    setHostnameReason(null);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = (await api().get(
+          `/v1/instances/hostname/${encodeURIComponent(h)}/available`,
+        )) as { available?: boolean; reason?: string };
+        if (res.available) {
+          setHostnameTaken(false);
+        } else {
+          setHostnameTaken(true);
+          setHostnameReason(res.reason ?? "Hostname is not available");
+        }
+      } catch {
+        // Network failure shouldn't block the deploy; the server re-validates.
+        setHostnameTaken(false);
+      } finally {
+        setHostnameChecking(false);
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [hostname, hostnameFormatValid]);
+
+  const canDeploy =
+    planId !== null &&
+    plan?.status === "ACTIVE" &&
+    os !== null &&
+    (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) &&
+    !hostnameInvalid &&
+    !hostnameChecking;
 
   const missingStep = (): string | null => {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
     if (os === null) return "Choose an operating system to continue.";
     if (authMethod === "ssh-key" && keyId === null) return "Add or select an SSH key to continue.";
     if (authMethod === "password" && rootPassword.length < 8) return "Generate or enter a root password (min 8 chars with a letter, number and symbol) to continue.";
-    if (hostnameInvalid) return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    if (hostnameInvalid) {
+      if (hostnameTaken) return hostnameReason || "Hostname is already taken";
+      return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    }
     return null;
   };
 
@@ -197,7 +239,7 @@ export default function DeployWizard() {
         const s = (inst.status ?? "").toUpperCase();
         if (s === "RUNNING" || s === "BOOTING" || s === "STOPPED") {
           setProgress(PROVISION_STEPS.length);
-          toast.success(`${hostname.trim()}.nairacloud.app is provisioning`);
+          toast.success(`Instance ${hostname.trim()} is provisioning`);
           router.push(`/dashboard/instances/${pollInstanceId}`);
           return;
         }
@@ -208,6 +250,14 @@ export default function DeployWizard() {
         }
         if (s === "WAITLISTED") {
           setWaitlisted(true);
+          setProvisioning(false);
+          return;
+        }
+        // Stuck in CREATING past the polling window: surface it instead of
+        // spinning forever. The cluster safety net (creating-sweep) usually
+        // re-queues within 5 minutes; this just stops the hang.
+        if (polls > 60) {
+          toast.error("Instance is taking longer than expected — it's still being provisioned. Refresh the page to check again.");
           setProvisioning(false);
           return;
         }
@@ -310,8 +360,23 @@ export default function DeployWizard() {
       setProgress(0);
       setProvisioning(true);
     } catch (err) {
-      const detail = err instanceof ApiError ? `${err.message}${err.code ? ` (${err.code})` : ""}` : "Unexpected error";
-      toast.error(`Deployment failed: ${detail}`);
+      if (err instanceof ApiError) {
+        if (err.code === "HOSTNAME_TAKEN" || err.code === "HOST_IN_USE") {
+          setHostnameTaken(true);
+          setHostnameReason(err.message);
+          setHostnameChecking(false);
+          toast.error(`Hostname taken: ${err.message}`);
+          return;
+        }
+        if (err.code === "NO_CAPACITY") {
+          setWaitlisted(true);
+          setProvisioning(false);
+          return;
+        }
+        toast.error(err.message);
+        return;
+      }
+      toast.error("Unexpected error");
     } finally {
       setDeploying(false);
     }
@@ -578,17 +643,27 @@ export default function DeployWizard() {
                   placeholder="production-api"
                   className="w-full bg-transparent py-2 font-mono text-sm text-text focus:outline-none sm:w-64"
                 />
+                <span className="font-mono text-sm text-text-muted">.nairacloud.xyz</span>
               </div>
-              <span className="rounded-sm border border-border-faint bg-card px-3 py-2 font-mono text-sm text-text-muted">
-                .nairacloud.app
-              </span>
             </div>
-            {hostname && hostnameInvalid && (
-              <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-danger">
-                <span className="h-1.5 w-1.5 rounded-full bg-danger" />
-                Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.
-              </p>
-            )}
+            <p className="mt-2 text-sm text-text-muted">
+              Your default site will be{" "}
+              <span className="font-mono text-text">{hostname || "your-name"}.nairacloud.xyz</span>. Additional site
+              labels appear before the instance name, for example{" "}
+              <span className="font-mono text-text">api-{hostname || "your-name"}.nairacloud.xyz</span>.
+            </p>
+{hostname && hostnameInvalid && (
+            <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm text-danger">
+              <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+              {hostnameChecking ? "Checking availability…" : (hostnameReason || "Must be 3-24 lowercase letters, numbers, or hyphens. No spaces.")}
+            </p>
+          )}
+          {hostname && !hostnameInvalid && !hostnameChecking && (
+            <p role="status" className="mt-2 flex items-center gap-1.5 text-sm text-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+              {hostname}.nairacloud.xyz is available
+            </p>
+          )}
           </StepSection>
         </div>
 
@@ -729,7 +804,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
 
           return (
             <div key={step.id} className="group relative flex items-start gap-5">
-              {/* Timeline vertical line & node */}
+              {/* Timeline vertical line & marker */}
               <div className="relative flex flex-col items-center self-stretch">
                 {/* Node Circle */}
                 <div className="relative z-10 mt-1 flex items-center justify-center">
@@ -773,7 +848,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                     </p>
                     <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2 font-mono text-sm text-accent">
                       <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
                     </div>
                   </div>
                 ) : isCompleted ? (
@@ -788,7 +863,7 @@ function Provisioning({ progress, hostname }: { progress: number; hostname: stri
                     </p>
                     <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 py-2 font-mono text-sm text-text-secondary">
                       <span className="text-sm">🇳🇬</span>
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.app` : step.detail}</span>
+                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
                     </div>
                   </div>
                 ) : (

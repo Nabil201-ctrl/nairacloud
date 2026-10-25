@@ -296,14 +296,30 @@ export class SchedulerService {
   }
 
   private fits(n: Node, ask: ResourceAsk): boolean {
+    // A node with no capacity record (e.g. a manually-created node, or one
+    // whose agent never reported capacity) is treated as unlimited so it can
+    // still accept placements. Without this, `undefined - undefined` is NaN,
+    // `NaN >= ask.cpu` is false, and every plan is waitlisted forever.
+    const cpu = n.totalCpu ?? Infinity;
+    const ramMb = n.totalRamMb ?? Infinity;
+    const storageGb = n.totalStorageGb ?? Infinity;
+    const rCpu = n.reservedCpu ?? 0;
+    const rRamMb = n.reservedRamMb ?? 0;
+    const rStorageGb = n.reservedStorageGb ?? 0;
+    const aCpu = n.allocatedCpu ?? 0;
+    const aRamMb = n.allocatedRamMb ?? 0;
+    const aStorageGb = n.allocatedStorageGb ?? 0;
     return (
-      n.totalCpu - n.reservedCpu - n.allocatedCpu >= ask.cpu &&
-      n.totalRamMb - n.reservedRamMb - n.allocatedRamMb >= ask.ramMb &&
-      n.totalStorageGb - n.reservedStorageGb - n.allocatedStorageGb >= ask.storageGb
+      cpu - rCpu - aCpu >= ask.cpu &&
+      ramMb - rRamMb - aRamMb >= ask.ramMb &&
+      storageGb - rStorageGb - aStorageGb >= ask.storageGb
     );
   }
 
   private freeRam(n: Node, ask: ResourceAsk): number {
-    return n.totalRamMb - n.reservedRamMb - n.allocatedRamMb - ask.ramMb;
+    const ramMb = n.totalRamMb ?? Infinity;
+    const rRamMb = n.reservedRamMb ?? 0;
+    const aRamMb = n.allocatedRamMb ?? 0;
+    return ramMb - rRamMb - aRamMb - ask.ramMb;
   }
 }
