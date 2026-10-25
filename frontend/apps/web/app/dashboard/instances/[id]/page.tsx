@@ -216,7 +216,7 @@ function InstanceDetailInner() {
   const [confirm, setConfirm] = useState<"rebuild" | "delete" | "destroy" | null>(null);
   const [showRecovery, setShowRecovery] = useState(false);
   const [sshKeys, setSshKeys] = useState<{ id: string; name: string; fingerprint: string }[]>([]);
-  const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"ssh-key" | "password">("ssh-key");
+  const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"keep" | "ssh-key" | "password">("keep");
   const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
 
   /** Guards against an out-of-order response after switching instances. */
@@ -292,14 +292,6 @@ function InstanceDetailInner() {
     const timer = window.setInterval(() => void refreshInstance(), ms);
     return () => window.clearInterval(timer);
   }, [realtimeState, refreshInstance]);
-
-  // Initialise rebuild auth-method form from the current instance when the dialog opens.
-  useEffect(() => {
-    if (confirm === "rebuild" && instance) {
-      setRebuildAuthMethod(instance.authMethod === "password" ? "password" : "ssh-key");
-      setRebuildSshKeyId(instance.sshKeyId ?? null);
-    }
-  }, [confirm, instance]);
 
   const plan = instance
     ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase() || p.name.toLowerCase() === instance.plan.toLowerCase())
@@ -509,42 +501,62 @@ function InstanceDetailInner() {
             </p>
             <div className="space-y-2">
               <p className="text-xs font-medium text-text-secondary">Authentication method</p>
-              <div className="grid grid-cols-2 gap-2">
-                <label
-                  className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
-                    rebuildAuthMethod === "ssh-key"
-                      ? "border-accent bg-accent/10"
-                      : "border-border-hover hover:border-border"
-                  }`}
-                  onClick={() => setRebuildAuthMethod("ssh-key")}
-                >
-                  <input
-                    type="radio"
-                    name="rebuildAuth"
-                    checked={rebuildAuthMethod === "ssh-key"}
-                    onChange={() => setRebuildAuthMethod("ssh-key")}
-                    className="sr-only peer"
-                  />
-                  <span className="font-medium">SSH key</span>
-                </label>
-                <label
-                  className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
-                    rebuildAuthMethod === "password"
-                      ? "border-accent bg-accent/10"
-                      : "border-border-hover hover:border-border"
-                  }`}
-                  onClick={() => setRebuildAuthMethod("password")}
-                >
-                  <input
-                    type="radio"
-                    name="rebuildAuth"
-                    checked={rebuildAuthMethod === "password"}
-                    onChange={() => setRebuildAuthMethod("password")}
-                    className="sr-only peer"
-                  />
-                  <span className="font-medium">Root password</span>
-                </label>
-              </div>
+              <label
+                className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                  rebuildAuthMethod === "keep"
+                    ? "border-accent bg-accent/10"
+                    : "border-border-hover hover:border-border"
+                }`}
+                onClick={() => setRebuildAuthMethod("keep")}
+              >
+                <input
+                  type="radio"
+                  name="rebuildAuth"
+                  checked={rebuildAuthMethod === "keep"}
+                  onChange={() => setRebuildAuthMethod("keep")}
+                  className="sr-only peer"
+                />
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">Keep current</span>
+                  <span className="font-mono text-xs text-text-muted">
+                    {instance.authMethod === "password" ? "root password" : `SSH key (${instance.sshKeyId ?? "—"})`}
+                  </span>
+                </div>
+              </label>
+              <label
+                className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                  rebuildAuthMethod === "ssh-key"
+                    ? "border-accent bg-accent/10"
+                    : "border-border-hover hover:border-border"
+                }`}
+                onClick={() => setRebuildAuthMethod("ssh-key")}
+              >
+                <input
+                  type="radio"
+                  name="rebuildAuth"
+                  checked={rebuildAuthMethod === "ssh-key"}
+                  onChange={() => setRebuildAuthMethod("ssh-key")}
+                  className="sr-only peer"
+                />
+                <span className="font-medium">Switch to SSH key</span>
+              </label>
+              <label
+                className={`cursor-pointer rounded-sm border p-3 text-sm transition-colors ${
+                  rebuildAuthMethod === "password"
+                    ? "border-accent bg-accent/10"
+                    : "border-border-hover hover:border-border"
+                }`}
+                onClick={() => setRebuildAuthMethod("password")}
+              >
+                <input
+                  type="radio"
+                  name="rebuildAuth"
+                  checked={rebuildAuthMethod === "password"}
+                  onChange={() => setRebuildAuthMethod("password")}
+                  className="sr-only peer"
+                />
+                <span className="font-medium">Switch to root password</span>
+              </label>
               {rebuildAuthMethod === "ssh-key" && sshKeys.length > 0 && (
                 <div className="space-y-2">
                   <p className="text-xs font-medium text-text-secondary">SSH key</p>
@@ -571,16 +583,17 @@ function InstanceDetailInner() {
           </div>
         }
         confirmLabel="Rebuild instance"
-        onClose={() => { setConfirm(null); setRebuildAuthMethod(instance.authMethod === "password" ? "password" : "ssh-key"); setRebuildSshKeyId(instance.sshKeyId ?? null); }}
+        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); }}
         onConfirm={async () => {
           try {
             const body: Record<string, unknown> = { action: "REBUILD" };
             if (rebuildAuthMethod === "ssh-key") {
               body.authMethod = "ssh-key";
               if (rebuildSshKeyId) body.sshKeyId = rebuildSshKeyId;
-            } else {
+            } else if (rebuildAuthMethod === "password") {
               body.authMethod = "password";
             }
+            // "keep" sends no auth overrides → backend preserves current method
             await api().post(`/v1/instances/${instance.id}/action`, body);
             toast.success(`${instance.hostname} rebuild started`);
           } catch {
