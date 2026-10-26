@@ -19,7 +19,7 @@ if (sentryDsn) {
         maskAllText: true,
         blockAllMedia: true,
       }),
-      Sentry.consoleLoggingIntegration({ levels: ["log", "warn", "error"] }),
+      Sentry.consoleIntegration({ levels: ["log", "warn", "error"] }),
     ],
   });
 }
