@@ -59,6 +59,9 @@ async function bootstrap() {
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
   app.use(compression());
   app.use(cookieParser());
+  const express = require('express');
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
   const allowedOrigins = corsOrigins(config.get('CORS_ORIGINS', ''));
   const apiUrl = config.get('APP_URL', '');

@@ -163,7 +163,7 @@ await page.click('[data-testid="create-instance"]');
 |----------|-------------|---------|
 | `BASE_URL` | Frontend URL | `http://localhost:3001` |
 | `API_URL` | Backend API URL | `http://localhost:3000` |
-| `ADMIN_EMAIL` | Admin test email | `admin@nairacloud.test` |
+| `ADMIN_EMAIL` | Admin test email | `support@nairacloud.xyz` |
 | `ADMIN_PASSWORD` | Admin test password | `AdminPassword123!` |
 
 ## CI/CD Integration

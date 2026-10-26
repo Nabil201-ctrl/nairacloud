@@ -16,7 +16,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const bypass = isDevBypass();
   if (!bypass && !cookies().get("nc_access")) redirect("/login");
   const user = await getSessionUser();
-  if (!user) redirect("/login");
+  if (!user) {
+    cookies().delete("nc_access");
+    cookies().delete("nc_refresh");
+    cookies().delete("nc_csrf");
+    redirect("/login");
+  }
   if (user.status === "PENDING_VERIFICATION") redirect("/verify-email");
   if (user.status !== "ACTIVE") redirect("/login");
   const onboarded =

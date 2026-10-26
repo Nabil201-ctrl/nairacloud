@@ -48,7 +48,7 @@ export const envSchema = z.object({
   PAYSTACK_PUBLIC_KEY: z.string().default(''),
   PAYSTACK_WEBHOOK_SECRET: z.string().optional().default(''),
 
-  EMAIL_FROM: z.string().default('NairaCloud <noreply@nairacloud.xyz>'),
+  EMAIL_FROM: z.string().default('NairaCloud <support@nairacloud.xyz>'),
   EMAIL_PROVIDER: z.enum(['console', 'resend', 'mailtrap']).default('console'),
   RESEND_API_KEY: z.string().optional().default(''),
   MAILTRAP_API_TOKEN: z.string().optional().default(''),

@@ -22,6 +22,9 @@ func applyRootPassword(container, password string) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("chpasswd: %v: %s", err, strings.TrimSpace(string(out)))
 	}
+	// Unlock the account and ensure a usable login shell; otherwise SSH
+	// accepts the password and immediately drops the session.
+	_ = exec.Command("docker", "exec", container, "sh", "-c", "usermod -U root 2>/dev/null; usermod -s /bin/bash root 2>/dev/null; passwd -u root 2>/dev/null").Run()
 	return nil
 }
 
@@ -55,6 +58,9 @@ fi
 	if out, err := exec.Command("docker", "exec", container, "sh", "-c", script).CombinedOutput(); err != nil {
 		log.Printf("healPasswordAuth %s: %s: %v", container, strings.TrimSpace(string(out)), err)
 	}
+	// Restart the running sshd so it re-reads the updated config; SIGHUP alone
+	// is unreliable on images that do not write a pidfile.
+	_ = exec.Command("docker", "exec", container, "sh", "-c", "pkill -HUP sshd 2>/dev/null; sleep 1; if ! pgrep -x sshd >/dev/null 2>&1; then (sshd 2>/dev/null || /usr/sbin/sshd) ; fi").Run()
 }
 
 func (d *DockerRuntime) applySwap(id string) {

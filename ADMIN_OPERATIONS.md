@@ -51,7 +51,7 @@ cookie (`nc_csrf`); `middleware.ts` gates every route except `/login`.
 - **MFA:** `@MfaRequired()` rejects JWT sessions where `mfa !== true`. On login the token is issued with
   `mfa: !twoFactorEnabled`, so an admin **with TOTP enabled** must call `POST /v1/auth/mfa/challenge`
   to swap the session for an MFA-verified one.
-  - Current admin accounts (`admin@nairacloud.com`, `abubakar.nabil.210@gmail.com`) both have
+  - Current admin accounts (`support@nairacloud.xyz`, `abubakar.nabil.210@gmail.com`) both have
     `twoFactorEnabled: false`, so login alone is sufficient today.
   - ⚠️ The dashboard login page does **not** implement the TOTP challenge step. If you enrol 2FA on an
     admin account, the dashboard will load but every admin API call will fail with `MFA_REQUIRED`.
@@ -66,7 +66,7 @@ JAR=/tmp/opencode/nc-admin.txt
 # 1) login (sets nc_access / nc_refresh / nc_csrf in the jar)
 curl -s -c "$JAR" -X POST "$API/auth/login" \
   -H 'Content-Type: application/json' \
-  -d '{"email":"admin@nairacloud.com","password":"<password>"}' | head -c 300
+  -d '{"email":"support@nairacloud.xyz","password":"<password>"}' | head -c 300
 
 # 2) (only if the account has TOTP) complete the challenge
 # curl -s -b "$JAR" -c "$JAR" -X POST "$API/auth/mfa/challenge" \

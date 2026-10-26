@@ -24,5 +24,8 @@
     "@playwright/test": "^1.47.0",
     "@types/node": "^22.7.4",
     "tailwindcss-animate": "^1.0.7"
+  },
+  "dependencies": {
+    "@sentry/browser": "^11.9.0"
   }
 }

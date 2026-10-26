@@ -11,7 +11,7 @@ interface AdminTestFixtures {
 export const test = base.extend<AdminTestFixtures>({
   adminCredentials: async ({}, use) => {
     const credentials = {
-      email: process.env.ADMIN_EMAIL || 'admin@nairacloud.test',
+      email: process.env.ADMIN_EMAIL || 'support@nairacloud.xyz',
       password: process.env.ADMIN_PASSWORD || 'AdminPassword123!',
     };
     await use(credentials);

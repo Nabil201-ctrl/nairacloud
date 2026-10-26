@@ -22,7 +22,7 @@ async function run() {
     const users = db.collection('User');
     const apiKeys = db.collection('ApiKey');
     
-    const user = await users.findOne({ email: 'admin@nairacloud.com' });
+    const user = await users.findOne({ email: 'support@nairacloud.xyz' });
     if (!user) {
       console.log('User not found');
       return;

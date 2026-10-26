@@ -69,18 +69,18 @@ type Spec struct {
 
 // PortMapping maps a host port to a container port.
 type PortMapping struct {
-	HostPort     int `json:"hostPort"`
+	HostPort      int `json:"hostPort"`
 	ContainerPort int `json:"containerPort"`
 }
 
 type Ref struct {
-	InstanceID    string        `json:"instanceId"`
-	NodeID        string        `json:"nodeId"`
-	Provider      string        `json:"provider"`
-	ExternalID    string        `json:"externalId"`
-	IP            string        `json:"ip,omitempty"`
-	SSHPort       int           `json:"sshPort,omitempty"`
-	PortMappings  []PortMapping `json:"portMappings,omitempty"`
+	InstanceID   string        `json:"instanceId"`
+	NodeID       string        `json:"nodeId"`
+	Provider     string        `json:"provider"`
+	ExternalID   string        `json:"externalId"`
+	IP           string        `json:"ip,omitempty"`
+	SSHPort      int           `json:"sshPort,omitempty"`
+	PortMappings []PortMapping `json:"portMappings,omitempty"`
 }
 
 type Metrics struct {
@@ -97,11 +97,11 @@ type Metrics struct {
 
 // ServiceInfo is one container running inside an instance (nested DinD).
 type ServiceInfo struct {
-	Name   string `json:"name"`
-	Image  string `json:"image"`
-	State  string `json:"state"`  // running | exited | created | …
-	Status string `json:"status"` // human "Up 2 hours" / "Exited (1) …"
-	Healthy bool  `json:"healthy"`
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	State   string `json:"state"`  // running | exited | created | …
+	Status  string `json:"status"` // human "Up 2 hours" / "Exited (1) …"
+	Healthy bool   `json:"healthy"`
 }
 
 // InstanceHealth is the agent probe for a managed instance and its services.
@@ -217,9 +217,9 @@ func New(cfg config.Config) *DockerRuntime {
 
 // portsFileV2 is the on-disk shape for SSH + DNAT-published extras.
 type portsFileV2 struct {
-	Version int                       `json:"version"`
-	SSH     map[string]int            `json:"ssh"`
-	Extras  map[string][]PortMapping  `json:"extras"`
+	Version int                      `json:"version"`
+	SSH     map[string]int           `json:"ssh"`
+	Extras  map[string][]PortMapping `json:"extras"`
 }
 
 // loadPortsFile restores SSH and extra published ports. Accepts the legacy
@@ -1222,6 +1222,8 @@ func (d *DockerRuntime) SetRootPassword(id string, password string) error {
 	// Host-only secret for rebuilds. Never written into the guest-visible file.
 	_ = d.writeRootPasswordSecret(id, password)
 	_ = d.stripGuestRootPassword(id)
+	// Open password auth in the running sshd (config file + reload).
+	healPasswordAuth(name)
 	return nil
 }
 
@@ -2761,7 +2763,8 @@ func parseStorageOptSize(raw string) int {
 	return int(n * mult / (1024 * 1024 * 1024))
 }
 
-func (d *DockerRuntime) mapImage(logical string) string {	switch logical {
+func (d *DockerRuntime) mapImage(logical string) string {
+	switch logical {
 	case "ubuntu-24.04":
 		return d.cfg.ImageUbuntu2404
 	case "debian-12":

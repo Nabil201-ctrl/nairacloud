@@ -10,7 +10,7 @@ async function run() {
     const users = db.collection('User');
     
     const result = await users.updateOne(
-      { email: 'admin@nairacloud.com' },
+      { email: 'support@nairacloud.xyz' },
       { 
         $set: { 
           emailVerifiedAt: new Date(),
@@ -22,7 +22,7 @@ async function run() {
     
     console.log('Updated:', result.modifiedCount);
     
-    const user = await users.findOne({ email: 'admin@nairacloud.com' });
+    const user = await users.findOne({ email: 'support@nairacloud.xyz' });
     console.log('User:', JSON.stringify(user, null, 2));
   } finally {
     await client.close();
