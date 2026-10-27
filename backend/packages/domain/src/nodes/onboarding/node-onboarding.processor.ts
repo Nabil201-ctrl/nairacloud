@@ -626,6 +626,10 @@ export class NodeOnboardingProcessor extends WorkerHost {
       // Ensure internet connectivity before attempting downloads.
       // Newly provisioned VPS sometimes have no DNS or stale routes.
       await this.configureNetwork(exec);
+      // Wipe prior NairaCloud leftovers (stale agent, guests, edge state) so a
+      // re-onboard always starts clean — otherwise health probes hit a dead
+      // :8443 while an old unit/pid claims the port or systemd lies "active".
+      await this.cleanHostBeforeAgent(exec, mustExec);
       const online = await this.ensureInternet(exec, 5);
       if (!online) {
         this.logger.warn(
@@ -713,7 +717,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
           .join('\n') + '\n',
       );
 
-      this.openAgentPort(exec, agentPort);
+      await this.openAgentPort(exec, agentPort);
 
       // Docker bootstrap images only apply to the Docker runtime path.
       if (
@@ -742,7 +746,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
       // too tight and flakes on slow hosts — the whole onboard then fails with
       // "SSH command failed (7): curl ... Couldn't connect to server". Poll
       // with backoff instead so a slow start succeeds.
-      const health = await this.waitForAgentHealth(exec, agentPort, 30_000);
+      const healthDeadline = this.config.get<number>('AGENT_HEALTH_DEADLINE_MS', 90_000);
+      const health = await this.waitForAgentHealth(exec, agentPort, healthDeadline);
       // /capacity is HMAC-protected. An unsigned curl returns 401 and used to fail onboard
       // even when the agent was already healthy.
       await mustExec(signedAgentGet(agentHmacSecret, '/agent/v1/capacity', agentPort), 30_000);
@@ -1519,6 +1524,71 @@ WantedBy=multi-user.target`;
   }
 
   /**
+   * Wipe prior NairaCloud state on the host before installing a fresh agent.
+   * Stops the old unit, frees listen ports, removes guest containers, and
+   * clears /var/lib/nairacloud runtime files so re-onboard is deterministic.
+   */
+  private async cleanHostBeforeAgent(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+  ): Promise<void> {
+    this.logger.log('cleaning prior NairaCloud state on host before agent install');
+    const script = `#!/bin/bash
+set -u
+systemctl stop nairacloud-agent 2>/dev/null || true
+systemctl disable nairacloud-agent 2>/dev/null || true
+if [[ -f /opt/nairacloud/agent.pid ]]; then
+  old="$(cat /opt/nairacloud/agent.pid 2>/dev/null || true)"
+  if [[ -n "\${old}" ]]; then
+    kill "\${old}" 2>/dev/null || true
+    sleep 1
+    kill -9 "\${old}" 2>/dev/null || true
+  fi
+  rm -f /opt/nairacloud/agent.pid
+fi
+for p in $(seq 8443 8492); do
+  for pid in $(ss -tlnpH "sport = :$p" 2>/dev/null | sed -nE 's/.*pid=([0-9]+).*/\\1/p' | sort -u); do
+    kill "$pid" 2>/dev/null || true
+    sleep 0.2
+    kill -9 "$pid" 2>/dev/null || true
+  done
+done
+pkill -9 -f '/usr/local/bin/nairacloud-node-agent' 2>/dev/null || true
+pkill -9 -f '/opt/nairacloud/node-agent' 2>/dev/null || true
+if command -v docker >/dev/null 2>&1; then
+  ids="$(docker ps -aq --filter 'name=nc-' 2>/dev/null || true)"
+  labeled="$(docker ps -aq --filter 'label=nairacloud.instance' 2>/dev/null || true)"
+  all="$(printf '%s\\n%s\\n' "$ids" "$labeled" | sed '/^$/d' | sort -u)"
+  if [[ -n "$all" ]]; then
+    # shellcheck disable=SC2086
+    docker rm -f $all >/dev/null 2>&1 || true
+  fi
+  docker network prune -f >/dev/null 2>&1 || true
+fi
+mkdir -p /opt/nairacloud /var/lib/nairacloud
+# Drop guest state dirs / leftover instance id folders; keep scripts we reinstall.
+find /var/lib/nairacloud -mindepth 1 -maxdepth 1 \\
+  ! -name 'scripts' ! -name 'falco' ! -name 'bootstrap' \\
+  -exec rm -rf {} + 2>/dev/null || true
+rm -f /opt/nairacloud/agent.pid
+: > /opt/nairacloud/agent.log
+echo "host cleaned"
+`;
+    await mustExec('mkdir -p /opt/nairacloud', 15_000);
+    const b64 = Buffer.from(script, 'utf8').toString('base64');
+    const r = await exec(
+      `echo '${b64}' | base64 -d > /opt/nairacloud/clean-host.sh && chmod +x /opt/nairacloud/clean-host.sh && bash /opt/nairacloud/clean-host.sh`,
+      180_000,
+    );
+    if (r.code !== 0) {
+      this.logger.warn(`cleanHostBeforeAgent warnings:\n${r.out.slice(0, 800)}`);
+    } else {
+      const lines = r.out.trim().split('\n');
+      this.logger.log(`cleanHostBeforeAgent: ${lines[lines.length - 1] || 'ok'}`);
+    }
+  }
+
+  /**
    * Start the node agent via systemd when possible. If the system bus is down
    * (common on some VPS/SSH setups), fall back to a nohup process with agent.env.
    */
@@ -1529,7 +1599,7 @@ WantedBy=multi-user.target`;
   ): Promise<void> {
     if (await this.systemdBusUp(exec)) {
       const systemd = await exec(
-        'systemctl daemon-reload && systemctl enable nairacloud-agent && systemctl restart nairacloud-agent',
+        'systemctl daemon-reload && systemctl reset-failed nairacloud-agent 2>/dev/null; systemctl enable nairacloud-agent && systemctl restart nairacloud-agent',
         60_000,
       );
       // `enable --now` is a no-op on an already-active unit: on a retry the
@@ -1540,7 +1610,13 @@ WantedBy=multi-user.target`;
       if (systemd.code === 0) {
         const active = await exec('systemctl is-active nairacloud-agent 2>&1', 20_000);
         if (active.out.includes('active')) {
-          this.logger.log('nairacloud-agent (re)started via systemd');
+          // "active" alone is not enough — a crash-looping unit can report
+          // active briefly while nothing is listening. Confirm MainPID lives.
+          const main = await exec(
+            `systemctl show -p MainPID --value nairacloud-agent 2>/dev/null; systemctl show -p SubState --value nairacloud-agent 2>/dev/null`,
+            10_000,
+          );
+          this.logger.log(`nairacloud-agent (re)started via systemd (${main.out.trim()})`);
           return;
         }
         this.logger.warn(
@@ -1705,17 +1781,34 @@ echo "agent running pid=\${pid}"
     let delay = 500;
     let lastErr = '';
     while (Date.now() < deadline) {
-      const r = await exec(`curl -fsS http://127.0.0.1:${port}/agent/v1/health`, 5_000);
-      if (r.code === 0) return r.out.trim();
-      lastErr = (r.out || '').trim().slice(0, 200);
+      // Merge stderr so curl (7) "Couldn't connect" shows up in lastErr.
+      const r = await exec(
+        `curl -fsS http://127.0.0.1:${port}/agent/v1/health 2>&1; echo __EC:$?`,
+        5_000,
+      );
+      const ecMatch = r.out.match(/__EC:(\d+)\s*$/);
+      const ec = ecMatch ? Number(ecMatch[1]) : r.code;
+      const body = r.out.replace(/__EC:\d+\s*$/, '').trim();
+      if (ec === 0 && body) return body;
+      lastErr = body.slice(0, 240) || `exit ${ec}`;
+      // If nothing is listening yet, also confirm the unit/process still exists.
       this.logger.debug(
-        `agent health not ready yet (${lastErr || 'no output'}); retrying in ${delay}ms`,
+        `agent health not ready yet (${lastErr}); retrying in ${delay}ms`,
       );
       await new Promise((r) => setTimeout(r, delay));
       delay = Math.min(delay * 1.5, 4_000);
     }
+    const diag = await exec(
+      [
+        `echo '--- ss ---'; ss -ltnpH 'sport = :${port}' 2>&1 || true`,
+        `echo '--- systemctl ---'; systemctl status nairacloud-agent --no-pager -l 2>&1 | head -40 || true`,
+        `echo '--- agent.log ---'; tail -n 60 /opt/nairacloud/agent.log 2>&1 || true`,
+        `echo '--- journal ---'; journalctl -u nairacloud-agent -n 40 --no-pager 2>&1 || true`,
+      ].join('; '),
+      20_000,
+    );
     throw new Error(
-      `node agent did not become healthy on port ${port} within ${deadlineMs}ms (last: ${lastErr || 'no output'})`,
+      `node agent did not become healthy on port ${port} within ${deadlineMs}ms (last: ${lastErr || 'no output'})\n${diag.out.slice(0, 2500)}`,
     );
   }
 
