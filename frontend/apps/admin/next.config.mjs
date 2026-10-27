@@ -43,7 +43,7 @@ const nextConfig = {
               scriptSrc,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data:",
-              `connect-src 'self' ${apiUrl} ${wsUrl} ${wsSecure} https: wss:`,
+              `connect-src 'self' ${apiUrl} ${wsUrl} ${wsSecure} https://*.ingest.sentry.io https://*.ingest.us.sentry.io https: wss:`,
             ].join("; "),
           },
         ],

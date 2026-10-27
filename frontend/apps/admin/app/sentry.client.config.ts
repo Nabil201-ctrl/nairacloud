@@ -10,9 +10,12 @@ if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
     environment: process.env.NODE_ENV ?? "development",
-    tracesSampleRate: 1.0,
-    replaysSessionSampleRate: 0.1,
+    tracesSampleRate: 0.1,
+    replaysSessionSampleRate: 0.05,
     replaysOnErrorSampleRate: 1.0,
+    // Do NOT attach sentry-trace/baggage to same-origin Next.js RSC/flight
+    // fetches — that breaks soft navigation (NetworkError on /nodes, /orders).
+    tracePropagationTargets: [/^https:\/\/api\.nairacloud\.xyz/],
     integrations: [
       Sentry.replayIntegration({
         maskAllText: true,
