@@ -995,7 +995,7 @@ export default function DeployWizard() {
                               }`}
                             >
                               Host it for me
-                              {d.managedPriceUsd ? ` · ${formatUsd(d.managedPriceUsd)}/mo` : ""}
+                              {d.managedPriceUsd ? ` · ₦${Math.round((d.managedPriceUsd ?? 0) * 1332).toLocaleString("en-NG")}/mo` : ""}
                             </button>
                           </div>
                         </div>
@@ -1025,7 +1025,7 @@ export default function DeployWizard() {
                           </label>
                         ) : (
                           <p className="mt-2 text-[11px] text-text-muted">
-                            We&apos;ll provision {d.label} and bill {formatUsd(d.managedPriceUsd ?? 0)}
+                            We&apos;ll provision {d.label} and bill ₦{Math.round((d.managedPriceUsd ?? 0) * 1332).toLocaleString("en-NG")}
                             /mo on top of the plan. The connection string is generated and injected
                             automatically.
                           </p>
@@ -1107,7 +1107,7 @@ export default function DeployWizard() {
               {extraUsd > 0 ? (
                 <div className="mb-1 flex items-end justify-between">
                   <span className="text-sm text-text-muted">Managed services</span>
-                  <span className="font-mono text-sm text-white">{formatUsd(extraUsd)}/mo</span>
+                  <span className="font-mono text-sm text-white">₦{Math.round(extraUsd * 1332).toLocaleString("en-NG")}/mo</span>
                 </div>
               ) : null}
               <div className="mb-4 flex items-end justify-between">

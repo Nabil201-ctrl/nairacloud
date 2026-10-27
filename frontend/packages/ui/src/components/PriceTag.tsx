@@ -4,8 +4,8 @@ export function formatNaira(amount: number): string {
 }
 
 export function formatUsd(amount: number): string {
-  if (!Number.isFinite(amount)) return "$0";
-  return `$${Math.round(amount).toLocaleString("en-US")}`;
+  if (!Number.isFinite(amount)) return "₦0";
+  return `₦${Math.round(amount * 1332).toLocaleString("en-NG")}`;
 }
 
 export function PriceTag({ amount, className }: { amount: number; className?: string }) {

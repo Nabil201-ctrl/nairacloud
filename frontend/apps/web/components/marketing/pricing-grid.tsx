@@ -51,7 +51,7 @@ export function PricingGrid({ plans }: { plans: Plan[] }) {
 
             <div className="border-b border-border p-6">
               <p className="flex items-baseline gap-1.5">
-                <span className="font-mono text-4xl font-medium tracking-tight text-text">{formatUsd(p.priceNgn)}</span>
+                <span className="font-mono text-4xl font-medium tracking-tight text-text">₦{Math.round(p.priceNgn).toLocaleString("en-NG")}</span>
                 <span className="text-sm text-text-muted">/month</span>
               </p>
               <Button asChild variant={featured && !limited ? "default" : "secondary"} className="mt-6 w-full">

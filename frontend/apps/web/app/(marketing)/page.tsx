@@ -135,7 +135,7 @@ export default async function Home() {
               <p className="mt-8 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[13px] text-text-muted">
                 <span className="flex items-center gap-2">
                   <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-                  Instances from <span className="font-mono text-text">{formatUsd(from.priceNgn)}</span>
+                  Instances from <span className="font-mono text-text">₦{Math.round(from.priceNgn).toLocaleString("en-NG")}</span>
                   /month
                 </span>
                 {hasFree && <span>· Free plan available</span>}
