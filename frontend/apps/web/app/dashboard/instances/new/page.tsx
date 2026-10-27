@@ -1193,6 +1193,26 @@ function StepSection({ title, children }: { title: string; children: React.React
   );
 }
 
+import { Info } from "@phosphor-icons/react";
+
+function InfoTip({ text }: { text: string }) {
+  return (
+    <span className="group relative inline-flex items-center">
+      <button
+        type="button"
+        className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-text-muted transition-colors hover:text-text"
+        aria-label="More info"
+      >
+        <Info size={12} weight="bold" />
+      </button>
+      <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 w-56 -translate-x-1/2 rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-text opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+        {text}
+        <span className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-popover" />
+      </span>
+    </span>
+  );
+}
+
 function SshInfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   if (!open) return null;
   return (
@@ -1207,78 +1227,122 @@ function SshInfoDialog({ open, onClose }: { open: boolean; onClose: () => void }
 
         <div className="space-y-6">
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Connection Address</h3>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              Connection
+              <InfoTip text="The public IP address of the node hosting this cluster." />
+            </h3>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-accent">62.171.155.107</span>
+              <span className="font-mono text-cyan-400">62.171.155.107</span>
               <span className="text-xs text-text-muted">Public IP of your instance node</span>
             </div>
           </div>
 
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">SSH Port</h3>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              Address
+              <InfoTip text="The IP address used to connect to your instance." />
+            </h3>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-accent">22000</span>
+              <span className="font-mono text-cyan-400">62.171.155.107</span>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              SSH Port
+              <InfoTip text="A unique port assigned to this cluster to avoid conflicts on shared nodes." />
+            </h3>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-emerald-400">22000</span>
               <span className="text-xs text-text-muted">Unique SSH port assigned to this cluster</span>
             </div>
           </div>
 
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">SSH Command (works now)</h3>
-            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs text-text overflow-x-auto">
-              <span className="text-text-secondary">ssh</span>{" "}
-              <span className="text-accent">-o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
-              <span className="text-text-secondary">-p 22000 root@62.171.155.107</span>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              SSH Command (works now)
+              <InfoTip text="Connect directly with HostKeyAlias to prevent known_hosts collisions when sharing a node IP." />
+            </h3>
+            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs overflow-x-auto">
+              <span className="text-violet-400">ssh</span>{" "}
+              <span className="text-cyan-400">-o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
+              <span className="text-emerald-400">-p 22000</span>{" "}
+              <span className="text-amber-400">root@62.171.155.107</span>
             </pre>
             <p className="mt-2 text-xs text-text-muted">
-              Use this as-is. <span className="text-accent">HostKeyAlias</span> avoids known_hosts clashes when several clusters share one node IP.
+              Use this as-is. <span className="text-cyan-400">HostKeyAlias</span> avoids known_hosts clashes when several clusters share one node IP.
             </p>
           </div>
 
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">SSH Copy ID</h3>
-            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs text-text overflow-x-auto">
-              <span className="text-text-secondary">ssh-copy-id</span>{" "}
-              <span className="text-accent">-i ~/.ssh/id_ed25519.pub -o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
-              <span className="text-text-secondary">-p 22000 root@62.171.155.107</span>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              SSH Copy ID
+              <InfoTip text="Copy your public key to the instance for passwordless SSH access." />
+            </h3>
+            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs overflow-x-auto">
+              <span className="text-violet-400">ssh-copy-id</span>{" "}
+              <span className="text-cyan-400">-i ~/.ssh/id_ed25519.pub -o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
+              <span className="text-emerald-400">-p 22000</span>{" "}
+              <span className="text-amber-400">root@62.171.155.107</span>
             </pre>
           </div>
 
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Save SSH alias (run once on your laptop)</h3>
-            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs text-text overflow-x-auto">
-              <span className="text-text-secondary">mkdir -p ~/.ssh && chmod 700 ~/.ssh</span><br />
-              <span className="text-text-secondary">touch ~/.ssh/config && chmod 600 ~/.ssh/config</span><br />
-              <span className="text-text-secondary">{`tmp=$(mktemp) && awk -v h='nc-test-main' 'BEGIN{s=0} $1=="Host" && $2==h{s=1; next} $1=="Host"{s=0} !s' ~/.ssh/config > "$tmp" && mv "$tmp" ~/.ssh/config`}</span><br />
-              <span className="text-text-secondary">{`cat >> ~/.ssh/config <<'NC_SSH_EOF'`}</span><br />
-              <span className="text-accent">Host nc-test-main</span><br />
-              <span className="text-text-secondary">  HostName 62.171.155.107</span><br />
-              <span className="text-text-secondary">  Port 22000</span><br />
-              <span className="text-text-secondary">  User root</span><br />
-              <span className="text-text-secondary">  HostKeyAlias nc-test-main</span><br />
-              <span className="text-text-secondary">  StrictHostKeyChecking accept-new</span><br />
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              Save SSH alias (run once on your laptop)
+              <InfoTip text="Add a shorthand in ~/.ssh/config so you can connect with 'ssh nc-test-main'." />
+            </h3>
+            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs overflow-x-auto">
+              <span className="text-violet-400">mkdir</span> <span className="text-text-secondary">-p ~/.ssh && chmod 700 ~/.ssh</span><br />
+              <span className="text-violet-400">touch</span> <span className="text-text-secondary">~/.ssh/config && chmod 600 ~/.ssh/config</span><br />
+              <span className="text-violet-400">tmp</span><span className="text-text-secondary">=$(mktemp) && </span><span className="text-violet-400">awk</span> <span className="text-cyan-400">-v h='nc-test-main' 'BEGIN{s=0} $1=="Host" && $2==h{s=1; next} $1=="Host"{s=0} !s'</span> <span className="text-text-secondary">~/.ssh/config &gt; "$tmp" && mv "$tmp" ~/.ssh/config</span><br />
+              <span className="text-violet-400">cat</span> <span className="text-text-secondary">{`>> ~/.ssh/config <<'NC_SSH_EOF'`}</span><br />
+              <span className="text-emerald-400">Host</span> <span className="text-cyan-400">nc-test-main</span><br />
+              <span className="text-text-secondary">  </span><span className="text-emerald-400">HostName</span> <span className="text-amber-400">62.171.155.107</span><br />
+              <span className="text-text-secondary">  </span><span className="text-emerald-400">Port</span> <span className="text-emerald-400">22000</span><br />
+              <span className="text-text-secondary">  </span><span className="text-emerald-400">User</span> <span className="text-violet-400">root</span><br />
+              <span className="text-text-secondary">  </span><span className="text-emerald-400">HostKeyAlias</span> <span className="text-cyan-400">nc-test-main</span><br />
+              <span className="text-text-secondary">  </span><span className="text-emerald-400">StrictHostKeyChecking</span> <span className="text-violet-400">accept-new</span><br />
               <span className="text-text-secondary">NC_SSH_EOF</span>
             </pre>
           </div>
 
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Connect with alias (after setup)</h3>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              Connect with alias (after setup)
+              <InfoTip text="After adding to ~/.ssh/config, connect with this shorthand." />
+            </h3>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-accent">ssh nc-test-main</span>
-              <span className="text-xs text-text-muted">Not a public DNS name — run the setup above first so OpenSSH reads it from ~/.ssh/config.</span>
+              <span className="font-mono text-violet-400">ssh</span>{" "}
+              <span className="font-mono text-cyan-400">nc-test-main</span>
+              <span className="text-xs text-text-muted">ssh nc-test-main is not a public DNS name — run the setup above first so OpenSSH reads it from ~/.ssh/config.</span>
             </div>
           </div>
 
           <div>
-            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Cluster main site (HTTPS)</h3>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              Cluster main site (HTTPS)
+              <InfoTip text="The public HTTPS endpoint for this cluster." />
+            </h3>
             <div className="flex items-center gap-2">
               <a
                 href="https://test-main.nairacloud.xyz"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-mono text-accent underline underline-offset-4 hover:text-accent/80 transition-colors"
+                className="font-mono text-cyan-400 underline underline-offset-4 hover:text-cyan-300 transition-colors"
               >
                 https://test-main.nairacloud.xyz
               </a>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
+              Published ports
+              <InfoTip text="Ports published on the node/dashboard for this cluster." />
+            </h3>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-text-muted">See the dashboard for published ports.</span>
             </div>
           </div>
         </div>
