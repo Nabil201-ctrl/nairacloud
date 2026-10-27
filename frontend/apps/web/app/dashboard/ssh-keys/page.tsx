@@ -33,22 +33,29 @@ export default function SshKeysPage() {
   }, []);
 
   const addKey = async (name: string, pub: string) => {
+    // Optimistic: show the key immediately; roll back on failure.
+    const optimisticKey: SshKey = { id: `opt-${Date.now()}`, name, fingerprint: "pending…", createdAt: new Date().toISOString() };
+    setKeys((k) => [optimisticKey, ...k]);
+    setShowAdd(false);
+    toast.success(`Key "${name}" added`);
     try {
       const key = await api().post("/v1/ssh-keys", { name, publicKey: pub }) as SshKey;
-      setKeys((k) => [key, ...k]);
-      setShowAdd(false);
-      toast.success(`Key "${name}" added`);
+      setKeys((k) => k.map((kk) => (kk.id.startsWith("opt-") ? key : kk)));
     } catch (err) {
+      setKeys((k) => k.filter((kk) => !kk.id.startsWith("opt-")));
       toast.error(err instanceof ApiError ? err.message : "Key add failed");
     }
   };
 
   const removeKey = async (id: string) => {
+    // Optimistic: remove immediately; roll back on failure.
+    const removed = keys.find((kk) => kk.id === id);
+    setKeys((k) => k.filter((kk) => kk.id !== id));
+    toast.success("Key deleted");
     try {
       await api().del(`/v1/ssh-keys/${id}`);
-      setKeys((k) => k.filter((kk) => kk.id !== id));
-      toast.success("Key deleted");
     } catch (err) {
+      if (removed) setKeys((k) => [removed, ...k]);
       toast.error(err instanceof ApiError ? err.message : "Delete failed");
     }
     setConfirmId(null);

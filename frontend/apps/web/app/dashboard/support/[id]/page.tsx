@@ -46,6 +46,10 @@ export default function TicketPage() {
 
   const send = async () => {
     if (!reply.trim()) return;
+    // Optimistic: append the reply immediately; roll back on failure.
+    const newMsg: Message = { author: "you", at: new Date().toISOString(), text: reply.trim() };
+    const msgs = [...ticket.messages, newMsg];
+    setTicket({ ...ticket, messages: msgs });
     try {
       await api().post(`/v1/support/${ticket.id}/reply`, { message: reply.trim() });
       const updated = await api().get(`/v1/support/${ticket.id}`) as Ticket;
@@ -53,6 +57,7 @@ export default function TicketPage() {
       setReply("");
       toast.success("Replied");
     } catch (err) {
+      setTicket({ ...ticket, messages: ticket.messages.filter((m) => m !== newMsg) });
       toast.error("Reply failed");
     }
   };

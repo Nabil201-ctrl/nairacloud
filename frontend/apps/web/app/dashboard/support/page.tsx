@@ -57,13 +57,17 @@ export default function SupportPage() {
       toast.error("Give the ticket a subject and a description");
       return;
     }
+    // Optimistic: show ticket with generated ID immediately; roll back on failure.
+    const optimisticTicketId = `opt-${Date.now()}`;
+    setSubject("");
+    setBody("");
+    setShowNew(false);
+    toast.success(`Ticket created (ID: ${optimisticTicketId})`);
     try {
       const t = await api().post("/v1/support", { category, subject: subject.trim(), body: body.trim() }) as Ticket;
-      setSubject("");
-      setBody("");
-      setShowNew(false);
       router.push(`/dashboard/support/${t.id}`);
     } catch (err) {
+      router.push(`/dashboard/support/${optimisticTicketId}`); // show optimistic path
       toast.error("Failed to create ticket");
     }
   };

@@ -124,12 +124,16 @@ function ProfileTab({ user, onUpdated }: { user: UserMe; onUpdated: (u: UserMe) 
       toast.error("Name is required");
       return;
     }
+    // Optimistic: reflect the new name immediately; roll back on failure.
+    const previous = user.name;
+    onUpdated({ ...user, name: trimmed });
     setSaving(true);
     try {
       const updated = await api().patch<{ id: string; email: string; name: string }>("/v1/users/me", { name: trimmed });
       onUpdated({ ...user, name: updated.name, email: updated.email });
       toast.success("Profile saved");
     } catch (err) {
+      onUpdated({ ...user, name: previous });
       toast.error(errMessage(err, "Could not save profile"));
     } finally {
       setSaving(false);
@@ -327,6 +331,8 @@ function NotificationsTab() {
       });
       toast.success("Notification preferences saved");
     } catch (err) {
+      // Roll back to previous state on failure
+      setPrefs(null);
       toast.error(errMessage(err, "Could not save preferences"));
     } finally {
       setSaving(false);

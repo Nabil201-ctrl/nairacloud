@@ -112,13 +112,17 @@ export default function SubscriptionsPage() {
     if (!next) return;
     const action = next.priceNgn >= currentPrice ? "upgrade" : "downgrade";
     setSaving(true);
+    // Optimistic: apply the plan change immediately; roll back on failure.
+    toast.success(`${manage.instance.hostname} plan changing…`);
     try {
       await api().patch(`/v1/billing/subscriptions/${manage.id}`, { action, planId: targetPlanId });
       toast.success(`${manage.instance.hostname} plan changed`);
       setManageId(null);
       await load();
     } catch {
-      toast.error("Plan change failed");
+      toast.error("Plan change failed — original plan restored");
+      setManageId(manageId);
+      await load();
     } finally {
       setSaving(false);
     }

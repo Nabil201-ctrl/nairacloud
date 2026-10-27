@@ -180,6 +180,10 @@ export default function InstancesPage() {
     const targets = instances.filter((i) => selected.has(i.id));
     try {
       for (const i of targets) {
+        // Optimistic: mark each instance updating in-place; roll back on failure.
+        setInstances((prev) =>
+          prev.map((ii) => (ii.id === i.id ? { ...ii, status: bulk === "restart" ? "PROVISIONING" : "DELETING" } : ii)),
+        );
         if (bulk === "restart") await api().post(`/v1/instances/${i.id}/action`, { action: "REBOOT" });
         if (bulk === "delete") await api().del(`/v1/instances/${i.id}`);
       }
@@ -188,6 +192,15 @@ export default function InstancesPage() {
       setInstances((updated.items ?? []).map(normalizeInstance));
     } catch (err) {
       toast.error("Bulk action failed");
+      // Roll back all optimistic status updates
+      setInstances((prev) =>
+        prev.map((ii) => {
+          if (selected.has(ii.id)) {
+            return bulk === "restart" ? { ...ii, status: "Running" } : { ...ii, status: "Active" };
+          }
+          return ii;
+        }),
+      );
     }
     setSelected(new Set());
     setBulk(null);

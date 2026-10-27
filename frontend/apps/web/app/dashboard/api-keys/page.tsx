@@ -57,23 +57,29 @@ export default function ApiKeysPage() {
       toast.error("Name the key so you can spot it later");
       return;
     }
+    // Optimistic: placeholder key shows immediately; roll back on failure.
+    const optimisticKey: ApiKey = { id: `opt-${Date.now()}`, name: name.trim(), prefix: "nc_" + name.trim().slice(0, 8), createdAt: new Date().toISOString(), lastUsedAt: undefined as any };
+    setKeys((k) => [optimisticKey, ...k]);
+    setName("");
+    setShowGenerate(false);
     try {
       const key = await api().post("/v1/api-keys", { name: name.trim() }) as ApiKey & { raw: string };
+      setKeys((k) => k.map((kk) => (kk.id.startsWith("opt-") ? key : kk)));
       setSecret(key.raw);
-      setKeys((k) => [key, ...k]);
-      setName("");
-      setShowGenerate(false);
     } catch (err) {
+      setKeys((k) => k.filter((kk) => !kk.id.startsWith("opt-")));
       toast.error("Generate failed");
     }
   };
 
   const revoke = async (id: string) => {
+    // Optimistic: mark revoked immediately; roll back on failure.
+    setKeys((k) => k.map((kk) => (kk.id === id ? { ...kk, revoked: true } : kk)));
+    toast.success("Key revoked");
     try {
       await api().del(`/v1/api-keys/${id}`);
-      setKeys((k) => k.map((kk) => (kk.id === id ? { ...kk, revoked: true } : kk)));
-      toast.success("Key revoked");
     } catch (err) {
+      setKeys((k) => k.map((kk) => (kk.id === id ? { ...kk, revoked: false } : kk)));
       toast.error("Revoke failed");
     }
     setConfirmId(null);

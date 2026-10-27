@@ -69,11 +69,14 @@ export default function PaymentMethodsPage() {
   }, []);
 
   const removeCard = async (id: string) => {
+    // Optimistic: remove immediately; roll back on failure.
+    const removed = cards.find((c) => c.id === id);
+    setCards((prev) => prev.filter((c) => c.id !== id));
+    toast.success("Payment method removed");
     try {
       await api().del(`/v1/billing/payment-methods/${id}`);
-      setCards((prev) => prev.filter((c) => c.id !== id));
-      toast.success("Payment method removed");
-    } catch {
+    } catch (err) {
+      if (removed) setCards((prev) => [removed, ...prev]);
       toast.error("Remove failed");
     }
     setConfirmId(null);
