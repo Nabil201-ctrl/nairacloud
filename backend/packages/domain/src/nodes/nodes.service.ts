@@ -147,9 +147,35 @@ export class NodesService {
     if (!node) return null;
     const keep = node.status === NodeStatus.DRAINING || node.status === NodeStatus.MAINTENANCE;
     const next = keep ? node.status : NodeStatus.ONLINE;
+    // Agent List() can still see leftover nc-* containers after a control-plane
+    // wipe. Platform count is source of truth for capacity UI; orphans are
+    // surfaced separately so admins can clean the host.
+    const platformCount = await InstanceModel.countDocuments({
+      nodeId: id,
+      deletedAt: null,
+      status: {
+        $nin: [InstanceStatus.DELETED, InstanceStatus.WAITLISTED],
+      },
+    });
+    const agentCount = snapshot.instanceCount ?? snapshot.instances?.length ?? 0;
+    const orphanCount = Math.max(0, agentCount - platformCount);
+    const meta: Record<string, unknown> = {
+      ...snapshot,
+      agentInstanceCount: agentCount,
+      orphanInstanceCount: orphanCount,
+      instanceCount: platformCount,
+    };
+    if (platformCount === 0) {
+      meta.ramUsedMb = 0;
+      meta.diskUsedGb = 0;
+      meta.cpuPct = 0;
+      meta.usedCpu = 0;
+      meta.usedRamMb = 0;
+      meta.usedStorageGb = 0;
+    }
     const set: Record<string, unknown> = {
       lastHeartbeatAt: new Date(),
-      lastHeartbeatMeta: snapshot,
+      lastHeartbeatMeta: meta,
       status: next,
     };
     if (snapshot.agentVersion) {
@@ -166,11 +192,11 @@ export class NodesService {
         await this.notifyNodeInstanceOwners(id, InstanceStatus.RUNNING);
       }
     }
-    // Reconcile allocated_* to observed usage so the scheduler never sells
-    // capacity already consumed by live instances (incl. pre-existing ones).
+    // Reconcile allocated_* from DB plans only (not orphan host containers).
     await this.reconcileCapacity(id, snapshot);
     await this.reconcileInstanceIdentity(id, snapshot.instances);
     const ramOver85 = !!(
+      platformCount > 0 &&
       snapshot.ramUsedMb &&
       node.totalRamMb &&
       snapshot.ramUsedMb / node.totalRamMb > 0.85

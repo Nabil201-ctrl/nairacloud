@@ -18,6 +18,8 @@ type HeartbeatMeta = {
   diskUsedGb?: number;
   networkMbps?: number;
   instanceCount?: number;
+  agentInstanceCount?: number;
+  orphanInstanceCount?: number;
 };
 
 type Node = {
@@ -151,24 +153,28 @@ export default function NodeDetailPage() {
   }
 
   const meta = node.lastHeartbeatMeta ?? {};
-  const cpuPct = meta.cpuPct != null ? Math.round(meta.cpuPct) : pctOrNull(node.allocatedCpu, node.totalCpu);
-  const ramPct = meta.ramUsedMb != null ? pctOrNull(meta.ramUsedMb, node.totalRamMb) : pctOrNull(node.allocatedRamMb, node.totalRamMb);
-  const diskPct = meta.diskUsedGb != null ? pctOrNull(meta.diskUsedGb, node.totalStorageGb) : pctOrNull(node.allocatedStorageGb, node.totalStorageGb);
+  // Bars follow platform allocation (DB), not orphan containers still on the host.
+  const cpuPct = pctOrNull(node.allocatedCpu, node.totalCpu) ?? (meta.cpuPct != null ? Math.round(meta.cpuPct) : null);
+  const ramPct = pctOrNull(node.allocatedRamMb, node.totalRamMb) ?? pctOrNull(meta.ramUsedMb, node.totalRamMb);
+  const diskPct = pctOrNull(node.allocatedStorageGb, node.totalStorageGb) ?? pctOrNull(meta.diskUsedGb, node.totalStorageGb);
   const heartbeat = node.lastHeartbeatAt
     ? new Date(node.lastHeartbeatAt).toLocaleString("en-NG", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
     : "—";
+  const platformInstances = meta.instanceCount ?? onNode.length;
+  const orphans = meta.orphanInstanceCount ?? 0;
 
   const extras: [string, string][] = [
     ["CPU allocated", `${node.allocatedCpu} / ${node.totalCpu}`],
     ["RAM allocated", `${node.allocatedRamMb} / ${node.totalRamMb} MB`],
     ["Storage allocated", `${node.allocatedStorageGb} / ${node.totalStorageGb} GB`],
+    ["Platform instances", String(platformInstances)],
   ];
-  if (meta.ramUsedMb != null) extras.push(["Memory used", `${meta.ramUsedMb} MB`]);
-  if (meta.diskUsedGb != null) extras.push(["Disk used", `${meta.diskUsedGb} GB`]);
+  if (orphans > 0) {
+    extras.push(["Orphan containers on host", String(orphans)]);
+  }
   if (meta.networkMbps != null) extras.push(["Network", `${meta.networkMbps} Mbps`]);
-  if (meta.instanceCount != null) extras.push(["Reported instances", String(meta.instanceCount)]);
-  if (meta.cpuPct == null && meta.ramUsedMb == null && meta.diskUsedGb == null && meta.networkMbps == null) {
-    extras.push(["Live hardware", "Not reported"]);
+  if (meta.cpuPct == null && node.allocatedCpu === 0 && node.allocatedRamMb === 0) {
+    extras.push(["Cluster load", "None (no platform instances)"]);
   }
 
   return (
@@ -213,8 +219,9 @@ export default function NodeDetailPage() {
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
         <div className="min-w-0 space-y-8">
-          <section aria-label="Raw metrics" className="rounded-md border border-border bg-surface p-6">
-            <h2 className="font-semibold">Raw metrics</h2>
+          <section aria-label="Cluster capacity" className="rounded-md border border-border bg-surface p-6">
+            <h2 className="font-semibold">Cluster capacity</h2>
+            <p className="mt-1 text-xs text-text-muted">Platform instances only. Orphan Docker guests on the host are listed separately below.</p>
             <div className="mt-4 max-w-md space-y-3">
               {cpuPct != null ? <Meter label="CPU" pct={cpuPct} /> : (
                 <p className="text-sm text-text-muted">CPU — Not reported</p>

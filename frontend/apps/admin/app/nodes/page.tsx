@@ -102,9 +102,10 @@ function pctOrNull(used: number | undefined, total: number | undefined): number 
 
 function nodeMetrics(n: Node) {
   const meta = n.lastHeartbeatMeta ?? {};
-  const cpuPct = meta.cpuPct != null ? Math.round(meta.cpuPct) : pctOrNull(n.allocatedCpu, n.totalCpu);
-  const ramPct = meta.ramUsedMb != null ? pctOrNull(meta.ramUsedMb, n.totalRamMb) : pctOrNull(n.allocatedRamMb, n.totalRamMb);
-  const diskPct = meta.diskUsedGb != null ? pctOrNull(meta.diskUsedGb, n.totalStorageGb) : pctOrNull(n.allocatedStorageGb, n.totalStorageGb);
+  // Prefer platform allocation so orphan host containers do not inflate bars.
+  const cpuPct = pctOrNull(n.allocatedCpu, n.totalCpu);
+  const ramPct = pctOrNull(n.allocatedRamMb, n.totalRamMb);
+  const diskPct = pctOrNull(n.allocatedStorageGb, n.totalStorageGb);
   const instances = meta.instanceCount ?? n._count?.instances ?? 0;
   const heartbeat = n.lastHeartbeatAt
     ? new Date(n.lastHeartbeatAt).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
