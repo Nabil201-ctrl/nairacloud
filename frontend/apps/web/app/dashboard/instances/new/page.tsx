@@ -1293,8 +1293,8 @@ function SshInfoDialog({ open, onClose }: { open: boolean; onClose: () => void }
             <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs overflow-x-auto">
               <span className="text-violet-400">mkdir</span> <span className="text-text-secondary">-p ~/.ssh && chmod 700 ~/.ssh</span><br />
               <span className="text-violet-400">touch</span> <span className="text-text-secondary">~/.ssh/config && chmod 600 ~/.ssh/config</span><br />
-              <span className="text-violet-400">tmp</span><span className="text-text-secondary">=$(mktemp) && </span><span className="text-violet-400">awk</span> <span className="text-cyan-400">-v h='nc-test-main' 'BEGIN{s=0} $1=="Host" && $2==h{s=1; next} $1=="Host"{s=0} !s'</span> <span className="text-text-secondary">~/.ssh/config &gt; "$tmp" && mv "$tmp" ~/.ssh/config</span><br />
-              <span className="text-violet-400">cat</span> <span className="text-text-secondary">{`>> ~/.ssh/config <<'NC_SSH_EOF'`}</span><br />
+              <span className="text-violet-400">tmp</span><span className="text-text-secondary">=$(mktemp) && </span><span className="text-violet-400">awk</span> <span className="text-cyan-400">-v h={'nc-test-main'} {"'BEGIN{s=0} $1==\"Host\" && $2==h{s=1; next} $1==\"Host\"{s=0} !s'"}</span> <span className="text-text-secondary">~/.ssh/config &gt; "$tmp" && mv "$tmp" ~/.ssh/config</span><br />
+              <span className="text-violet-400">cat</span>{" "}<span className="text-text-secondary">{">> ~/.ssh/config <<'NC_SSH_EOF'"}</span><br />
               <span className="text-emerald-400">Host</span> <span className="text-cyan-400">nc-test-main</span><br />
               <span className="text-text-secondary">  </span><span className="text-emerald-400">HostName</span> <span className="text-amber-400">62.171.155.107</span><br />
               <span className="text-text-secondary">  </span><span className="text-emerald-400">Port</span> <span className="text-emerald-400">22000</span><br />
