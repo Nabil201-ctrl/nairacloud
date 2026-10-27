@@ -173,6 +173,24 @@ export interface Instance {
   allocatedCpu?: number | null;
   allocatedRamMb?: number | null;
   allocatedStorageGb?: number | null;
+  /** Customer-supplied app secrets / dependency values, AES-256-GCM encrypted. */
+  envEnc?: Record<string, string> | null;
+  /** Dependency keys NairaCloud provisions for the customer (billed extra). */
+  managedServices?: string[];
+  /** USD/month added by managed dependencies, on top of the plan price. */
+  monthlyExtraUsd?: number;
+  /**
+   * Marketplace app on this cluster. Null = empty cluster.
+   * Public app URL uses short `installId` as the route label.
+   */
+  installedApp?: {
+    slug: string;
+    name?: string | null;
+    installId: string;
+    routeLabel: string;
+    originPort: number;
+    installedAt?: Date | null;
+  } | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt?: Date | null;

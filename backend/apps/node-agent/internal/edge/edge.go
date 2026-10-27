@@ -224,13 +224,7 @@ func RenderCaddyfile(nodeIPv4, nodeIPv6 string, sites []Site) string {
 	b.WriteString("	on_demand_tls {\n")
 	b.WriteString("		ask http://" + AskAddr + AskPath + "\n")
 	b.WriteString("	}\n")
-	// Global edge rate limit: per client IP, sustained + burst. Protects every
-	// tenant on the node from a noisy neighbor or a flood.
-	b.WriteString("	ratelimit {\n")
-	b.WriteString("		interval 1s\n")
-	b.WriteString("		burst 400\n")
-	b.WriteString("		key {remote_host}\n")
-	b.WriteString("	}\n")
+	// shortcut: stock Caddy has no ratelimit module; enabling it breaks validate/reload.
 	b.WriteString("}\n\n")
 
 	single := firstUpstream(sites)

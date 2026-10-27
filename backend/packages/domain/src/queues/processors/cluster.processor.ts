@@ -58,29 +58,24 @@ export class ClusterProcessor extends WorkerHost {
       throw new Error('App or plan not found');
     }
 
-    // TODO: Call Go node agent via /internal/nodes/* to:
-    //  1. incus launch ubuntu:22.04 <incusName> -p <plan>
-    //  2. incus config set <incusName> security.nesting true
-    //  3. Inject docker-compose.yml for the app
-    //  4. incus exec <incusName> -- docker compose up -d
-    //  5. Set up Caddy reverse proxy + SSL for <domain>
-    //
-    // For now, mark the cluster as RUNNING so the MVP flow is complete.
-    // The Go agent integration is documented in PRD v2 §3.5.
-
+    // Marketplace apps deploy as Instances (imageType=app) with HTTPS on
+    // hostname.nairacloud.xyz. The separate Cluster stub path is retired —
+    // do not mark RUNNING with a fake IP.
     await ClusterModel.updateOne(
       { _id: clusterId },
       {
         $set: {
-          status: ClusterStatus.RUNNING,
-          ipv4: '10.20.0.1', // placeholder — agent will update
-          port: 80,
+          status: ClusterStatus.FAILED,
           updatedAt: new Date(),
         },
       },
     );
-
-    this.logger.log(`cluster provisioned: cluster=${clusterId} domain=${domain}`);
+    this.logger.warn(
+      `cluster ${clusterId} app=${appId}: use /dashboard/instances/new?imageType=app (domain was ${domain})`,
+    );
+    throw new Error(
+      'Cluster provision retired: deploy marketplace apps from Instances',
+    );
   }
 
   private async startCluster(clusterId: string): Promise<void> {

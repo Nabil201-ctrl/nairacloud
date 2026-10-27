@@ -16,7 +16,6 @@ import {
   Lifebuoy,
   List,
   Receipt,
-  RocketLaunch,
   SignOut,
   TerminalWindow,
   Wallet,
@@ -35,7 +34,6 @@ const NAV: Array<{ head?: string; items: Item[] }> = [
     items: [
       { href: "/dashboard", label: "Overview", icon: House },
       { href: "/dashboard/instances", label: "Instances", icon: Cloud },
-      { href: "/dashboard/clusters", label: "Clusters", icon: RocketLaunch },
       { href: "/dashboard/usage", label: "Usage", icon: ChartBar },
       { href: "/dashboard/ssh-keys", label: "SSH Keys", icon: Key },
     ],
@@ -62,17 +60,14 @@ const NAV: Array<{ head?: string; items: Item[] }> = [
 const MOBILE_PRIMARY: Item[] = [
   { href: "/dashboard", label: "Home", icon: House },
   { href: "/dashboard/instances", label: "Deploy", icon: Cloud },
-  { href: "/dashboard/clusters", label: "Clusters", icon: RocketLaunch },
   { href: "/dashboard/usage", label: "Usage", icon: ChartBar },
+  { href: "/dashboard/ssh-keys", label: "SSH Keys", icon: Key },
 ];
 
 const TITLES: Record<string, string> = {
   "/dashboard": "Overview",
   "/dashboard/instances": "Instances",
   "/dashboard/instances/new": "Deploy Instance",
-  "/dashboard/clusters": "Clusters",
-  "/dashboard/clusters/new": "New Cluster",
-  "/dashboard/clusters/[id]": "Cluster",
   "/dashboard/usage": "Usage",
   "/dashboard/ssh-keys": "SSH Keys",
   "/dashboard/billing/wallet": "Wallet",
@@ -87,7 +82,6 @@ const TITLES: Record<string, string> = {
 
 function isActivePath(pathname: string, href: string): boolean {
   if (href === "/dashboard") return pathname === "/dashboard";
-  if (href === "/dashboard/clusters") return pathname === "/dashboard/clusters";
   return pathname === href || pathname.startsWith(href + "/");
 }
 
@@ -149,11 +143,9 @@ export function DashboardShell({ name, email, children }: { name: string | null;
     TITLES[pathname] ??
     (pathname.startsWith("/dashboard/instances/")
       ? "Instance"
-      : pathname.startsWith("/dashboard/clusters/")
-        ? "Cluster"
-        : pathname.startsWith("/dashboard/support/")
-          ? "Support"
-          : "Dashboard");
+      : pathname.startsWith("/dashboard/support/")
+        ? "Support"
+        : "Dashboard");
 
   const NavLinks = ({ collapsed }: { collapsed: boolean }) => (
     <>

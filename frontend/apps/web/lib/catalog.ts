@@ -30,6 +30,14 @@ export type PlatformDependency = {
   placeholder?: string;
 };
 
+export type PlatformEnvVar = {
+  key: string;
+  required: boolean;
+  /** Short hint shown under the input. */
+  hint?: string;
+  placeholder?: string;
+};
+
 export type Platform = {
   /** Matches the backend App.slug and (for instance deploys) the app image slug. */
   slug: string;
@@ -44,6 +52,11 @@ export type Platform = {
   port: number;
   /** Extra services this app needs; drives the deploy wizard's prompt. */
   dependencies?: PlatformDependency[];
+  /**
+   * App secrets / external keys the deploy wizard collects (API keys, admin
+   * passwords, signing secrets). Mirrors App.envVars in seed-paas.
+   */
+  envVars?: PlatformEnvVar[];
 };
 
 /** USD/month added when NairaCloud hosts the given dependencies. */
@@ -169,6 +182,10 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 1024,
     minDiskGb: 10,
     port: 5678,
+    envVars: [
+      { key: "N8N_USER", required: true, placeholder: "admin" },
+      { key: "N8N_PASSWORD", required: true, hint: "Basic-auth password for the n8n UI." },
+    ],
   },
   {
     slug: "wordpress",
@@ -193,6 +210,9 @@ export const PLATFORMS: Platform[] = [
     minDiskGb: 20,
     port: 80,
     dependencies: [POSTGRES_DEP],
+    envVars: [
+      { key: "NEXTCLOUD_ADMIN_PASSWORD", required: true, hint: "Initial Nextcloud admin password." },
+    ],
   },
   {
     slug: "mattermost",
@@ -228,6 +248,10 @@ export const PLATFORMS: Platform[] = [
     minDiskGb: 20,
     port: 80,
     dependencies: [MARIADB_DEP, REDIS_DEP],
+    envVars: [
+      { key: "APPWRITE_CONSOLE_EMAIL", required: true, placeholder: "admin@example.com" },
+      { key: "APPWRITE_CONSOLE_PASSWORD", required: true },
+    ],
   },
   {
     slug: "supabase",
@@ -240,6 +264,9 @@ export const PLATFORMS: Platform[] = [
     minDiskGb: 50,
     port: 80,
     dependencies: [POSTGRES_DEP],
+    envVars: [
+      { key: "SUPABASE_SERVICE_KEY", required: true, hint: "Service-role key for your Supabase stack." },
+    ],
   },
   {
     slug: "jenkins",
@@ -251,6 +278,9 @@ export const PLATFORMS: Platform[] = [
     recommendedRamMb: 4096,
     minDiskGb: 20,
     port: 8080,
+    envVars: [
+      { key: "JENKINS_ADMIN_PASSWORD", required: true, hint: "Initial Jenkins admin password." },
+    ],
   },
   {
     slug: "plane",
@@ -263,6 +293,9 @@ export const PLATFORMS: Platform[] = [
     minDiskGb: 20,
     port: 8080,
     dependencies: [POSTGRES_DEP, REDIS_DEP],
+    envVars: [
+      { key: "PLANE_SECRET_KEY", required: true, hint: "Random secret used to sign Plane sessions." },
+    ],
   },
   {
     slug: "rakazo",
@@ -277,6 +310,13 @@ export const PLATFORMS: Platform[] = [
     minDiskGb: 40,
     port: 5173,
     dependencies: [POSTGRES_DEP, SANDBOX_DEP],
+    envVars: [
+      { key: "BETTER_AUTH_SECRET", required: true, hint: "Random secret for auth cookies." },
+      { key: "ENCRYPTION_KEY", required: true },
+      { key: "SCREEN_PROXY_SECRET", required: true },
+      { key: "RAKAZO_PUBLIC_URL", required: true, placeholder: "https://your-host.nairacloud.xyz" },
+      { key: "RAKAZO_HOST", required: true, placeholder: "your-host.nairacloud.xyz" },
+    ],
   },
 ];
 

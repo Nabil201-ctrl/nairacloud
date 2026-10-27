@@ -1,3 +1,5 @@
+import { randomBytes } from 'crypto';
+
 /** Phase 1 platform zone for guest Hosts (wildcard *.nairacloud.xyz → node IP). */
 export const PLATFORM_SITE_ZONE = 'nairacloud.xyz';
 
@@ -133,6 +135,15 @@ export function platformHostsForRoute(
 export function platformRouteUrl(label: string, instanceHostname: string): string | null {
   const host = platformRouteHostname(label, instanceHostname);
   return host ? `https://${host}` : null;
+}
+
+/**
+ * Short install id used as the app route label so the public URL stays short:
+ * `{installId}-{hostname}.nairacloud.xyz` (e.g. `a3f2-mybox.nairacloud.xyz`).
+ * Distinct from the cluster main site `{hostname}.nairacloud.xyz`.
+ */
+export function newAppInstallId(): string {
+  return randomBytes(2).toString('hex');
 }
 
 /** Digits-safe sslip.io fallback if the NairaCloud hostname is not resolving.

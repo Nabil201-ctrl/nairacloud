@@ -36,7 +36,7 @@ export default function MarketplaceAppPage({ params }: Props) {
 
   const deps = requiredServicesLabel(app.dependencies);
   const managedUsd = allManagedCostUsd(app.dependencies);
-  const deployHref = `/dashboard/clusters/new?app=${encodeURIComponent(app.slug)}`;
+  const deployHref = `/dashboard/instances/new?imageType=app&app=${encodeURIComponent(app.slug)}`;
 
   return (
     <FrameSection innerClassName="pb-24 pt-16 sm:pt-24">

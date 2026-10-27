@@ -20,6 +20,7 @@ import {
   aes256GcmDecrypt,
 } from '@nairacloud/common';
 import {
+  AppModel,
   InstanceModel,
   InstanceStatus,
   InvoiceModel,
@@ -36,6 +37,7 @@ import {
   UserModel,
   Role,
   PartnerProgramModel,
+  type AppDependency,
 } from '@nairacloud/mongoose';
 import Redis from 'ioredis';
 import { injectRedis } from '../redis/redis.module';
@@ -53,6 +55,7 @@ import { promises as dns } from 'dns';
 import {
   hostsForRoute,
   MAX_ROUTES_PER_INSTANCE,
+  newAppInstallId,
   normalizeRoutes,
   platformHostsForRoute,
   platformRouteUrl,
@@ -62,6 +65,7 @@ import {
   validateOriginPort,
   validateRouteLabel,
 } from './site-routes';
+import { marketplaceAppPort } from '../provisioning/marketplace-app-install';
 
 /** Primary public website URL (web route on nairacloud.xyz). */
 export function platformWebsiteUrl(hostname?: string | null, _nodeIp?: string | null): string | null {
@@ -98,6 +102,14 @@ function sanitizeInstance(doc: unknown): unknown {
   const out = { ...(json as Record<string, unknown>) };
   delete out.rootPasswordEnc;
   delete out.rootPassword;
+  const installed = out.installedApp as
+    | { routeLabel?: string; installId?: string }
+    | null
+    | undefined;
+  const appLabel = installed?.routeLabel || installed?.installId;
+  const hostname = String(out.hostname ?? '');
+  out.websiteUrl = platformWebsiteUrl(hostname);
+  out.appUrl = appLabel ? platformRouteUrl(appLabel, hostname) : null;
   return out;
 }
 
@@ -191,6 +203,8 @@ export class InstancesService {
       authMethod?: 'ssh-key' | 'password';
       rootPassword?: string;
       payWith?: 'wallet' | 'checkout';
+      env?: Record<string, string>;
+      managedServices?: string[];
     },
   ) {
     if (!ALL_IMAGES.includes(dto.image as (typeof ALL_IMAGES)[number])) {
@@ -221,6 +235,24 @@ export class InstancesService {
     if (!plan || plan.status === PlanStatus.DISABLED) {
       throw new AppError('PLAN_UNAVAILABLE', 'Plan is not available', 400);
     }
+
+    // Marketplace apps may declare dependencies + env secrets; resolve before create.
+    const appDoc =
+      dto.imageType === 'app'
+        ? ((await AppModel.findOne({ slug: dto.image }).lean()) as {
+            name?: string;
+            defaultPort?: number;
+            dependencies?: AppDependency[];
+            envVars?: Array<{ key: string; required: boolean }>;
+          } | null)
+        : null;
+    const resolvedEnv = this.resolveInstanceEnv(
+      {
+        dependencies: (appDoc?.dependencies ?? []) as AppDependency[],
+        envVars: appDoc?.envVars ?? [],
+      },
+      { env: dto.env, managedServices: dto.managedServices },
+    );
 
     // Layer 11 — resource abuse protection: per-org quota + plan cap/ceilings.
     await this.governor.validateProvision(userId, orgId, {
@@ -279,9 +311,39 @@ export class InstancesService {
     }
     const clash = await InstanceModel.findOne({ hostname, deletedAt: null });
     if (clash) throw new AppError('HOSTNAME_TAKEN', 'Hostname already in use', 409);
-    await this.assertPlatformHostsAvailable(null, hostname, [
-      { label: 'web', originPort: 80 },
-    ]);
+    const envFields = {
+      envEnc: resolvedEnv.envEnc,
+      managedServices: resolvedEnv.managedServices,
+      monthlyExtraUsd: resolvedEnv.monthlyExtraUsd,
+    };
+
+    // Apps install into the cluster: main site stays hostname.nairacloud.xyz;
+    // the app gets a short-id URL `{installId}-{hostname}.nairacloud.xyz`.
+    let installedAppFields: Record<string, unknown> = { installedApp: null };
+    let createRoutes: SiteRoute[] = [{ label: 'web', originPort: 80, customDomains: [] }];
+    if (dto.imageType === 'app') {
+      const installId = newAppInstallId();
+      const originPort = marketplaceAppPort(dto.image) || appDoc?.defaultPort || 80;
+      const appName = appDoc?.name ?? dto.image;
+      createRoutes = [
+        { label: 'web', originPort: 80, customDomains: [] },
+        { label: installId, originPort, customDomains: [] },
+      ];
+      installedAppFields = {
+        installedApp: {
+          slug: dto.image,
+          name: appName,
+          installId,
+          routeLabel: installId,
+          originPort,
+          installedAt: null,
+        },
+        // Cluster main site stays on :80 until the customer points it elsewhere.
+        webOriginPort: 80,
+        routes: createRoutes,
+      };
+    }
+    await this.assertPlatformHostsAvailable(null, hostname, createRoutes);
 
     // Partner provisioning: hosting platforms provision instances on our
     // infrastructure for their customers. Wholesale pricing applies, there is
@@ -301,6 +363,8 @@ export class InstancesService {
         sshKeyId: ssh?.id ?? null,
         authMethod,
         rootPasswordEnc,
+        ...envFields,
+        ...installedAppFields,
         status: InstanceStatus.CREATING,
       });
       await this.provisioning.add(
@@ -332,6 +396,8 @@ export class InstancesService {
         sshKeyId: ssh?.id ?? null,
         authMethod,
         rootPasswordEnc,
+        ...envFields,
+        ...installedAppFields,
         status: InstanceStatus.CREATING,
       });
       await this.provisioning.add(
@@ -356,6 +422,8 @@ export class InstancesService {
         sshKeyId: ssh?.id ?? null,
         authMethod,
         rootPasswordEnc,
+        ...envFields,
+        ...installedAppFields,
         status: InstanceStatus.CREATING,
       });
       return {
@@ -383,6 +451,8 @@ export class InstancesService {
               sshKeyId: ssh?.id ?? null,
               authMethod,
               rootPasswordEnc,
+              ...envFields,
+              ...installedAppFields,
               status: InstanceStatus.CREATING,
             },
           ],
@@ -465,6 +535,8 @@ export class InstancesService {
               sshKeyId: dto.sshKeyId,
               authMethod,
               rootPassword,
+              env: dto.env,
+              managedServices: dto.managedServices,
             },
           },
         };
@@ -539,6 +611,8 @@ export class InstancesService {
           node?.ipv6,
         );
         const web = routes.find((r) => r.label === 'web') ?? routes[0];
+        const appLabel = row.installedApp?.routeLabel || row.installedApp?.installId;
+        const appRoute = appLabel ? routes.find((r) => r.label === appLabel) : undefined;
         return {
           ...row,
           os: row.image,
@@ -547,6 +621,7 @@ export class InstancesService {
           routes,
           webOriginPort: web?.originPort ?? 80,
           websiteUrl: web?.url || platformWebsiteUrl(row.hostname, node?.ip),
+          appUrl: appRoute?.url || (appLabel ? platformRouteUrl(appLabel, row.hostname) : null),
           node: {
             ip: node?.ip ?? null,
             ipv6: node?.ipv6 ?? null,
@@ -651,6 +726,13 @@ export class InstancesService {
         const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6);
         const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return web?.url || platformWebsiteUrl(json.hostname, node?.ip);
+      })(),
+      appUrl: (() => {
+        const appLabel = json.installedApp?.routeLabel || json.installedApp?.installId;
+        if (!appLabel) return null;
+        const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6);
+        const appRoute = routes.find((r) => r.label === appLabel);
+        return appRoute?.url || platformRouteUrl(appLabel, json.hostname);
       })(),
       plan: plan?.toJSON() ?? null,
       subscription: subscription?.toJSON() ?? null,
@@ -869,6 +951,147 @@ export class InstancesService {
     };
   }
 
+  /**
+   * Remove the marketplace app and return an empty cluster on the same plan.
+   * Main site `{hostname}.nairacloud.xyz` stays; the short-id app URL goes away.
+   */
+  async uninstallApp(userId: string, id: string, role?: string) {
+    const instance = await InstanceModel.findOne({ _id: id, deletedAt: null });
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
+      throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    }
+    const installed = (instance as any).installedApp as {
+      routeLabel?: string;
+      installId?: string;
+      slug?: string;
+    } | null;
+    if (!installed?.installId && !installed?.routeLabel) {
+      throw new AppError('NO_APP', 'This cluster has no app installed', 400);
+    }
+    const appLabel = installed.routeLabel || installed.installId!;
+    const routes = instanceRoutesOf(instance as any).filter((r) => r.label !== appLabel);
+    if (!routes.some((r) => r.label === 'web')) {
+      routes.unshift({ label: 'web', originPort: 80, customDomains: [] });
+    } else {
+      for (const r of routes) {
+        if (r.label === 'web') r.originPort = 80;
+      }
+    }
+
+    await InstanceModel.updateOne(
+      { _id: id },
+      {
+        $set: {
+          installedApp: null,
+          image: 'ubuntu-24.04',
+          webOriginPort: 80,
+          routes,
+          envEnc: {},
+          managedServices: [],
+          monthlyExtraUsd: 0,
+          updatedAt: new Date(),
+        },
+      },
+    );
+
+    const refreshed = await InstanceModel.findById(id);
+    const node = refreshed ? await this.fullNodeFor(refreshed as any) : null;
+    if (refreshed && node) {
+      try {
+        await this.pushInstanceRoutes(
+          {
+            id,
+            hostname: refreshed.hostname,
+            nodeId: refreshed.nodeId,
+            providerRef: refreshed.providerRef,
+          },
+          node,
+          routes,
+        );
+      } catch (err) {
+        this.logger.warn(
+          `uninstallApp ${id}: route push failed (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
+    }
+
+    return {
+      message: 'App removed — cluster is empty on the same plan',
+      instance: await this.get(userId, id, role),
+    };
+  }
+
+  /**
+   * Upgrade the cluster to a larger ACTIVE plan. Same-plan uninstall stays free;
+   * moving up charges the price difference from the wallet when both are paid.
+   */
+  async upgradePlan(userId: string, id: string, planId: string, role?: string) {
+    if (!planId?.trim()) {
+      throw new AppError('BAD_REQUEST', 'planId is required', 400);
+    }
+    const instance = await InstanceModel.findOne({ _id: id, deletedAt: null });
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
+      throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    }
+    if (String(instance.planId) === String(planId)) {
+      throw new AppError('SAME_PLAN', 'Cluster is already on this plan', 400);
+    }
+    const [current, next] = await Promise.all([
+      PlanModel.findOne({ _id: instance.planId }),
+      PlanModel.findOne({ _id: planId }),
+    ]);
+    if (!next || next.status === PlanStatus.DISABLED) {
+      throw new AppError('PLAN_UNAVAILABLE', 'Target plan is not available', 400);
+    }
+    if (!current) throw new AppError('NOT_FOUND', 'Current plan not found', 404);
+
+    const isUpgrade =
+      next.ramMb > current.ramMb ||
+      next.cpu > current.cpu ||
+      next.storageGb > current.storageGb ||
+      next.priceNgn > current.priceNgn;
+    if (!isUpgrade) {
+      throw new AppError(
+        'NOT_AN_UPGRADE',
+        'Choose a larger plan (more CPU, RAM, disk, or price). Downgrades are not supported here.',
+        400,
+      );
+    }
+
+    const delta = Math.max(0, (next.priceNgn ?? 0) - (current.priceNgn ?? 0));
+    if (delta > 0) {
+      const debited = await this.wallet.deduct(
+        userId,
+        delta,
+        `Upgrade ${instance.hostname} ${current.name} → ${next.name}`,
+      );
+      if (!debited) {
+        throw new AppError(
+          'INSUFFICIENT_FUNDS',
+          'Wallet balance too low for this upgrade — fund your wallet and retry',
+          402,
+        );
+      }
+    }
+
+    await InstanceModel.updateOne(
+      { _id: id },
+      { $set: { planId: next.id, updatedAt: new Date() } },
+    );
+    await SubscriptionModel.updateMany(
+      { instanceId: id, status: { $in: ['ACTIVE', 'GRACE'] } },
+      { $set: { planId: next.id, updatedAt: new Date() } },
+    );
+
+    return {
+      message: `Upgraded to ${next.name}`,
+      deltaNgn: delta,
+      instance: await this.get(userId, id, role),
+    };
+  }
+
   async remove(userId: string, id: string, role?: string) {
     const instance = await this.get(userId, id, role);
     if (instance.status === InstanceStatus.DELETED) {
@@ -1080,6 +1303,99 @@ export class InstancesService {
    * another instance (`api-foo`) can collide with an instance named
    * `api-foo`. Refuse the change rather than letting Caddy silently pick one.
    */
+  /**
+   * Resolve marketplace app secrets + dependencies into encrypted envEnc and
+   * managedServices. OS images skip dependency validation but still encrypt
+   * any free-form env the caller sends.
+   */
+  private resolveInstanceEnv(
+    app: {
+      dependencies: AppDependency[];
+      envVars: Array<{ key: string; required: boolean }>;
+    },
+    dto: { env?: Record<string, string>; managedServices?: string[] },
+  ): { envEnc: Record<string, string>; managedServices: string[]; monthlyExtraUsd: number } {
+    const provided = { ...(dto.env ?? {}) };
+    const requestedManaged = new Set(dto.managedServices ?? []);
+    const managedServices: string[] = [];
+    const envEnc: Record<string, string> = {};
+    let monthlyExtraUsd = 0;
+    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+
+    const encrypt = (key: string, value: string) => {
+      if (!encKey) {
+        throw new AppError(
+          'CONFIG_ERROR',
+          'ONBOARD_ENC_KEY is not configured, so app secrets cannot be stored',
+          500,
+        );
+      }
+      envEnc[key] = aes256GcmEncrypt(value, encKey);
+    };
+
+    for (const dep of app.dependencies) {
+      if (requestedManaged.has(dep.key)) {
+        if (!dep.managed) {
+          throw new AppError(
+            'DEPENDENCY_NOT_MANAGED',
+            `${dep.label} cannot be provided by NairaCloud — supply your own ${dep.envKey}.`,
+            400,
+          );
+        }
+        managedServices.push(dep.key);
+        monthlyExtraUsd += dep.managedPriceUsd ?? 0;
+        delete provided[dep.envKey];
+        continue;
+      }
+
+      const value = (provided[dep.envKey] ?? '').trim();
+      if (value) {
+        encrypt(dep.envKey, value);
+        delete provided[dep.envKey];
+        continue;
+      }
+
+      if (dep.required) {
+        throw new AppError(
+          'DEPENDENCY_REQUIRED',
+          `${dep.label} is required. Provide ${dep.envKey}, or let NairaCloud host it.`,
+          400,
+          { dependency: dep.key, envKey: dep.envKey, managed: dep.managed },
+        );
+      }
+    }
+
+    const managedEnvKeys = new Set(
+      app.dependencies.filter((d) => managedServices.includes(d.key)).map((d) => d.envKey),
+    );
+    for (const ev of app.envVars) {
+      if (managedEnvKeys.has(ev.key) || envEnc[ev.key]) continue;
+      const value = (provided[ev.key] ?? '').trim();
+      if (value) {
+        encrypt(ev.key, value);
+        delete provided[ev.key];
+        continue;
+      }
+      if (ev.required) {
+        throw new AppError(
+          'ENV_REQUIRED',
+          `${ev.key} is required to get this app ready.`,
+          400,
+          { envKey: ev.key },
+        );
+      }
+    }
+
+    // Extra / custom keys the customer pasted while getting the app ready.
+    for (const [key, raw] of Object.entries(provided)) {
+      const value = (raw ?? '').trim();
+      if (!key.trim() || !value) continue;
+      encrypt(key.trim(), value);
+    }
+
+    return { envEnc, managedServices, monthlyExtraUsd };
+  }
+
   private async assertPlatformHostsAvailable(
     instanceId: string | null,
     hostname: string,

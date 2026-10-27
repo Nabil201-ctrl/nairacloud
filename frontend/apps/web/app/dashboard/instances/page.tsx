@@ -198,10 +198,10 @@ export default function InstancesPage() {
       <PageHeader
         eyebrow="Compute"
         title={loading ? "" : "Instances"}
-        description={loading ? "" : "Manage your compute infrastructure."}
+        description={loading ? "" : "Clusters and marketplace apps. Main site is hostname.nairacloud.xyz; each app gets a short id URL."}
         actions={
           <PrimaryButton onClick={() => router.push("/dashboard/instances/new")} disabled={loading}>
-            <Plus size={14} weight="bold" aria-hidden /> Deploy Instance
+            <Plus size={14} weight="bold" aria-hidden /> Deploy
           </PrimaryButton>
         }
       />

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { PriceTag, CapacityBanner, Skeleton, CardSkeleton } from "@nairacloud/ui";
+import { useRouter, useSearchParams } from "next/navigation";
+import { PriceTag, CapacityBanner, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight, Trash } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
@@ -16,7 +16,14 @@ import {
   LinkButton,
   SegmentedControl,
 } from "@/components/dashboard";
-import { DISTROS, PLATFORMS, planFit, platformBySlug, ramLabel } from "@/lib/catalog";
+import {
+  DISTROS,
+  PLATFORMS,
+  managedDependencyCostUsd,
+  planFit,
+  platformBySlug,
+  ramLabel,
+} from "@/lib/catalog";
 
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
@@ -101,6 +108,7 @@ const selectClass = (selected: boolean, disabled?: boolean) =>
 
 export default function DeployWizard() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [sshKeys, setSshKeys] = useState<SshKey[]>([]);
   const [planId, setPlanId] = useState<string | null>(null);
@@ -124,6 +132,51 @@ export default function DeployWizard() {
   const [waitlisted, setWaitlisted] = useState(false);
   const [longWait, setLongWait] = useState(false);
   const [loading, setLoading] = useState(true);
+  // Marketplace: BYO vs managed deps, catalog secrets, and free-form external keys.
+  const [depMode, setDepMode] = useState<Record<string, "self" | "managed">>({});
+  const [depEnv, setDepEnv] = useState<Record<string, string>>({});
+  const [appEnv, setAppEnv] = useState<Record<string, string>>({});
+  const [extraKeys, setExtraKeys] = useState<Array<{ id: string; key: string; value: string }>>([]);
+
+  // Preselect marketplace app from ?imageType=app&app=<slug>&plan=<id>
+  useEffect(() => {
+    const type = searchParams.get("imageType");
+    const app = searchParams.get("app");
+    const plan = searchParams.get("plan");
+    if (type === "app" || app) setImageType("app");
+    if (app && platformBySlug(app)) setOs(app);
+    if (plan) setPlanId(plan);
+  }, [searchParams]);
+
+  // Reset secrets / deps when the selected marketplace app changes.
+  useEffect(() => {
+    if (imageType !== "app" || !os) {
+      setDepMode({});
+      setDepEnv({});
+      setAppEnv({});
+      setExtraKeys([]);
+      return;
+    }
+    const platform = platformBySlug(os);
+    const deps = platform?.dependencies ?? [];
+    setDepMode((prev) => {
+      const next: Record<string, "self" | "managed"> = {};
+      for (const d of deps) next[d.key] = prev[d.key] ?? "self";
+      return next;
+    });
+    setDepEnv((prev) => {
+      const wanted = new Set(deps.map((d) => d.envKey));
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) if (wanted.has(k)) next[k] = v;
+      return next;
+    });
+    setAppEnv((prev) => {
+      const wanted = new Set((platform?.envVars ?? []).map((e) => e.key));
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) if (wanted.has(k)) next[k] = v;
+      return next;
+    });
+  }, [imageType, os]);
 
   useEffect(() => {
     const load = async () => {
@@ -154,6 +207,36 @@ export default function DeployWizard() {
   const selectedPlatform = imageType === "app" && os ? platformBySlug(os) : undefined;
   const fit =
     selectedPlatform && plan ? planFit(selectedPlatform, plan, plans) : null;
+  const appDeps = selectedPlatform?.dependencies ?? [];
+  const appEnvVars = selectedPlatform?.envVars ?? [];
+  const managedServices = appDeps
+    .filter((d) => d.managed && depMode[d.key] === "managed")
+    .map((d) => d.key);
+  const extraUsd = managedDependencyCostUsd(appDeps, managedServices);
+  const unresolvedDeps = appDeps.filter(
+    (d) => d.required && depMode[d.key] !== "managed" && !(depEnv[d.envKey] ?? "").trim(),
+  );
+  const unresolvedEnvVars = appEnvVars.filter(
+    (e) => e.required && !(appEnv[e.key] ?? "").trim(),
+  );
+  const buildEnvPayload = (): Record<string, string> => {
+    const env: Record<string, string> = {};
+    for (const d of appDeps) {
+      if (d.managed && depMode[d.key] === "managed") continue;
+      const value = (depEnv[d.envKey] ?? "").trim();
+      if (value) env[d.envKey] = value;
+    }
+    for (const e of appEnvVars) {
+      const value = (appEnv[e.key] ?? "").trim();
+      if (value) env[e.key] = value;
+    }
+    for (const row of extraKeys) {
+      const key = row.key.trim();
+      const value = row.value.trim();
+      if (key && value) env[key] = value;
+    }
+    return env;
+  };
 
   // Debounced availability probe so the wizard tells the user a hostname is
   // taken before they hit "Pay & Deploy" and get a 409.
@@ -194,16 +277,24 @@ export default function DeployWizard() {
     os !== null &&
     (authMethod === "password" ? rootPassword.length >= 8 : keyId !== null) &&
     !hostnameInvalid &&
-    !hostnameChecking;
+    !hostnameChecking &&
+    unresolvedDeps.length === 0 &&
+    unresolvedEnvVars.length === 0;
 
   const missingStep = (): string | null => {
     if (planId === null || !plan || plan.status !== "ACTIVE") return "Select an available plan to continue.";
-    if (os === null) return "Choose an operating system to continue.";
+    if (os === null) return imageType === "app" ? "Choose a marketplace app to continue." : "Choose an operating system to continue.";
     if (authMethod === "ssh-key" && keyId === null) return "Add or select an SSH key to continue.";
     if (authMethod === "password" && rootPassword.length < 8) return "Generate or enter a root password (min 8 chars with a letter, number and symbol) to continue.";
     if (hostnameInvalid) {
       if (hostnameTaken) return hostnameReason || "Hostname is already taken";
       return "Enter a valid hostname (3-24 lowercase letters, numbers, or hyphens).";
+    }
+    if (unresolvedDeps.length > 0) {
+      return `Set up ${unresolvedDeps[0]!.label}: paste your connection details or let NairaCloud host it.`;
+    }
+    if (unresolvedEnvVars.length > 0) {
+      return `Add required key ${unresolvedEnvVars[0]!.key} before deploying.`;
     }
     return null;
   };
@@ -293,6 +384,7 @@ export default function DeployWizard() {
     }
     setDeploying(true);
     try {
+      const env = imageType === "app" ? buildEnvPayload() : {};
       const res = (await api().post("/v1/instances", {
         planId: plan.id,
         hostname: hostname.trim(),
@@ -302,6 +394,8 @@ export default function DeployWizard() {
         sshKeyId: authMethod === "ssh-key" ? keyId : undefined,
         rootPassword: authMethod === "password" ? rootPassword : undefined,
         payWith: plan.priceNgn === 0 ? undefined : payWith,
+        ...(Object.keys(env).length ? { env } : {}),
+        ...(managedServices.length ? { managedServices } : {}),
       })) as { instance?: { id: string } | null; next?: CreateNext };
 
       const next = res.next;
@@ -322,6 +416,8 @@ export default function DeployWizard() {
             sshKeyId: authMethod === "ssh-key" ? keyId : undefined,
             rootPassword: authMethod === "password" ? rootPassword : undefined,
             payWith: "wallet",
+            env,
+            managedServices,
           }),
         );
         toast.message("Insufficient wallet balance — fund your wallet, then retry deploy");
@@ -430,7 +526,11 @@ export default function DeployWizard() {
         >
           <ArrowLeft size={14} /> Back to Instances
         </button>
-        <PageHeader eyebrow="Compute" title="Deploy instance" description="Choose a plan, image, and access method." />
+        <PageHeader
+          eyebrow="Compute"
+          title="Deploy cluster"
+          description="Create a cluster, optionally install a marketplace app, and set secrets or extra services."
+        />
       </div>
 
       <div className="flex flex-col gap-8 lg:flex-row">
@@ -527,11 +627,15 @@ export default function DeployWizard() {
             </div>
             {imageType === "app" ? (
               <p className="mt-3 text-xs text-text-muted">
-                Full stacks with managed databases deploy as{" "}
-                <a href="/dashboard/clusters/new" className="text-accent underline">
-                  clusters
-                </a>
-                . Marketplace images here install the app on a single VPS.
+                Apps install into a cluster. The cluster main site stays{" "}
+                <span className="font-mono text-text-secondary">
+                  {hostname || "name"}.nairacloud.xyz
+                </span>
+                ; the app gets a short id URL like{" "}
+                <span className="font-mono text-text-secondary">
+                  a3f2-{hostname || "name"}.nairacloud.xyz
+                </span>
+                .
               </p>
             ) : null}
             {fit && fit.status !== "good" ? (
@@ -681,6 +785,184 @@ export default function DeployWizard() {
             </p>
           )}
           </StepSection>
+
+          {imageType === "app" && selectedPlatform ? (
+            <StepSection title="5. Get the app ready">
+              <p className="mb-4 text-xs text-text-muted">
+                Add secrets and external keys {selectedPlatform.name} needs, and choose how to
+                run any extra services (your own connection string, or let us host it).
+              </p>
+
+              <DashCard className="mb-4 space-y-3 p-4">
+                  <h3 className="text-sm font-medium text-white">Secrets &amp; external keys</h3>
+                  <p className="text-xs text-text-muted">
+                    API keys, admin passwords, and signing secrets. Stored encrypted and injected
+                    when the app starts.
+                  </p>
+                  {appEnvVars.map((ev) => (
+                    <label key={ev.key} className="block">
+                      <span className="mb-1 flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                        <span className="font-mono text-text-secondary">{ev.key}</span>
+                        {ev.required ? (
+                          <span className="rounded bg-danger/15 px-1.5 py-0.5 text-[9px] text-danger">Required</span>
+                        ) : (
+                          <span className="rounded bg-surface px-1.5 py-0.5 text-[9px] text-text-muted">Optional</span>
+                        )}
+                      </span>
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={appEnv[ev.key] ?? ""}
+                        onChange={(e) => setAppEnv((s) => ({ ...s, [ev.key]: e.target.value }))}
+                        placeholder={ev.placeholder ?? "••••••••"}
+                        className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
+                      />
+                      {ev.hint ? <span className="mt-1 block text-[11px] text-text-muted">{ev.hint}</span> : null}
+                      {ev.required && !(appEnv[ev.key] ?? "").trim() ? (
+                        <span className="mt-1 block text-[11px] text-warn">Required before deploy.</span>
+                      ) : null}
+                    </label>
+                  ))}
+
+                  {extraKeys.map((row) => (
+                    <div key={row.id} className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                      <input
+                        value={row.key}
+                        onChange={(e) =>
+                          setExtraKeys((rows) =>
+                            rows.map((r) => (r.id === row.id ? { ...r, key: e.target.value } : r)),
+                          )
+                        }
+                        placeholder="ENV_KEY"
+                        spellCheck={false}
+                        autoComplete="off"
+                        className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none sm:w-44"
+                      />
+                      <input
+                        type="password"
+                        value={row.value}
+                        onChange={(e) =>
+                          setExtraKeys((rows) =>
+                            rows.map((r) => (r.id === row.id ? { ...r, value: e.target.value } : r)),
+                          )
+                        }
+                        placeholder="value"
+                        spellCheck={false}
+                        autoComplete="off"
+                        className="min-w-0 flex-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
+                      />
+                      <SecondaryButton
+                        className="h-9 shrink-0 px-2"
+                        onClick={() => setExtraKeys((rows) => rows.filter((r) => r.id !== row.id))}
+                      >
+                        <Trash size={14} />
+                      </SecondaryButton>
+                    </div>
+                  ))}
+
+                  <SecondaryButton
+                    className="w-full sm:w-auto"
+                    onClick={() =>
+                      setExtraKeys((rows) => [
+                        ...rows,
+                        { id: `${Date.now()}-${rows.length}`, key: "", value: "" },
+                      ])
+                    }
+                  >
+                    <Plus size={14} /> Add external key
+                  </SecondaryButton>
+                </DashCard>
+
+              {appDeps.length > 0 ? (
+                <DashCard className="space-y-4 p-4">
+                  <div>
+                    <h3 className="text-sm font-medium text-white">Extra services</h3>
+                    <p className="mt-1 text-xs text-text-muted">
+                      {selectedPlatform.name} needs these. Bring your own connection details, or
+                      let us host each one for a monthly fee on top of the plan.
+                    </p>
+                  </div>
+                  {appDeps.map((d) => {
+                    const mode = depMode[d.key] ?? "self";
+                    const value = depEnv[d.envKey] ?? "";
+                    const missing = d.required && mode === "self" && !value.trim();
+                    return (
+                      <div key={d.key} className="rounded-md border border-border-faint p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono text-sm text-white">{d.label}</p>
+                            {d.hint ? <p className="text-[11px] text-text-muted">{d.hint}</p> : null}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setDepMode((m) => ({ ...m, [d.key]: "self" }))}
+                              className={`rounded-full border px-3 py-1 font-mono text-[11px] transition-colors ${
+                                mode === "self"
+                                  ? "border-accent bg-accent/10 text-accent"
+                                  : "border-border-faint text-text-secondary hover:border-border-hover"
+                              }`}
+                            >
+                              I&apos;ll provide it
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!d.managed}
+                              onClick={() => setDepMode((m) => ({ ...m, [d.key]: "managed" }))}
+                              className={`rounded-full border px-3 py-1 font-mono text-[11px] transition-colors disabled:opacity-40 ${
+                                mode === "managed"
+                                  ? "border-accent bg-accent/10 text-accent"
+                                  : "border-border-faint text-text-secondary hover:border-border-hover"
+                              }`}
+                            >
+                              Host it for me
+                              {d.managedPriceUsd ? ` · ${formatUsd(d.managedPriceUsd)}/mo` : ""}
+                            </button>
+                          </div>
+                        </div>
+                        {mode === "self" ? (
+                          <label className="mt-3 block">
+                            <span className="text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                              {d.envKey}
+                            </span>
+                            <input
+                              type="password"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={value}
+                              onChange={(e) =>
+                                setDepEnv((s) => ({ ...s, [d.envKey]: e.target.value }))
+                              }
+                              placeholder={d.placeholder ?? "postgres://user:password@host:5432/db"}
+                              className="mt-1 w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
+                            />
+                            {missing ? (
+                              <span className="mt-1 block text-[11px] text-warn">
+                                {d.managed
+                                  ? `Required — paste your ${d.label} connection string, or choose “Host it for me”.`
+                                  : `Required — enter a value for ${d.envKey}.`}
+                              </span>
+                            ) : null}
+                          </label>
+                        ) : (
+                          <p className="mt-2 text-[11px] text-text-muted">
+                            We&apos;ll provision {d.label} and bill {formatUsd(d.managedPriceUsd ?? 0)}
+                            /mo on top of the plan. The connection string is generated and injected
+                            automatically.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </DashCard>
+              ) : (
+                <p className="text-xs text-text-muted">
+                  {selectedPlatform.name} has no required extra services — secrets above are enough.
+                </p>
+              )}
+            </StepSection>
+          ) : null}
         </div>
 
         <div className="shrink-0 lg:w-80">
@@ -689,8 +971,27 @@ export default function DeployWizard() {
 
             <dl className="space-y-0 divide-y divide-border-faint text-sm">
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
-              <SummaryRow label="OS" value={os ?? "Not selected"} />
-              <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
+              <SummaryRow
+                label={imageType === "app" ? "App" : "OS"}
+                value={selectedPlatform?.name ?? os ?? "Not selected"}
+              />
+              <SummaryRow label="Cluster" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
+              <SummaryRow
+                label="Main site"
+                value={
+                  hostname && !hostnameInvalid ? `${hostname}.nairacloud.xyz` : "Pending"
+                }
+              />
+              {imageType === "app" ? (
+                <SummaryRow
+                  label="App URL"
+                  value={
+                    hostname && !hostnameInvalid
+                      ? `{id}-${hostname}.nairacloud.xyz`
+                      : "Assigned on deploy"
+                  }
+                />
+              ) : null}
               <SummaryRow
                 label="Access"
                 value={
@@ -701,9 +1002,36 @@ export default function DeployWizard() {
                     : sshKeys.find((k) => k.id === keyId)?.name ?? "Not selected"
                 }
               />
+              {imageType === "app" && managedServices.length > 0 ? (
+                <SummaryRow
+                  label="Managed services"
+                  value={managedServices.join(", ")}
+                />
+              ) : null}
+              {imageType === "app" && (Object.keys(appEnv).length > 0 || extraKeys.some((r) => r.key.trim())) ? (
+                <SummaryRow
+                  label="Secrets"
+                  value={`${
+                    appEnvVars.filter((e) => (appEnv[e.key] ?? "").trim()).length +
+                    extraKeys.filter((r) => r.key.trim() && r.value.trim()).length
+                  } set`}
+                />
+              ) : null}
             </dl>
 
             <div className="mt-6 border-t border-border-subtle pt-4">
+              <div className="mb-1 flex items-end justify-between">
+                <span className="text-sm text-text-muted">Plan</span>
+                <span className="font-mono text-sm text-white">
+                  {plan ? <PriceTag amount={plan.priceNgn} /> : "—"}
+                </span>
+              </div>
+              {extraUsd > 0 ? (
+                <div className="mb-1 flex items-end justify-between">
+                  <span className="text-sm text-text-muted">Managed services</span>
+                  <span className="font-mono text-sm text-white">{formatUsd(extraUsd)}/mo</span>
+                </div>
+              ) : null}
               <div className="mb-4 flex items-end justify-between">
                 <span className="text-sm text-text-muted">Total</span>
                 <span className="font-mono text-2xl font-medium tracking-tight text-white">

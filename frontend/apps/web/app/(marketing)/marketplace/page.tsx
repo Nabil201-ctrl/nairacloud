@@ -119,7 +119,7 @@ export default function MarketplacePage({
         ) : null}
         <FadeIn className="mt-14 flex justify-center">
           <Button asChild>
-            <Link href="/dashboard/clusters/new">
+            <Link href="/dashboard/instances/new?imageType=app">
               Deploy a cluster <ArrowRight className="ml-1" />
             </Link>
           </Button>

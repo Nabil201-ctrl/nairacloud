@@ -352,6 +352,28 @@ const instanceSchema = new Schema(
     allocatedCpu: { type: Number },
     allocatedRamMb: { type: Number },
     allocatedStorageGb: { type: Number },
+    /** Customer-supplied app secrets / dependency values, AES-256-GCM encrypted. */
+    envEnc: { type: mixed, default: {} },
+    /** Dependency keys NairaCloud provisions for the customer (billed extra). */
+    managedServices: { type: [String], default: [] },
+    /** USD/month added by managed dependencies, on top of the plan price. */
+    monthlyExtraUsd: { type: Number, default: 0 },
+    /**
+     * Marketplace app installed into this cluster. Null = empty cluster.
+     * App URL is `{installId}-{hostname}.nairacloud.xyz` (short id); main site
+     * stays `{hostname}.nairacloud.xyz` on the `web` route.
+     */
+    installedApp: {
+      type: {
+        slug: { type: String },
+        name: { type: String },
+        installId: { type: String },
+        routeLabel: { type: String },
+        originPort: { type: Number },
+        installedAt: { type: Date },
+      },
+      default: null,
+    },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
     deletedAt: { type: Date },

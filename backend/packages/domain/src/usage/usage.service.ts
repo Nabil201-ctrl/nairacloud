@@ -595,7 +595,7 @@ export class UsageService {
       .sort({ timestamp: 1 })
       .lean();
 
-    return trafficGbFromCumulativeMb(samples);
+    return trafficGbFromCumulativeMb(samples as { networkMb?: number | null }[]);
   }
 
   /**
@@ -609,7 +609,7 @@ export class UsageService {
     })
       .select({ cpuPct: 1, ramMb: 1, diskGb: 1 })
       .lean();
-    return peaksFromSamples(samples, allocatedCpu);
+    return peaksFromSamples(samples as { cpuPct?: number | null; ramMb?: number | null; diskGb?: number | null }[], allocatedCpu);
   }
 
   /**

@@ -67,6 +67,15 @@ type Instance = {
   allocatedCpu?: number | null;
   allocatedRamMb?: number | null;
   allocatedStorageGb?: number | null;
+  appUrl?: string | null;
+  installedApp?: {
+    slug: string;
+    name?: string | null;
+    installId: string;
+    routeLabel: string;
+    originPort: number;
+    installedAt?: string | null;
+  } | null;
   usage: { cpu: number; ram: number; disk: number };
   quarantine?: {
     active?: boolean;
@@ -132,8 +141,26 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     allocatedCpu: typeof raw.allocatedCpu === "number" ? raw.allocatedCpu : null,
     allocatedRamMb: typeof raw.allocatedRamMb === "number" ? raw.allocatedRamMb : null,
     allocatedStorageGb: typeof raw.allocatedStorageGb === "number" ? raw.allocatedStorageGb : null,
+    appUrl: raw.appUrl ? String(raw.appUrl) : null,
+    installedApp: normalizeInstalledApp(raw.installedApp),
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
     quarantine: normalizeQuarantine(raw.quarantine),
+  };
+}
+
+function normalizeInstalledApp(raw: unknown): Instance["installedApp"] {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  const installId = String(a.installId ?? a.routeLabel ?? "").trim();
+  const slug = String(a.slug ?? "").trim();
+  if (!installId || !slug) return null;
+  return {
+    slug,
+    name: a.name ? String(a.name) : null,
+    installId,
+    routeLabel: String(a.routeLabel ?? installId),
+    originPort: typeof a.originPort === "number" ? a.originPort : 80,
+    installedAt: a.installedAt ? String(a.installedAt) : null,
   };
 }
 
@@ -510,7 +537,12 @@ function InstanceDetailInner() {
             instanceId={instance.id}
             hostname={instance.hostname}
             autoRenew={instance.autoRenew}
+            plan={plan}
+            installedApp={instance.installedApp}
+            appUrl={instance.appUrl}
+            websiteUrl={instance.websiteUrl}
             onAutoRenewChange={(v) => setInstance((prev) => (prev ? { ...prev, autoRenew: v } : prev))}
+            onChanged={() => void refreshInstance()}
             onRequestRebuild={() => setConfirm("rebuild")}
             onRequestDestroy={() => setConfirm("destroy")}
           />
@@ -827,10 +859,18 @@ function OverviewTab({
             <div className="flex-1 sm:col-span-2"><CopyField value={sshCopyIdCommand(instance.sshHost, instance.sshPort) ?? "—"} label="SSH Copy ID" /></div>
             <div className="flex-1 sm:col-span-2">
               <CopyField
-                value={platformWebsiteUrl(instance) ?? "—"}
-                label="Website (HTTPS)"
+                value={instance.websiteUrl || platformWebsiteUrl(instance) || "—"}
+                label="Cluster main site (HTTPS)"
               />
             </div>
+            {instance.appUrl ? (
+              <div className="flex-1 sm:col-span-2">
+                <CopyField
+                  value={instance.appUrl}
+                  label={`App ${instance.installedApp?.name || instance.installedApp?.slug || ""} (${instance.installedApp?.installId || "id"})`}
+                />
+              </div>
+            ) : null}
             <PublishedPorts
               instance={instance}
               {...(onManageNetworking ? { onManage: onManageNetworking } : {})}
@@ -1855,20 +1895,51 @@ function SettingsTab({
   instanceId,
   hostname,
   autoRenew,
+  plan,
+  installedApp,
+  appUrl,
+  websiteUrl,
   onAutoRenewChange,
+  onChanged,
   onRequestRebuild,
   onRequestDestroy,
 }: {
   instanceId: string;
   hostname: string;
   autoRenew: boolean;
+  plan: Plan | null;
+  installedApp: Instance["installedApp"];
+  appUrl?: string | null;
+  websiteUrl?: string | undefined;
   onAutoRenewChange: (v: boolean) => void;
+  onChanged: () => void;
   onRequestRebuild: () => void;
   onRequestDestroy: () => void;
 }) {
   const [name, setName] = useState(hostname);
   const [renewing, setRenewing] = useState(false);
+  const [removingApp, setRemovingApp] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [upgradePlanId, setUpgradePlanId] = useState<string>("");
   const valid = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name.trim()) && name.trim().length >= 3 && name.trim().length <= 24;
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const pl = (await api().get("/v1/plans")) as Plan[];
+        setPlans((pl ?? []).filter((p) => p.status === "ACTIVE"));
+      } catch {
+        /* ignore */
+      }
+    })();
+  }, []);
+
+  const upgradeOptions = plans.filter((p) => {
+    if (!plan) return true;
+    if (p.id === plan.id) return false;
+    return p.ramMb > plan.ramMb || p.cpu > plan.cpu || p.storageGb > plan.storageGb || p.priceNgn > plan.priceNgn;
+  });
 
   const toggleAutoRenew = async () => {
     const next = !autoRenew;
@@ -1884,10 +1955,106 @@ function SettingsTab({
     }
   };
 
+  const uninstallApp = async () => {
+    setRemovingApp(true);
+    try {
+      await api().del(`/v1/instances/${instanceId}/app`);
+      toast.success("App removed — cluster is empty on the same plan");
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove app");
+    } finally {
+      setRemovingApp(false);
+    }
+  };
+
+  const upgradePlan = async () => {
+    if (!upgradePlanId) {
+      toast.error("Choose a larger plan");
+      return;
+    }
+    setUpgrading(true);
+    try {
+      const res = (await api().post(`/v1/instances/${instanceId}/upgrade-plan`, {
+        planId: upgradePlanId,
+      })) as { message?: string };
+      toast.success(res.message || "Plan upgraded");
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upgrade failed");
+    } finally {
+      setUpgrading(false);
+    }
+  };
+
   return (
     <div className="max-w-2xl space-y-6">
       <section>
-        <h2 className="mb-3 text-sm font-medium text-white">Rename instance</h2>
+        <h2 className="mb-3 text-sm font-medium text-white">Cluster &amp; app</h2>
+        <DashCard className="space-y-3">
+          <p className="text-sm text-text-muted">
+            Main site:{" "}
+            <span className="font-mono text-text-secondary">
+              {websiteUrl || `https://${hostname}.nairacloud.xyz`}
+            </span>
+          </p>
+          {installedApp ? (
+            <>
+              <p className="text-sm text-text-muted">
+                App ({installedApp.name || installedApp.slug}) id{" "}
+                <span className="font-mono text-accent">{installedApp.installId}</span>
+                {appUrl ? (
+                  <>
+                    {" "}
+                    → <span className="font-mono text-text-secondary">{appUrl}</span>
+                  </>
+                ) : null}
+              </p>
+              <p className="text-xs text-text-muted">
+                Remove the app to return an empty cluster on the same plan. Upgrade the plan first if you need a bigger box.
+              </p>
+              <SecondaryButton disabled={removingApp} onClick={() => void uninstallApp()}>
+                {removingApp ? "Removing…" : "Remove app (empty cluster)"}
+              </SecondaryButton>
+            </>
+          ) : (
+            <p className="text-sm text-text-muted">Empty cluster — install an app from the marketplace when you are ready.</p>
+          )}
+        </DashCard>
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-sm font-medium text-white">Upgrade plan</h2>
+        <DashCard className="space-y-3">
+          <p className="text-sm text-text-muted">
+            Current plan: <span className="font-mono text-white">{plan?.name ?? "—"}</span>. Upgrade keeps this cluster and any installed app.
+          </p>
+          {upgradeOptions.length === 0 ? (
+            <p className="text-xs text-text-muted">You are already on the largest available plan.</p>
+          ) : (
+            <>
+              <select
+                value={upgradePlanId}
+                onChange={(e) => setUpgradePlanId(e.target.value)}
+                className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
+              >
+                <option value="">Select a larger plan…</option>
+                {upgradeOptions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {p.cpu} vCPU / {p.ramMb / 1024}GB · ₦{p.priceNgn.toLocaleString("en-NG")}/mo
+                  </option>
+                ))}
+              </select>
+              <PrimaryButton disabled={upgrading || !upgradePlanId} onClick={() => void upgradePlan()}>
+                {upgrading ? "Upgrading…" : "Upgrade plan"}
+              </PrimaryButton>
+            </>
+          )}
+        </DashCard>
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-sm font-medium text-white">Rename cluster</h2>
         <DashCard>
           <label htmlFor="rename" className="mb-2 block text-sm text-text-muted">Instance Hostname</label>
           <div className="flex flex-col gap-2 sm:flex-row">

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { spawnSync } from 'child_process';
 import { AppError, aes256GcmDecrypt, JOBS } from '@nairacloud/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -16,6 +17,10 @@ import {
   WaitlistEntryModel,
 } from '@nairacloud/mongoose';
 import { AdapterRegistry, type InstanceSpec, type ProviderInstanceRef } from '@nairacloud/provider-adapter';
+import {
+  installMarketplaceAppInGuest,
+  isMarketplaceAppImage,
+} from './marketplace-app-install';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
@@ -172,6 +177,70 @@ export class ProvisioningService {
         },
       );
       await this.pushSiteRoutes(instance as any, selected.node as any, adapter, ref.externalId);
+
+      // Apps install into the cluster: keep main site on web/:80 and put the
+      // app on its short-id route `{installId}-{hostname}.nairacloud.xyz`.
+      if (isMarketplaceAppImage(String(instance.image))) {
+        try {
+          await this.progress(instance.id, instance.userId, 'installing-app');
+          const fullNode = await this.NodeById(selected.node.id);
+          const originPort = await installMarketplaceAppInGuest({
+            image: String(instance.image),
+            exec: async (script) => {
+              await this.execInGuest(fullNode, instance.id, script);
+            },
+          });
+          if (originPort) {
+            const existing = instance as {
+              installedApp?: {
+                installId?: string;
+                routeLabel?: string;
+                slug?: string;
+                name?: string;
+              } | null;
+              routes?: Array<{ label: string; originPort: number; customDomains?: string[] }>;
+            };
+            const installId =
+              existing.installedApp?.installId ||
+              existing.installedApp?.routeLabel ||
+              String(instance.image).slice(0, 4);
+            const routeLabel = existing.installedApp?.routeLabel || installId;
+            const routes = [
+              { label: 'web', originPort: 80, customDomains: [] as string[] },
+              { label: routeLabel, originPort, customDomains: [] as string[] },
+            ];
+            await InstanceModel.updateOne(
+              { _id: instance.id },
+              {
+                $set: {
+                  webOriginPort: 80,
+                  routes,
+                  installedApp: {
+                    slug: existing.installedApp?.slug || String(instance.image),
+                    name: existing.installedApp?.name || String(instance.image),
+                    installId,
+                    routeLabel,
+                    originPort,
+                    installedAt: new Date(),
+                  },
+                },
+              },
+            );
+            const refreshed = await InstanceModel.findById(instance.id);
+            await this.pushSiteRoutes(
+              refreshed as any,
+              selected.node as any,
+              adapter,
+              ref.externalId,
+            );
+          }
+        } catch (err) {
+          this.logger.warn(
+            `marketplace install ${instance.id} image=${instance.image}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+
       await WaitlistEntryModel.updateMany(
         { instanceId: instance.id },
         { $set: { status: 'fulfilled', fulfilledAt: new Date() } },
@@ -528,6 +597,46 @@ export class ProvisioningService {
 
   private async NodeById(id: string) {
     return (await NodeModel.findOne({ _id: id }).lean()) as any;
+  }
+
+  /** Run a shell script inside the guest via node SSH + docker exec. */
+  private async execInGuest(
+    node: { ip?: string | null; sshPasswordEnc?: string | null },
+    instanceId: string,
+    script: string,
+  ): Promise<void> {
+    const ip = node.ip;
+    if (!ip) throw new Error('node ip missing');
+    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+    if (!encKey || !node.sshPasswordEnc) throw new Error('node ssh credentials missing');
+    const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+    const container = `nc-${instanceId}`;
+    const result = spawnSync(
+      'sshpass',
+      [
+        '-e',
+        'ssh',
+        '-o',
+        'StrictHostKeyChecking=no',
+        '-o',
+        'ConnectTimeout=20',
+        `root@${ip}`,
+        'docker',
+        'exec',
+        container,
+        'sh',
+        '-c',
+        script,
+      ],
+      {
+        env: { ...process.env, SSHPASS: password },
+        encoding: 'utf8',
+        timeout: 180_000,
+      },
+    );
+    if (result.status !== 0) {
+      throw new Error((result.stderr || result.stdout || `exit ${result.status}`).slice(0, 500));
+    }
   }
 
   private async progress(instanceId: string, userId: string, step: string) {
