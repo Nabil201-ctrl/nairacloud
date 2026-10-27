@@ -18,7 +18,7 @@ POST /v1/admin/nodes/onboard
                                        queues JOBS.NODE_ONBOARD
   └─ NodeOnboardingProcessor           (worker) SSHes in and runs:
        runtime=docker (default):
-         probe → prereqs (docker) → node-edge helpers (Caddy script + UFW 80/443/8443)
+         probe → clean host (stop old agent, rm guests) → prereqs → edge helpers (Caddy + UFW 80/443/8443)
          → falco bundle + install.sh → bootstrap image builds → pickAgentPort
          → start agent → health check
        runtime=incus:
