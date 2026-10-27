@@ -182,6 +182,11 @@ export class NodesService {
     if (snapshot.agentVersion) {
       set.agentVersion = snapshot.agentVersion;
     }
+    // A successful heartbeat means the agent is enrolled — drop a stale
+    // onboardError left by an earlier failed attempt / retry race.
+    if (next === NodeStatus.ONLINE && node.onboardError) {
+      set.onboardError = null;
+    }
     await NodeModel.updateOne({ _id: id }, { $set: set });
     const updated = await NodeModel.findOne({ _id: id });
     if (next === NodeStatus.ONLINE) {

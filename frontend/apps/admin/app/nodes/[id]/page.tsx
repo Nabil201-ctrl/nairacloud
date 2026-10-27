@@ -319,7 +319,7 @@ export default function NodeDetailPage() {
         </div>
 
         <aside aria-label="Groq probe agent" className="space-y-4 lg:sticky lg:top-6">
-          {node.onboardError && (
+          {node.onboardError && (node.status || "").toUpperCase() !== "ONLINE" && (
             <div className="rounded-md border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
               <p className="font-semibold">Onboard failed</p>
               <p className="mt-1 whitespace-pre-wrap font-mono text-xs">{node.onboardError}</p>

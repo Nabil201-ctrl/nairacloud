@@ -35,6 +35,8 @@ type HeartbeatMeta = {
   ramUsedMb?: number;
   diskUsedGb?: number;
   instanceCount?: number;
+  agentInstanceCount?: number;
+  orphanInstanceCount?: number;
 };
 
 type Node = {
@@ -106,12 +108,17 @@ function nodeMetrics(n: Node) {
   const cpuPct = pctOrNull(n.allocatedCpu, n.totalCpu);
   const ramPct = pctOrNull(n.allocatedRamMb, n.totalRamMb);
   const diskPct = pctOrNull(n.allocatedStorageGb, n.totalStorageGb);
-  const instances = meta.instanceCount ?? n._count?.instances ?? 0;
+  // Platform VMs only — never agentInstanceCount / raw Docker guests.
+  const instances =
+    typeof meta.instanceCount === "number"
+      ? meta.instanceCount
+      : (n._count?.instances ?? 0);
+  const orphans = meta.orphanInstanceCount ?? 0;
   const heartbeat = n.lastHeartbeatAt
     ? new Date(n.lastHeartbeatAt).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : "—";
 
-  return { cpuPct, ramPct, diskPct, instances, heartbeat };
+  return { cpuPct, ramPct, diskPct, instances, orphans, heartbeat };
 }
 
 export default function NodesPage() {
@@ -525,7 +532,7 @@ export default function NodesPage() {
                   </div>
 
                   {/* Heartbeat & Instance count info */}
-                  {node.onboardError && (
+                  {node.onboardError && statusUpper !== "ONLINE" && (
                     <p className="mt-3 whitespace-pre-wrap rounded-md border border-danger/40 bg-danger/10 p-2 font-mono text-[11px] text-danger">
                       Onboard failed: {node.onboardError}
                     </p>
@@ -539,13 +546,18 @@ export default function NodesPage() {
                     </p>
                   )}
 
-                  <div className="mt-4 flex items-center justify-between text-xs font-mono text-text-muted">
+                  <div className="mt-4 flex items-center justify-between gap-3 text-xs font-mono text-text-muted">
                     <span className="flex items-center gap-1.5">
                       <Clock size={13} className="text-text-muted/70" />
                       <span>Last heartbeat: {m.heartbeat}</span>
                     </span>
-                    <span className="font-semibold text-text">
+                    <span className="text-right font-semibold text-text">
                       {m.instances} {m.instances === 1 ? "VM running" : "VMs running"}
+                      {m.orphans > 0 ? (
+                        <span className="ml-2 font-normal text-warning">
+                          · {m.orphans} orphan{m.orphans === 1 ? "" : "s"} on host
+                        </span>
+                      ) : null}
                     </span>
                   </div>
                 </div>

@@ -34,6 +34,9 @@ export function isOnboardStalled(node: NodeStatusInput, liveWorking = false): bo
 export function canRetryOnboard(node: NodeStatusInput, liveWorking = false): boolean {
   const s = statusUpper(node.status);
   if (liveWorking) return false;
+  // Online + heartbeating: a stale onboardError from an earlier attempt is not
+  // actionable — hide Retry highlight and do not treat as failed.
+  if (s === "ONLINE") return false;
   if (node.onboardError) return true;
   if (s === "FAILED") return true;
   if (isOnboardStalled(node, liveWorking)) return true;
@@ -83,13 +86,14 @@ export function statusLabel(status: string, stalled = false): string {
 }
 
 export function statusHint(node: NodeStatusInput, stalled = false): string {
-  if (node.onboardError) {
+  const s = statusUpper(node.status);
+  if (node.onboardError && s !== "ONLINE") {
     return "Last onboard attempt failed. Retry onboard or check the setup transcript.";
   }
   if (stalled) {
     return "No worker progress for 5+ minutes. The install job may have been lost — retry onboard.";
   }
-  switch (statusUpper(node.status)) {
+  switch (s) {
     case "PROVISIONING":
       return "Control plane is installing Docker and the node agent over SSH. Live feed updates while it runs.";
     case "ONLINE":

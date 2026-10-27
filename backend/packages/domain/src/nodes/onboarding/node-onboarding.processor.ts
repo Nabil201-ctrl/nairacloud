@@ -722,6 +722,11 @@ export class NodeOnboardingProcessor extends WorkerHost {
 
       await this.openAgentPort(exec, agentPort);
 
+      // Start the agent BEFORE bootstrap image builds. Cold start (docker
+      // runtime, apparmor, edge heal) takes 15–40s; overlapping that with
+      // image builds avoids racing a single post-build curl at :8443.
+      await this.startNodeAgent(session, exec, mustExec);
+
       // Docker bootstrap images only apply to the Docker runtime path.
       if (
         runtime === 'docker' &&
@@ -742,18 +747,17 @@ export class NodeOnboardingProcessor extends WorkerHost {
         }
       }
 
-      await this.startNodeAgent(session, exec, mustExec);
-
-      // The agent process is alive but may still be initialising (loading the
-      // docker runtime, binding the port). A single sleep 2 + curl probe is
-      // too tight and flakes on slow hosts — the whole onboard then fails with
-      // "SSH command failed (7): curl ... Couldn't connect to server". Poll
-      // with backoff instead so a slow start succeeds.
-      const healthDeadline = this.config.get<number>('AGENT_HEALTH_DEADLINE_MS', 90_000);
-      const health = await this.waitForAgentHealth(exec, agentPort, healthDeadline);
-      // /capacity is HMAC-protected. An unsigned curl returns 401 and used to fail onboard
-      // even when the agent was already healthy.
-      await mustExec(signedAgentGet(agentHmacSecret, '/agent/v1/capacity', agentPort), 30_000);
+      // Poll health then HMAC /capacity until both succeed. A lone capacity
+      // curl right after systemctl "active" flakes with curl (7) while the
+      // process is still binding :8443.
+      const rawDeadline = Number(this.config.get('AGENT_HEALTH_DEADLINE_MS') ?? 90_000);
+      const healthDeadline = Number.isFinite(rawDeadline) && rawDeadline > 0 ? rawDeadline : 90_000;
+      const health = await this.waitForAgentReady(
+        exec,
+        agentPort,
+        Math.max(healthDeadline, 90_000),
+        agentHmacSecret,
+      );
       const hostname = (await exec('hostname')).out.trim();
 
       // Breakout detection + auto-quarantine (falco + watchdog) on every node.
@@ -1769,37 +1773,49 @@ echo "agent running pid=\${pid}"
   }
 
   /**
-   * Wait for the node agent's health endpoint to answer, polling with
-   * backoff. The agent process can come up before the port is actually
-   * bound (docker runtime load, first-time setup), so a single sleep 2 +
-   * curl probe flakes and aborts the whole onboard with a misleading
-   * "curl: (7) Failed to connect" error.
+   * Wait until the agent answers unauthenticated /health and HMAC /capacity.
+   * systemctl "active" is not enough — cold start binds :8443 15–40s later,
+   * and a single capacity curl then fails with curl (7) and marks onboard
+   * FAILED even though the agent comes up moments later.
    */
-  private async waitForAgentHealth(
+  private async waitForAgentReady(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     port: number,
     deadlineMs: number,
+    agentHmacSecret: string,
   ): Promise<string> {
     const deadline = Date.now() + deadlineMs;
-    let delay = 500;
+    let delay = 1_000;
     let lastErr = '';
+    let healthBody = '';
     while (Date.now() < deadline) {
       // Merge stderr so curl (7) "Couldn't connect" shows up in lastErr.
+      // Take the last __EC: so duplicated SSH/PTY echoes still parse.
       const r = await exec(
         `curl -fsS http://127.0.0.1:${port}/agent/v1/health 2>&1; echo __EC:$?`,
-        5_000,
+        8_000,
       );
-      const ecMatch = r.out.match(/__EC:(\d+)\s*$/);
-      const ec = ecMatch ? Number(ecMatch[1]) : r.code;
-      const body = r.out.replace(/__EC:\d+\s*$/, '').trim();
-      if (ec === 0 && body) return body;
-      lastErr = body.slice(0, 240) || `exit ${ec}`;
-      // If nothing is listening yet, also confirm the unit/process still exists.
-      this.logger.debug(
-        `agent health not ready yet (${lastErr}); retrying in ${delay}ms`,
-      );
+      const ecMatches = [...r.out.matchAll(/__EC:(\d+)/g)];
+      const ec = ecMatches.length ? Number(ecMatches[ecMatches.length - 1][1]) : r.code;
+      const body = r.out.replace(/__EC:\d+\s*/g, '').trim();
+      if (ec === 0 && body) {
+        healthBody = body;
+        // Re-sign each attempt — a timestamp baked before the wait goes stale.
+        const cap = await exec(
+          `${signedAgentGet(agentHmacSecret, '/agent/v1/capacity', port)} 2>&1; echo __EC:$?`,
+          10_000,
+        );
+        const capMatches = [...cap.out.matchAll(/__EC:(\d+)/g)];
+        const capEc = capMatches.length ? Number(capMatches[capMatches.length - 1][1]) : cap.code;
+        const capBody = cap.out.replace(/__EC:\d+\s*/g, '').trim();
+        if (capEc === 0 && capBody) return healthBody;
+        lastErr = `capacity: ${capBody.slice(0, 200) || `exit ${capEc}`}`;
+      } else {
+        lastErr = body.slice(0, 240) || `health exit ${ec}`;
+      }
+      this.logger.debug(`agent not ready yet (${lastErr}); retrying in ${delay}ms`);
       await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 1.5, 4_000);
+      delay = Math.min(delay * 1.5, 5_000);
     }
     const diag = await exec(
       [
@@ -1811,7 +1827,7 @@ echo "agent running pid=\${pid}"
       20_000,
     );
     throw new Error(
-      `node agent did not become healthy on port ${port} within ${deadlineMs}ms (last: ${lastErr || 'no output'})\n${diag.out.slice(0, 2500)}`,
+      `node agent did not become ready on port ${port} within ${deadlineMs}ms (last: ${lastErr || 'no output'})\n${diag.out.slice(0, 2500)}`,
     );
   }
 
