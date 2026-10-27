@@ -940,9 +940,6 @@ function OverviewTab({
         <section>
           <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Pay as you use</h2>
           <DashCard className="space-y-4">
-            <p className="text-sm text-text-muted">
-              Stay on {plan?.name ?? "your plan"} ({planCpu} vCPU / {Math.round(planRamMb / 1024)} GB). Rank up CPU, RAM, or disk when the workload needs more — the next renewal charges the base plus per-extra unit rates. Traffic is metered automatically.
-            </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="min-w-0 space-y-1.5">
                 <span className="text-xs font-medium uppercase tracking-wider text-text-muted">vCPU</span>
@@ -987,31 +984,6 @@ function OverviewTab({
                   Estimated monthly with this size: <span className="font-mono text-white">₦{Math.round(rankEstimate).toLocaleString("en-NG")}</span>
                 </p>
               ) : null}
-            </div>
-            <div className="border-t border-border-faint pt-3">
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="min-w-0 flex-1 space-y-1.5">
-                  <span className="text-xs font-medium uppercase tracking-wider text-text-muted">Active users</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={mau}
-                    onChange={(e) => setMau(e.target.value)}
-                    className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent"
-                  />
-                </label>
-                <PrimaryButton type="button" disabled={savingMau} onClick={() => void saveMau()}>
-                  {savingMau ? "Saving…" : "Save"}
-                </PrimaryButton>
-              </div>
-              {instance.activeUsersUpdatedAt ? (
-                <p className="mt-2 text-xs text-text-muted">
-                  Last reported {new Date(instance.activeUsersUpdatedAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}
-                </p>
-              ) : (
-                <p className="mt-2 text-xs text-text-muted">Optional — report MAU if your plan meters active users.</p>
-              )}
             </div>
           </DashCard>
         </section>
