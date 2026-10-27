@@ -202,7 +202,7 @@ export class InstancesService {
       sshKeyId?: string;
       authMethod?: 'ssh-key' | 'password';
       rootPassword?: string;
-      payWith?: 'wallet' | 'checkout';
+      payWith?: 'checkout';
       env?: Record<string, string>;
       managedServices?: string[];
     },
@@ -384,7 +384,7 @@ export class InstancesService {
       };
     }
 
-    const payWith = dto.payWith ?? 'wallet';
+    const payWith = dto.payWith ?? 'checkout';
 
     if (plan.priceNgn === 0) {
       const instance = await InstanceModel.create({
@@ -437,141 +437,6 @@ export class InstancesService {
       };
     }
 
-    // payWith === 'wallet' (default): transactional debit + markers, or roll back on insufficient.
-    try {
-      const result = await this.db.withTransaction(async (tx) => {
-        const instance = await InstanceModel.create(
-          [
-            {
-              userId,
-              organizationId: orgId,
-              planId: plan.id,
-              hostname,
-              image: dto.image,
-              sshKeyId: ssh?.id ?? null,
-              authMethod,
-              rootPasswordEnc,
-              ...envFields,
-              ...installedAppFields,
-              status: InstanceStatus.CREATING,
-            },
-          ],
-          { session: tx },
-        );
-        const inst = Array.isArray(instance) ? instance[0] : instance;
-
-        const debitRef = `wallet_debit_${inst.id}`;
-        const debited = await this.wallet.deductInTx(tx, {
-          userId,
-          amountNgn: plan.priceNgn,
-          reference: debitRef,
-          description: `Instance ${inst.hostname} (${plan.name})`,
-        });
-        if (!debited) {
-          await InstanceModel.deleteOne({ _id: inst.id }).session(tx);
-          return { kind: 'insufficient' as const };
-        }
-
-        const payment = await PaymentModel.create(
-          [
-            {
-              userId,
-              instanceId: inst.id,
-              reference: `wallet_${inst.id}`,
-              amountNgn: plan.priceNgn,
-              status: 'SUCCESS',
-            },
-          ],
-          { session: tx },
-        );
-        const pmt = Array.isArray(payment) ? payment[0] : payment;
-        const subscription = await SubscriptionModel.create(
-          [
-            {
-              userId,
-              instanceId: inst.id,
-              planId: plan.id,
-              status: 'ACTIVE',
-              nextBillingDate: addMonth(new Date()),
-            },
-          ],
-          { session: tx },
-        );
-        const sub = Array.isArray(subscription) ? subscription[0] : subscription;
-        const count = await InvoiceModel.countDocuments().session(tx);
-        const number = `NC-${String(count + 1).padStart(6, '0')}`;
-        await InvoiceModel.create(
-          [
-            {
-              userId,
-              subscriptionId: sub.id,
-              paymentId: pmt.id,
-              amountNgn: plan.priceNgn,
-              status: InvoiceStatus.PAID,
-              dueDate: new Date(),
-              paidAt: new Date(),
-              number,
-            },
-          ],
-          { session: tx },
-        );
-        return { kind: 'ok' as const, instance: inst, invoice: { number } };
-      });
-
-      if (result.kind === 'insufficient') {
-        return {
-          instance: null,
-          next: {
-            action: 'fund_required' as const,
-            message:
-              'Insufficient wallet balance — fund your wallet then retry, or deploy with Paystack checkout',
-            planId: plan.id,
-            recreate: {
-              planId: plan.id,
-              hostname,
-              image: dto.image,
-              imageType: dto.imageType,
-              region: dto.region,
-              sshKeyId: dto.sshKeyId,
-              authMethod,
-              rootPassword,
-              env: dto.env,
-              managedServices: dto.managedServices,
-            },
-          },
-        };
-      }
-
-      await this.provisioning.add(
-        JOBS.PROVISION_INSTANCE,
-        { instanceId: result.instance.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
-      );
-      if (result.invoice) {
-        await this.notifications.invoicePaid({
-          userId,
-          number: result.invoice.number,
-          amountNgn: plan.priceNgn,
-          planName: plan.name,
-          hostname: result.instance.hostname,
-          paidAt: new Date(),
-          dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
-        });
-      }
-      // The buyer just paid for an instance — if they were referred, this is the
-      // purchase that releases the referrer's reward.
-      await this.referrals.rewardOnFirstPurchase(userId);
-      return {
-        instance: sanitizeInstance(result.instance),
-        rootPassword: authMethod === 'password' ? rootPassword : undefined,
-        next: {
-          action: 'provisioning' as const,
-          message: 'Wallet debit successful — provisioning started',
-        },
-      };
-    } catch (err) {
-      throw err;
-    }
   }
 
   async list(userId: string, page: number, limit: number) {

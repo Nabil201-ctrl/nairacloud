@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { spawnSync } from 'child_process';
-import { AppError, aes256GcmDecrypt, JOBS } from '@nairacloud/common';
+import { AppError, aes256GcmDecrypt, JOBS, randomToken } from '@nairacloud/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import {
@@ -177,6 +177,57 @@ export class ProvisioningService {
         },
       );
       await this.pushSiteRoutes(instance as any, selected.node as any, adapter, ref.externalId);
+
+      // Link customer-supplied secrets/dependency values (and any managed
+      // services we host) into the guest so the app can read them at runtime.
+      try {
+        await this.progress(instance.id, instance.userId, 'injecting-env');
+        const fullNode = await this.NodeById(selected.node.id);
+        const envMap: Record<string, string> = {};
+        const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+        if (encKey && (instance as any).envEnc) {
+          for (const [k, v] of Object.entries((instance as any).envEnc as Record<string, string>)) {
+            try {
+              envMap[k] = aes256GcmDecrypt(v, encKey);
+            } catch (e) {
+              this.logger.warn(`could not decrypt ${k} for ${instance.id}`);
+            }
+          }
+        }
+        const managed = ((instance as any).managedServices ?? []) as string[];
+        for (const dep of managed) {
+          if (dep === 'postgres' && !envMap.DATABASE_URL) {
+            const dbName = `nc_${String(instance.id).slice(-8)}`;
+            const dbUser = 'nc';
+            const dbPass = randomToken(8);
+            const run = `docker run -d --name nc-${instance.id}-postgres -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} -p 5432:5432 --restart unless-stopped postgres:16`;
+            await this.execInGuest(fullNode, instance.id, run);
+            envMap.DATABASE_URL = `postgres://${dbUser}:${dbPass}@host.docker.internal:5432/${dbName}`;
+          }
+          if (dep === 'redis' && !envMap.REDIS_URL) {
+            const rp = randomToken(8);
+            await this.execInGuest(fullNode, instance.id, `docker run -d --name nc-${instance.id}-redis -p 6379:6379 --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
+            envMap.REDIS_URL = `redis://:${rp}@host.docker.internal:6379`;
+          }
+          if (dep === 'mysql' && !envMap.DATABASE_URL) {
+            const dbName = `nc_${String(instance.id).slice(-8)}`;
+            const dbPass = randomToken(8);
+            await this.execInGuest(fullNode, instance.id, `docker run -d --name nc-${instance.id}-mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} -p 3306:3306 --restart unless-stopped mysql:8`);
+            envMap.DATABASE_URL = `mysql://root:${dbPass}@host.docker.internal:3306/${dbName}`;
+          }
+        }
+        if (Object.keys(envMap).length) {
+          const lines = Object.entries(envMap)
+            .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+            .join('\n');
+          const script = `mkdir -p /etc/nairacloud && cat > /etc/nairacloud/.env <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 /etc/nairacloud/.env`;
+          await this.execInGuest(fullNode, instance.id, script);
+        }
+      } catch (err) {
+        this.logger.warn(
+          `env injection ${instance.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
 
       // Apps install into the cluster: keep main site on web/:80 and put the
       // app on its short-id route `{installId}-{hostname}.nairacloud.xyz`.
