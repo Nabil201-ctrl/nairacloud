@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PriceTag, CapacityBanner, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
 import { toast } from "sonner";
@@ -93,6 +93,16 @@ function generateRootPassword(length = 20): string {
   return chars.join("");
 }
 
+function generateSecret(length = 32): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  let result = "";
+  for (let i = 0; i < length; i += 1) {
+    result += chars[bytes[i] as number % chars.length];
+  }
+  return result;
+}
+
 type CreateNext = {
   action: "provisioning" | "fund_required" | "checkout";
   message?: string;
@@ -137,6 +147,8 @@ export default function DeployWizard() {
   const [depEnv, setDepEnv] = useState<Record<string, string>>({});
   const [appEnv, setAppEnv] = useState<Record<string, string>>({});
   const [extraKeys, setExtraKeys] = useState<Array<{ id: string; key: string; value: string }>>([]);
+  // Tracks app env keys the user has manually edited so auto-fill never overwrites them.
+  const touchedEnv = useRef<Set<string>>(new Set());
 
   // Preselect marketplace app from ?imageType=app&app=<slug>&plan=<id>
   useEffect(() => {
@@ -150,6 +162,7 @@ export default function DeployWizard() {
 
   // Reset secrets / deps when the selected marketplace app changes.
   useEffect(() => {
+    touchedEnv.current.clear();
     if (imageType !== "app" || !os) {
       setDepMode({});
       setDepEnv({});
@@ -177,6 +190,36 @@ export default function DeployWizard() {
       return next;
     });
   }, [imageType, os]);
+
+  // Auto-fill Rakazo's required secrets when the app is selected.
+  // Secrets are generated once and kept unless the user clears them.
+  // RAKAZO_PUBLIC_URL / RAKAZO_HOST stay in sync with the hostname unless
+  // the user has manually edited them.
+  useEffect(() => {
+    if (imageType !== "app" || os !== "rakazo") return;
+    setAppEnv((prev) => {
+      const next = { ...prev };
+      const base = hostname.trim().toLowerCase() || "instance";
+      const publicUrl = `https://${base}.nairacloud.xyz`;
+      const host = `${base}.nairacloud.xyz`;
+      if (!touchedEnv.current.has("BETTER_AUTH_SECRET") && !next.BETTER_AUTH_SECRET?.trim()) {
+        next.BETTER_AUTH_SECRET = generateSecret(32);
+      }
+      if (!touchedEnv.current.has("ENCRYPTION_KEY") && !next.ENCRYPTION_KEY?.trim()) {
+        next.ENCRYPTION_KEY = generateSecret(32);
+      }
+      if (!touchedEnv.current.has("SCREEN_PROXY_SECRET") && !next.SCREEN_PROXY_SECRET?.trim()) {
+        next.SCREEN_PROXY_SECRET = generateSecret(32);
+      }
+      if (!touchedEnv.current.has("RAKAZO_PUBLIC_URL")) {
+        next.RAKAZO_PUBLIC_URL = publicUrl;
+      }
+      if (!touchedEnv.current.has("RAKAZO_HOST")) {
+        next.RAKAZO_HOST = host;
+      }
+      return next;
+    });
+  }, [imageType, os, hostname]);
 
   useEffect(() => {
     const load = async () => {
@@ -814,7 +857,10 @@ export default function DeployWizard() {
                         autoComplete="off"
                         spellCheck={false}
                         value={appEnv[ev.key] ?? ""}
-                        onChange={(e) => setAppEnv((s) => ({ ...s, [ev.key]: e.target.value }))}
+                        onChange={(e) => {
+                          touchedEnv.current.add(ev.key);
+                          setAppEnv((s) => ({ ...s, [ev.key]: e.target.value }));
+                        }}
                         placeholder={ev.placeholder ?? "••••••••"}
                         className="w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
                       />
