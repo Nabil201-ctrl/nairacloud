@@ -576,8 +576,8 @@ export const DOCS: DocSection[] = [
   {
     slug: "billing-subscriptions",
     title: "Billing & subscriptions",
-    description: "USD pricing, cards, mid-month plan changes, and the grace window.",
-    related: ["getting-started", "api-reference"],
+    description: "Naira pricing, pay-as-you-use rank-up, cards, and the grace window.",
+    related: ["getting-started", "api-reference", "vps-monitoring"],
     illustration: "/illustrations/billing-subscriptions.webp",
     body: (
       <>
@@ -586,21 +586,30 @@ export const DOCS: DocSection[] = [
         <ul>
           <li>Prices are per server, per month, in naira. Currency conversion is the card network's problem, never yours.</li>
           <li>You're charged when provisioning starts; the card on file is billed via Paystack, or funds are drawn from your wallet.</li>
+          <li>Renewals are pay-as-you-use: the plan base (for example STARTER at 1 vCPU / 1 GB) plus any resource rank-up, traffic, and active-user overage for that period.</li>
           <li>Move to a bigger or smaller plan any time. The change applies right away and your next invoice uses the new price -- there's no mid-cycle proration.</li>
         </ul>
+        <h2>Pay as you use (rank up)</h2>
+        <p>
+          Stay on a small plan and grow only what you need. On the instance Overview tab, set higher vCPU, RAM, or disk
+          without changing plan. The next renewal charges the base plus per-extra unit rates for anything above the plan.
+          Usage - Billing estimate shows the upcoming total with line items. Traffic is measured automatically; active users
+          can be reported from the same Overview tab or via API.
+        </p>
         <h2>Subscriptions</h2>
         <p>Billing - Subscriptions lists one subscription per server. Change plans there; cancelling switches billing off at the end of the paid period.</p>
         <h2>If a payment fails</h2>
         <p>You get a three-day grace window. A banner appears on the dashboard, you update your card, and your servers keep running. After the window, servers suspend; nothing is deleted for another fourteen days.</p>
         <h2>Invoices</h2>
-        <p>Every charge produces a naira invoice under Billing - Invoices, downloadable as a page you can print or save as PDF from your browser.</p>
+        <p>Every charge produces a naira invoice under Billing - Invoices. Expand a row to see base and overage line items; download as a page you can print or save as PDF from your browser.</p>
         <TryIt title="Follow a real billing cycle">
           <ol className="list-decimal space-y-1 pl-1">
-            <li className="pl-2">Deploy a STARTER server (N3,500/mo) and watch the invoice arrive in your email.</li>
-            <li className="pl-2">Ten days in, move up to BASIC (N7,000/mo). The change applies right away; the next invoice uses the new price. No partial refunds or charges -- the plan just changes at the next cycle.</li>
+            <li className="pl-2">Deploy a STARTER server (1 vCPU / 1 GB) and watch the first invoice arrive.</li>
+            <li className="pl-2">On Overview, rank up to 2 vCPU / 2 GB if the app needs more. Check Usage for the renewal estimate with overage lines.</li>
+            <li className="pl-2">Or move the subscription to BASIC on Billing - Subscriptions if you prefer a larger included plan.</li>
             <li className="pl-2">Delete the server and billing ends.</li>
           </ol>
-          <TerminalPreview showLineNumbers language="text" title="invoice" lines={["Invoice NC-2026-00042", "STARTER -- my-site   N3,500.00", "Paid on 12 Jun 2026"]} />
+          <TerminalPreview showLineNumbers language="text" title="invoice" lines={["Invoice NC-2026-00042", "STARTER base              N4,000.00", "Extra vCPU · 1             N2,000.00", "Extra RAM · 1 GB           N1,500.00", "Total                      N7,500.00", "Paid on 12 Jun 2026"]} />
           <p>Every step shows up in email and in Billing - Invoices, so you always know where your naira went.</p>
         </TryIt>
       </>

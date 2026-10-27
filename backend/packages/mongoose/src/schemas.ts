@@ -345,6 +345,13 @@ const instanceSchema = new Schema(
      */
     activeUsersCount: { type: Number, default: 0 },
     activeUsersUpdatedAt: { type: Date },
+    /**
+     * Rank-up allocation above the plan (autoscaler / manual scale).
+     * Renewal bills max(plan, peak usage, these allocated values).
+     */
+    allocatedCpu: { type: Number },
+    allocatedRamMb: { type: Number },
+    allocatedStorageGb: { type: Number },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
     deletedAt: { type: Date },

@@ -85,11 +85,24 @@ type BillingEstimateItem = {
   hostname: string;
   status: string;
   nextBillingDate: string;
-  usage: { activeUsers: number; trafficGb: number; activeUsersUpdatedAt: string | null };
+  usage: {
+    activeUsers: number;
+    trafficGb: number;
+    activeUsersUpdatedAt: string | null;
+    peak?: { cpu: number; ramGb: number; storageGb: number; samples: number };
+    billable?: { cpu: number; ramGb: number; storageGb: number };
+    planIncluded?: { cpu: number; ramGb: number; storageGb: number };
+  };
   quote: {
     lines: BillingEstimateLine[];
     totalNgn: number;
-    overage: { activeUsers: number; trafficGb: number };
+    overage: {
+      activeUsers: number;
+      trafficGb: number;
+      cpu: number;
+      ramGb: number;
+      storageGb: number;
+    };
     warnings: string[];
   };
 };
@@ -542,7 +555,7 @@ export default function UsagePage() {
             <div className="min-w-0">
               <h2 className="text-sm font-medium text-white">Upcoming renewal estimate</h2>
               <p className="mt-1 text-xs text-text-muted">
-                Base plan plus traffic and active-user overage for the current billing period. Report MAU on each instance Overview tab.
+                Base plan (e.g. 1 vCPU / 1 GB) plus resource rank-up from peak or allocated CPU/RAM/disk, traffic, and reported active users.
               </p>
             </div>
             <div className="shrink-0 text-right">
@@ -571,12 +584,17 @@ export default function UsagePage() {
                   </div>
                   <p className="mt-1 text-xs text-text-muted">
                     Due {new Date(item.nextBillingDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
-                    {" · "}
-                    {item.usage.activeUsers.toLocaleString("en-NG")} active users
+                    {item.usage.billable
+                      ? ` · billable ${item.usage.billable.cpu} vCPU / ${item.usage.billable.ramGb} GB RAM / ${item.usage.billable.storageGb} GB disk`
+                      : ""}
                     {" · "}
                     {item.usage.trafficGb.toLocaleString("en-NG")} GB traffic
-                    {item.quote.overage.activeUsers > 0 || item.quote.overage.trafficGb > 0
-                      ? ` · overage ${item.quote.overage.activeUsers} users / ${item.quote.overage.trafficGb} GB`
+                    {" · "}
+                    {item.usage.activeUsers.toLocaleString("en-NG")} active users
+                    {item.quote.overage.cpu > 0 ||
+                    item.quote.overage.ramGb > 0 ||
+                    item.quote.overage.storageGb > 0
+                      ? ` · rank-up +${item.quote.overage.cpu} vCPU / +${item.quote.overage.ramGb} GB RAM / +${item.quote.overage.storageGb} GB disk`
                       : ""}
                   </p>
                   <ul className="mt-2 space-y-1">

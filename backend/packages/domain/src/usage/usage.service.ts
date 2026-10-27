@@ -13,6 +13,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { InstancesService } from '../instances/instances.service';
 import { subMonth } from '../billing/billing-dates';
 import { quotePlan, roundMoney } from '../pricing/pricing.calculator';
+import { billableResources, peaksFromSamples } from './resources';
 import { trafficGbFromCumulativeMb } from './traffic';
 import { injectRedis } from '../redis/redis.module';
 import { Redis } from 'ioredis';
@@ -598,6 +599,106 @@ export class UsageService {
   }
 
   /**
+   * Peak CPU / RAM / disk observed in [from, to).
+   * cpuPct is relative to the instance's allocated vCPUs.
+   */
+  async periodResourcePeaks(instanceId: string, from: Date, to: Date, allocatedCpu: number) {
+    const samples = await UsageMetricModel.find({
+      instanceId,
+      timestamp: { $gte: from, $lt: to },
+    })
+      .select({ cpuPct: 1, ramMb: 1, diskGb: 1 })
+      .lean();
+    return peaksFromSamples(samples, allocatedCpu);
+  }
+
+  /**
+   * Rank up billed allocation above the plan without changing planId.
+   * Values are totals (not deltas) and must be ≥ the plan size.
+   */
+  async rankUpResources(
+    userId: string,
+    instanceId: string,
+    input: { cpu?: number; ramMb?: number; storageGb?: number },
+  ) {
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      userId,
+      deletedAt: null,
+    });
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    const plan = await PlanModel.findOne({ _id: instance.planId });
+    if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
+
+    if (input.cpu == null && input.ramMb == null && input.storageGb == null) {
+      throw new AppError('BAD_REQUEST', 'Provide cpu, ramMb, and/or storageGb', 400);
+    }
+
+    const nextCpu = input.cpu != null ? input.cpu : (instance.allocatedCpu ?? plan.cpu);
+    const nextRamMb =
+      input.ramMb != null ? input.ramMb : (instance.allocatedRamMb ?? plan.ramMb);
+    const nextStorageGb =
+      input.storageGb != null
+        ? input.storageGb
+        : (instance.allocatedStorageGb ?? plan.storageGb);
+
+    if (nextCpu < plan.cpu) {
+      throw new AppError('BAD_REQUEST', `cpu must be ≥ plan size (${plan.cpu} vCPU)`, 400);
+    }
+    if (nextRamMb < plan.ramMb) {
+      throw new AppError('BAD_REQUEST', `ramMb must be ≥ plan size (${plan.ramMb} MB)`, 400);
+    }
+    if (nextStorageGb < plan.storageGb) {
+      throw new AppError(
+        'BAD_REQUEST',
+        `storageGb must be ≥ plan size (${plan.storageGb} GB)`,
+        400,
+      );
+    }
+
+    const updatedAt = new Date();
+    await InstanceModel.updateOne(
+      { _id: instanceId },
+      {
+        $set: {
+          allocatedCpu: nextCpu,
+          allocatedRamMb: nextRamMb,
+          allocatedStorageGb: nextStorageGb,
+          updatedAt,
+        },
+      },
+    );
+
+    const billable = billableResources({
+      planCpu: plan.cpu,
+      planRamGb: plan.ramMb / 1024,
+      planStorageGb: plan.storageGb,
+      peak: { cpu: 0, ramGb: 0, storageGb: 0, samples: 0 },
+      allocatedCpu: nextCpu,
+      allocatedRamMb: nextRamMb,
+      allocatedStorageGb: nextStorageGb,
+    });
+    const quote = quotePlan(plan.toJSON() as Parameters<typeof quotePlan>[0], {
+      cpu: billable.cpu,
+      ramGb: billable.ramGb,
+      storageGb: billable.storageGb,
+    });
+
+    return {
+      instanceId,
+      allocatedCpu: nextCpu,
+      allocatedRamMb: nextRamMb,
+      allocatedStorageGb: nextStorageGb,
+      updatedAt: updatedAt.toISOString(),
+      estimate: {
+        lines: quote.lines,
+        totalNgn: quote.totalNgn,
+        overage: quote.overage,
+      },
+    };
+  }
+
+  /**
    * Customer-reported monthly active users for metered billing.
    * Accepts session auth (dashboard) or API key via CombinedAuthGuard.
    */
@@ -626,8 +727,8 @@ export class UsageService {
   }
 
   /**
-   * Upcoming renewal estimate for every active subscription: period traffic
-   * from UsageMetric + reported MAU, quoted with the plan's overage rates.
+   * Upcoming renewal estimate: base plan + resource rank-up (peak/allocated
+   * CPU·RAM·disk above the plan) + traffic + reported MAU.
    */
   async billingEstimate(userId: string) {
     const subs = await SubscriptionModel.find({
@@ -637,26 +738,12 @@ export class UsageService {
 
     const items = [];
     for (const sub of subs) {
-      const plan = await PlanModel.findOne({ _id: sub.planId });
-      const instance = await InstanceModel.findOne({ _id: sub.instanceId });
-      if (!plan || !instance || instance.deletedAt) continue;
-
-      const periodEnd = sub.nextBillingDate;
-      const periodStart = subMonth(periodEnd);
-      const windowEnd = new Date(Math.min(Date.now(), periodEnd.getTime()));
-      const trafficGb = await this.periodTrafficGb(instance.id, periodStart, windowEnd);
-      const activeUsers =
-        typeof instance.activeUsersCount === 'number' && Number.isFinite(instance.activeUsersCount)
-          ? instance.activeUsersCount
-          : 0;
-
-      const quote = quotePlan(plan.toJSON() as Parameters<typeof quotePlan>[0], {
-        activeUsers,
-        trafficGb,
-        cpu: plan.cpu,
-        ramGb: plan.ramMb / 1024,
-        storageGb: plan.storageGb,
+      const quoted = await this.quoteSubscriptionRenewal(sub, {
+        asOf: new Date(),
       });
+      if (!quoted) continue;
+      const { plan, instance, quote, trafficGb, activeUsers, periodStart, periodEnd, peak, billable } =
+        quoted;
 
       items.push({
         subscriptionId: sub.id,
@@ -672,6 +759,13 @@ export class UsageService {
             ? new Date(instance.activeUsersUpdatedAt).toISOString()
             : null,
           trafficGb,
+          peak,
+          billable,
+          planIncluded: {
+            cpu: plan.cpu,
+            ramGb: roundMoney(plan.ramMb / 1024),
+            storageGb: plan.storageGb,
+          },
         },
         quote: {
           plan: quote.plan,
@@ -688,34 +782,69 @@ export class UsageService {
     return { items, totalNgn };
   }
 
-  /** Build a renewal quote for one subscription (used by dailySweep). */
-  async quoteSubscriptionRenewal(sub: {
-    id: string;
-    instanceId: string;
-    planId: string;
-    nextBillingDate: Date;
-  }) {
+  /**
+   * Renewal quote for one subscription.
+   * Billable compute = max(plan, period peak usage, instance allocated*).
+   * Staying on STARTER (1 vCPU / 1 GB) ranks up via per-extra unit rates.
+   */
+  async quoteSubscriptionRenewal(
+    sub: {
+      id: string;
+      instanceId: string;
+      planId: string;
+      nextBillingDate: Date;
+    },
+    opts: { asOf?: Date } = {},
+  ) {
     const plan = await PlanModel.findOne({ _id: sub.planId });
     const instance = await InstanceModel.findOne({ _id: sub.instanceId });
-    if (!plan || !instance) return null;
+    if (!plan || !instance || instance.deletedAt) return null;
 
     const periodEnd = sub.nextBillingDate;
     const periodStart = subMonth(periodEnd);
-    const trafficGb = await this.periodTrafficGb(instance.id, periodStart, periodEnd);
+    const windowEnd = opts.asOf
+      ? new Date(Math.min(opts.asOf.getTime(), periodEnd.getTime()))
+      : periodEnd;
+
+    const planCpu = plan.cpu > 0 ? plan.cpu : 1;
+    const [trafficGb, peak] = await Promise.all([
+      this.periodTrafficGb(instance.id, periodStart, windowEnd),
+      this.periodResourcePeaks(instance.id, periodStart, windowEnd, planCpu),
+    ]);
     const activeUsers =
       typeof instance.activeUsersCount === 'number' && Number.isFinite(instance.activeUsersCount)
         ? instance.activeUsersCount
         : 0;
 
+    const billable = billableResources({
+      planCpu,
+      planRamGb: plan.ramMb / 1024,
+      planStorageGb: plan.storageGb,
+      peak,
+      allocatedCpu: instance.allocatedCpu,
+      allocatedRamMb: instance.allocatedRamMb,
+      allocatedStorageGb: instance.allocatedStorageGb,
+    });
+
     const quote = quotePlan(plan.toJSON() as Parameters<typeof quotePlan>[0], {
       activeUsers,
       trafficGb,
-      cpu: plan.cpu,
-      ramGb: plan.ramMb / 1024,
-      storageGb: plan.storageGb,
+      cpu: billable.cpu,
+      ramGb: billable.ramGb,
+      storageGb: billable.storageGb,
     });
 
-    return { plan, instance, quote, trafficGb, activeUsers, periodStart, periodEnd };
+    return {
+      plan,
+      instance,
+      quote,
+      trafficGb,
+      activeUsers,
+      periodStart,
+      periodEnd,
+      peak,
+      billable,
+    };
   }
 
   async rollupHourly(): Promise<number> {

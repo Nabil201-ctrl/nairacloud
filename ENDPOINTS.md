@@ -79,6 +79,8 @@
 | `DELETE` | `/v1/instances/:id/domains/:domain` | Detach a custom hostname |
 | `PATCH` | `/v1/instances/:id/web-origin` | Alias: set origin port for the default `web` site |
 | `POST` | `/v1/instances/:id/rebuild` | Rebuild instance with a new image |
+| `POST` | `/v1/instances/:id/active-users` | Report monthly active users for metered billing |
+| `POST` | `/v1/instances/:id/resources` | Rank up billed CPU/RAM/storage above the plan (totals) |
 | `GET` | `/v1/instances/:id/payment-status` | Poll payment status while CREATING |
 | `POST` | `/v1/instances/:id/verify-payment` | Manual payment verification |
 | `POST` | `/v1/instances/:id/recovery/start` | Start cluster password recovery (OTP + cluster question) |
@@ -104,7 +106,7 @@
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/v1/pricing/quote` | Public estimate from active users, traffic, and compute; recommends the cheapest fitting plan |
+| `GET` | `/v1/pricing/quote` | Public estimate from active users, traffic, and compute; recommends the cheapest fitting plan. Rank-up uses `cpu` / `ramGb` / `storageGb` against plan overage rates. |
 
 ---
 
@@ -186,6 +188,11 @@ Admin key management: `POST|GET /v1/admin/cs-agent-keys`, `DELETE /v1/admin/cs-a
 |--------|----------|-------------|
 | `GET` | `/v1/usage/summary` | Usage summary |
 | `GET` | `/v1/usage/history` | Usage history |
+| `GET` | `/v1/usage/series` | Time-bucketed CPU/RAM/disk/network series |
+| `GET` | `/v1/usage/health` | Fleet + nested service health |
+| `GET` | `/v1/usage/billing-estimate` | Next renewal quote: plan base + resource rank-up + traffic + MAU |
+
+See [`backend/docs/PRICING.md`](./backend/docs/PRICING.md) for the pay-as-you-use formula.
 
 ---
 
@@ -256,6 +263,9 @@ Admin key management: `POST|GET /v1/admin/cs-agent-keys`, `DELETE /v1/admin/cs-a
 |--------|----------|-------------|
 | `GET` | `/v1/usage/summary` | Usage summary |
 | `GET` | `/v1/usage/history` | Usage history |
+| `GET` | `/v1/usage/series` | Time-bucketed CPU/RAM/disk/network series |
+| `GET` | `/v1/usage/health` | Fleet + nested service health |
+| `GET` | `/v1/usage/billing-estimate` | Next renewal quote: plan base + resource rank-up + traffic + MAU |
 
 ---
 

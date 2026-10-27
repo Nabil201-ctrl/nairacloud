@@ -232,7 +232,7 @@ overlay whiteout EXDEV (`HealDpkgOverlay` + bootstrap hook). See
 | Resource usage | `GET /agent/v1/instances/:id/metrics` (CPU/RAM/Disk/Net) |
 | Node capacity | `GET /agent/v1/capacity` (total/used) |
 | Audit trail | `AuditLog` collection (append-only) |
-| Billing/usage | `UsageMetric` + `UsageRollup` (per-minute rollups) |
+| Billing/usage | `UsageMetric` + `UsageRollup`; renewals quote `max(plan, peak, allocated*)` + traffic/MAU ([`PRICING.md`](./PRICING.md)) |
 | Real-time logs | WebSocket gateway → instance Docker logs |
 | Edge health | `systemctl status caddy`, `journalctl -u caddy`, `GET /agent/v1/health` |
 

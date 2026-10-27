@@ -32,6 +32,32 @@ class ReportActiveUsersDto {
   activeUsers!: number;
 }
 
+class RankUpResourcesDto {
+  @ApiProperty({ description: 'Total vCPU to bill/allocate (ranks up above plan)', minimum: 0.25, example: 2 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.25)
+  @Max(64)
+  cpu?: number;
+
+  @ApiProperty({ description: 'Total RAM in MB to bill/allocate', minimum: 256, example: 2048 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(256)
+  @Max(262144)
+  ramMb?: number;
+
+  @ApiProperty({ description: 'Total storage GB to bill/allocate', minimum: 5, example: 40 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(5)
+  @Max(10_000)
+  storageGb?: number;
+}
+
 class InstanceActionDto {
   @ApiProperty({ enum: ['START', 'STOP', 'REBOOT', 'REBUILD'], example: 'START' })
   @IsString()
@@ -135,6 +161,22 @@ export class InstancesController {
     @Body() dto: ReportActiveUsersDto,
   ) {
     return this.usage.reportActiveUsers(user.id, id, dto.activeUsers);
+  }
+
+  @Post(':id/resources')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Audit({ action: 'instance.rank_up_resources', resource: 'Instance' })
+  @ApiOperation({
+    summary: 'Rank up billed CPU / RAM / storage above the plan',
+    description:
+      'Stay on the base plan (e.g. 1 vCPU / 1 GB) and raise allocated size. The next renewal charges plan base + per-extra unit rates for anything above the plan.',
+  })
+  rankUpResources(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: RankUpResourcesDto,
+  ) {
+    return this.usage.rankUpResources(user.id, id, dto);
   }
 
   @Post(':id/action')

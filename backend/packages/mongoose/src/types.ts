@@ -169,6 +169,10 @@ export interface Instance {
   /** Monthly active users reported for metered billing. */
   activeUsersCount?: number;
   activeUsersUpdatedAt?: Date | null;
+  /** Rank-up size above the plan (optional). */
+  allocatedCpu?: number | null;
+  allocatedRamMb?: number | null;
+  allocatedStorageGb?: number | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt?: Date | null;

@@ -122,24 +122,41 @@ way to pick numbers:
 Keep overage prices transparent. A customer should be able to predict the next
 invoice from the line items the quote returns.
 
-## Metered renewals
+## Metered renewals (rank up from the base plan)
 
-Renewals (`SubscriptionsService.dailySweep`) charge the usage-aware quote:
+Typical path: stay on **STARTER (1 vCPU / 1 GB)**. Renewals charge the
+usage-aware quote; compute ranks up when the instance uses or allocates more
+than the plan includes.
 
-1. **Traffic** — period GB from `UsageMetric.networkMb` (docker Net I/O is
-   cumulative; the bill sums positive deltas over the billing window, so
-   container restarts are handled).
-2. **Active users** — last value reported via
+1. **CPU / RAM / disk** — billable size is
+   `max(plan, period peak from UsageMetric, instance.allocated*)`.
+   Peak vCPU = `max(cpuPct)/100 × plan.cpu`. Extra units bill at
+   `perExtraCpuNgn` / `perExtraRamGbNgn` / `perExtraStorageGbNgn`.
+   Raise allocation without changing plan via
+   `POST /v1/instances/:id/resources` `{ cpu, ramMb, storageGb }`.
+2. **Traffic** — period GB from `UsageMetric.networkMb` (cumulative docker
+   Net I/O; positive deltas over the window, including counter resets).
+3. **Active users** — last value from
    `POST /v1/instances/:id/active-users` (dashboard or API key).
-3. **Invoice** — `amountNgn = quote.totalNgn` with `lineItems` for base and
+4. **Invoice** — `amountNgn = quote.totalNgn` with `lineItems` for base and
    each overage line. Wallet-first debit or Paystack `chargeAuthorization`.
 
-Customers can preview the next bill with `GET /v1/usage/billing-estimate`.
+Preview: `GET /v1/usage/billing-estimate`.
+
+### Example (STARTER ₦4,000 · 1 vCPU / 1 GB / 20 GB)
+
+Rates: ₦2,000/extra vCPU, ₦1,500/extra GB RAM, ₦50/extra GB disk.
+
+Rank up to 2 vCPU + 2 GB RAM + 40 GB disk → overage 1 + 1 + 20 →
+₦2,000 + ₦1,500 + ₦1,000 = **₦4,500** on top of the ₦4,000 base
+(**₦8,500** total) without leaving STARTER.
 
 ## Scope
 
 Still out of scope:
 
 - automatic MAU collection inside the guest (apps must report),
+- live docker resize when `allocated*` changes (billing records the rank-up;
+  apply capacity on the node separately),
 - a hard spend cap or mid-cycle suspend on unpaid overage (failed renewals
   still enter the existing grace → suspend path).

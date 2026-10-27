@@ -130,8 +130,11 @@ External bot / n8n teams often ask for a dedicated `/api/v1/customers|vps|…` s
 | VPS details (id, hostname, IP, plan, CPU/RAM/storage, OS, location) | `GET /v1/instances/:id` — includes `plan`, `node.region`, `image`, `usage` |
 | VPS status (running/stopped/error) | `GET /v1/instances/:id` → `status` · live: `GET /v1/instances/:id/health` |
 | Resource usage (CPU, RAM, disk, bandwidth) | `GET /v1/instances/:id/metrics?range=1h\|24h\|7d` or `usage` on instance · account: `GET /v1/usage/summary` |
+| Upcoming bill / rank-up estimate | `GET /v1/usage/billing-estimate` — base plan + CPU/RAM/disk overage + traffic + MAU |
+| Rank up billed resources (stay on plan) | `POST /v1/instances/:id/resources` `{ cpu, ramMb, storageGb }` |
+| Report active users for metering | `POST /v1/instances/:id/active-users` `{ activeUsers }` |
 | Uptime | `uptimeSeconds` on `GET /v1/instances/:id` when `RUNNING` (approx. since last status update) |
-| Customer invoices | `GET /v1/billing/invoices` |
+| Customer invoices | `GET /v1/billing/invoices` (expandable `lineItems` for overage) |
 | Invoice details | `GET /v1/billing/invoices/:id` |
 | Billing / payment / renewal | `GET /v1/billing/subscriptions` · `GET /v1/billing/wallet` |
 | Available plans (price, cycle, specs, locations, OS) | `GET /v1/plans` · `GET /v1/plans/:id` — includes `billingCycle`, `osOptions`, `locations`, `bandwidth` |
