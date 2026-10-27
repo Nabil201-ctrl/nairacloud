@@ -144,13 +144,16 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     allocatedRamMb: typeof raw.allocatedRamMb === "number" ? raw.allocatedRamMb : null,
     allocatedStorageGb: typeof raw.allocatedStorageGb === "number" ? raw.allocatedStorageGb : null,
     appUrl: raw.appUrl ? String(raw.appUrl) : null,
+    // exactOptionalPropertyTypes: never assign bare undefined for optional fields.
     installedApp: normalizeInstalledApp(raw.installedApp),
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
     quarantine: normalizeQuarantine(raw.quarantine),
   };
 }
 
-function normalizeInstalledApp(raw: unknown): Instance["installedApp"] {
+function normalizeInstalledApp(
+  raw: unknown,
+): NonNullable<Instance["installedApp"]> | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   const installId = String(a.installId ?? a.routeLabel ?? "").trim();
@@ -539,9 +542,9 @@ function InstanceDetailInner() {
             instanceId={instance.id}
             hostname={instance.hostname}
             autoRenew={instance.autoRenew}
-            plan={plan}
-            installedApp={instance.installedApp}
-            appUrl={instance.appUrl}
+            plan={plan ?? null}
+            installedApp={instance.installedApp ?? null}
+            appUrl={instance.appUrl ?? null}
             websiteUrl={instance.websiteUrl}
             onAutoRenewChange={(v) => setInstance((prev) => (prev ? { ...prev, autoRenew: v } : prev))}
             onChanged={() => void refreshInstance()}
