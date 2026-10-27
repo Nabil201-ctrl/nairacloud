@@ -729,6 +729,14 @@ func egressDenyArgs(ip string, match ...string) []string {
 	return append(args, "-j", "DROP")
 }
 
+// egressDenyArgs builds a source-scoped DROP rule for an egress violation. The
+// `ctstate NEW` match keeps it to instance-initiated connections so replies to
+// inbound traffic are never dropped (see applyInstanceEgress).
+func egressDenyArgs(ip string, match ...string) []string {
+	args := append([]string{"-s", ip, "-m", "conntrack", "--ctstate", "NEW"}, match...)
+	return append(args, "-j", "DROP")
+}
+
 func (d *DockerRuntime) clearInstanceEgress(ip string) {
 	if ip == "" {
 		return

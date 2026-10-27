@@ -173,10 +173,14 @@ export function validateEnv(config: Record<string, unknown>): Env {
     warnings.push('AGENT_HMAC_SECRET matches the example default; rotate before launch.');
   }
   if (data.PAYSTACK_SECRET_KEY === PLACEHOLDER_SECRETS.paystack_secret) {
-    warnings.push('PAYSTACK_SECRET_KEY matches the example default; rotate before launch.');
+    warnings.push(
+      'PAYSTACK_SECRET_KEY matches the example default — card checkout will fail with 401 Invalid key. Set a real sk_test_/sk_live_ key.',
+    );
   }
   if (data.PAYSTACK_PUBLIC_KEY === PLACEHOLDER_SECRETS.paystack_public) {
-    warnings.push('PAYSTACK_PUBLIC_KEY matches the example default; rotate before launch.');
+    warnings.push(
+      'PAYSTACK_PUBLIC_KEY matches the example default — the Paystack checkout popup cannot be shown until it is set.',
+    );
   }
   if (warnings.length > 0) {
     console.warn(`⚠️  Environment secret warnings (rotate before launch):`);

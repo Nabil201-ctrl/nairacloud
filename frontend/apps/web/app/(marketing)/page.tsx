@@ -7,15 +7,14 @@ import {
   ChartLineUp,
   CheckCircle,
   CreditCard,
-  CurrencyNgn,
+  CurrencyDollar,
   Key,
   Lifebuoy,
-  LinuxLogo,
   Receipt,
   RocketLaunch,
   TerminalWindow,
 } from "@phosphor-icons/react/dist/ssr";
-import { Button, PriceTag, cn } from "@nairacloud/ui";
+import { Button, cn, formatUsd } from "@nairacloud/ui";
 import { AnimatedCounter } from "@/components/animated-counter";
 import { Faq } from "@/components/faq";
 import { HeroBackground } from "@/components/hero-background";
@@ -30,38 +29,32 @@ import { FadeIn, Stagger, StaggerItem } from "@/components/marketing/motion";
 import { NairaCompare } from "@/components/marketing/naira-compare";
 import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketing/primitives";
 import { PricingGrid } from "@/components/marketing/pricing-grid";
+import { DISTROS, PAYMENT, PLATFORMS, PLATFORM_CATEGORY_LABEL, ramLabel } from "@/lib/catalog";
 import { getPlans, getPublicStats, type Plan } from "@/lib/public";
 import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "NairaCloud — Your cloud.",
-  description: "Linux servers priced in naira and paid with Paystack. Deploy and SSH in minutes — no dollar card, no conversion fees.",
+  description: "Linux servers priced in USD. Deploy and SSH in minutes — no conversion fees.",
   alternates: { canonical: "/" },
 };
 
-type Feature = { icon: typeof CurrencyNgn; tag: string; title: string; body: string; visual: ReactNode; link?: { href: string; label: string } };
+type Feature = { icon: typeof CurrencyDollar; tag: string; title: string; body: string; visual: ReactNode; link?: { href: string; label: string } };
 
 const FEATURES: Feature[] = [
-  { icon: CurrencyNgn, tag: "Naira billing", title: "Priced in naira", body: "No dollar card, no conversion games. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
-  { icon: CreditCard, tag: "Paystack", title: "Paystack checkout", body: "Cards and bank transfers through a familiar, secure flow.", visual: <CheckoutVisual /> },
-  { icon: RocketLaunch, tag: "Provisioning", title: "Online in minutes", body: "Pick a plan, pay, and get an IP. Provisioning runs itself.", visual: <ProvisionVisual />, link: { href: "/first-vps", label: "Your first VPS" } },
+  { icon: CurrencyDollar, tag: "USD billing", title: "Priced in USD", body: "Flat monthly pricing in dollars. No conversion games. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
+  { icon: CreditCard, tag: "Payments", title: "Pay by card", body: "Cards accepted. One subscription per cluster, receipts in your inbox.", visual: <CheckoutVisual /> },
+  { icon: RocketLaunch, tag: "Provisioning", title: "Online in minutes", body: "Pick a platform, pay, and get a URL. Provisioning runs itself.", visual: <ProvisionVisual />, link: { href: "/first-vps", label: "Your first VPS" } },
   { icon: TerminalWindow, tag: "Developer tools", title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control.", visual: <TerminalVisual />, link: { href: "/docs", label: "Read the docs" } },
-  { icon: Receipt, tag: "Billing", title: "Transparent billing", body: "Every kobo itemized. Grace warnings before anything is suspended.", visual: <GraceVisual /> },
+  { icon: Receipt, tag: "Billing", title: "Transparent billing", body: "Every cent itemized. Grace warnings before anything is suspended.", visual: <GraceVisual /> },
   { icon: Lifebuoy, tag: "Support", title: "Real support", body: "Engineers in your timezone. Tickets answered by people who run the servers.", visual: <SupportVisual /> },
-];
-
-const TRUST = [
-  { icon: LinuxLogo, label: "Ubuntu 22.04" },
-  { icon: LinuxLogo, label: "Ubuntu 24.04" },
-  { icon: LinuxLogo, label: "Debian 12" },
-  { icon: CreditCard, label: "Paystack" },
 ];
 
 const DASHBOARD_POINTS = [
   { icon: ChartLineUp, title: "Live metrics", body: "CPU, memory, disk and network for every instance." },
   { icon: Browser, title: "Web console", body: "A terminal in the browser when you're away from your laptop." },
   { icon: Key, title: "SSH & API keys", body: "Manage access without touching the server." },
-  { icon: Receipt, title: "Invoices", body: "Every charge in naira, ready whenever you need it." },
+  { icon: Receipt, title: "Invoices", body: "Every charge in USD, ready whenever you need it." },
 ];
 
 const DEV_POINTS = [
@@ -85,7 +78,7 @@ export default async function Home() {
   const showPricing = Boolean(plans && plans.length > 0);
 
   // Section numbers follow what actually renders.
-  const order = ["how", "platform", "dashboard", "billing", ...(showPricing ? ["pricing"] : []), "developers", "faq"];
+  const order = ["how", "platform", "dashboard", "billing", ...(showPricing ? ["pricing"] : []), "developers", "marketplace", "faq"];
   const label = (key: string, text: string) => (
     <SectionLabel n={order.indexOf(key) + 1} total={order.length}>
       {text}
@@ -119,7 +112,7 @@ export default async function Home() {
 
           <FadeIn delay={0.16}>
             <p className="mx-auto mt-7 max-w-[38rem] text-lg leading-relaxed text-text-secondary">
-              Linux servers with root SSH, priced in naira and paid through Paystack. Choose a plan, pay, and SSH in minutes later — no dollar card, no conversion fees.
+              Linux servers with root SSH, priced in USD. Choose a plan, pay, and SSH in minutes later — no conversion fees.
             </p>
           </FadeIn>
 
@@ -142,7 +135,7 @@ export default async function Home() {
               <p className="mt-8 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-[13px] text-text-muted">
                 <span className="flex items-center gap-2">
                   <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-                  Instances from <PriceTag amount={from.priceNgn} className="text-text" />
+                  Instances from <span className="font-mono text-text">{formatUsd(from.priceNgn)}</span>
                   /month
                 </span>
                 {hasFree && <span>· Free plan available</span>}
@@ -156,21 +149,46 @@ export default async function Home() {
         </div>
       </FrameSection>
 
-      {/* ── Trust cells ────────────────────────────────────────────────── */}
+      {/* ── Trust cells: OS images + payment ───────────────────────────── */}
       <FrameSection innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
-        <ul className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-6" aria-label="Supported images and payments">
-          <li className={cn("col-span-2 flex items-center bg-bg py-7 text-[15px] leading-snug text-text-secondary sm:col-span-3 lg:col-span-2", PAD)}>
+        <ul className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-7" aria-label="Supported operating systems and payment processor">
+          <li className={cn("col-span-2 flex items-center bg-bg py-7 text-[15px] leading-snug text-text-secondary lg:col-span-2", PAD)}>
             <span>
-              Runs the images you know. <span className="text-accent">Paid the way you already pay.</span>
+              Runs the Linux you know. <span className="text-accent">Pre-installed apps, billed in USD.</span>
             </span>
           </li>
-          {TRUST.map((t) => (
-            <li key={t.label} className="flex items-center justify-center gap-2.5 bg-bg py-7 font-mono text-[13px] text-text-secondary">
-              <t.icon className="h-5 w-5 text-text-muted" aria-hidden />
-              {t.label}
+          {DISTROS.map((d) => (
+            <li key={d.slug} className="flex items-center justify-center gap-2.5 bg-bg py-7 font-mono text-[13px] text-text-secondary">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={d.logo} alt="" width={20} height={20} className="h-5 w-5 object-contain" loading="lazy" aria-hidden />
+              {d.name}
             </li>
           ))}
+          <li className="flex items-center justify-center gap-2.5 bg-bg py-7 font-mono text-[13px] text-text-secondary">
+            <CurrencyDollar className="h-5 w-5 text-text-muted" aria-hidden />
+            {PAYMENT.currency} · billed monthly
+          </li>
         </ul>
+      </FrameSection>
+
+      {/* ── Supported open-source platforms ────────────────────────────── */}
+      <FrameSection innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
+        <div className={cn("flex flex-col gap-6 border-t border-border py-10 sm:flex-row sm:items-center sm:justify-between", PAD)}>
+          <FadeIn>
+            <p className="max-w-sm text-[15px] leading-snug text-text-secondary">
+              {PLATFORMS.length} open-source platforms, <span className="text-accent">installed and configured for you</span> — no Docker knowledge required.
+            </p>
+          </FadeIn>
+          <Stagger className="flex flex-wrap items-center gap-x-8 gap-y-5">
+            {PLATFORMS.map((p) => (
+              <StaggerItem key={p.slug} className="flex items-center gap-2.5" >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.logo} alt={`${p.name} logo`} width={22} height={22} className="h-[22px] w-[22px] object-contain" loading="lazy" />
+                <span className="font-mono text-[13px] text-text-secondary">{p.name}</span>
+              </StaggerItem>
+            ))}
+          </Stagger>
+        </div>
       </FrameSection>
 
       {/* ── Live stats (real data only) ────────────────────────────────── */}
@@ -269,8 +287,8 @@ export default async function Home() {
       <FrameSection label={label("billing", "Billing")}>
         <FadeIn>
           <SectionHeading
-            title="Stop paying in dollars for servers you use in naira."
-            description="A dollar-billed cloud charges you twice: once for the server, and again for the exchange rate."
+            title="Simple monthly pricing in USD."
+            description="One flat price per cluster, paid by card. No metered egress fees and no surprise line items."
           />
         </FadeIn>
         <div className="mt-14">
@@ -284,7 +302,7 @@ export default async function Home() {
           <FadeIn>
             <SectionHeading
               title="Transparent compute."
-              description="Flat monthly prices in naira. The number on the card is the number on your invoice."
+              description="Flat monthly prices in USD. The number on the card is the number on your invoice."
               action={
                 <Button asChild variant="outline" className="group">
                   <a href="/pricing">
@@ -320,7 +338,48 @@ export default async function Home() {
         </FadeIn>
       </FrameSection>
 
-      {/* ── 07 FAQ ─────────────────────────────────────────────────────── */}
+      {/* ── 07 App Marketplace ─────────────────────────────────────────── */}
+      <FrameSection label={label("marketplace", "One-click apps")}>
+        <FadeIn>
+          <SectionHeading
+            title="Deploy open-source apps in one click."
+            description={`${PLATFORMS.length} platforms we run for you — pre-installed with SSL, billed monthly in USD. No Docker knowledge needed.`}
+            action={
+              <Button asChild variant="outline" className="group">
+                <a href="/dashboard/clusters">
+                  Open the marketplace <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
+                </a>
+              </Button>
+            }
+          />
+        </FadeIn>
+        <Stagger className="mt-14 grid gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-5">
+          {PLATFORMS.map((p) => (
+            <StaggerItem key={p.slug} className="flex">
+              <a
+                href="/dashboard/clusters"
+                className="group flex w-full flex-col bg-card p-6 transition-colors hover:bg-main"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.logo} alt={`${p.name} logo`} width={22} height={22} className="h-[22px] w-[22px] object-contain" loading="lazy" />
+                  </span>
+                  <h4 className="text-[15px] font-medium text-text group-hover:text-accent">{p.name}</h4>
+                </div>
+                <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">{PLATFORM_CATEGORY_LABEL[p.category]}</p>
+                <p className="mt-2 flex-1 text-[13px] leading-relaxed text-text-muted line-clamp-3">{p.description}</p>
+                <span className="mt-4 flex items-center gap-1.5 font-mono text-[11px] text-text-muted">
+                  <span className="h-1 w-1 rounded-full bg-accent" aria-hidden />
+                  {ramLabel(p.minRamMb)} RAM min
+                </span>
+              </a>
+            </StaggerItem>
+          ))}
+        </Stagger>
+      </FrameSection>
+
+      {/* ── 08 FAQ ─────────────────────────────────────────────────────── */}
       <FrameSection label={label("faq", "FAQ")}>
         <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20">
           <FadeIn className="lg:sticky lg:top-28 lg:self-start">
@@ -340,7 +399,7 @@ export default async function Home() {
             Your next server is one checkout away.
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
-            Join the waitlist and we&apos;ll invite you as capacity opens. Naira billing, fast servers, and an infrastructure team in your timezone.
+            Join the waitlist and we&apos;ll invite you as capacity opens. USD billing, fast servers, and an infrastructure team in your timezone.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">

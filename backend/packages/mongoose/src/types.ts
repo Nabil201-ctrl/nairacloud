@@ -1,6 +1,7 @@
 import {
   AbuseStatus,
   AgentJobStatus,
+  ClusterStatus,
   InstanceStatus,
   InvoiceStatus,
   NodeStatus,
@@ -413,6 +414,73 @@ export interface IdentityVerificationSession {
   userId?: string | null;
   verifiedAt?: Date | null;
   expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * A service an app needs beyond its own containers — typically a database
+ * (PostgreSQL, MySQL) or a cache (Redis). The deploy wizard asks the customer
+ * for each one: either they supply the connection string themselves
+ * (`envKey`), or NairaCloud provisions it for `managedPriceUsd` / month.
+ */
+export interface AppDependency {
+  /** Stable id, also the value sent in `managedServices` ("postgres"). */
+  key: string;
+  /** Human label shown in the deploy wizard ("PostgreSQL"). */
+  label: string;
+  /** Env var the app reads this value from (e.g. "DATABASE_URL"). */
+  envKey: string;
+  /** When false the app can run without it (e.g. SQLite fallback). */
+  required: boolean;
+  /** True when NairaCloud can provision it instead of the customer. */
+  managed: boolean;
+  /** USD/month charged when NairaCloud hosts this service. */
+  managedPriceUsd?: number;
+  /** Short guidance shown next to the prompt. */
+  hint?: string;
+  /** Input placeholder shown in the deploy wizard. */
+  placeholder?: string;
+}
+
+export interface App {
+  id: string;
+  name: string;
+  slug: string;
+  category: 'support' | 'dev-tool' | 'ai' | 'website';
+  icon?: string | null;
+  description?: string | null;
+  dockerCompose?: string | null;
+  minRam: number;
+  recommendedRam: number;
+  minDisk: number;
+  defaultPort: number;
+  envVars: Array<{ key: string; required: boolean }>;
+  /** Extra services this app needs; drives the deploy prompt. */
+  dependencies: AppDependency[];
+  status: 'ACTIVE' | 'DISABLED';
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Cluster {
+  id: string;
+  userId: string;
+  appId: string;
+  planId: string;
+  status: ClusterStatus;
+  incusName?: string | null;
+  domain?: string | null;
+  ipv4?: string | null;
+  port?: number | null;
+  /** Customer-supplied dependency values, AES-256-GCM encrypted at rest. */
+  envEnc?: Record<string, string> | null;
+  /** Dependency keys NairaCloud provisions for the customer (billed extra). */
+  managedServices?: string[];
+  /** USD/month added by managed dependencies, on top of the plan price. */
+  monthlyExtraUsd?: number;
+  /** Plan price + managed dependencies, USD/month. */
+  monthlyTotalUsd?: number;
   createdAt: Date;
   updatedAt: Date;
 }

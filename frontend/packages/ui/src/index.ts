@@ -50,7 +50,7 @@ export type { TerminalPreviewProps } from "./components/TerminalPreview";
 export { EmptyState, type EmptyStateVariant } from "./components/EmptyState";
 export { EmptyInstances, EmptySshKeys, EmptyGeneric } from "./components/EmptyStateIllustrations";
 export { CapacityBanner } from "./components/CapacityBanner";
-export { PriceTag, formatNaira } from "./components/PriceTag";
+export { PriceTag, formatNaira, formatUsd } from "./components/PriceTag";
 export { Timeline } from "./components/Timeline";
 export type { TimelineItem } from "./components/Timeline";
 export {

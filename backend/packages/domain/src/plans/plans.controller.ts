@@ -1,4 +1,4 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '@nairacloud/common';
 import { PlansService } from './plans.service';
@@ -10,14 +10,14 @@ export class PlansController {
 
   @Public()
   @Get()
-  @ApiOperation({ summary: 'Public catalog of sellable plans' })
-  list() {
-    return this.plans.listPublic();
+  @ApiOperation({ summary: 'Public catalog of sellable plans (per-region pricing)' })
+  list(@Query('region') region?: string) {
+    return this.plans.listPublic(region);
   }
 
   @Public()
   @Get(':id')
-  get(@Param('id') id: string) {
-    return this.plans.get(id);
+  get(@Param('id') id: string, @Query('region') region?: string) {
+    return this.plans.get(id, region);
   }
 }

@@ -14,7 +14,7 @@ import {
   Clock,
   CreditCard,
 } from "@phosphor-icons/react";
-import { formatNaira } from "@nairacloud/ui";
+import { formatNaira, formatUsd } from "@nairacloud/ui";
 import { PageHead, Pill, RTable, CopyBadge, TableSkeleton, EmptyState, inputCls, selectCls, btnGhost, btnPrimary } from "@/components/ui";
 import { api } from "@/lib/api";
 
@@ -355,7 +355,7 @@ export default function TransactionsAndLedgerPage() {
                     <div className="font-mono text-xs">
                       <span className="font-bold text-text">{s.plan?.name || "Standard"}</span>
                       {s.plan?.priceNgn ? (
-                        <span className="text-accent ml-2">({formatNaira(s.plan.priceNgn)}/mo)</span>
+                        <span className="text-accent ml-2">({formatUsd(s.plan.priceNgn)}/mo)</span>
                       ) : null}
                     </div>
                   ),

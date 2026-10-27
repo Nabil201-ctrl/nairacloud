@@ -55,11 +55,29 @@ export class BillingService {
     const instance = await InstanceModel.findOne({ _id: instanceId, userId });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     const user = await UserModel.findOne({ _id: instance.userId });
+    if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
+    const email = user.email?.trim();
+    if (!email) {
+      throw new AppError(
+        'EMAIL_REQUIRED',
+        'Add an email address to your account before starting checkout',
+        400,
+      );
+    }
     const plan = await PlanModel.findOne({ _id: instance.planId });
     if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
     if (plan.priceNgn === 0) {
       throw new AppError('NO_PAYMENT_NEEDED', 'Free plan does not require checkout', 400);
     }
+    const amountNgn = Number(plan.priceNgn);
+    if (!Number.isFinite(amountNgn) || amountNgn <= 0) {
+      throw new AppError(
+        'INVALID_PLAN_PRICE',
+        'This plan has an invalid price. Please contact support.',
+        400,
+      );
+    }
+    const amountKobo = Math.round(amountNgn * 100);
     const existingPaid = await PaymentModel.findOne({
       instanceId,
       status: PaymentStatus.SUCCESS,
@@ -73,23 +91,47 @@ export class BillingService {
       userId,
       instanceId,
       reference,
-      amountNgn: plan.priceNgn,
+      amountNgn,
       status: PaymentStatus.PENDING,
     });
 
-    const init = await this.paystack.initialize({
-      email: user?.email ?? '',
-      amountKobo: plan.priceNgn * 100,
-      reference,
-      callbackUrl: `${this.config.get('FRONTEND_URL')}/billing/callback`,
-      metadata: { instanceId, userId, planId: instance.planId },
-    });
-    return {
-      authorization_url: init.authorization_url,
-      access_code: init.access_code,
-      reference,
-      publicKey: this.config.get('PAYSTACK_PUBLIC_KEY'),
-    };
+    try {
+      const init = await this.paystack.initialize({
+        email,
+        amountKobo,
+        reference,
+        callbackUrl: this.frontendUrl('/billing/callback'),
+        metadata: { instanceId, userId, planId: instance.planId },
+      });
+      return {
+        authorization_url: init.authorization_url,
+        access_code: init.access_code,
+        reference,
+        publicKey: this.config.get('PAYSTACK_PUBLIC_KEY'),
+      };
+    } catch (error) {
+      // Don't leave an orphaned PENDING payment behind when Paystack refuses
+      // to open a checkout (expired key, provider outage, validation error).
+      await PaymentModel.updateOne(
+        { reference },
+        {
+          $set: {
+            status: PaymentStatus.FAILED,
+            rawPayload: {
+              init_error: error instanceof Error ? error.message : String(error),
+            },
+          },
+        },
+      ).catch((cleanupError: unknown) => {
+        this.logger.error(`Failed to mark payment ${reference} as FAILED`, cleanupError);
+      });
+      throw error;
+    }
+  }
+
+  private frontendUrl(path: string): string | undefined {
+    const base = (this.config.get<string>('FRONTEND_URL') ?? '').trim().replace(/\/+$/, '');
+    return base ? `${base}${path}` : undefined;
   }
 
   /**

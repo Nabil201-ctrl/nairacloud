@@ -3,6 +3,7 @@ import { genCuid } from './cuid';
 import {
   AbuseStatus,
   AgentJobStatus,
+  ClusterStatus,
   InstanceStatus,
   InvoiceStatus,
   NodeStatus,
@@ -173,6 +174,15 @@ const planSchema = new Schema(
     perExtraCpuNgn: { type: Number, default: 0 },
     perExtraRamGbNgn: { type: Number, default: 0 },
     perExtraStorageGbNgn: { type: Number, default: 0 },
+    /**
+     * Per-region USD prices keyed by node region (e.g. "eu-central").
+     * Resolved at read time: a region with no entry falls back to `priceNgn`,
+     * which is the base/default price. (Values are USD/month; the `priceNgn`
+     * name is retained for schema/DB compatibility — the UI formats with
+     * formatUsd.)
+     */
+    regionPrices: { type: Map, of: Number, default: {} },
+
     status: { type: String, enum: Object.values(PlanStatus), default: PlanStatus.ACTIVE },
     sortOrder: { type: Number, default: 0 },
     /**
@@ -1236,12 +1246,87 @@ const IdentityVerificationSessionModel = getModel(
   identityVerificationSessionSchema,
 );
 
+// ── App Marketplace (PRD v2) ─────────────────────────────────────────────
+
+const appSchema = new Schema(
+  {
+    _id: stringId,
+    name: { type: String, required: true },
+    slug: { type: String, required: true, unique: true, index: true },
+    category: {
+      type: String,
+      enum: ['support', 'dev-tool', 'ai', 'website'],
+      required: true,
+    },
+    icon: { type: String },
+    description: { type: String },
+    dockerCompose: { type: String },
+    minRam: { type: Number, required: true },
+    recommendedRam: { type: Number, required: true },
+    minDisk: { type: Number, required: true },
+    defaultPort: { type: Number, required: true },
+    envVars: { type: mixed, default: [] },
+    /**
+     * Extra services the app needs beyond its own containers (databases,
+     * caches). Each entry is `{ key, label, envKey, required, managed,
+     * managedPriceUsd, hint }` — see AppDependency in types.ts. Drives the
+     * deploy wizard's "bring your own or let us host it" prompt.
+     */
+    dependencies: { type: mixed, default: [] },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'DISABLED'],
+      default: 'ACTIVE',
+    },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+// ── Cluster (PRD v2) ─────────────────────────────────────────────────────
+
+const clusterSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, required: true, index: true },
+    appId: { type: String, required: true, index: true },
+    planId: { type: String, required: true },
+    status: {
+      type: String,
+      enum: Object.values(ClusterStatus),
+      default: ClusterStatus.PROVISIONING,
+      index: true,
+    },
+    incusName: { type: String },
+    domain: { type: String },
+    ipv4: { type: String },
+    port: { type: Number },
+    /** Customer-supplied dependency values, AES-256-GCM encrypted at rest. */
+    envEnc: { type: mixed, default: {} },
+    /** Dependency keys NairaCloud provisions for the customer (billed extra). */
+    managedServices: { type: [String], default: [] },
+    /** USD/month added by managed dependencies, on top of the plan price. */
+    monthlyExtraUsd: { type: Number, default: 0 },
+    /** Plan price + managed dependencies, USD/month. */
+    monthlyTotalUsd: { type: Number, default: 0 },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
+const AppModel = getModel('App', appSchema);
+const ClusterModel = getModel('Cluster', clusterSchema);
+
 export {
   AbuseCaseModel,
   AgentJobModel,
   AgentReleaseModel,
   AlertEmailCooldownModel,
   ApiKeyModel,
+  AppModel,
+  ClusterModel,
   ServiceAgentKeyModel,
   AuditLogModel,
   BreachNotificationModel,

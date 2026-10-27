@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Stack, ArrowsClockwise } from "@phosphor-icons/react";
-import { formatNaira } from "@nairacloud/ui";
+import { formatUsd } from "@nairacloud/ui";
 import { PageHead, Pill, RTable, Field, TableSkeleton, inputCls, selectCls, btnGhost, btnPrimary } from "@/components/ui";
 import { Modal } from "@/components/modal";
 import { api } from "@/lib/api";
@@ -127,7 +127,7 @@ export default function PlansPage() {
     cpu: 1,
     ramMb: 1024,
     storageGb: 25,
-    priceNgn: 5000,
+    priceNgn: 5,
     status: "ACTIVE",
     ...ZERO_METERING,
   });
@@ -211,7 +211,7 @@ export default function PlansPage() {
         cpu: 1,
         ramMb: 1024,
         storageGb: 25,
-        priceNgn: 5000,
+        priceNgn: 5,
         status: "ACTIVE",
         ...ZERO_METERING,
       });
@@ -240,7 +240,7 @@ export default function PlansPage() {
     <div className="space-y-6">
       <PageHead
         title="Plan Matrix"
-        sub="Standardized compute sizes priced in Nigerian Naira (₦). LIMITED status activates the public waitlist banner on customer deploy wizards."
+        sub="Standardized compute sizes priced in US Dollars ($). LIMITED status activates the public waitlist banner on customer deploy wizards."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setCreating(true)} className={btnPrimary}>
@@ -284,15 +284,16 @@ export default function PlansPage() {
                 v: (
                   <div>
                     <span className="font-mono text-sm font-bold tabular-nums text-text">
-                      {p.priceNgn === 0 ? "Free Tier" : `${formatNaira(p.priceNgn)}/mo`}
+                      {p.priceNgn === 0 ? "Free Tier" : `${formatUsd(p.priceNgn)}/mo`}
                     </span>
                     <p className="mt-0.5 font-mono text-[10px] text-text-muted">
                       {p.includedActiveUsers > 0
                         ? `${p.includedActiveUsers.toLocaleString("en-NG")} users incl.`
                         : "No user allowance"}
-                      {p.perActiveUserNgn > 0 ? ` · ${formatNaira(p.perActiveUserNgn)}/extra` : ""}
+                      {p.perActiveUserNgn > 0 ? ` · ${formatUsd(p.perActiveUserNgn)}/extra` : ""}
                     </p>
                   </div>
+
                 ),
               },
               {
@@ -378,7 +379,7 @@ export default function PlansPage() {
               />
             </Field>
             <div className="grid grid-cols-2 gap-4">
-              <Field label="Price (₦ / Month)">
+              <Field label="Price ($ / Month)">
                 <input type="number" min={0} value={createDraft.priceNgn} onChange={(e) => setCreateDraft({ ...createDraft, priceNgn: Number(e.target.value) })} className={inputCls} />
               </Field>
               <Field label="vCPU Cores">
@@ -428,7 +429,7 @@ export default function PlansPage() {
         >
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <Field label="Price (₦ / Month)">
+              <Field label="Price ($ / Month)">
                 <input
                   type="number"
                   min={0}
