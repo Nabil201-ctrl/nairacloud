@@ -47,7 +47,7 @@ export function GraceBanner() {
           <p className="mt-0.5 text-text-muted">
             {names} {graced.length > 1 ? "are" : "is"} on <span className="font-mono">GRACE</span> after a failed payment. Update your card or top up your wallet before the grace window ends to keep running.
           </p>
-          <a href="/dashboard/billing/wallet" className="mt-1.5 inline-block text-[12px] font-medium text-accent hover:text-accent-hover">
+          <a href="/dashboard/billing" className="mt-1.5 inline-block text-[12px] font-medium text-accent hover:text-accent-hover">
             Fix payment →
           </a>
         </div>

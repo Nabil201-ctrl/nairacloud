@@ -136,7 +136,7 @@ export default function DeployWizard() {
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [payWith, setPayWith] = useState<"wallet" | "checkout">("wallet");
+  const [payWith] = useState<"checkout">("checkout");
   const [deploying, setDeploying] = useState(false);
   const [pollInstanceId, setPollInstanceId] = useState<string | null>(null);
   const [waitlisted, setWaitlisted] = useState(false);
@@ -475,13 +475,12 @@ export default function DeployWizard() {
             authMethod,
             sshKeyId: authMethod === "ssh-key" ? keyId : undefined,
             rootPassword: authMethod === "password" ? rootPassword : undefined,
-            payWith: "wallet",
+            payWith: "checkout",
             env,
             managedServices,
           }),
         );
-        toast.message("Insufficient wallet balance — fund your wallet, then retry deploy");
-        router.push("/dashboard/billing/wallet");
+        toast.message("Payment failed or cancelled. You can try again.");
         return;
       }
 
@@ -1118,39 +1117,11 @@ export default function DeployWizard() {
                 </span>
               </div>
 
-              {plan && plan.priceNgn > 0 && (
-                <div className="mb-4 space-y-2">
-                  <p className="text-xs font-medium uppercase tracking-wider text-text-muted">Pay with</p>
-                  <label
-                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
-                      payWith === "wallet" ? "border-border-hover bg-surface-hover" : "border-border-faint"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payWith"
-                      checked={payWith === "wallet"}
-                      onChange={() => setPayWith("wallet")}
-                      className="accent-accent"
-                    />
-                    Wallet balance
-                  </label>
-                  <label
-                    className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
-                      payWith === "checkout" ? "border-border-hover bg-surface-hover" : "border-border-faint"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payWith"
-                      checked={payWith === "checkout"}
-                      onChange={() => setPayWith("checkout")}
-                      className="accent-accent"
-                    />
-                    Paystack (card / transfer / USSD)
-                  </label>
-                </div>
-              )}
+              <div className="mb-4">
+                <p className="text-xs text-text-muted">
+                  Payment is processed securely by Paystack via card.
+                </p>
+              </div>
 
               <PrimaryButton
                 className="w-full"
@@ -1169,9 +1140,7 @@ export default function DeployWizard() {
               <p className="mt-3 text-center text-xs text-text-muted">
                 {plan && plan.priceNgn === 0
                   ? "Free plan — no payment required."
-                  : payWith === "wallet"
-                    ? "Balance is debited only after the API confirms funds."
-                    : "You will complete Paystack checkout; redirect is not success."}
+                  : "You will complete Paystack checkout; redirect is not success."}
               </p>
             </div>
           </DashCard>

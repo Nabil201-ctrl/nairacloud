@@ -43,7 +43,7 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
             <Item
               Icon={CreditCard}
               label="Renew Subscription"
-              onClick={() => { setOpen(false); router.push("/dashboard/billing/wallet"); }}
+              onClick={() => { setOpen(false); router.push("/dashboard/billing"); }}
             />
           ) : (
             <>

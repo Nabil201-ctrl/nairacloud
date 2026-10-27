@@ -228,9 +228,9 @@ export default function OverviewPage() {
             value={<PriceTag amount={monthlySpend} />}
           />
           <StatTile
-            label="Wallet balance"
+            label="Billing"
             icon={<Wallet size={20} weight="bold" />}
-            href="/dashboard/billing/wallet"
+            href="/dashboard/billing"
             cta="Top up"
             value={<PriceTag amount={balance} />}
           />

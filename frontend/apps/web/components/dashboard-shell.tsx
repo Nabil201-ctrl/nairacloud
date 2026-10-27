@@ -41,7 +41,6 @@ const NAV: Array<{ head?: string; items: Item[] }> = [
   {
     head: "Billing",
     items: [
-      { href: "/dashboard/billing/wallet", label: "Wallet", icon: Wallet },
       { href: "/dashboard/billing/invoices", label: "Invoices", icon: Receipt },
     ],
   },
@@ -70,7 +69,6 @@ const TITLES: Record<string, string> = {
   "/dashboard/instances/new": "Deploy Instance",
   "/dashboard/usage": "Usage",
   "/dashboard/ssh-keys": "SSH Keys",
-  "/dashboard/billing/wallet": "Wallet",
   "/dashboard/billing/invoices": "Invoices",
   "/dashboard/billing/payment-methods": "Payment Methods",
   "/dashboard/billing/subscriptions": "Subscriptions",

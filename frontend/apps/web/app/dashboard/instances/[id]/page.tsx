@@ -435,7 +435,7 @@ function InstanceDetailInner() {
 
           <div className="flex flex-wrap items-center gap-2">
             {instance.status === "Paused" || (instance.status === "SUSPENDED" && !instance.quarantine?.active) ? (
-              <PrimaryButton onClick={() => router.push("/dashboard/billing/wallet")}>
+              <PrimaryButton onClick={() => router.push("/dashboard/billing")}>
                 Renew to Unpause
               </PrimaryButton>
             ) : !isRunningStatus(instance.status) ? (
@@ -482,7 +482,7 @@ function InstanceDetailInner() {
 
       {(instance.status === "Paused" || instance.status === "SUSPENDED") && (
         <div className="rounded-md border border-warning/40 bg-warning/5 p-4 text-sm text-text">
-          <strong className="text-warning">Instance Paused.</strong> Your prepaid cycle has ended. Please fund your wallet and renew the subscription to restore access and avoid data loss.
+          <strong className="text-warning">Instance Paused.</strong> Your prepaid cycle has ended. Please renew your subscription via Paystack to restore access and avoid data loss.
         </div>
       )}
 
@@ -2098,7 +2098,7 @@ function SettingsTab({
         <DashCard className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h3 className="text-sm font-medium text-white">Auto-Renew Subscription</h3>
-            <p className="mt-1 max-w-sm text-sm text-text-muted">Automatically deduct the monthly fee from your Wallet balance to prevent the instance from pausing.</p>
+            <p className="mt-1 max-w-sm text-sm text-text-muted">Auto-renewal via Paystack to prevent the instance from pausing.</p>
           </div>
           <button
             type="button"

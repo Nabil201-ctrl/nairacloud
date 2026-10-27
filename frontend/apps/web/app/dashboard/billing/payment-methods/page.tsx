@@ -166,7 +166,7 @@ export default function PaymentMethodsPage() {
             <div className="flex items-start gap-3 rounded-md border border-border-faint bg-surface p-4">
               <Info size={18} className="mt-0.5 shrink-0 text-accent" />
               <p className="text-sm leading-relaxed text-text-muted">
-                We cannot capture card numbers in the dashboard. Pay a new instance invoice or fund your wallet — Paystack stores a reusable authorization on success, and the card appears here automatically.
+                We cannot capture card numbers in the dashboard. Pay via Paystack checkout — Paystack stores a reusable authorization on success, and the card appears here automatically.
               </p>
             </div>
           </div>
