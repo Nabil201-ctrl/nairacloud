@@ -29,38 +29,41 @@ func applyRootPassword(container, password string) error {
 }
 
 func healPasswordAuth(container string) {
+	// UsePAM no: some guests remount/lock /dev/pts so PAM sessions accept the
+	// password then drop the shell. Password auth still works via sshd itself.
 	script := `
 CONF=/etc/ssh/sshd_config.d/10-nairacloud.conf
 AUTH=""
-if [ -f /run/nairacloud/credentials.conf ]; then
-  AUTH=$(awk -F= '/^PASSWORD_AUTH=/{print $2; exit}' /run/nairacloud/credentials.conf)
-fi
+for f in /run/nairacloud/credentials.conf /var/lib/nairacloud/credentials.conf; do
+  if [ -f "$f" ]; then
+    AUTH=$(awk -F= '/^PASSWORD_AUTH=/{print $2; exit}' "$f")
+    [ -n "$AUTH" ] && break
+  fi
+done
 [ "$AUTH" = "yes" ] || exit 0
 mkdir -p /etc/ssh/sshd_config.d
-if [ ! -f "$CONF" ]; then
-  printf 'Port 22\nPermitRootLogin yes\nPasswordAuthentication yes\nPubkeyAuthentication yes\nUsePAM yes\n' > "$CONF"
-fi
-if grep -qE '^[[:space:]]*PasswordAuthentication' "$CONF" 2>/dev/null; then
-  sed -i 's/^[[:space:]]*PasswordAuthentication[[:space:]].*/PasswordAuthentication yes/' "$CONF"
-else
-  printf 'PasswordAuthentication yes\n' >> "$CONF"
-fi
-if grep -qE '^[[:space:]]*PermitRootLogin' "$CONF" 2>/dev/null; then
-  sed -i 's/^[[:space:]]*PermitRootLogin[[:space:]].*/PermitRootLogin yes/' "$CONF"
-else
-  printf 'PermitRootLogin yes\n' >> "$CONF"
-fi
+printf '%s\n' \
+  'Port 22' \
+  'PermitRootLogin yes' \
+  'PasswordAuthentication yes' \
+  'PubkeyAuthentication yes' \
+  'KbdInteractiveAuthentication yes' \
+  'UsePAM no' \
+  'ClientAliveInterval 60' \
+  'ClientAliveCountMax 60' \
+  > "$CONF"
 if [ -f /etc/ssh/sshd_config ]; then
   sed -i -E 's/^#?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config || true
   sed -i -E 's/^#?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config || true
+  sed -i -E 's/^#?UsePAM.*/UsePAM no/' /etc/ssh/sshd_config || true
 fi
 `
 	if out, err := exec.Command("docker", "exec", container, "sh", "-c", script).CombinedOutput(); err != nil {
 		log.Printf("healPasswordAuth %s: %s: %v", container, strings.TrimSpace(string(out)), err)
 	}
-	// Restart the running sshd so it re-reads the updated config; SIGHUP alone
-	// is unreliable on images that do not write a pidfile.
-	_ = exec.Command("docker", "exec", container, "sh", "-c", "pkill -HUP sshd 2>/dev/null; sleep 1; if ! pgrep -x sshd >/dev/null 2>&1; then (sshd 2>/dev/null || /usr/sbin/sshd) ; fi").Run()
+	// SIGHUP only — killing the entrypoint sshd -D restarts the container and
+	// the bootstrap entrypoint rewrites 10-nairacloud.conf back to key-only.
+	_ = exec.Command("docker", "exec", container, "sh", "-c", "kill -HUP $(pgrep -x sshd | head -1) 2>/dev/null; sleep 1; if ! pgrep -x sshd >/dev/null 2>&1; then (sshd 2>/dev/null || /usr/sbin/sshd) ; fi").Run()
 }
 
 func (d *DockerRuntime) applySwap(id string) {

@@ -1,11 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { PriceTag, EmptyState, TableSkeleton, Skeleton, CardSkeleton } from "@nairacloud/ui";
-import { Download, FileText, Receipt } from "@phosphor-icons/react";
+import { Fragment, useEffect, useState } from "react";
+import { PriceTag, EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
+import { CaretDown, Download, FileText, Receipt } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader } from "@/components/dashboard";
+
+type InvoiceLine = {
+  plan?: string;
+  count?: number;
+  code?: string;
+  label?: string;
+  quantity?: number;
+  unit?: string;
+  unitPriceNgn?: number;
+  amountNgn?: number;
+};
 
 type Invoice = {
   id: string;
@@ -15,6 +26,7 @@ type Invoice = {
   dueDate: string;
   paidAt: string | null;
   createdAt: string;
+  lineItems?: InvoiceLine[];
 };
 
 type InvoicePdf =
@@ -41,6 +53,16 @@ function statusLabel(status: string): string {
     default:
       return status;
   }
+}
+
+function lineLabel(item: InvoiceLine): string {
+  return item.label || item.plan || "Line";
+}
+
+function lineQty(item: InvoiceLine): string {
+  const qty = item.quantity ?? item.count ?? 1;
+  const unit = item.unit ? ` ${item.unit}` : "";
+  return `${qty}${unit}`;
 }
 
 async function openInvoicePdf(id: string, mode: "view" | "download") {
@@ -84,6 +106,7 @@ export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -146,44 +169,90 @@ export default function InvoicesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-faint">
-              {invoices.map((inv) => (
-                <tr key={inv.id} className="group transition-colors hover:bg-surface-hover/50">
-                  <td className="px-4 py-3.5 font-mono text-sm font-medium text-white">{inv.number}</td>
-                  <td className="px-4 py-3.5 text-text-muted">
-                    {new Date(inv.createdAt ?? inv.dueDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
-                  </td>
-                  <td className="px-4 py-3.5 font-mono text-sm text-white">
-                    <PriceTag amount={inv.amountNgn} />
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>
-                      {statusLabel(inv.status)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <div className="flex justify-end gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
-                      <button
-                        type="button"
-                        disabled={busyId === inv.id}
-                        onClick={() => void handlePdf(inv, "view")}
-                        aria-label={`View ${inv.number}`}
-                        className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
-                      >
-                        <FileText size={16} aria-hidden />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === inv.id}
-                        onClick={() => void handlePdf(inv, "download")}
-                        aria-label={`Download ${inv.number}`}
-                        className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
-                      >
-                        <Download size={16} aria-hidden />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {invoices.map((inv) => {
+                const lines = Array.isArray(inv.lineItems) ? inv.lineItems : [];
+                const open = expandedId === inv.id;
+                return (
+                  <Fragment key={inv.id}>
+                    <tr className="group transition-colors hover:bg-surface-hover/50">
+                      <td className="px-4 py-3.5 font-mono text-sm font-medium text-white">
+                        <button
+                          type="button"
+                          className="inline-flex max-w-full items-center gap-1.5 truncate"
+                          onClick={() => setExpandedId(open ? null : inv.id)}
+                          aria-expanded={open}
+                          title={inv.number}
+                        >
+                          <CaretDown
+                            size={12}
+                            className={`shrink-0 text-text-muted transition-transform ${open ? "rotate-0" : "-rotate-90"}`}
+                          />
+                          <span className="truncate">{inv.number}</span>
+                        </button>
+                      </td>
+                      <td className="px-4 py-3.5 text-text-muted">
+                        {new Date(inv.createdAt ?? inv.dueDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-sm text-white">
+                        <PriceTag amount={inv.amountNgn} />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>
+                          {statusLabel(inv.status)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex justify-end gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
+                          <button
+                            type="button"
+                            disabled={busyId === inv.id}
+                            onClick={() => void handlePdf(inv, "view")}
+                            aria-label={`View ${inv.number}`}
+                            className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
+                          >
+                            <FileText size={16} aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === inv.id}
+                            onClick={() => void handlePdf(inv, "download")}
+                            aria-label={`Download ${inv.number}`}
+                            className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
+                          >
+                            <Download size={16} aria-hidden />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {open ? (
+                      <tr className="bg-surface/30">
+                        <td colSpan={5} className="px-4 py-3">
+                          {lines.length === 0 ? (
+                            <p className="text-xs text-text-muted">No line items on this invoice (base plan charge only).</p>
+                          ) : (
+                            <ul className="space-y-1.5">
+                              {lines.map((line, idx) => (
+                                <li
+                                  key={`${inv.id}-line-${idx}`}
+                                  className="flex min-w-0 items-center justify-between gap-3 text-xs"
+                                >
+                                  <span className="min-w-0 truncate text-text-muted" title={lineLabel(line)}>
+                                    {lineLabel(line)}
+                                    <span className="text-text-muted/80"> · {lineQty(line)}</span>
+                                  </span>
+                                  <span className="shrink-0 font-mono text-white">
+                                    <PriceTag amount={Number(line.amountNgn ?? 0)} />
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </DashCard>

@@ -122,14 +122,24 @@ way to pick numbers:
 Keep overage prices transparent. A customer should be able to predict the next
 invoice from the line items the quote returns.
 
+## Metered renewals
+
+Renewals (`SubscriptionsService.dailySweep`) charge the usage-aware quote:
+
+1. **Traffic** — period GB from `UsageMetric.networkMb` (docker Net I/O is
+   cumulative; the bill sums positive deltas over the billing window, so
+   container restarts are handled).
+2. **Active users** — last value reported via
+   `POST /v1/instances/:id/active-users` (dashboard or API key).
+3. **Invoice** — `amountNgn = quote.totalNgn` with `lineItems` for base and
+   each overage line. Wallet-first debit or Paystack `chargeAuthorization`.
+
+Customers can preview the next bill with `GET /v1/usage/billing-estimate`.
+
 ## Scope
 
-This first pass is quoting and catalog configuration. It does **not** yet:
+Still out of scope:
 
-- meter active users automatically (there is no app-level user collector),
-- add overage line items to renewal invoices,
-- enforce a spend cap or suspend on unpaid overage.
-
-Metered invoicing should build on the existing `UsageMetric` / `UsageRollup`
-pipeline: traffic and compute are already sampled by the node agent. Active
-users need an application-level reporter or an integration with the hosted app.
+- automatic MAU collection inside the guest (apps must report),
+- a hard spend cap or mid-cycle suspend on unpaid overage (failed renewals
+  still enter the existing grace → suspend path).

@@ -1,110 +1,407 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  MagnifyingGlass,
-  ArrowRight,
-  Package,
-  Globe,
-  Terminal,
-  HardDrives,
   ArrowsClockwise,
+  Package,
+  Plus,
+  RocketLaunch,
+  Trash,
 } from "@phosphor-icons/react";
-import { formatUsd } from "@nairacloud/ui";
 import {
   PageHead,
   Pill,
+  RTable,
+  Field,
+  TableSkeleton,
   inputCls,
-  btnPrimary,
+  selectCls,
   btnGhost,
+  btnPrimary,
 } from "@/components/ui";
+import { Modal } from "@/components/modal";
 import { api } from "@/lib/api";
+
+type AppStatus = "DRAFT" | "ACTIVE" | "DISABLED";
+type AppCategory = "support" | "dev-tool" | "ai" | "website";
 
 type App = {
   id: string;
   slug: string;
   name: string;
-  category: string;
+  category: AppCategory;
   icon?: string | null;
   description?: string | null;
+  dockerCompose?: string | null;
   minRam: number;
   recommendedRam: number;
   minDisk: number;
   defaultPort: number;
-  status: string;
+  envVars?: unknown[];
+  dependencies?: unknown[];
+  status: AppStatus;
 };
 
-type Category = "all" | "support" | "dev-tool" | "ai" | "website";
+type Plan = { id: string; name: string; ramMb: number; status: string; priceNgn: number };
 
-const CATEGORIES: Array<{ key: Category; label: string }> = [
-  { key: "all", label: "All Apps" },
-  { key: "support", label: "Support" },
-  { key: "dev-tool", label: "Developer Tools" },
-  { key: "ai", label: "AI" },
-  { key: "website", label: "Websites" },
-];
+type AppForm = {
+  name: string;
+  slug: string;
+  category: AppCategory;
+  icon: string;
+  description: string;
+  dockerCompose: string;
+  minRam: number;
+  recommendedRam: number;
+  minDisk: number;
+  defaultPort: number;
+  dependenciesJson: string;
+  envVarsJson: string;
+  status: AppStatus;
+};
 
-export default function MarketplacePage() {
+const EMPTY: AppForm = {
+  name: "",
+  slug: "",
+  category: "dev-tool",
+  icon: "",
+  description: "",
+  dockerCompose: "",
+  minRam: 1024,
+  recommendedRam: 2048,
+  minDisk: 20,
+  defaultPort: 80,
+  dependenciesJson: "[]",
+  envVarsJson: "[]",
+  status: "DRAFT",
+};
+
+function toForm(app: App): AppForm {
+  return {
+    name: app.name,
+    slug: app.slug,
+    category: app.category,
+    icon: app.icon ?? "",
+    description: app.description ?? "",
+    dockerCompose: app.dockerCompose ?? "",
+    minRam: app.minRam,
+    recommendedRam: app.recommendedRam,
+    minDisk: app.minDisk,
+    defaultPort: app.defaultPort,
+    dependenciesJson: JSON.stringify(app.dependencies ?? [], null, 2),
+    envVarsJson: JSON.stringify(app.envVars ?? [], null, 2),
+    status: app.status,
+  };
+}
+
+function parseJsonField(raw: string, label: string): unknown[] {
+  const trimmed = raw.trim() || "[]";
+  try {
+    const v = JSON.parse(trimmed);
+    if (!Array.isArray(v)) throw new Error("must be an array");
+    return v;
+  } catch {
+    throw new Error(`${label} must be valid JSON array`);
+  }
+}
+
+function statusTone(status: AppStatus) {
+  if (status === "ACTIVE") return "accent" as const;
+  if (status === "DRAFT") return "warn" as const;
+  return "muted" as const;
+}
+
+export default function MarketplaceAdminPage() {
   const [apps, setApps] = useState<App[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [category, setCategory] = useState<Category>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | AppStatus>("all");
+  const [creating, setCreating] = useState(false);
+  const [createDraft, setCreateDraft] = useState<AppForm>({ ...EMPTY });
+  const [edit, setEdit] = useState<App | null>(null);
+  const [draft, setDraft] = useState<AppForm | null>(null);
+  const [testApp, setTestApp] = useState<App | null>(null);
+  const [testPlanId, setTestPlanId] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const loadApps = async () => {
+  const load = async () => {
     try {
-      const data = (await api().get("/v1/clusters/apps")) as App[];
-      setApps(data ?? []);
-    } catch (err) {
-      toast.error("Failed to load app marketplace");
+      const [a, p] = await Promise.all([
+        api().get("/v1/admin/apps") as Promise<App[]>,
+        api().get("/v1/admin/plans") as Promise<Plan[]>,
+      ]);
+      setApps(a ?? []);
+      setPlans((p ?? []).filter((x) => x.status === "ACTIVE"));
+    } catch {
+      toast.error("Failed to load marketplace apps");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadApps();
+    void load();
   }, []);
 
-  const filtered = apps.filter((a) => {
-    const matchQuery = a.name.toLowerCase().includes(q.toLowerCase());
-    const matchCat = category === "all" || a.category === category;
-    return matchQuery && matchCat;
-  });
+  const filtered = useMemo(() => {
+    return apps.filter((a) => {
+      const matchQ =
+        !q ||
+        a.name.toLowerCase().includes(q.toLowerCase()) ||
+        a.slug.toLowerCase().includes(q.toLowerCase());
+      const matchS = statusFilter === "all" || a.status === statusFilter;
+      return matchQ && matchS;
+    });
+  }, [apps, q, statusFilter]);
 
-  const categoryIcon = (cat: string) => {
-    switch (cat) {
-      case "support": return <Package size={18} weight="bold" />;
-      case "dev-tool": return <Terminal size={18} weight="bold" />;
-      case "ai": return <Package size={18} weight="bold" />;
-      case "website": return <HardDrives size={18} weight="bold" />;
-      default: return <Package size={18} weight="bold" />;
+  const createApp = async () => {
+    if (!createDraft.name.trim()) return toast.error("Name is required");
+    setBusy(true);
+    try {
+      const dependencies = parseJsonField(createDraft.dependenciesJson, "Dependencies");
+      const envVars = parseJsonField(createDraft.envVarsJson, "Env vars");
+      await api().post("/v1/admin/apps", {
+        name: createDraft.name.trim(),
+        slug: createDraft.slug.trim() || undefined,
+        category: createDraft.category,
+        icon: createDraft.icon.trim() || undefined,
+        description: createDraft.description.trim() || undefined,
+        dockerCompose: createDraft.dockerCompose.trim() || undefined,
+        minRam: Number(createDraft.minRam) || 1024,
+        recommendedRam: Number(createDraft.recommendedRam) || 2048,
+        minDisk: Number(createDraft.minDisk) || 20,
+        defaultPort: Number(createDraft.defaultPort) || 80,
+        dependencies,
+        envVars,
+        status: createDraft.status,
+      });
+      toast.success("App created as draft — test deploy before publishing");
+      setCreating(false);
+      setCreateDraft({ ...EMPTY });
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Create failed");
+    } finally {
+      setBusy(false);
     }
   };
+
+  const saveApp = async () => {
+    if (!edit || !draft) return;
+    setBusy(true);
+    try {
+      const dependencies = parseJsonField(draft.dependenciesJson, "Dependencies");
+      const envVars = parseJsonField(draft.envVarsJson, "Env vars");
+      await api().patch(`/v1/admin/apps/${edit.id}`, {
+        name: draft.name.trim(),
+        category: draft.category,
+        icon: draft.icon.trim(),
+        description: draft.description.trim(),
+        dockerCompose: draft.dockerCompose,
+        minRam: Number(draft.minRam) || 1024,
+        recommendedRam: Number(draft.recommendedRam) || 2048,
+        minDisk: Number(draft.minDisk) || 20,
+        defaultPort: Number(draft.defaultPort) || 80,
+        dependencies,
+        envVars,
+        status: draft.status,
+      });
+      toast.success(`${draft.name} updated`);
+      setEdit(null);
+      setDraft(null);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setStatus = async (app: App, status: AppStatus) => {
+    try {
+      await api().patch(`/v1/admin/apps/${app.id}`, { status });
+      toast.success(
+        status === "ACTIVE"
+          ? `${app.name} published to marketplace`
+          : status === "DRAFT"
+            ? `${app.name} moved back to draft`
+            : `${app.name} disabled`,
+      );
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Status update failed");
+    }
+  };
+
+  const removeApp = async (app: App) => {
+    if (!window.confirm(`Delete ${app.name}? Prefer Disable if clusters exist.`)) return;
+    try {
+      await api().del(`/v1/admin/apps/${app.id}`);
+      toast.success("App deleted");
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Delete failed");
+    }
+  };
+
+  const runTestDeploy = async () => {
+    if (!testApp || !testPlanId) return toast.error("Pick a plan");
+    setBusy(true);
+    try {
+      const res = (await api().post(`/v1/admin/apps/${testApp.id}/test-deploy`, {
+        planId: testPlanId,
+      })) as { cluster?: { id?: string } };
+      toast.success(`Test cluster queued for ${testApp.name}`, {
+        description: res.cluster?.id ? `cluster ${res.cluster.id}` : undefined,
+      });
+      setTestApp(null);
+      setTestPlanId("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Test deploy failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const formFields = (
+    value: AppForm,
+    onChange: (patch: Partial<AppForm>) => void,
+    opts?: { lockSlug?: boolean },
+  ) => (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Name">
+          <input
+            className={inputCls}
+            value={value.name}
+            onChange={(e) => onChange({ name: e.target.value })}
+          />
+        </Field>
+        <Field label="Slug">
+          <input
+            className={inputCls}
+            value={value.slug}
+            disabled={opts?.lockSlug}
+            onChange={(e) => onChange({ slug: e.target.value })}
+            placeholder="auto from name"
+          />
+        </Field>
+        <Field label="Category">
+          <select
+            className={selectCls}
+            value={value.category}
+            onChange={(e) => onChange({ category: e.target.value as AppCategory })}
+          >
+            <option value="support">support</option>
+            <option value="dev-tool">dev-tool</option>
+            <option value="ai">ai</option>
+            <option value="website">website</option>
+          </select>
+        </Field>
+        <Field label="Status">
+          <select
+            className={selectCls}
+            value={value.status}
+            onChange={(e) => onChange({ status: e.target.value as AppStatus })}
+          >
+            <option value="DRAFT">DRAFT (test only)</option>
+            <option value="ACTIVE">ACTIVE (live)</option>
+            <option value="DISABLED">DISABLED</option>
+          </select>
+        </Field>
+        <Field label="Min RAM (MB)">
+          <input
+            type="number"
+            className={inputCls}
+            value={value.minRam}
+            onChange={(e) => onChange({ minRam: Number(e.target.value) || 0 })}
+          />
+        </Field>
+        <Field label="Recommended RAM (MB)">
+          <input
+            type="number"
+            className={inputCls}
+            value={value.recommendedRam}
+            onChange={(e) => onChange({ recommendedRam: Number(e.target.value) || 0 })}
+          />
+        </Field>
+        <Field label="Min disk (GB)">
+          <input
+            type="number"
+            className={inputCls}
+            value={value.minDisk}
+            onChange={(e) => onChange({ minDisk: Number(e.target.value) || 0 })}
+          />
+        </Field>
+        <Field label="Default port">
+          <input
+            type="number"
+            className={inputCls}
+            value={value.defaultPort}
+            onChange={(e) => onChange({ defaultPort: Number(e.target.value) || 0 })}
+          />
+        </Field>
+      </div>
+      <Field label="Icon URL">
+        <input
+          className={inputCls}
+          value={value.icon}
+          onChange={(e) => onChange({ icon: e.target.value })}
+        />
+      </Field>
+      <Field label="Description">
+        <textarea
+          className={inputCls}
+          rows={3}
+          value={value.description}
+          onChange={(e) => onChange({ description: e.target.value })}
+        />
+      </Field>
+      <Field label="docker-compose YAML">
+        <textarea
+          className={`${inputCls} font-mono text-xs`}
+          rows={8}
+          value={value.dockerCompose}
+          onChange={(e) => onChange({ dockerCompose: e.target.value })}
+        />
+      </Field>
+      <Field label="Dependencies (JSON array)">
+        <textarea
+          className={`${inputCls} font-mono text-xs`}
+          rows={5}
+          value={value.dependenciesJson}
+          onChange={(e) => onChange({ dependenciesJson: e.target.value })}
+        />
+      </Field>
+      <Field label="Env vars (JSON array)">
+        <textarea
+          className={`${inputCls} font-mono text-xs`}
+          rows={4}
+          value={value.envVarsJson}
+          onChange={(e) => onChange({ envVarsJson: e.target.value })}
+        />
+      </Field>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
       <PageHead
         title="App Marketplace"
-        sub="Deploy open-source apps in one click. Pay in USD. Every cluster comes pre-installed with your app, database, and SSL."
+        sub="Create apps as DRAFT, test-deploy them, then publish to ACTIVE for customers."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-md border border-border/70 bg-surface/40 p-0.5">
-              <input
-                type="text"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search apps…"
-                className="w-full rounded-md border-none bg-transparent px-4 py-2 text-sm text-text focus:ring-0 placeholder:text-text-muted/50"
-              />
-              <MagnifyingGlass size={14} className="text-text-muted" />
-            </div>
+            <button type="button" onClick={() => setCreating(true)} className={btnPrimary}>
+              <Plus size={14} weight="bold" />
+              <span>New App</span>
+            </button>
             <button
               type="button"
               onClick={() => {
                 setLoading(true);
-                void loadApps();
+                void load();
               }}
               className={btnGhost}
             >
@@ -115,108 +412,235 @@ export default function MarketplacePage() {
         }
       />
 
-      {/* Category filters */}
-      <div className="flex flex-wrap gap-2">
-        {CATEGORIES.map((c) => (
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className={`${inputCls} max-w-xs`}
+          placeholder="Search name or slug…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        {(["all", "DRAFT", "ACTIVE", "DISABLED"] as const).map((s) => (
           <button
-            key={c.key}
+            key={s}
             type="button"
-            onClick={() => setCategory(c.key)}
-            className={`press rounded-full border px-3 py-1 font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
-              category === c.key
-                ? "border-accent bg-accent/10 text-accent hover:bg-accent/20"
-                : "border-border/70 bg-surface/40 text-text-muted hover:border-border-hover hover:text-text"
+            onClick={() => setStatusFilter(s)}
+            className={`rounded-full border px-3 py-1 font-mono text-[11px] uppercase tracking-wider ${
+              statusFilter === s
+                ? "border-accent bg-accent/10 text-accent"
+                : "border-border/70 text-text-muted hover:text-text"
             }`}
           >
-            {categoryIcon(c.key)}
-            <span className="ml-1.5">{c.label}</span>
+            {s}
           </button>
         ))}
       </div>
 
       {loading ? (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <div key={i} className="rounded-xl border border-border/70 bg-surface/30 p-6 animate-pulse">
-              <div className="h-12 w-12 rounded-lg bg-border/60 mb-4" />
-              <div className="h-3 w-3/4 bg-border/60 rounded mb-2" />
-              <div className="h-2 w-1/2 bg-border/60 rounded" />
-              <div className="mt-4 h-3 w-1/3 bg-border/60 rounded" />
-            </div>
-          ))}
-        </div>
+        <TableSkeleton rows={6} cols={6} />
       ) : filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border/80 bg-surface/20 px-6 py-14 text-center">
-          <Package size={36} className="mb-4 text-text-muted/60" />
-          <h3 className="text-base font-semibold text-text">No apps found</h3>
-          <p className="mt-1 text-sm text-text-muted">
-            Try a different search or category.
-          </p>
+        <div className="rounded-xl border border-dashed border-border/80 px-6 py-14 text-center">
+          <Package size={36} className="mx-auto mb-3 text-text-muted/60" />
+          <p className="text-sm text-text-muted">No apps match this filter.</p>
         </div>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filtered.map((app) => (
-            <Link
-              key={app.id}
-              href={`/marketplace/${app.slug}`}
-              className="group relative flex flex-col overflow-hidden rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm transition-all duration-200 hover:border-border-hover hover:shadow-[0_8px_30px_rgba(0,0,0,0.35)]"
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface border border-border/80 shadow-inner">
-                  {app.icon ? (
-                    <img
-                      src={app.icon}
-                      alt={`${app.name} logo`}
-                      className="h-8 w-8 object-contain"
-                    />
-                  ) : (
-                    categoryIcon(app.category)
-                  )}
+        <RTable
+          head={["App", "Category", "RAM", "Port", "Status", "Actions"]}
+          rows={filtered.map((app) => [
+            {
+              v: (
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-surface">
+                    {app.icon ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={app.icon} alt="" className="h-5 w-5 object-contain" />
+                    ) : (
+                      <Package size={14} />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate font-mono text-sm font-bold text-text">{app.name}</p>
+                    <p className="truncate text-[11px] text-text-muted">{app.slug}</p>
+                  </div>
                 </div>
-                <Pill
-                  tone={
-                    app.category === "dev-tool" ? "info" : app.category === "support" ? "accent" : "muted"
-                  }
-                  className="bg-surface border-border/60"
-                >
-                  {app.category}
+              ),
+            },
+            { v: <span className="font-mono text-xs text-text-muted">{app.category}</span> },
+            {
+              v: (
+                <span className="font-mono text-xs text-text">
+                  {app.minRam / 1024}–{app.recommendedRam / 1024} GB
+                </span>
+              ),
+            },
+            { v: <span className="font-mono text-xs text-text">{app.defaultPort}</span> },
+            {
+              v: (
+                <Pill tone={statusTone(app.status)} dot>
+                  {app.status}
                 </Pill>
-              </div>
-
-              <h3 className="font-mono text-base font-bold text-text hover:text-accent transition-colors group-hover:text-accent">
-                {app.name}
-              </h3>
-              <p className="mt-2 text-sm text-text-muted line-clamp-2">
-                {app.description ?? "Open-source app for one-click deployment."}
-              </p>
-
-              <div className="mt-4 space-y-2">
-                <div className="flex items-center justify-between text-xs font-mono text-text-muted">
-                  <span>Minimum RAM</span>
-                  <span>{app.minRam / 1024} GB</span>
+              ),
+            },
+            {
+              v: (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={() => {
+                      setEdit(app);
+                      setDraft(toForm(app));
+                    }}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={() => {
+                      setTestApp(app);
+                      setTestPlanId(plans[0]?.id ?? "");
+                    }}
+                  >
+                    <RocketLaunch size={12} />
+                    Test
+                  </button>
+                  {app.status !== "ACTIVE" ? (
+                    <button
+                      type="button"
+                      className={btnGhost}
+                      onClick={() => void setStatus(app, "ACTIVE")}
+                    >
+                      Publish
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={btnGhost}
+                      onClick={() => void setStatus(app, "DRAFT")}
+                    >
+                      Unpublish
+                    </button>
+                  )}
+                  {app.status !== "DISABLED" ? (
+                    <button
+                      type="button"
+                      className={btnGhost}
+                      onClick={() => void setStatus(app, "DISABLED")}
+                    >
+                      Disable
+                    </button>
+                  ) : null}
+                  <button type="button" className={btnGhost} onClick={() => void removeApp(app)}>
+                    <Trash size={12} />
+                  </button>
                 </div>
-                <div className="flex items-center justify-between text-xs font-mono text-text-muted">
-                  <span>Recommended RAM</span>
-                  <span className="font-semibold text-text">{app.recommendedRam / 1024} GB</span>
-                </div>
-                <div className="flex items-center justify-between text-xs font-mono text-text-muted">
-                  <span>Disk</span>
-                  <span>{app.minDisk} GB</span>
-                </div>
-                <div className="flex items-center justify-between text-xs font-mono text-text-muted">
-                  <span>Port</span>
-                  <span>{app.defaultPort}</span>
-                </div>
-              </div>
-
-              <div className="mt-auto flex items-center gap-2 pt-4 border-t border-border/50">
-                <ArrowRight size={14} className="text-accent" />
-                <span className="text-xs font-bold text-accent uppercase tracking-wider">Deploy App</span>
-              </div>
-            </Link>
-          ))}
-        </div>
+              ),
+            },
+          ])}
+        />
       )}
+
+      <Modal
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="New marketplace app"
+        maxWidth="max-w-3xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button type="button" className={btnGhost} onClick={() => setCreating(false)}>
+              Cancel
+            </button>
+            <button type="button" className={btnPrimary} disabled={busy} onClick={() => void createApp()}>
+              Create draft
+            </button>
+          </div>
+        }
+      >
+        {formFields(createDraft, (patch) => setCreateDraft((d) => ({ ...d, ...patch })))}
+      </Modal>
+
+      <Modal
+        open={!!edit && !!draft}
+        onClose={() => {
+          setEdit(null);
+          setDraft(null);
+        }}
+        title={edit ? `Edit ${edit.name}` : "Edit app"}
+        maxWidth="max-w-3xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => {
+                setEdit(null);
+                setDraft(null);
+              }}
+            >
+              Cancel
+            </button>
+            <button type="button" className={btnPrimary} disabled={busy} onClick={() => void saveApp()}>
+              Save
+            </button>
+          </div>
+        }
+      >
+        {draft
+          ? formFields(draft, (patch) => setDraft((d) => (d ? { ...d, ...patch } : d)), {
+              lockSlug: true,
+            })
+          : null}
+      </Modal>
+
+      <Modal
+        open={!!testApp}
+        onClose={() => {
+          setTestApp(null);
+          setTestPlanId("");
+        }}
+        title={testApp ? `Test deploy · ${testApp.name}` : "Test deploy"}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => {
+                setTestApp(null);
+                setTestPlanId("");
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={busy || !testPlanId}
+              onClick={() => void runTestDeploy()}
+            >
+              Queue test cluster
+            </button>
+          </div>
+        }
+      >
+        <p className="mb-4 text-sm text-text-muted">
+          Provisions a cluster for your admin account. Works while the app is still DRAFT.
+        </p>
+        <Field label="Plan">
+          <select
+            className={selectCls}
+            value={testPlanId}
+            onChange={(e) => setTestPlanId(e.target.value)}
+          >
+            <option value="">Select plan…</option>
+            {plans.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.ramMb / 1024} GB
+                {testApp && p.ramMb < testApp.minRam ? " (below min RAM)" : ""}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </Modal>
     </div>
   );
 }

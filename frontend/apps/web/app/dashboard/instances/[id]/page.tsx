@@ -62,6 +62,8 @@ type Instance = {
   rootPassword?: string;
   sshKeyId?: string | null;
   uptimeSeconds?: number | null;
+  activeUsersCount?: number;
+  activeUsersUpdatedAt?: string | null;
   usage: { cpu: number; ram: number; disk: number };
   quarantine?: {
     active?: boolean;
@@ -122,6 +124,8 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     rootPassword: String(raw.rootPassword ?? ""),
     sshKeyId: (raw.sshKeyId as unknown as string | null) ?? null,
     uptimeSeconds: typeof raw.uptimeSeconds === "number" ? raw.uptimeSeconds : null,
+    activeUsersCount: typeof raw.activeUsersCount === "number" ? raw.activeUsersCount : 0,
+    activeUsersUpdatedAt: raw.activeUsersUpdatedAt ? String(raw.activeUsersUpdatedAt) : null,
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
     quarantine: normalizeQuarantine(raw.quarantine),
   };
@@ -472,6 +476,11 @@ function InstanceDetailInner() {
             now={now}
             lastFetchAt={lastFetchAt.current}
             onManageNetworking={() => setTab("Networking")}
+            onActiveUsersSaved={(count, updatedAt) =>
+              setInstance((prev) =>
+                prev ? { ...prev, activeUsersCount: count, activeUsersUpdatedAt: updatedAt } : prev,
+              )
+            }
           />
         )}
         {tab === "Console" && <ConsoleTab id={instance.id} ip={instance.sshHost} hostname={instance.hostname} status={instance.status} />}
@@ -685,16 +694,45 @@ function OverviewTab({
   now,
   lastFetchAt,
   onManageNetworking,
+  onActiveUsersSaved,
 }: {
   instance: Instance;
   plan: Plan | null;
   now: number;
   lastFetchAt: number;
   onManageNetworking?: () => void;
+  onActiveUsersSaved?: (count: number, updatedAt: string) => void;
 }) {
   const uptime = isRunningStatus(instance.status)
     ? formatUptime((instance.uptimeSeconds ?? 0) + Math.floor((now - lastFetchAt) / 1000))
     : null;
+  const [mau, setMau] = useState(String(instance.activeUsersCount ?? 0));
+  const [savingMau, setSavingMau] = useState(false);
+
+  useEffect(() => {
+    setMau(String(instance.activeUsersCount ?? 0));
+  }, [instance.activeUsersCount]);
+
+  const saveMau = async () => {
+    const n = Number(mau);
+    if (!Number.isFinite(n) || n < 0) {
+      toast.error("Enter a non-negative active user count");
+      return;
+    }
+    setSavingMau(true);
+    try {
+      const res = (await api().post(`/v1/instances/${instance.id}/active-users`, {
+        activeUsers: Math.floor(n),
+      })) as { activeUsersCount: number; activeUsersUpdatedAt: string };
+      toast.success("Active users saved for next renewal");
+      onActiveUsersSaved?.(res.activeUsersCount, res.activeUsersUpdatedAt);
+    } catch {
+      toast.error("Could not save active users");
+    } finally {
+      setSavingMau(false);
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <div className="space-y-6 lg:col-span-2">
@@ -748,6 +786,42 @@ function OverviewTab({
               <SpecRow k="Created" v={instance.createdAt ? new Date(instance.createdAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—"} />
               <SpecRow k="Uptime" v={uptime ?? "—"} mono />
             </dl>
+          </DashCard>
+        </section>
+
+        <section>
+          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Pay as you use</h2>
+          <DashCard className="space-y-3">
+            <p className="text-sm text-text-muted">
+              Report monthly active users for metered billing. Traffic is measured automatically from the instance network. The next renewal invoice uses this count plus period traffic overage.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-0 flex-1 space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wider text-text-muted">Active users</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={mau}
+                  onChange={(e) => setMau(e.target.value)}
+                  className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent"
+                />
+              </label>
+              <PrimaryButton type="button" disabled={savingMau} onClick={() => void saveMau()}>
+                {savingMau ? "Saving…" : "Save"}
+              </PrimaryButton>
+            </div>
+            {instance.activeUsersUpdatedAt ? (
+              <p className="text-xs text-text-muted">
+                Last reported {new Date(instance.activeUsersUpdatedAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}
+              </p>
+            ) : (
+              <p className="text-xs text-text-muted">Not reported yet — overage for users will be ₦0 until you save a count.</p>
+            )}
+            <p className="truncate text-xs text-text-muted" title={`POST /v1/instances/${instance.id}/active-users`}>
+              API: <span className="font-mono">POST /v1/instances/{instance.id}/active-users</span>
+              {" "}{"{ \"activeUsers\": N }"}
+            </p>
           </DashCard>
         </section>
       </div>

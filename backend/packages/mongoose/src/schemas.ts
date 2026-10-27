@@ -339,6 +339,12 @@ const instanceSchema = new Schema(
       securityEventId: { type: String },
     },
     autoRenew: { type: Boolean, default: true },
+    /**
+     * Monthly active users reported by the customer (dashboard or API).
+     * Used for usage-aware renewal quotes; 0 when never reported.
+     */
+    activeUsersCount: { type: Number, default: 0 },
+    activeUsersUpdatedAt: { type: Date },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
     deletedAt: { type: Date },
@@ -620,7 +626,20 @@ const invoiceSchema = new Schema(
     paidAt: { type: Date },
     pdfUrl: { type: String },
     number: { type: String },
-    lineItems: [{ plan: String, count: Number, unitPriceNgn: Number, amountNgn: Number }],
+    lineItems: [
+      {
+        /** Legacy partner-invoice shape: plan name + seat count. */
+        plan: { type: String },
+        count: { type: Number },
+        /** Usage-aware renewal lines (base / users / traffic / …). */
+        code: { type: String },
+        label: { type: String },
+        quantity: { type: Number },
+        unit: { type: String },
+        unitPriceNgn: { type: Number },
+        amountNgn: { type: Number },
+      },
+    ],
     createdAt: { type: Date, default: Date.now },
   },
   baseOpts,
@@ -1274,9 +1293,10 @@ const appSchema = new Schema(
      */
     dependencies: { type: mixed, default: [] },
     status: {
+      // DRAFT = admin-only (test before publish); ACTIVE = customer marketplace; DISABLED = hidden
       type: String,
-      enum: ['ACTIVE', 'DISABLED'],
-      default: 'ACTIVE',
+      enum: ['DRAFT', 'ACTIVE', 'DISABLED'],
+      default: 'DRAFT',
     },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },

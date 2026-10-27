@@ -52,6 +52,7 @@ import { ProbeNodeDto } from '../nodes/onboarding/probe-node.dto';
 import { InstancesService, platformWebsiteUrl } from '../instances/instances.service';
 import { publicizeRoutes, normalizeRoutes } from '../instances/site-routes';
 import { PlansService } from '../plans/plans.service';
+import { ClustersService } from '../clusters/clusters.service';
 import { BillingService } from '../billing/billing.service';
 import { WalletService } from '../billing/wallet.service';
 import { StatusPageService } from '../status-page/status-page.service';
@@ -211,6 +212,37 @@ class PlanCreateDto {
   @IsOptional() @IsNumber() @Min(0) perExtraStorageGbNgn?: number;
 }
 
+class AppCreateDto {
+  @IsString() name!: string;
+  @IsOptional() @IsString() slug?: string;
+  @IsIn(['support', 'dev-tool', 'ai', 'website']) category!: 'support' | 'dev-tool' | 'ai' | 'website';
+  @IsOptional() @IsString() icon?: string;
+  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() dockerCompose?: string;
+  @IsNumber() @Min(256) minRam!: number;
+  @IsNumber() @Min(256) recommendedRam!: number;
+  @IsNumber() @Min(1) minDisk!: number;
+  @IsNumber() @Min(1) defaultPort!: number;
+  @IsOptional() @IsArray() envVars?: unknown[];
+  @IsOptional() @IsArray() dependencies?: unknown[];
+  @IsOptional() @IsIn(['DRAFT', 'ACTIVE', 'DISABLED']) status?: 'DRAFT' | 'ACTIVE' | 'DISABLED';
+}
+
+class AppPatchDto {
+  @IsOptional() @IsString() name?: string;
+  @IsOptional() @IsIn(['support', 'dev-tool', 'ai', 'website']) category?: 'support' | 'dev-tool' | 'ai' | 'website';
+  @IsOptional() @IsString() icon?: string;
+  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() dockerCompose?: string;
+  @IsOptional() @IsNumber() @Min(256) minRam?: number;
+  @IsOptional() @IsNumber() @Min(256) recommendedRam?: number;
+  @IsOptional() @IsNumber() @Min(1) minDisk?: number;
+  @IsOptional() @IsNumber() @Min(1) defaultPort?: number;
+  @IsOptional() @IsArray() envVars?: unknown[];
+  @IsOptional() @IsArray() dependencies?: unknown[];
+  @IsOptional() @IsIn(['DRAFT', 'ACTIVE', 'DISABLED']) status?: 'DRAFT' | 'ACTIVE' | 'DISABLED';
+}
+
 class CreateCsAgentKeyDto {
   @IsString()
   @MinLength(1)
@@ -231,6 +263,7 @@ export class AdminController {
     private readonly nodeOnboarding: NodeOnboardingService,
     private readonly instances: InstancesService,
     private readonly plans: PlansService,
+    private readonly clusters: ClustersService,
     private readonly billing: BillingService,
     private readonly wallet: WalletService,
     private readonly status: StatusPageService,
@@ -1160,6 +1193,57 @@ export class AdminController {
   @Audit({ action: 'plan.update', resource: 'Plan' })
   patchPlan(@Param('id') id: string, @Body() dto: PlanPatchDto) {
     return this.plans.adminUpdate(id, dto);
+  }
+
+  @Get('apps')
+  @ApiOperation({ summary: 'List marketplace apps including DRAFT and DISABLED' })
+  listApps() {
+    return this.clusters.adminListApps();
+  }
+
+  @Get('apps/:id')
+  @ApiOperation({ summary: 'Get marketplace app by id or slug (any status)' })
+  getApp(@Param('id') id: string) {
+    return this.clusters.adminGetApp(id);
+  }
+
+  @Post('apps')
+  @Audit({ action: 'app.create', resource: 'App' })
+  @ApiOperation({ summary: 'Create a marketplace app (defaults to DRAFT for testing)' })
+  createApp(@Body() dto: AppCreateDto) {
+    return this.clusters.adminCreateApp(dto);
+  }
+
+  @Patch('apps/:id')
+  @Audit({ action: 'app.update', resource: 'App' })
+  @ApiOperation({ summary: 'Update marketplace app; set status ACTIVE to publish' })
+  patchApp(@Param('id') id: string, @Body() dto: AppPatchDto) {
+    return this.clusters.adminUpdateApp(id, dto);
+  }
+
+  @Delete('apps/:id')
+  @Audit({ action: 'app.delete', resource: 'App' })
+  @ApiOperation({ summary: 'Delete marketplace app when no clusters reference it' })
+  deleteApp(@Param('id') id: string) {
+    return this.clusters.adminDeleteApp(id);
+  }
+
+  @Post('apps/:id/test-deploy')
+  @Audit({ action: 'app.test_deploy', resource: 'App' })
+  @ApiOperation({
+    summary: 'Provision a cluster for this app as the admin user (works for DRAFT apps)',
+  })
+  testDeployApp(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: { planId: string; env?: Record<string, string>; managedServices?: string[] },
+  ) {
+    if (!body?.planId) throw new AppError('VALIDATION', 'planId is required', 400);
+    return this.clusters.createCluster(
+      user.id,
+      { appId: id, planId: body.planId, env: body.env, managedServices: body.managedServices },
+      { role: 'ADMIN' },
+    );
   }
 
   @Get('payments')

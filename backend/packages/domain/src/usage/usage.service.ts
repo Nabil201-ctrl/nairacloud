@@ -1,14 +1,19 @@
 import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
+import { AppError } from '@nairacloud/common';
 import {
   InstanceModel,
   InstanceStatus,
   NodeModel,
   PlanModel,
+  SubscriptionModel,
   UsageMetricModel,
   UsageRollupModel,
 } from '@nairacloud/mongoose';
 import { NotificationsService } from '../notifications/notifications.service';
 import { InstancesService } from '../instances/instances.service';
+import { subMonth } from '../billing/billing-dates';
+import { quotePlan, roundMoney } from '../pricing/pricing.calculator';
+import { trafficGbFromCumulativeMb } from './traffic';
 import { injectRedis } from '../redis/redis.module';
 import { Redis } from 'ioredis';
 
@@ -274,6 +279,10 @@ export class UsageService {
                 ramMb: p.ramMb,
                 storageGb: p.storageGb,
                 priceNgn: p.priceNgn,
+                includedActiveUsers: p.includedActiveUsers ?? 0,
+                includedTrafficGb: p.includedTrafficGb ?? 0,
+                perActiveUserNgn: p.perActiveUserNgn ?? 0,
+                perTrafficGbNgn: p.perTrafficGbNgn ?? 0,
               }
             : null,
           status: i.status,
@@ -281,6 +290,8 @@ export class UsageService {
           sshPort: i.sshPort ?? 22,
           image: i.image ?? '',
           region: node?.region || 'Lagos (LOS-1)',
+          activeUsersCount: i.activeUsersCount ?? 0,
+          activeUsersUpdatedAt: i.activeUsersUpdatedAt ?? null,
           createdAt: i.createdAt,
           updatedAt: i.updatedAt,
         };
@@ -567,6 +578,144 @@ export class UsageService {
         );
       }
     }
+  }
+
+  /**
+   * Period network traffic in GB from raw docker Net I/O samples.
+   * Docker counters are cumulative since container start and reset on restart;
+   * we sum positive deltas (and the post-reset value) over [from, to).
+   */
+  async periodTrafficGb(instanceId: string, from: Date, to: Date): Promise<number> {
+    const samples = await UsageMetricModel.find({
+      instanceId,
+      timestamp: { $gte: from, $lt: to },
+    })
+      .select({ networkMb: 1, timestamp: 1 })
+      .sort({ timestamp: 1 })
+      .lean();
+
+    return trafficGbFromCumulativeMb(samples);
+  }
+
+  /**
+   * Customer-reported monthly active users for metered billing.
+   * Accepts session auth (dashboard) or API key via CombinedAuthGuard.
+   */
+  async reportActiveUsers(userId: string, instanceId: string, activeUsers: number) {
+    if (!Number.isFinite(activeUsers) || activeUsers < 0 || activeUsers > 10_000_000) {
+      throw new AppError('BAD_REQUEST', 'activeUsers must be between 0 and 10,000,000', 400);
+    }
+    const count = Math.floor(activeUsers);
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      userId,
+      deletedAt: null,
+    });
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+
+    const updatedAt = new Date();
+    await InstanceModel.updateOne(
+      { _id: instanceId },
+      { $set: { activeUsersCount: count, activeUsersUpdatedAt: updatedAt, updatedAt } },
+    );
+    return {
+      instanceId,
+      activeUsersCount: count,
+      activeUsersUpdatedAt: updatedAt.toISOString(),
+    };
+  }
+
+  /**
+   * Upcoming renewal estimate for every active subscription: period traffic
+   * from UsageMetric + reported MAU, quoted with the plan's overage rates.
+   */
+  async billingEstimate(userId: string) {
+    const subs = await SubscriptionModel.find({
+      userId,
+      status: { $in: ['ACTIVE', 'GRACE'] },
+    }).sort({ nextBillingDate: 1 });
+
+    const items = [];
+    for (const sub of subs) {
+      const plan = await PlanModel.findOne({ _id: sub.planId });
+      const instance = await InstanceModel.findOne({ _id: sub.instanceId });
+      if (!plan || !instance || instance.deletedAt) continue;
+
+      const periodEnd = sub.nextBillingDate;
+      const periodStart = subMonth(periodEnd);
+      const windowEnd = new Date(Math.min(Date.now(), periodEnd.getTime()));
+      const trafficGb = await this.periodTrafficGb(instance.id, periodStart, windowEnd);
+      const activeUsers =
+        typeof instance.activeUsersCount === 'number' && Number.isFinite(instance.activeUsersCount)
+          ? instance.activeUsersCount
+          : 0;
+
+      const quote = quotePlan(plan.toJSON() as Parameters<typeof quotePlan>[0], {
+        activeUsers,
+        trafficGb,
+        cpu: plan.cpu,
+        ramGb: plan.ramMb / 1024,
+        storageGb: plan.storageGb,
+      });
+
+      items.push({
+        subscriptionId: sub.id,
+        instanceId: instance.id,
+        hostname: instance.hostname,
+        status: sub.status,
+        nextBillingDate: periodEnd.toISOString(),
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        usage: {
+          activeUsers,
+          activeUsersUpdatedAt: instance.activeUsersUpdatedAt
+            ? new Date(instance.activeUsersUpdatedAt).toISOString()
+            : null,
+          trafficGb,
+        },
+        quote: {
+          plan: quote.plan,
+          included: quote.included,
+          overage: quote.overage,
+          lines: quote.lines,
+          totalNgn: quote.totalNgn,
+          warnings: quote.warnings,
+        },
+      });
+    }
+
+    const totalNgn = roundMoney(items.reduce((sum, item) => sum + item.quote.totalNgn, 0));
+    return { items, totalNgn };
+  }
+
+  /** Build a renewal quote for one subscription (used by dailySweep). */
+  async quoteSubscriptionRenewal(sub: {
+    id: string;
+    instanceId: string;
+    planId: string;
+    nextBillingDate: Date;
+  }) {
+    const plan = await PlanModel.findOne({ _id: sub.planId });
+    const instance = await InstanceModel.findOne({ _id: sub.instanceId });
+    if (!plan || !instance) return null;
+
+    const periodEnd = sub.nextBillingDate;
+    const periodStart = subMonth(periodEnd);
+    const trafficGb = await this.periodTrafficGb(instance.id, periodStart, periodEnd);
+    const activeUsers =
+      typeof instance.activeUsersCount === 'number' && Number.isFinite(instance.activeUsersCount)
+        ? instance.activeUsersCount
+        : 0;
+
+    const quote = quotePlan(plan.toJSON() as Parameters<typeof quotePlan>[0], {
+      activeUsers,
+      trafficGb,
+      cpu: plan.cpu,
+      ramGb: plan.ramMb / 1024,
+      storageGb: plan.storageGb,
+    });
+
+    return { plan, instance, quote, trafficGb, activeUsers, periodStart, periodEnd };
   }
 
   async rollupHourly(): Promise<number> {

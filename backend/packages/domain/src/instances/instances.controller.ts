@@ -8,7 +8,8 @@ import {
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Audit, CurrentUser, PaginationQueryDto, Roles, type AuthenticatedUser } from '@nairacloud/common';
-import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import {
   AttachDomainDto,
   CreateInstanceDto,
@@ -20,6 +21,16 @@ import {
   UpdateSiteRouteDto,
 } from './dto/instance.dto';
 import { InstancesService } from './instances.service';
+import { UsageService } from '../usage/usage.service';
+
+class ReportActiveUsersDto {
+  @ApiProperty({ description: 'Monthly active users of the hosted app', minimum: 0, example: 42 })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(10_000_000)
+  activeUsers!: number;
+}
 
 class InstanceActionDto {
   @ApiProperty({ enum: ['START', 'STOP', 'REBOOT', 'REBUILD'], example: 'START' })
@@ -65,7 +76,10 @@ class PatchInstanceDto {
 @ApiCookieAuth('access-cookie')
 @Controller('instances')
 export class InstancesController {
-  constructor(private readonly instances: InstancesService) {}
+  constructor(
+    private readonly instances: InstancesService,
+    private readonly usage: UsageService,
+  ) {}
 
   @Post()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -105,6 +119,22 @@ export class InstancesController {
   @ApiOperation({ summary: 'Live health of one instance and its nested Docker services' })
   health(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.health(user.id, id, user.role);
+  }
+
+  @Post(':id/active-users')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Audit({ action: 'instance.report_active_users', resource: 'Instance' })
+  @ApiOperation({
+    summary: 'Report monthly active users for metered billing',
+    description:
+      'Stores the MAU count used on the next renewal quote. Call from the dashboard or with an API key from the hosted app.',
+  })
+  reportActiveUsers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: ReportActiveUsersDto,
+  ) {
+    return this.usage.reportActiveUsers(user.id, id, dto.activeUsers);
   }
 
   @Post(':id/action')

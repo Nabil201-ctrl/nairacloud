@@ -21,7 +21,22 @@ import { WalletService } from '../billing/wallet.service';
 import { addMonth } from '../billing/billing-dates';
 import { nextInvoiceNumber } from '../billing/billing.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { UsageService } from '../usage/usage.service';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
+import type { PricingLine } from '../pricing/pricing.types';
+
+function invoiceLinesFromQuote(lines: PricingLine[]) {
+  return lines.map((line) => ({
+    code: line.code,
+    label: line.label,
+    quantity: line.quantity,
+    unit: line.unit,
+    unitPriceNgn: line.unitPriceNgn,
+    amountNgn: line.amountNgn,
+    plan: line.label,
+    count: line.quantity,
+  }));
+}
 
 @Injectable()
 export class SubscriptionsService {
@@ -34,6 +49,7 @@ export class SubscriptionsService {
     private readonly config: ConfigService,
     private readonly notifications: NotificationsService,
     private readonly adapters: AdapterRegistry,
+    private readonly usage: UsageService,
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
   ) {}
 
@@ -112,10 +128,15 @@ export class SubscriptionsService {
     let graced = 0;
 
     for (const sub of due) {
-      const plan = await PlanModel.findOne({ _id: sub.planId });
-      const instance = await InstanceModel.findOne({ _id: sub.instanceId });
+      const renewal = await this.usage.quoteSubscriptionRenewal(sub);
+      if (!renewal) continue;
+      const { plan, instance, quote } = renewal;
+      const amountNgn = quote.totalNgn;
+      const lineItems = invoiceLinesFromQuote(quote.lines);
+      // Free plan with no metered overage: skip (same as before metering).
+      if (amountNgn <= 0) continue;
+
       const user = await UserModel.findOne({ _id: sub.userId });
-      if (!plan || !instance || plan.priceNgn === 0) continue;
 
       const period = periodKey(sub.nextBillingDate);
       const walletPaymentRef = `wallet_renew_${sub.id}_${period}`;
@@ -136,7 +157,7 @@ export class SubscriptionsService {
 
             const debited = await this.wallet.deductInTx(tx, {
               userId: sub.userId,
-              amountNgn: plan.priceNgn,
+              amountNgn,
               reference: walletDebitRef,
               description: `Renewal ${instance.hostname} (${plan.name})`,
             });
@@ -150,7 +171,7 @@ export class SubscriptionsService {
                     subscriptionId: sub.id,
                     instanceId: sub.instanceId,
                     reference: walletPaymentRef,
-                    amountNgn: plan.priceNgn,
+                    amountNgn,
                     status: PaymentStatus.SUCCESS,
                   },
                 ],
@@ -159,7 +180,7 @@ export class SubscriptionsService {
             } else {
               await PaymentModel.updateOne(
                 { _id: existingPay.id },
-                { $set: { status: PaymentStatus.SUCCESS } },
+                { $set: { status: PaymentStatus.SUCCESS, amountNgn } },
               ).session(tx);
             }
 
@@ -174,11 +195,12 @@ export class SubscriptionsService {
                   userId: sub.userId,
                   subscriptionId: sub.id,
                   paymentId: paymentRow.id,
-                  amountNgn: plan.priceNgn,
+                  amountNgn,
                   status: 'PAID',
                   dueDate: new Date(),
                   paidAt: new Date(),
                   number: invoiceNumber,
+                  lineItems,
                 },
               ],
               { session: tx },
@@ -210,7 +232,7 @@ export class SubscriptionsService {
               userId: sub.userId,
               number:
                 inv?.number ?? `NC-${String(await InvoiceModel.countDocuments()).padStart(6, '0')}`,
-              amountNgn: plan.priceNgn,
+              amountNgn,
               planName: plan.name,
               hostname: instance.hostname,
               paidAt: new Date(),
@@ -239,13 +261,13 @@ export class SubscriptionsService {
         subscriptionId: sub.id,
         instanceId: sub.instanceId,
         reference,
-        amountNgn: plan.priceNgn,
+        amountNgn,
         status: PaymentStatus.PENDING,
       });
       try {
         const result = await this.paystack.chargeAuthorization({
           email: user.email,
-          amountKobo: plan.priceNgn * 100,
+          amountKobo: Math.round(amountNgn * 100),
           authorizationCode: pm.authorizationCode,
           reference,
         });
@@ -264,11 +286,12 @@ export class SubscriptionsService {
                   userId: sub.userId,
                   subscriptionId: sub.id,
                   paymentId: payment.id,
-                  amountNgn: plan.priceNgn,
+                  amountNgn,
                   status: 'PAID',
                   dueDate: new Date(),
                   paidAt: new Date(),
                   number: invoiceNumber,
+                  lineItems,
                 },
               ],
               { session: tx },
@@ -293,7 +316,7 @@ export class SubscriptionsService {
             userId: sub.userId,
             number:
               inv?.number ?? `NC-${String(await InvoiceModel.countDocuments()).padStart(6, '0')}`,
-            amountNgn: plan.priceNgn,
+            amountNgn,
             planName: plan.name,
             hostname: instance.hostname,
             paidAt: new Date(),

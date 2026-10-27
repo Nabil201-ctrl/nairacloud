@@ -55,7 +55,7 @@ export class ClustersController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateClusterDto,
   ) {
-    return this.clusters.createCluster(user.id, dto);
+    return this.clusters.createCluster(user.id, dto, { role: user.role });
   }
 
   @Get()

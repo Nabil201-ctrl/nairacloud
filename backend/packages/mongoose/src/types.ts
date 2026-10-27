@@ -166,6 +166,9 @@ export interface Instance {
   providerRef?: string | null;
   errorMessage?: string | null;
   autoRenew: boolean;
+  /** Monthly active users reported for metered billing. */
+  activeUsersCount?: number;
+  activeUsersUpdatedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt?: Date | null;
@@ -458,7 +461,7 @@ export interface App {
   envVars: Array<{ key: string; required: boolean }>;
   /** Extra services this app needs; drives the deploy prompt. */
   dependencies: AppDependency[];
-  status: 'ACTIVE' | 'DISABLED';
+  status: 'DRAFT' | 'ACTIVE' | 'DISABLED';
   createdAt: Date;
   updatedAt: Date;
 }

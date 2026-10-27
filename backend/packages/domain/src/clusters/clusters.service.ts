@@ -102,16 +102,19 @@ export class ClustersService {
     private readonly config: ConfigService,
   ) {}
 
-  /** List all active marketplace apps. */
+  private mapApp(a: any) {
+    return { ...a, id: String(a._id) };
+  }
+
+  /** Customer marketplace: ACTIVE apps only. */
   async listApps() {
     const apps = await AppModel.find({ status: 'ACTIVE' })
       .sort({ createdAt: 1 })
       .lean();
-    // Lean docs expose `_id` only; the dashboard addresses apps by `id`.
-    return (apps as any[]).map((a) => ({ ...a, id: String(a._id) }));
+    return (apps as any[]).map((a) => this.mapApp(a));
   }
 
-  /** Get a single app by slug or id. */
+  /** Get a single ACTIVE app by slug or id. */
   async getApp(id: string) {
     const app = await AppModel.findOne({
       $or: [{ _id: id }, { slug: id }],
@@ -120,7 +123,131 @@ export class ClustersService {
       .lean()
       .then((a) => a as any);
     if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
-    return { ...app, id: String(app._id) };
+    return this.mapApp(app);
+  }
+
+  /** Admin: all apps including DRAFT / DISABLED. */
+  async adminListApps() {
+    const apps = await AppModel.find().sort({ updatedAt: -1 }).lean();
+    return (apps as any[]).map((a) => this.mapApp(a));
+  }
+
+  async adminGetApp(id: string) {
+    const app = await AppModel.findOne({ $or: [{ _id: id }, { slug: id }] })
+      .lean()
+      .then((a) => a as any);
+    if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
+    return this.mapApp(app);
+  }
+
+  async adminCreateApp(input: {
+    name: string;
+    slug?: string;
+    category: 'support' | 'dev-tool' | 'ai' | 'website';
+    icon?: string;
+    description?: string;
+    dockerCompose?: string;
+    minRam: number;
+    recommendedRam: number;
+    minDisk: number;
+    defaultPort: number;
+    envVars?: unknown[];
+    dependencies?: unknown[];
+    status?: 'DRAFT' | 'ACTIVE' | 'DISABLED';
+  }) {
+    const name = input.name.trim();
+    if (name.length < 2) throw new AppError('VALIDATION_ERROR', 'App name is required', 400);
+    const slug = (input.slug?.trim() || name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 48);
+    if (!/^[a-z0-9-]{2,48}$/.test(slug)) {
+      throw new AppError('VALIDATION_ERROR', 'Slug must be 2-48 chars of a-z, 0-9, and -', 400);
+    }
+    const clash = await AppModel.findOne({ slug });
+    if (clash) throw new AppError('APP_EXISTS', 'An app with that slug already exists', 409);
+    if (input.minRam < 256 || input.recommendedRam < input.minRam) {
+      throw new AppError('VALIDATION_ERROR', 'recommendedRam must be >= minRam (>= 256)', 400);
+    }
+    const created = await AppModel.create({
+      name,
+      slug,
+      category: input.category,
+      icon: input.icon?.trim() || null,
+      description: input.description?.trim() || null,
+      dockerCompose: input.dockerCompose?.trim() || null,
+      minRam: input.minRam,
+      recommendedRam: input.recommendedRam,
+      minDisk: input.minDisk,
+      defaultPort: input.defaultPort,
+      envVars: input.envVars ?? [],
+      dependencies: input.dependencies ?? [],
+      status: input.status ?? 'DRAFT',
+    });
+    return this.mapApp(created.toJSON());
+  }
+
+  async adminUpdateApp(
+    id: string,
+    patch: Partial<{
+      name: string;
+      category: 'support' | 'dev-tool' | 'ai' | 'website';
+      icon: string;
+      description: string;
+      dockerCompose: string;
+      minRam: number;
+      recommendedRam: number;
+      minDisk: number;
+      defaultPort: number;
+      envVars: unknown[];
+      dependencies: unknown[];
+      status: 'DRAFT' | 'ACTIVE' | 'DISABLED';
+    }>,
+  ) {
+    const app = await AppModel.findOne({ $or: [{ _id: id }, { slug: id }] });
+    if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
+    if (patch.name !== undefined) {
+      const name = patch.name.trim();
+      if (name.length < 2) throw new AppError('VALIDATION_ERROR', 'App name is required', 400);
+      app.name = name;
+    }
+    if (patch.category !== undefined) app.category = patch.category;
+    if (patch.icon !== undefined) app.icon = patch.icon.trim() || null;
+    if (patch.description !== undefined) app.description = patch.description.trim() || null;
+    if (patch.dockerCompose !== undefined) app.dockerCompose = patch.dockerCompose.trim() || null;
+    if (patch.minRam !== undefined) app.minRam = patch.minRam;
+    if (patch.recommendedRam !== undefined) app.recommendedRam = patch.recommendedRam;
+    if (patch.minDisk !== undefined) app.minDisk = patch.minDisk;
+    if (patch.defaultPort !== undefined) app.defaultPort = patch.defaultPort;
+    if (patch.envVars !== undefined) app.envVars = patch.envVars;
+    if (patch.dependencies !== undefined) app.dependencies = patch.dependencies;
+    if (patch.status !== undefined) app.status = patch.status;
+    if (app.recommendedRam < app.minRam) {
+      throw new AppError('VALIDATION_ERROR', 'recommendedRam must be >= minRam', 400);
+    }
+    app.updatedAt = new Date();
+    await app.save();
+    return this.mapApp(app.toJSON());
+  }
+
+  async adminDeleteApp(id: string) {
+    const app = await AppModel.findOne({ $or: [{ _id: id }, { slug: id }] });
+    if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
+    const appId = String(app._id);
+    const inUse = await ClusterModel.countDocuments({
+      appId,
+      status: { $nin: [ClusterStatus.DELETED, ClusterStatus.FAILED] },
+    });
+    if (inUse > 0) {
+      throw new AppError(
+        'APP_IN_USE',
+        `App has ${inUse} active cluster(s). Set status DISABLED instead of deleting.`,
+        409,
+      );
+    }
+    await AppModel.deleteOne({ _id: appId });
+    return { deleted: true, id: appId };
   }
 
   /** Recommendation engine — check app/plan fit BEFORE provisioning (PRD v2 §3.4). */
@@ -226,12 +353,22 @@ export class ClustersService {
       env?: Record<string, string>;
       managedServices?: string[];
     },
+    opts: { role?: string } = {},
   ) {
     const [app, plan] = await Promise.all([
-      AppModel.findById(dto.appId).lean().then((a) => a as any),
+      AppModel.findOne({ $or: [{ _id: dto.appId }, { slug: dto.appId }] })
+        .lean()
+        .then((a) => a as any),
       PlanModel.findById(dto.planId).lean().then((p) => p as any),
     ]);
     if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
+    if (app.status === 'DISABLED') {
+      throw new AppError('APP_DISABLED', 'This app is not available', 400);
+    }
+    // DRAFT apps are admin-only so marketplace entries can be tested before publish.
+    if (app.status === 'DRAFT' && opts.role !== 'ADMIN') {
+      throw new AppError('APP_DRAFT', 'This app is not published yet', 403);
+    }
     if (!plan || plan.status !== 'ACTIVE') {
       throw new AppError('NOT_FOUND', 'Plan not found', 404);
     }
@@ -260,9 +397,10 @@ export class ClustersService {
     const incusName = `cluster-${userId.slice(0, 8)}-${app.slug}`;
     const domain = `${app.slug}-${userId.slice(0, 8)}.nairacloud.app`;
 
+    const appId = String(app._id);
     const cluster = await ClusterModel.create({
       userId,
-      appId: dto.appId,
+      appId,
       planId: dto.planId,
       status: ClusterStatus.PROVISIONING,
       incusName,
@@ -277,7 +415,7 @@ export class ClustersService {
       JOBS.CLUSTER_PROVISION,
       {
         clusterId: cluster.id,
-        appId: dto.appId,
+        appId,
         planId: dto.planId,
         userId,
         incusName,

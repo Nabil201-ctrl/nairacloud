@@ -16,23 +16,13 @@ import {
   LinkButton,
   SegmentedControl,
 } from "@/components/dashboard";
+import { DISTROS, PLATFORMS, planFit, platformBySlug, ramLabel } from "@/lib/catalog";
 
 type Plan = { id: string; slug: string; name: string; description: string; cpu: number; ramMb: number; storageGb: number; priceNgn: number; status: string };
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
-const OSES = ["Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "AlmaLinux 9"] as const;
-const OS_SLUG: Record<string, string> = {
-  "Ubuntu 22.04": "ubuntu-22.04",
-  "Ubuntu 24.04": "ubuntu-24.04",
-  "Debian 12": "debian-12",
-  "AlmaLinux 9": "almalinux-9",
-};
-const APPS = [
-  { name: "WordPress", desc: "The world's most popular CMS on Ubuntu 22.04.", icon: Globe },
-];
-const APP_SLUG: Record<string, string> = {
-  WordPress: "wordpress",
-};
+const OSES = DISTROS.map((d) => d.name);
+const OS_SLUG: Record<string, string> = Object.fromEntries(DISTROS.map((d) => [d.name, d.slug]));
 type ProvisionStep = {
   id: string;
   title: string;
@@ -161,6 +151,9 @@ export default function DeployWizard() {
     hostname.trim().length <= 24;
   const hostnameInvalid = !hostnameFormatValid || hostnameTaken;
   const plan = planById(planId ?? "");
+  const selectedPlatform = imageType === "app" && os ? platformBySlug(os) : undefined;
+  const fit =
+    selectedPlatform && plan ? planFit(selectedPlatform, plan, plans) : null;
 
   // Debounced availability probe so the wizard tells the user a hostname is
   // taken before they hit "Pay & Deploy" and get a 409.
@@ -218,7 +211,7 @@ export default function DeployWizard() {
   const imageSlug = () => {
     if (!os) return null;
     if (imageType === "os") return OS_SLUG[os] ?? null;
-    return APP_SLUG[os] ?? null;
+    return platformBySlug(os)?.slug ?? null;
   };
 
   // Must stay above any conditional return — changing hook count when loading flips crashes the page.
@@ -292,6 +285,10 @@ export default function DeployWizard() {
     const image = imageSlug();
     if (!image) {
       toast.error(imageType === "app" ? "That marketplace image is not available yet" : "Invalid OS image");
+      return;
+    }
+    if (fit?.status === "too-small") {
+      toast.error(fit.message);
       return;
     }
     setDeploying(true);
@@ -506,25 +503,44 @@ export default function DeployWizard() {
                       <span className="font-mono text-sm font-medium text-white">{o}</span>
                     </button>
                   ))
-                : APPS.map((a) => (
+                : PLATFORMS.map((a) => (
                     <button
-                      key={a.name}
+                      key={a.slug}
                       type="button"
                       role="radio"
-                      aria-checked={os === a.name}
-                      onClick={() => setOs(a.name)}
-                      className={`${selectClass(os === a.name)} flex items-start gap-3`}
+                      aria-checked={os === a.slug}
+                      onClick={() => setOs(a.slug)}
+                      className={`${selectClass(os === a.slug)} flex items-start gap-3`}
                     >
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
-                        <a.icon size={16} />
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={a.logo} alt="" width={16} height={16} className="h-4 w-4 object-contain" />
                       </div>
-                      <div>
-                        <span className="block text-sm font-medium text-white">{a.name}</span>
-                        <span className="mt-0.5 block text-xs text-text-muted">{a.desc}</span>
+                      <div className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-white">{a.name}</span>
+                        <span className="mt-0.5 block text-xs text-text-muted">
+                          {ramLabel(a.minRamMb)} min · {a.description}
+                        </span>
                       </div>
                     </button>
                   ))}
             </div>
+            {imageType === "app" ? (
+              <p className="mt-3 text-xs text-text-muted">
+                Full stacks with managed databases deploy as{" "}
+                <a href="/dashboard/clusters/new" className="text-accent underline">
+                  clusters
+                </a>
+                . Marketplace images here install the app on a single VPS.
+              </p>
+            ) : null}
+            {fit && fit.status !== "good" ? (
+              <p
+                className={`mt-3 text-xs ${fit.status === "too-small" ? "text-danger" : "text-warn"}`}
+              >
+                {fit.message}
+              </p>
+            ) : null}
           </StepSection>
 
           <StepSection title="3. Configure access">

@@ -8,6 +8,7 @@ import { NodeOnboardingModule } from '../nodes/onboarding/node-onboarding.module
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PartnersModule } from '../partners/partners.module';
 import { PlansModule } from '../plans/plans.module';
+import { ClustersModule } from '../clusters/clusters.module';
 import { ProvisioningModule } from '../provisioning/provisioning.module';
 import { SchedulerModule } from '../scheduler/scheduler.module';
 import { StatusPageModule } from '../status-page/status-page.module';
@@ -21,6 +22,7 @@ import { AdminController } from './admin.controller';
     NodeOnboardingModule,
     InstancesModule,
     PlansModule,
+    ClustersModule,
     BillingModule,
     StatusPageModule,
     AbuseModule,

@@ -1,5 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
@@ -44,5 +44,13 @@ export class UsageController {
   @Get('health')
   health(@CurrentUser() user: AuthenticatedUser) {
     return this.usage.health(user.id);
+  }
+
+  @Get('billing-estimate')
+  @ApiOperation({
+    summary: 'Estimate the next renewal bill from period traffic and reported active users',
+  })
+  billingEstimate(@CurrentUser() user: AuthenticatedUser) {
+    return this.usage.billingEstimate(user.id);
   }
 }

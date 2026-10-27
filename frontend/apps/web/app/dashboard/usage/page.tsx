@@ -70,6 +70,35 @@ type UsageSummary = {
 
 type ChartTab = "cpu" | "ram" | "disk" | "network";
 
+type BillingEstimateLine = {
+  code: string;
+  label: string;
+  quantity: number;
+  unit: string;
+  unitPriceNgn: number;
+  amountNgn: number;
+};
+
+type BillingEstimateItem = {
+  subscriptionId: string;
+  instanceId: string;
+  hostname: string;
+  status: string;
+  nextBillingDate: string;
+  usage: { activeUsers: number; trafficGb: number; activeUsersUpdatedAt: string | null };
+  quote: {
+    lines: BillingEstimateLine[];
+    totalNgn: number;
+    overage: { activeUsers: number; trafficGb: number };
+    warnings: string[];
+  };
+};
+
+type BillingEstimate = {
+  items: BillingEstimateItem[];
+  totalNgn: number;
+};
+
 type UsageSeries = {
   range: TimeRange;
   granularity: "minute" | "hour" | "day";
@@ -153,6 +182,7 @@ export default function UsagePage() {
   const [range, setRange] = useState<TimeRange>("24h");
   const [chartTab, setChartTab] = useState<ChartTab>("network");
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [estimate, setEstimate] = useState<BillingEstimate | null>(null);
   const searchParams = useSearchParams();
   const instanceFilter = searchParams.get("instance") || undefined;
 
@@ -161,16 +191,18 @@ export default function UsagePage() {
       setLoading(true);
       setHealthLoading(true);
       try {
-        const [pl, sum, hist, health] = await Promise.all([
+        const [pl, sum, hist, health, est] = await Promise.all([
           api().get("/v1/plans") as Promise<Plan[]>,
           api().get("/v1/usage/summary") as Promise<UsageSummary>,
           api().get("/v1/usage/history?months=2") as Promise<UsageRollup[]>,
           api().get("/v1/usage/health") as Promise<FleetHealth>,
+          api().get("/v1/usage/billing-estimate") as Promise<BillingEstimate>,
         ]);
         setPlans(pl ?? []);
         setSummary(sum ?? null);
         setHistory(Array.isArray(hist) ? hist : []);
         setFleetHealth(health ?? null);
+        setEstimate(est ?? null);
       } catch (err) {
         console.error("Failed to load usage", err);
       } finally {
@@ -503,6 +535,68 @@ export default function UsagePage() {
           ) : undefined
         }
       />
+
+      {!filteredInstance && estimate && estimate.items.length > 0 ? (
+        <DashCard className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-sm font-medium text-white">Upcoming renewal estimate</h2>
+              <p className="mt-1 text-xs text-text-muted">
+                Base plan plus traffic and active-user overage for the current billing period. Report MAU on each instance Overview tab.
+              </p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-xs uppercase tracking-wider text-text-muted">Estimated total</p>
+              <p className="font-mono text-lg text-white">
+                <PriceTag amount={estimate.totalNgn} />
+              </p>
+            </div>
+          </div>
+          <div className="space-y-3">
+            {estimate.items
+              .filter((item) => !instanceFilter || item.instanceId === instanceFilter || item.hostname === instanceFilter)
+              .map((item) => (
+                <div key={item.subscriptionId} className="min-w-0 rounded-md border border-border-faint bg-surface/40 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      href={`/dashboard/instances/${item.instanceId}`}
+                      className="min-w-0 truncate font-mono text-sm text-accent hover:underline"
+                      title={item.hostname}
+                    >
+                      {item.hostname}
+                    </Link>
+                    <span className="shrink-0 font-mono text-sm text-white">
+                      <PriceTag amount={item.quote.totalNgn} />
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-text-muted">
+                    Due {new Date(item.nextBillingDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                    {" · "}
+                    {item.usage.activeUsers.toLocaleString("en-NG")} active users
+                    {" · "}
+                    {item.usage.trafficGb.toLocaleString("en-NG")} GB traffic
+                    {item.quote.overage.activeUsers > 0 || item.quote.overage.trafficGb > 0
+                      ? ` · overage ${item.quote.overage.activeUsers} users / ${item.quote.overage.trafficGb} GB`
+                      : ""}
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {item.quote.lines.map((line) => (
+                      <li key={`${item.subscriptionId}-${line.code}-${line.label}`} className="flex min-w-0 justify-between gap-3 text-xs text-text-muted">
+                        <span className="min-w-0 truncate" title={line.label}>
+                          {line.label}
+                          {line.code !== "base" ? ` · ${line.quantity} ${line.unit}` : ""}
+                        </span>
+                        <span className="shrink-0 font-mono text-white">
+                          <PriceTag amount={line.amountNgn} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+          </div>
+        </DashCard>
+      ) : null}
 
       {/* Metric rings */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -346,7 +346,7 @@ export default async function Home() {
             description={`${PLATFORMS.length} platforms we run for you — pre-installed with SSL, billed monthly in USD. No Docker knowledge needed.`}
             action={
               <Button asChild variant="outline" className="group">
-                <a href="/dashboard/clusters">
+                <a href="/marketplace">
                   Open the marketplace <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
                 </a>
               </Button>
@@ -357,7 +357,7 @@ export default async function Home() {
           {PLATFORMS.map((p) => (
             <StaggerItem key={p.slug} className="flex">
               <a
-                href="/dashboard/clusters"
+                href={`/marketplace/${p.slug}`}
                 className="group flex w-full flex-col bg-card p-6 transition-colors hover:bg-main"
               >
                 <div className="flex items-center gap-3">

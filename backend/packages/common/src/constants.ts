@@ -88,6 +88,7 @@ export const ALLOWED_APP_IMAGES = [
   'supabase',
   'jenkins',
   'plane',
+  'rakazo',
 ] as const;
 
 export const ALL_IMAGES = [...ALLOWED_IMAGES, ...ALLOWED_APP_IMAGES] as const;
