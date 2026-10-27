@@ -1193,8 +1193,6 @@ function StepSection({ title, children }: { title: string; children: React.React
   );
 }
 
-import { Info } from "@phosphor-icons/react";
-
 function InfoTip({ text }: { text: string }) {
   return (
     <span className="group relative inline-flex items-center">
