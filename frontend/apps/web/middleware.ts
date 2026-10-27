@@ -29,7 +29,10 @@ const MAIN_BASE = process.env.NEXT_PUBLIC_WEB_URL ?? "https://www.nairacloud.xyz
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const host = (req.headers.get("host") ?? "").replace(/:\d+$/, "");
-  if (pathname.startsWith("/_next") || pathname.includes(".")) return NextResponse.next();
+  // Static assets + Sentry tunnel (withSentryConfig tunnelRoute).
+  if (pathname.startsWith("/_next") || pathname.includes(".") || pathname === "/monitoring") {
+    return NextResponse.next();
+  }
 
   const isDocsHost = DOCS_HOSTS.has(host);
 

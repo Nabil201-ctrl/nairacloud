@@ -20,6 +20,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const requestId = (request as Request & { id?: string }).id;
 
     if (exception instanceof AppError) {
+      if (exception.status >= 500) {
+        captureToSentry(exception, request, requestId);
+      }
       response.status(exception.status).json({
         success: false,
         error: {
@@ -34,6 +37,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
+      if (status >= 500) {
+        captureToSentry(exception, request, requestId);
+      }
       const payload = exception.getResponse();
       const message =
         typeof payload === 'string'
@@ -52,23 +58,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return;
     }
 
-    // Unhandled exception — the only case that reaches here. Forward to
-    // Sentry so 500s appear in the project. The SDK is optional (no DSN = no-op).
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const Sentry = require('@sentry/node');
-      if (Sentry.isInitialized()) {
-        Sentry.captureException(exception, {
-          extra: {
-            requestId,
-            url: request.url,
-            method: request.method,
-          },
-        });
-      }
-    } catch {
-      // Sentry not installed / not initialized — fall through to logging only.
-    }
+    // Unhandled exception — forward to Sentry (SDK optional; no DSN = no-op).
+    captureToSentry(exception, request, requestId);
 
     this.logger.error(
       exception instanceof Error ? exception.stack : String(exception),
@@ -83,6 +74,28 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       },
       requestId,
     });
+  }
+}
+
+function captureToSentry(
+  exception: unknown,
+  request: Request,
+  requestId: string | undefined,
+): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const Sentry = require('@sentry/node');
+    if (Sentry.isInitialized()) {
+      Sentry.captureException(exception, {
+        extra: {
+          requestId,
+          url: request.url,
+          method: request.method,
+        },
+      });
+    }
+  } catch {
+    // Sentry not installed / not initialized — logging only.
   }
 }
 

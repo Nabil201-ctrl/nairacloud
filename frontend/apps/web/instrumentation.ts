@@ -1,11 +1,12 @@
+import * as Sentry from "@sentry/nextjs";
+
 export async function register() {
-  // No-op
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./sentry.server.config");
+  }
+  if (process.env.NEXT_RUNTIME === "edge") {
+    await import("./sentry.edge.config");
+  }
 }
 
-export const onRequestError = async (
-  _err: unknown,
-  _request: { headers?: { cookie?: string | string[] } },
-  _context: unknown,
-) => {
-  // No-op: client-side errors are logged via console.error in the error boundaries.
-};
+export const onRequestError = Sentry.captureRequestError;

@@ -53,9 +53,14 @@ const nextConfig = {
 };
 
 const sentryWebpackConfig = {
-  silent: true,
-  org: "nabil-abubakar",
+  org: "nnairacloud",
   project: "nairacloud-admin",
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  disableLogger: true,
+  tunnelRoute: "/monitoring",
+  automaticVercelMonitors: false,
 };
 
 export default withSentryConfig(nextConfig, sentryWebpackConfig);

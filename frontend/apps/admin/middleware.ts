@@ -33,8 +33,8 @@ const DEV_BYPASS =
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // Skip static assets, Next.js internal files, and favicon
-  if (pathname.startsWith("/_next") || pathname.includes(".")) {
+  // Static assets + Sentry tunnel (withSentryConfig tunnelRoute).
+  if (pathname.startsWith("/_next") || pathname.includes(".") || pathname === "/monitoring") {
     return NextResponse.next();
   }
 

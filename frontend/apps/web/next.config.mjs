@@ -58,7 +58,7 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' data: https://fonts.gstatic.com",
               "img-src 'self' data: https:",
-              "connect-src 'self' http://localhost:3000 http://localhost:3002 https://api.nairacloud.xyz wss://api.nairacloud.xyz https://bot.nairacloud.xyz https:",
+              "connect-src 'self' http://localhost:3000 http://localhost:3002 https://api.nairacloud.xyz wss://api.nairacloud.xyz https://bot.nairacloud.xyz https://*.ingest.sentry.io https://*.ingest.us.sentry.io https:",
               "frame-src https://js.paystack.co https://checkout.paystack.com https://bot.nairacloud.xyz",
             ].join("; "),
           },
@@ -69,9 +69,15 @@ const nextConfig = {
 };
 
 const sentryWebpackConfig = {
-  silent: true,
-  org: "nabil-abubakar",
+  org: "nnairacloud",
   project: "nairacloud-web",
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  widenClientFileUpload: true,
+  disableLogger: true,
+  // Proxy browser envelopes through Next to dodge ad blockers.
+  tunnelRoute: "/monitoring",
+  automaticVercelMonitors: false,
 };
 
 export default withSentryConfig(nextConfig, sentryWebpackConfig);

@@ -2,18 +2,17 @@
 
 import * as Sentry from "@sentry/nextjs";
 
-const sentryDsn =
-  process.env.NEXT_PUBLIC_SENTRY_DSN ||
-  process.env.SENTRY_DSN ||
-  "https://bee4be58e8751401a7d63b52b8dc7e66@o4511003310489600.ingest.us.sentry.io/4512303567863808";
+const sentryDsn = process.env.NEXT_PUBLIC_SENTRY_DSN || process.env.SENTRY_DSN;
 
 if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
-    environment: process.env.NODE_ENV ?? "development",
-    tracesSampleRate: 0.1,
+    environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development",
+    release: process.env.NEXT_PUBLIC_SENTRY_RELEASE || process.env.SENTRY_RELEASE || undefined,
+    tracesSampleRate: Number(process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE ?? "0.1"),
     replaysSessionSampleRate: 0.05,
     replaysOnErrorSampleRate: 1.0,
+    sendDefaultPii: false,
     // Keep Sentry headers off Next.js RSC/flight same-origin fetches.
     tracePropagationTargets: [/^https:\/\/api\.nairacloud\.xyz/],
     integrations: [
@@ -21,7 +20,6 @@ if (sentryDsn) {
         maskAllText: true,
         blockAllMedia: true,
       }),
-      Sentry.consoleIntegration(),
     ],
   });
 }
