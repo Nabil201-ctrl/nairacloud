@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PriceTag, CapacityBanner, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight, Trash } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight, Trash, Info, X } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
@@ -142,6 +142,7 @@ export default function DeployWizard() {
   const [waitlisted, setWaitlisted] = useState(false);
   const [longWait, setLongWait] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [sshInfoOpen, setSshInfoOpen] = useState(false);
   // Marketplace: BYO vs managed deps, catalog secrets, and free-form external keys.
   const [depMode, setDepMode] = useState<Record<string, "self" | "managed">>({});
   const [depEnv, setDepEnv] = useState<Record<string, string>>({});
@@ -702,6 +703,15 @@ export default function DeployWizard() {
               />
             </div>
 
+            <div className="flex items-center justify-between mb-4">
+              <SecondaryButton
+                onClick={() => setSshInfoOpen(true)}
+                className="h-8 px-2 text-xs"
+              >
+                <Info size={13} /> Connection info
+              </SecondaryButton>
+            </div>
+
             {authMethod === "password" ? (
               <div className="space-y-3">
                 <DashCard>
@@ -1145,6 +1155,7 @@ export default function DeployWizard() {
         </div>
       </div>
 
+      <SshInfoDialog open={sshInfoOpen} onClose={() => setSshInfoOpen(false)} />
       <AddSshKeyDialog open={showKeyModal} onSave={addDeployedKey} onClose={() => setShowKeyModal(false)} />
     </div>
   );
@@ -1156,6 +1167,100 @@ function StepSection({ title, children }: { title: string; children: React.React
       <h2 className="mb-3 text-sm font-medium text-white">{title}</h2>
       {children}
     </section>
+  );
+}
+
+function SshInfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 md:p-6" role="dialog" aria-modal="true">
+      <div className="bg-card rounded-lg border border-border p-6 max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
+        <div className="flex items-start justify-between gap-3 mb-6">
+          <h2 className="text-sm font-medium text-white">SSH &amp; connection info</h2>
+          <button type="button" onClick={onClose} className="rounded-sm p-1 text-text-muted hover:text-white transition-colors">
+            <X size={16} weight="bold" />
+          </button>
+        </div>
+
+        <div className="space-y-6">
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Connection Address</h3>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-accent">62.171.155.107</span>
+              <span className="text-xs text-text-muted">Public IP of your instance node</span>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">SSH Port</h3>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-accent">22000</span>
+              <span className="text-xs text-text-muted">Unique SSH port assigned to this cluster</span>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">SSH Command (works now)</h3>
+            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs text-text overflow-x-auto">
+              <span className="text-text-secondary">ssh</span>{" "}
+              <span className="text-accent">-o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
+              <span className="text-text-secondary">-p 22000 root@62.171.155.107</span>
+            </pre>
+            <p className="mt-2 text-xs text-text-muted">
+              Use this as-is. <span className="text-accent">HostKeyAlias</span> avoids known_hosts clashes when several clusters share one node IP.
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">SSH Copy ID</h3>
+            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs text-text overflow-x-auto">
+              <span className="text-text-secondary">ssh-copy-id</span>{" "}
+              <span className="text-accent">-i ~/.ssh/id_ed25519.pub -o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
+              <span className="text-text-secondary">-p 22000 root@62.171.155.107</span>
+            </pre>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Save SSH alias (run once on your laptop)</h3>
+            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs text-text overflow-x-auto">
+              <span className="text-text-secondary">mkdir -p ~/.ssh && chmod 700 ~/.ssh</span><br />
+              <span className="text-text-secondary">touch ~/.ssh/config && chmod 600 ~/.ssh/config</span><br />
+              <span className="text-text-secondary">{`tmp=$(mktemp) && awk -v h='nc-test-main' 'BEGIN{s=0} $1=="Host" && $2==h{s=1; next} $1=="Host"{s=0} !s' ~/.ssh/config > "$tmp" && mv "$tmp" ~/.ssh/config`}</span><br />
+              <span className="text-text-secondary">{`cat >> ~/.ssh/config <<'NC_SSH_EOF'`}</span><br />
+              <span className="text-accent">Host nc-test-main</span><br />
+              <span className="text-text-secondary">  HostName 62.171.155.107</span><br />
+              <span className="text-text-secondary">  Port 22000</span><br />
+              <span className="text-text-secondary">  User root</span><br />
+              <span className="text-text-secondary">  HostKeyAlias nc-test-main</span><br />
+              <span className="text-text-secondary">  StrictHostKeyChecking accept-new</span><br />
+              <span className="text-text-secondary">NC_SSH_EOF</span>
+            </pre>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Connect with alias (after setup)</h3>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-accent">ssh nc-test-main</span>
+              <span className="text-xs text-text-muted">Not a public DNS name — run the setup above first so OpenSSH reads it from ~/.ssh/config.</span>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-medium uppercase tracking-wider text-text-muted mb-2">Cluster main site (HTTPS)</h3>
+            <div className="flex items-center gap-2">
+              <a
+                href="https://test-main.nairacloud.xyz"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-accent underline underline-offset-4 hover:text-accent/80 transition-colors"
+              >
+                https://test-main.nairacloud.xyz
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
