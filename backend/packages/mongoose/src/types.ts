@@ -90,6 +90,14 @@ export interface Plan {
   ramMb: number;
   storageGb: number;
   priceNgn: number;
+  /** Usage-aware pricing (0 = dimension not metered). */
+  includedActiveUsers?: number;
+  perActiveUserNgn?: number;
+  includedTrafficGb?: number;
+  perTrafficGbNgn?: number;
+  perExtraCpuNgn?: number;
+  perExtraRamGbNgn?: number;
+  perExtraStorageGbNgn?: number;
   status: PlanStatus;
   sortOrder: number;
   createdAt: Date;

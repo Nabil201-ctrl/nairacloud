@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsIn, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsArray, IsIn, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -177,23 +177,37 @@ class SetNodePurposeDto {
 }
 
 class PlanPatchDto {
-  @IsOptional() cpu?: number;
-  @IsOptional() ramMb?: number;
-  @IsOptional() storageGb?: number;
-  @IsOptional() priceNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) cpu?: number;
+  @IsOptional() @IsNumber() @Min(0) ramMb?: number;
+  @IsOptional() @IsNumber() @Min(0) storageGb?: number;
+  @IsOptional() @IsNumber() @Min(0) priceNgn?: number;
   @IsOptional() status?: PlanStatus;
   @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsNumber() @Min(0) includedActiveUsers?: number;
+  @IsOptional() @IsNumber() @Min(0) perActiveUserNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) includedTrafficGb?: number;
+  @IsOptional() @IsNumber() @Min(0) perTrafficGbNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) perExtraCpuNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) perExtraRamGbNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) perExtraStorageGbNgn?: number;
 }
 
 class PlanCreateDto {
   @IsString() name!: string;
   @IsOptional() @IsString() slug?: string;
   @IsOptional() @IsString() description?: string;
-  @IsNumber() cpu!: number;
-  @IsNumber() ramMb!: number;
-  @IsNumber() storageGb!: number;
-  @IsNumber() priceNgn!: number;
+  @IsNumber() @Min(0) cpu!: number;
+  @IsNumber() @Min(0) ramMb!: number;
+  @IsNumber() @Min(0) storageGb!: number;
+  @IsNumber() @Min(0) priceNgn!: number;
   @IsOptional() status?: PlanStatus;
+  @IsOptional() @IsNumber() @Min(0) includedActiveUsers?: number;
+  @IsOptional() @IsNumber() @Min(0) perActiveUserNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) includedTrafficGb?: number;
+  @IsOptional() @IsNumber() @Min(0) perTrafficGbNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) perExtraCpuNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) perExtraRamGbNgn?: number;
+  @IsOptional() @IsNumber() @Min(0) perExtraStorageGbNgn?: number;
 }
 
 class CreateCsAgentKeyDto {

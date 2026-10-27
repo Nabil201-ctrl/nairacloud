@@ -85,6 +85,7 @@ cd waitlist && npm install && npm run dev
 | [`backend/docs/SECURE_HOST.md`](./backend/docs/SECURE_HOST.md) | Incus secure controlled nodes |
 | [`backend/docs/NODE_ONBOARDING.md`](./backend/docs/NODE_ONBOARDING.md) | Node onboard + Falco/watchdog |
 | [`backend/docs/SECURITY.md`](./backend/docs/SECURITY.md) | Auth, Paystack, agent HMAC |
+| [`backend/docs/PRICING.md`](./backend/docs/PRICING.md) | Usage-aware plans: users, traffic, compute overage |
 | [`backend/docs/SECURITY_MODEL.md`](./backend/docs/SECURITY_MODEL.md) | Instance capSets |
 | [`backend/docs/AGENT.md`](./backend/docs/AGENT.md) | Agent RPC protocol |
 | [`backend/docs/DEPLOYMENT.md`](./backend/docs/DEPLOYMENT.md) | Compose / env / deploy |

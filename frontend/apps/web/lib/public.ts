@@ -10,6 +10,94 @@ export type Plan = {
   priceNgn: number;
   status: "ACTIVE" | "LIMITED" | "DISABLED";
   sortOrder: number;
+  /** Usage-aware pricing. 0 means the dimension is not metered. */
+  includedActiveUsers?: number;
+  perActiveUserNgn?: number;
+  includedTrafficGb?: number;
+  perTrafficGbNgn?: number;
+  perExtraCpuNgn?: number;
+  perExtraRamGbNgn?: number;
+  perExtraStorageGbNgn?: number;
+};
+
+export type PricingLine = {
+  code: "base" | "users" | "traffic" | "cpu" | "ram" | "storage";
+  label: string;
+  quantity: number;
+  unit: string;
+  unitPriceNgn: number;
+  amountNgn: number;
+};
+
+export type PlanFit = {
+  users: boolean;
+  traffic: boolean;
+  cpu: boolean;
+  ram: boolean;
+  storage: boolean;
+  provisionable: boolean;
+};
+
+export type PlanQuote = {
+  plan: {
+    id: string;
+    name: string;
+    slug: string;
+    status: string;
+    cpu: number;
+    ramMb: number;
+    storageGb: number;
+    priceNgn: number;
+  };
+  requested: {
+    activeUsers: number;
+    trafficGb: number;
+    cpu: number;
+    ramGb: number;
+    storageGb: number;
+  };
+  included: {
+    activeUsers: number;
+    trafficGb: number;
+    cpu: number;
+    ramGb: number;
+    storageGb: number;
+  };
+  overage: {
+    activeUsers: number;
+    trafficGb: number;
+    cpu: number;
+    ramGb: number;
+    storageGb: number;
+  };
+  lines: PricingLine[];
+  totalNgn: number;
+  effectivePerUserNgn: number;
+  fits: PlanFit;
+  warnings: string[];
+  recommended: boolean;
+  alternatives: Array<{
+    planId: string;
+    name: string;
+    slug: string;
+    totalNgn: number;
+    fits: PlanFit;
+  }>;
+};
+
+export type PricingQuoteResult = {
+  requested: PlanQuote["requested"];
+  quote: PlanQuote;
+  consideredPlanIds: string[];
+};
+
+export type PricingQuoteInput = {
+  activeUsers?: number;
+  trafficGb?: number;
+  cpu?: number;
+  ramGb?: number;
+  storageGb?: number;
+  planId?: string;
 };
 
 export type PublicStats = { activeInstances: number; customers: number; onlineNodes: number };
@@ -67,4 +155,31 @@ export const getLegalDocument = (type: string): Promise<LegalDocument | null> =>
 export function formatSpecs(p: Plan): string {
   const ram = p.ramMb >= 1024 ? `${p.ramMb / 1024}GB RAM` : `${p.ramMb}MB RAM`;
   return `${p.cpu} vCPU · ${ram} · ${p.storageGb}GB SSD`;
+}
+
+/**
+ * Public pricing quote. Client-side because the calculator is interactive;
+ * the same-origin route handler keeps the API origin (and CORS) out of the
+ * browser, and the API stays the single source of truth for rates.
+ */
+export async function getPricingQuote(
+  input: PricingQuoteInput,
+  signal?: AbortSignal,
+): Promise<PricingQuoteResult | null> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined && value !== null && value !== "") {
+      params.set(key, String(value));
+    }
+  }
+  try {
+    const init: RequestInit = { cache: "no-store" };
+    if (signal) init.signal = signal;
+    const res = await fetch(`/api/pricing/quote?${params.toString()}`, init);
+    if (!res.ok) return null;
+    const body = (await res.json()) as { success: boolean; data?: PricingQuoteResult };
+    return body.success ? (body.data ?? null) : null;
+  } catch {
+    return null;
+  }
 }
