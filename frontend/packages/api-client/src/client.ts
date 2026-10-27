@@ -42,6 +42,26 @@ function redirectToLogin(): void {
   window.location.assign(`/login?next=${encodeURIComponent(path)}`);
 }
 
+/**
+ * Gzip-compress a JSON string when the browser supports CompressionStream
+ * (all modern browsers + Node 18+). Falls back to the raw string otherwise.
+ */
+async function gzipBody(json: string): Promise<{ body: BodyInit; contentEncoding?: string }> {
+  if (typeof CompressionStream === "undefined") {
+    return { body: json };
+  }
+  try {
+    const stream = new CompressionStream("gzip");
+    const writer = stream.writable.getWriter();
+    const encoder = new TextEncoder();
+    await writer.write(encoder.encode(json));
+    writer.close();
+    return { body: stream.readable, contentEncoding: "gzip" };
+  } catch {
+    return { body: json };
+  }
+}
+
 async function doRefresh(base: string): Promise<void> {
   if (!refreshing) {
     refreshing = fetch(`${base}/v1/auth/refresh`, { method: "POST", credentials: "include" })
@@ -65,21 +85,32 @@ export function createClient(base: string) {
     const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
     // Multipart bodies must keep the browser-generated boundary header.
     if (!isFormData) headers.set("Content-Type", "application/json");
+
+    let requestBody: BodyInit | null = null;
+    if (!isFormData && init.body !== undefined) {
+      const json = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
+      const encoded = await gzipBody(json);
+      requestBody = encoded.body;
+      if (encoded.contentEncoding) headers.set("Content-Encoding", encoded.contentEncoding);
+    }
+
     if (MUTATING.has(method)) {
       const csrf = currentCsrf();
       if (csrf) headers.set("X-CSRF-Token", csrf);
     }
-    const res = await fetch(`${base}${path}`, { ...init, method, headers, credentials: "include" });
+    const fetchInit: RequestInit = { ...init, method, headers, credentials: "include" };
+    if (requestBody !== null) fetchInit.body = requestBody;
+    const res = await fetch(`${base}${path}`, fetchInit);
     rememberCsrf(res);
-    const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
-    if (body && body.success) return body.data;
-    const code = (body && !body.success ? body.error.code : "UNKNOWN") as ApiErrorCode;
+    const parsed = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
+    if (parsed && parsed.success) return parsed.data;
+    const code = (parsed && !parsed.success ? parsed.error.code : "UNKNOWN") as ApiErrorCode;
     if (res.status === 401 && code === "UNAUTHORIZED" && !retried && !path.includes("/auth/refresh")) {
       try {
         await doRefresh(base);
       } catch {
         redirectToLogin();
-        throw new ApiError("UNAUTHORIZED", "Session expired", body?.requestId ?? "");
+        throw new ApiError("UNAUTHORIZED", "Session expired", parsed?.requestId ?? "");
       }
       return request<T>(path, init, true);
     }
@@ -96,14 +127,14 @@ export function createClient(base: string) {
         await doRefresh(base);
       } catch {
         redirectToLogin();
-        throw new ApiError("CSRF_REJECTED", "Session expired", body?.requestId ?? "");
+        throw new ApiError("CSRF_REJECTED", "Session expired", parsed?.requestId ?? "");
       }
       return request<T>(path, init, true);
     }
     if (res.status === 401 && code === "UNAUTHORIZED" && retried) {
       redirectToLogin();
     }
-    throw new ApiError(code, (body && !body.success ? body.error.message : res.statusText) || "Request failed", (body?.requestId ?? ""));
+    throw new ApiError(code, (parsed && !parsed.success ? parsed.error.message : res.statusText) || "Request failed", (parsed?.requestId ?? ""));
   }
   return {
     get: <T>(p: string) => request<T>(p),

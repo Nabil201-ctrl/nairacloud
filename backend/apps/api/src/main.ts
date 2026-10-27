@@ -6,6 +6,7 @@ import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
+import { gunzipSync } from 'zlib';
 import { GlobalExceptionFilter, TransformInterceptor, corsOrigins } from '@nairacloud/common';
 import * as Sentry from '@sentry/node';
 import { AppModule } from './app.module';
@@ -59,6 +60,24 @@ async function bootstrap() {
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
   app.use(compression());
   app.use(cookieParser());
+  // Decompress gzip-encoded JSON request bodies before express.json() parses them.
+  // The frontend API client sends Content-Encoding: gzip on POST/PATCH/PUT bodies.
+  app.use((req: any, res: any, next: any) => {
+    if (req.headers['content-encoding'] !== 'gzip') return next();
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      try {
+        const decompressed = gunzipSync(Buffer.concat(chunks));
+        req.rawBody = decompressed;
+        req.body = JSON.parse(decompressed.toString('utf-8'));
+        req._bodyParsed = true;
+        next();
+      } catch {
+        res.status(400).json({ success: false, error: { code: 'UNKNOWN', message: 'Invalid compressed request body' }, requestId: '' });
+      }
+    });
+  });
   // Larger body limit for agent-release uploads. Must set rawBody in verify so
   // AgentHmacGuard can sign-check POSTs (register/heartbeat/metrics). Nest's
   // rawBody:true option alone is overridden by this parser.
@@ -68,6 +87,11 @@ async function bootstrap() {
       limit: '50mb',
       verify: (req: any, _res: unknown, buf: Buffer) => {
         req.rawBody = buf;
+      },
+      // Skip parsing when the request body was already decompressed above.
+      type: (req: any) => {
+        if (req._bodyParsed) return false;
+        return /^application\/json/.test(req.headers['content-type'] ?? '');
       },
     }),
   );

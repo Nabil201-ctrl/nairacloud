@@ -141,6 +141,7 @@ export default function DeployWizard() {
   const [pollInstanceId, setPollInstanceId] = useState<string | null>(null);
   const [waitlisted, setWaitlisted] = useState(false);
   const [longWait, setLongWait] = useState(false);
+  const [optimisticInstanceId, setOptimisticInstanceId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [sshInfoOpen, setSshInfoOpen] = useState(false);
   // Marketplace: BYO vs managed deps, catalog secrets, and free-form external keys.
@@ -351,7 +352,8 @@ export default function DeployWizard() {
 
   // Must stay above any conditional return — changing hook count when loading flips crashes the page.
   useEffect(() => {
-    if (!provisioning || !pollInstanceId) return;
+    const activeId = pollInstanceId ?? optimisticInstanceId;
+    if (!provisioning || !activeId) return;
     if (progress < PROVISION_STEPS.length - 1) {
       const t = setTimeout(() => setProgress((p) => p + 1), 800);
       return () => clearTimeout(t);
@@ -362,23 +364,25 @@ export default function DeployWizard() {
       try {
         polls += 1;
         if (polls === 10) setLongWait(true);
-        const inst = (await api().get(`/v1/instances/${pollInstanceId}`)) as { status: string };
+        const inst = (await api().get(`/v1/instances/${activeId}`)) as { status: string };
         if (cancelled) return;
         const s = (inst.status ?? "").toUpperCase();
         if (s === "RUNNING" || s === "BOOTING" || s === "STOPPED") {
           setProgress(PROVISION_STEPS.length);
           toast.success(`Instance ${hostname.trim()} is provisioning`);
-          router.push(`/dashboard/instances/${pollInstanceId}`);
+          router.push(`/dashboard/instances/${activeId}`);
           return;
         }
         if (s === "ERROR") {
           toast.error("Provisioning failed");
           setProvisioning(false);
+          setOptimisticInstanceId(null);
           return;
         }
         if (s === "WAITLISTED") {
           setWaitlisted(true);
           setProvisioning(false);
+          setOptimisticInstanceId(null);
           return;
         }
         // Stuck in CREATING past the polling window: surface it instead of
@@ -387,6 +391,7 @@ export default function DeployWizard() {
         if (polls > 60) {
           toast.error("Instance is taking longer than expected — it's still being provisioned. Refresh the page to check again.");
           setProvisioning(false);
+          setOptimisticInstanceId(null);
           return;
         }
         setTimeout(() => void tick(), 2500);
@@ -398,7 +403,7 @@ export default function DeployWizard() {
     return () => {
       cancelled = true;
     };
-  }, [provisioning, pollInstanceId, progress, hostname, router]);
+  }, [provisioning, pollInstanceId, optimisticInstanceId, progress, hostname, router]);
 
   if (loading) {
     return (
@@ -426,6 +431,13 @@ export default function DeployWizard() {
       toast.error(fit.message);
       return;
     }
+
+    // Optimistic rendering: show the provisioning UI immediately so the user
+    // gets instant feedback instead of waiting for the API round-trip.
+    const tempId = `opt-${Date.now()}`;
+    setOptimisticInstanceId(tempId);
+    setProgress(0);
+    setProvisioning(true);
     setDeploying(true);
     try {
       const env = imageType === "app" ? buildEnvPayload() : {};
@@ -444,11 +456,15 @@ export default function DeployWizard() {
 
       const next = res.next;
       if (!next) {
+        setProvisioning(false);
+        setOptimisticInstanceId(null);
         toast.error("Unexpected deploy response");
         return;
       }
 
       if (next.action === "fund_required") {
+        setProvisioning(false);
+        setOptimisticInstanceId(null);
         sessionStorage.setItem(
           "nc_redeploy",
           JSON.stringify({
@@ -470,6 +486,8 @@ export default function DeployWizard() {
       }
 
       if (next.action === "checkout") {
+        setProvisioning(false);
+        setOptimisticInstanceId(null);
         const instanceId = next.instanceId ?? res.instance?.id;
         if (!instanceId) {
           toast.error("Checkout instance missing");
@@ -487,16 +505,22 @@ export default function DeployWizard() {
         return;
       }
 
-      // provisioning
+      // provisioning — reconcile optimistic state with the real instance id.
       const instanceId = res.instance?.id;
       if (!instanceId) {
+        setProvisioning(false);
+        setOptimisticInstanceId(null);
         toast.error("Instance id missing after deploy");
         return;
       }
       setPollInstanceId(instanceId);
+      setOptimisticInstanceId(null);
       setProgress(0);
       setProvisioning(true);
     } catch (err) {
+      // Roll back optimistic state on any error.
+      setProvisioning(false);
+      setOptimisticInstanceId(null);
       if (err instanceof ApiError) {
         if (err.code === "HOSTNAME_TAKEN" || err.code === "HOST_IN_USE") {
           setHostnameTaken(true);
@@ -507,7 +531,6 @@ export default function DeployWizard() {
         }
         if (err.code === "NO_CAPACITY") {
           setWaitlisted(true);
-          setProvisioning(false);
           return;
         }
         toast.error(err.message);
