@@ -65,6 +65,7 @@ import { SchedulerService } from '../scheduler/scheduler.service';
 import { ProvisioningService } from '../provisioning/provisioning.service';
 import { AgentAuthService } from '../cs-agent/agent-auth.service';
 import { injectRedis } from '../redis/redis.module';
+import { SshSession } from '../nodes/onboarding/ssh-executor';
 import type Redis from 'ioredis';
 
 function resolveAgentCa(raw: string | undefined): string | undefined {
@@ -350,34 +351,126 @@ export class AdminController {
   @Audit({ action: 'node.restart_agent', resource: 'Node' })
   @ApiOperation({
     summary:
-      'Roll the node agent forward to a stored release. The agent binary-swaps itself in place (rollback on failure), so running instances are never restarted or destroyed.',
+      'Roll the node agent forward to a stored release. Tries HMAC redeploy first; if the agent is unreachable, pushes the binary over SSH and restarts the unit. Running instances are never restarted or destroyed.',
   })
   async restartAgent(@Param('id') id: string, @Body() dto: AgentRedeployDto) {
     const node = (await NodeModel.findOne({ _id: id }).lean()) as any;
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
     const release = await this.pickAgentRelease(dto);
+    const encKey = this.config.get<string>('ONBOARD_ENC_KEY', '');
     const adapter = this.adapters.forNode({
       id: String(node._id),
       provider: node.provider,
       agentUrl: node.agentUrl ?? undefined,
-      hmacSecret: node.agentHmacSecret
-        ? aes256GcmDecrypt(node.agentHmacSecret, this.config.get<string>('ONBOARD_ENC_KEY', ''))
-        : undefined,
+      hmacSecret: node.agentHmacSecret ? aes256GcmDecrypt(node.agentHmacSecret, encKey) : undefined,
     });
-    const result = await adapter.redeployAgent({
-      version: release.version,
-      releaseId: String(release._id),
-      sha256: release.sha256,
-    });
+
+    let result: { ok: boolean; action?: string; version?: string; via?: string };
+    let httpErr: unknown;
+    try {
+      result = {
+        ...(await adapter.redeployAgent({
+          version: release.version,
+          releaseId: String(release._id),
+          sha256: release.sha256,
+        })),
+        via: 'http',
+      };
+    } catch (err) {
+      httpErr = err;
+      this.logger.warn(
+        `HTTP redeploy failed for ${node.name}: ${err instanceof Error ? err.message : String(err)}; trying SSH`,
+      );
+      result = await this.redeployAgentOverSsh(node, release, encKey);
+    }
+
     await NodeModel.updateOne({ _id: id }, { $set: { agentTargetVersion: release.version } });
     return {
-      message: `Agent redeploy to ${release.version} started; the node swaps its binary in place and reboots only the agent process.`,
+      message: `Agent redeploy to ${release.version} started via ${result.via ?? 'http'}; the node swaps its binary in place and reboots only the agent process.`,
       nodeId: id,
       provider: node.provider,
       from: node.agentVersion ?? null,
       to: release.version,
+      httpError:
+        httpErr instanceof Error
+          ? httpErr.message
+          : httpErr
+            ? String(httpErr)
+            : undefined,
       ...result,
     };
+  }
+
+  /**
+   * Push a stored AgentRelease binary over SSH, pin NODE_ID, and restart the
+   * systemd unit. Used when the agent HTTP surface is down or HMAC-mismatched.
+   */
+  private async redeployAgentOverSsh(
+    node: any,
+    release: any,
+    encKey: string,
+  ): Promise<{ ok: boolean; action: string; version: string; via: string }> {
+    if (!node.ip) {
+      throw new AppError('FAILED_PRECONDITION', 'Node has no IP for SSH redeploy', 400);
+    }
+    if (!node.sshPasswordEnc && !node.sshKeyPrivateEnc) {
+      throw new AppError(
+        'FAILED_PRECONDITION',
+        'HTTP redeploy failed and node has no SSH credentials for fallback',
+        400,
+      );
+    }
+    // Hydrated doc so BSON Binary becomes a real Buffer.
+    const full = await AgentReleaseModel.findById(release._id).select('data sha256 version');
+    const data = full?.data as unknown as Buffer | undefined;
+    if (!full || !data?.length) {
+      throw new AppError('NOT_FOUND', 'Agent release binary missing', 404);
+    }
+    const password = node.sshPasswordEnc ? aes256GcmDecrypt(node.sshPasswordEnc, encKey) : undefined;
+    const privateKey = node.sshKeyPrivateEnc
+      ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey)
+      : undefined;
+    const session = new SshSession();
+    try {
+      await session.connect({
+        host: String(node.ip),
+        port: node.sshPort ?? 22,
+        user: node.sshUser || 'root',
+        password,
+        privateKey,
+        timeoutMs: 45_000,
+      });
+      await session.exec('mkdir -p /opt/nairacloud /var/lib/nairacloud', 30_000, false);
+      await session.writeFile('/opt/nairacloud/node-agent', data);
+      const nodeId = String(node._id);
+      // Install binary, pin NODE_ID into the unit + env file, reload + restart.
+      const script = [
+        'set -euo pipefail',
+        'install -m 0755 /opt/nairacloud/node-agent /usr/local/bin/nairacloud-node-agent',
+        `if [[ -f /opt/nairacloud/agent.env ]]; then`,
+        `  grep -q '^NODE_ID=' /opt/nairacloud/agent.env && sed -i "s/^NODE_ID=.*/NODE_ID='${nodeId}'/" /opt/nairacloud/agent.env || echo "NODE_ID='${nodeId}'" >> /opt/nairacloud/agent.env`,
+        `fi`,
+        `UNIT=/etc/systemd/system/nairacloud-agent.service`,
+        `if [[ -f "$UNIT" ]]; then`,
+        `  if grep -q '^Environment=NODE_ID=' "$UNIT"; then sed -i "s/^Environment=NODE_ID=.*/Environment=NODE_ID=${nodeId}/" "$UNIT"; else sed -i "/^WorkingDirectory=/a Environment=NODE_ID=${nodeId}" "$UNIT"; fi`,
+        `  systemctl daemon-reload`,
+        `fi`,
+        'systemctl restart nairacloud-agent.service || systemctl restart nairacloud-node-agent.service || true',
+        'sleep 2',
+        'curl -fsS --max-time 5 http://127.0.0.1:8443/agent/v1/health || curl -fsS --max-time 5 http://127.0.0.1:8443/health || true',
+      ].join('\n');
+      const r = await session.exec(script, 120_000, false);
+      if (r.code !== 0) {
+        throw new AppError(
+          'INTERNAL',
+          `SSH redeploy failed (${r.code}): ${r.out.slice(-800)}`,
+          500,
+        );
+      }
+      return { ok: true, action: 'ssh-swap', version: release.version, via: 'ssh' };
+    } finally {
+      session.end();
+    }
   }
 
   private async pickAgentRelease(dto: AgentRedeployDto): Promise<any> {

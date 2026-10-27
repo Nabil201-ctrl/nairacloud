@@ -123,6 +123,9 @@ func register(client *http.Client, cfg config.Config, rt runtime.Runtime) (strin
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("register status %s", resp.Status)
+	}
 	var out struct {
 		Data struct {
 			ID string `json:"id"`
@@ -135,7 +138,10 @@ func register(client *http.Client, cfg config.Config, rt runtime.Runtime) (strin
 	if out.Data.ID != "" {
 		return out.Data.ID, nil
 	}
-	return out.ID, nil
+	if out.ID != "" {
+		return out.ID, nil
+	}
+	return "", fmt.Errorf("register response missing id")
 }
 
 func beat(client *http.Client, cfg config.Config, id string, rt runtime.Runtime) error {

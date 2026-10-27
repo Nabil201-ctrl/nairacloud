@@ -681,6 +681,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
         AGENT_LISTEN: `:${agentPort}`,
         CONTROL_PLANE_URL: controlPlaneUrl,
         AGENT_HMAC_SECRET: agentHmacSecret,
+        // Pin the control-plane node id so heartbeats never depend on a
+        // register round-trip (empty id → /internal/nodes//heartbeat → 404).
+        NODE_ID: String(node.id),
         NODE_NAME: node.name,
         NODE_PROVIDER: node.provider,
         NODE_REGION: node.region,

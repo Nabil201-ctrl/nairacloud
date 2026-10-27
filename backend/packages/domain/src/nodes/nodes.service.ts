@@ -125,7 +125,8 @@ export class NodesService {
     // scheduler never sells capacity that is already consumed by live
     // instances (including pre-existing containers).
     await this.reconcileCapacity(node.id, dto);
-    return node;
+    // Strip SSH/HMAC secrets — the agent only needs id (+ capacity fields).
+    return this.toSafe(node);
   }
 
   async heartbeat(
@@ -230,7 +231,7 @@ export class NodesService {
     } else {
       await this.alerts.resolved('node.ram_high', { nodeId: id });
     }
-    return updated;
+    return this.toSafe(updated);
   }
 
   /**
