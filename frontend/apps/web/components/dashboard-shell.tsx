@@ -100,16 +100,29 @@ export function DashboardShell({ name, email, children }: { name: string | null;
 
   useEffect(() => {
     let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 12_000);
     void (async () => {
       try {
-        await api().post("/v1/auth/refresh");
+        // Body-less refresh (same as api-client doRefresh). Avoids gzip/`{}`
+        // POST quirks that left this screen stuck on "Restoring session…".
+        const res = await fetch("/v1/auth/refresh", {
+          method: "POST",
+          credentials: "include",
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error("refresh failed");
         if (!cancelled) setSessionReady(true);
       } catch {
         if (!cancelled) window.location.assign("/login");
+      } finally {
+        window.clearTimeout(timer);
       }
     })();
     return () => {
       cancelled = true;
+      ctrl.abort();
+      window.clearTimeout(timer);
     };
   }, []);
 

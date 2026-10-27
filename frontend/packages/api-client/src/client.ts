@@ -43,20 +43,24 @@ function redirectToLogin(): void {
 }
 
 /**
- * Gzip-compress a JSON string when the browser supports CompressionStream
- * (all modern browsers + Node 18+). Falls back to the raw string otherwise.
+ * Gzip-compress a JSON string when worthwhile and supported.
+ * Always returns a buffered body (Blob/string) with a known length — never a
+ * live ReadableStream. Streaming POST bodies without duplex/Content-Length
+ * hung session restore on Vercel→API (`Restoring session…` forever).
  */
 async function gzipBody(json: string): Promise<{ body: BodyInit; contentEncoding?: string }> {
-  if (typeof CompressionStream === "undefined") {
+  // Tiny payloads (auth refresh `{}`, toggles) are slower compressed and were
+  // the stuck-dashboard failure mode when the stream never finished.
+  if (json.length < 512 || typeof CompressionStream === "undefined") {
     return { body: json };
   }
   try {
     const stream = new CompressionStream("gzip");
     const writer = stream.writable.getWriter();
-    const encoder = new TextEncoder();
-    await writer.write(encoder.encode(json));
-    writer.close();
-    return { body: stream.readable, contentEncoding: "gzip" };
+    await writer.write(new TextEncoder().encode(json));
+    await writer.close();
+    const compressed = await new Response(stream.readable).arrayBuffer();
+    return { body: new Blob([compressed]), contentEncoding: "gzip" };
   } catch {
     return { body: json };
   }
