@@ -65,7 +65,7 @@ function SignupForm() {
   return (
     <AuthLayout
       headline="Deploy your cloud."
-      subtext="Developer-first cloud infrastructure priced in USD."
+      subtext="Developer-first cloud infrastructure priced in naira."
       formSide="right"
       visualTagline="Your cloud. Built for Nigeria."
     >

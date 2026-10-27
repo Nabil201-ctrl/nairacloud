@@ -12,7 +12,7 @@ const LEGACY = [
   "Paying for idle capacity you don't use",
 ];
 const US = [
-  "One flat monthly price, in USD",
+  "One flat monthly price, in naira",
   "Open-source apps pre-installed and running",
   "Root SSH and your own API keys",
   "3-day grace period before anything is suspended",

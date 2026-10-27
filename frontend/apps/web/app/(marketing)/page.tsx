@@ -35,14 +35,14 @@ import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "NairaCloud — Your cloud.",
-  description: "Linux servers priced in USD. Deploy and SSH in minutes — no conversion fees.",
+  description: "Linux servers priced in naira. Deploy and SSH in minutes — no conversion fees.",
   alternates: { canonical: "/" },
 };
 
 type Feature = { icon: typeof CurrencyDollar; tag: string; title: string; body: string; visual: ReactNode; link?: { href: string; label: string } };
 
 const FEATURES: Feature[] = [
-  { icon: CurrencyDollar, tag: "USD billing", title: "Priced in USD", body: "Flat monthly pricing in dollars. No conversion games. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
+  { icon: CurrencyDollar, tag: "Naira billing", title: "Priced in naira", body: "Flat monthly pricing in naira. No conversion games. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
   { icon: CreditCard, tag: "Payments", title: "Pay by card", body: "Cards accepted. One subscription per cluster, receipts in your inbox.", visual: <CheckoutVisual /> },
   { icon: RocketLaunch, tag: "Provisioning", title: "Online in minutes", body: "Pick a platform, pay, and get a URL. Provisioning runs itself.", visual: <ProvisionVisual />, link: { href: "/first-vps", label: "Your first VPS" } },
   { icon: TerminalWindow, tag: "Developer tools", title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control.", visual: <TerminalVisual />, link: { href: "/docs", label: "Read the docs" } },
@@ -112,7 +112,7 @@ export default async function Home() {
 
           <FadeIn delay={0.16}>
             <p className="mx-auto mt-7 max-w-[38rem] text-lg leading-relaxed text-text-secondary">
-              Linux servers with root SSH, priced in USD. Choose a plan, pay, and SSH in minutes later — no conversion fees.
+              Linux servers with root SSH, priced in naira. Choose a plan, pay, and SSH in minutes later — no conversion fees.
             </p>
           </FadeIn>
 
@@ -154,7 +154,7 @@ export default async function Home() {
         <ul className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-7" aria-label="Supported operating systems and payment processor">
           <li className={cn("col-span-2 flex items-center bg-bg py-7 text-[15px] leading-snug text-text-secondary lg:col-span-2", PAD)}>
             <span>
-              Runs the Linux you know. <span className="text-accent">Pre-installed apps, billed in USD.</span>
+              Runs the Linux you know. <span className="text-accent">Pre-installed apps, billed in naira.</span>
             </span>
           </li>
           {DISTROS.map((d) => (
@@ -287,7 +287,7 @@ export default async function Home() {
       <FrameSection label={label("billing", "Billing")}>
         <FadeIn>
           <SectionHeading
-            title="Simple monthly pricing in USD."
+            title="Simple monthly pricing in naira."
             description="One flat price per cluster, paid by card. No metered egress fees and no surprise line items."
           />
         </FadeIn>
@@ -302,7 +302,7 @@ export default async function Home() {
           <FadeIn>
             <SectionHeading
               title="Transparent compute."
-              description="Flat monthly prices in USD. The number on the card is the number on your invoice."
+              description="Flat monthly prices in naira. The number on the card is the number on your invoice."
               action={
                 <Button asChild variant="outline" className="group">
                   <a href="/pricing">
@@ -343,7 +343,7 @@ export default async function Home() {
         <FadeIn>
           <SectionHeading
             title="Deploy open-source apps in one click."
-            description={`${PLATFORMS.length} platforms we run for you — pre-installed with SSL, billed monthly in USD. No Docker knowledge needed.`}
+            description={`${PLATFORMS.length} platforms we run for you — pre-installed with SSL, billed monthly in naira. No Docker knowledge needed.`}
             action={
               <Button asChild variant="outline" className="group">
                 <a href="/marketplace">
@@ -399,7 +399,7 @@ export default async function Home() {
             Your next server is one checkout away.
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
-            Join the waitlist and we&apos;ll invite you as capacity opens. USD billing, fast servers, and an infrastructure team in your timezone.
+            Join the waitlist and we&apos;ll invite you as capacity opens. Naira billing, fast servers, and an infrastructure team in your timezone.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">

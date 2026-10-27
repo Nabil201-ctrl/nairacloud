@@ -14,7 +14,7 @@ import { WAITLIST_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Five NairaCloud plans, priced in USD. From free experiments to production boxes.",
+  description: "Five NairaCloud plans, priced in naira. From free experiments to production boxes.",
   alternates: { canonical: "/pricing" },
 };
 
@@ -24,7 +24,7 @@ const INCLUDED = [
   "NVMe storage",
   "Live usage metrics",
   "Browser console",
-  "Invoices in USD",
+  "Invoices in naira",
   "3-day payment grace period",
   "Support from the people who run the servers",
 ];
@@ -39,8 +39,8 @@ export default async function PricingPage() {
           <SectionHeading
             as="h1"
             align="center"
-            title="Five plans. Zero dollar math."
-            description="Every plan includes root SSH access and invoices in USD. Pay monthly by card; change plans any time."
+            title="Five plans. Zero FX surprises."
+            description="Every plan includes root SSH access and invoices in naira. Pay monthly by card; change plans any time."
           />
         </FadeIn>
 
