@@ -67,7 +67,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## P2 — Nice to have
 
 - [ ] Staging environment that mirrors prod topology.
-- [ ] Cost/usage reconciliation against the node agent's observed usage.
+- [ ] Cost/usage reconciliation against the node agent's observed usage (renewals use `max(plan, peak, allocated*)` + traffic; see `docs/PRICING.md`).
 - [ ] Customer-facing status page wired to real health checks.
 - [ ] Automated dependency/security scanning review (supply-chain workflow).
 
