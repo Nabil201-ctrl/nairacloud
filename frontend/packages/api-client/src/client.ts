@@ -35,13 +35,22 @@ function currentCsrf(): string | null {
 const MUTATING = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 let refreshing: Promise<void> | null = null;
 
+function redirectToLogin(): void {
+  if (typeof window === "undefined") return;
+  const path = window.location.pathname + window.location.search;
+  if (path.startsWith("/login")) return;
+  window.location.assign(`/login?next=${encodeURIComponent(path)}`);
+}
+
 async function doRefresh(base: string): Promise<void> {
   if (!refreshing) {
     refreshing = fetch(`${base}/v1/auth/refresh`, { method: "POST", credentials: "include" })
-      .then((res) => {
+      .then(async (res) => {
         rememberCsrf(res);
+        if (!res.ok) {
+          throw new ApiError("UNAUTHORIZED", "Session expired", "");
+        }
       })
-      .then(() => undefined)
       .finally(() => {
         refreshing = null;
       });
@@ -65,8 +74,13 @@ export function createClient(base: string) {
     const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
     if (body && body.success) return body.data;
     const code = (body && !body.success ? body.error.code : "UNKNOWN") as ApiErrorCode;
-    if (res.status === 401 && code === "UNAUTHORIZED" && !retried) {
-      await doRefresh(base);
+    if (res.status === 401 && code === "UNAUTHORIZED" && !retried && !path.includes("/auth/refresh")) {
+      try {
+        await doRefresh(base);
+      } catch {
+        redirectToLogin();
+        throw new ApiError("UNAUTHORIZED", "Session expired", body?.requestId ?? "");
+      }
       return request<T>(path, init, true);
     }
     // Cross-origin setups can lose the readable CSRF cookie (or the in-memory
@@ -78,8 +92,16 @@ export function createClient(base: string) {
       !retried &&
       MUTATING.has(method)
     ) {
-      await doRefresh(base);
+      try {
+        await doRefresh(base);
+      } catch {
+        redirectToLogin();
+        throw new ApiError("CSRF_REJECTED", "Session expired", body?.requestId ?? "");
+      }
       return request<T>(path, init, true);
+    }
+    if (res.status === 401 && code === "UNAUTHORIZED" && retried) {
+      redirectToLogin();
     }
     throw new ApiError(code, (body && !body.success ? body.error.message : res.statusText) || "Request failed", (body?.requestId ?? ""));
   }

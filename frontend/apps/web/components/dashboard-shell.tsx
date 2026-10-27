@@ -97,8 +97,27 @@ export function DashboardShell({ name, email, children }: { name: string | null;
   const [moreOpen, setMoreOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  // SSR /auth/me accepts an expired access JWT via the refresh cookie; API
+  // routes do not. Rotate once before child XHRs so instance/ssh-keys/subs
+  // are not stampeded with 401s after 15 minutes.
+  const [sessionReady, setSessionReady] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        await api().post("/v1/auth/refresh");
+        if (!cancelled) setSessionReady(true);
+      } catch {
+        if (!cancelled) window.location.assign("/login");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -189,6 +208,14 @@ export function DashboardShell({ name, email, children }: { name: string | null;
   // With a min-height-only root the *document* scrolled instead, and the
   // sidebar (a full-height flex child) travelled up and down with the page.
   // min-h-0 on the two scroll areas is what lets them shrink and clip.
+  if (!sessionReady) {
+    return (
+      <div className="dashboard flex min-h-[100dvh] items-center justify-center bg-bg text-sm text-text-muted">
+        Restoring session…
+      </div>
+    );
+  }
+
   return (
     <div className="dashboard min-h-[100dvh] bg-bg lg:flex lg:h-[100dvh] lg:overflow-hidden">
       {/* Desktop sidebar */}

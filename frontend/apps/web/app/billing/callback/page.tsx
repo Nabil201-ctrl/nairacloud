@@ -31,9 +31,20 @@ function BillingCallbackInner() {
     let cancelled = false;
     const startedAt = Date.now();
     const maxMs = 5 * 60 * 1000;
+    let retried = false;
 
     const poll = async () => {
       try {
+        // Paystack redirect is not proof of payment — re-verify once so webhook
+        // misses do not leave the instance CREATING forever.
+        if (reference && !retried) {
+          retried = true;
+          try {
+            await api().post("/v1/billing/paystack/retry", { reference });
+          } catch {
+            // Keep polling; reconcile job will retry later.
+          }
+        }
         const instance = (await api().get(`/v1/instances/${instanceId}`)) as InstanceRow;
         if (cancelled) return;
         setHostname(instance.hostname ?? "");
@@ -70,7 +81,7 @@ function BillingCallbackInner() {
     return () => {
       cancelled = true;
     };
-  }, [instanceId, router]);
+  }, [instanceId, reference, router]);
 
   return (
     <main className="mx-auto flex min-h-[70vh] max-w-lg flex-col items-center justify-center px-6 text-center">

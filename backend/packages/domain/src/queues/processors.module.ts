@@ -9,7 +9,7 @@ import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { UsageModule } from '../usage/usage.module';
 import { SupportModule } from '../support/support.module';
 import { AbuseProcessor } from './processors/abuse.processor';
-import { BillingWebhookProcessor } from './processors/billing.processor';
+import { BillingProcessor, BillingWebhookProcessor } from './processors/billing.processor';
 import { HeartbeatWatchdogProcessor } from './processors/heartbeat.processor';
 import { MetricsRollupProcessor } from './processors/metrics.processor';
 import { NotificationsProcessor } from './processors/notifications.processor';
@@ -33,6 +33,7 @@ import { ClusterProcessor } from './processors/cluster.processor';
   providers: [
     ProvisioningProcessor,
     BillingWebhookProcessor,
+    BillingProcessor,
     SubscriptionCronProcessor,
     NotificationsProcessor,
     MetricsRollupProcessor,
