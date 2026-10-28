@@ -8,6 +8,7 @@ import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, Shiel
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
+import { PLATFORMS } from "@/lib/catalog";
 import {
   resolveInstanceSshHost,
   resolveInstanceSshPort,
@@ -260,6 +261,7 @@ function InstanceDetailInner() {
   const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"keep" | "ssh-key" | "password">("keep");
   const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
   const [rebuildPassword, setRebuildPassword] = useState("");
+  const [rebuildImage, setRebuildImage] = useState<string>("");
 
   /** Guards against an out-of-order response after switching instances. */
   const instanceSeq = useRef(0);
@@ -466,7 +468,7 @@ function InstanceDetailInner() {
               </SecondaryButton>
             )}
             {instance.status !== "Paused" && instance.status !== "SUSPENDED" && (
-              <SecondaryButton onClick={() => setConfirm("rebuild")}>
+              <SecondaryButton onClick={() => { setRebuildImage(instance.os ?? "ubuntu-24.04"); setConfirm("rebuild"); }}>
                 <ArrowClockwise size={14} /> Rebuild
               </SecondaryButton>
             )}
@@ -562,6 +564,28 @@ function InstanceDetailInner() {
             <p className="text-sm text-text">
               The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible.
             </p>
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-text-secondary">Image / app</p>
+                <select
+                  value={rebuildImage}
+                  onChange={(e) => setRebuildImage(e.target.value)}
+                  className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                >
+                  <optgroup label="Operating systems">
+                    <option value="ubuntu-22.04">Ubuntu 22.04</option>
+                    <option value="ubuntu-24.04">Ubuntu 24.04</option>
+                    <option value="debian-12">Debian 12</option>
+                    <option value="almalinux-9">AlmaLinux 9</option>
+                  </optgroup>
+                  <optgroup label="Marketplace apps">
+                    {PLATFORMS.map((p) => (
+                      <option key={p.slug} value={p.slug}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
               <div className="space-y-2">
                 <p className="text-xs font-medium text-text-secondary">Authentication method</p>
                 <div className="flex flex-col gap-1.5">
@@ -659,10 +683,10 @@ function InstanceDetailInner() {
           </div>
         }
         confirmLabel="Rebuild instance"
-        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); setRebuildPassword(""); }}
+        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); setRebuildPassword(""); setRebuildImage(""); }}
         onConfirm={async () => {
           try {
-            const body: Record<string, unknown> = { action: "REBUILD", image: instance.os ?? "ubuntu-24.04" };
+            const body: Record<string, unknown> = { action: "REBUILD", image: rebuildImage || instance.os || "ubuntu-24.04" };
             if (rebuildAuthMethod === "ssh-key") {
               body.authMethod = "ssh-key";
               if (rebuildSshKeyId) body.sshKeyId = rebuildSshKeyId;
