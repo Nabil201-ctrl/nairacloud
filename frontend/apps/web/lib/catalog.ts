@@ -348,6 +348,27 @@ export function platformByLabel(label: string): Platform | undefined {
   return PLATFORMS.find((p) => p.name === label);
 }
 
+export const MARKETPLACE_APP_SLUGS = new Set([
+  "chatwoot",
+  "n8n",
+  "wordpress",
+  "nextcloud",
+  "mattermost",
+  "gitea",
+  "appwrite",
+  "supabase",
+  "jenkins",
+  "plane",
+  "rakazo",
+]);
+
+/** True when the image is a marketplace app (e.g. n8n, gitea, wordpress).
+ * App containers run Docker-based services and deny direct SSH access;
+ * SSH is only granted when rebuilt back to an empty OS image. */
+export function isMarketplaceAppImage(image: string | undefined | null): boolean {
+  return Boolean(image) && MARKETPLACE_APP_SLUGS.has(String(image));
+}
+
 export function ramLabel(mb: number): string {
   return mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`;
 }

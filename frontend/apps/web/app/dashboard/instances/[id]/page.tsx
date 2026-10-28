@@ -18,6 +18,7 @@ import {
   sshCopyIdCommand,
   type InstanceSshSource,
 } from "@/lib/instance-ssh";
+import { isMarketplaceAppImage } from "@/lib/catalog";
 import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -884,44 +885,56 @@ function OverviewTab({
             </div>
           )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
-            <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
-            {instance.ipv6 ? (
-              <div className="flex-1"><CopyField value={instance.ipv6} label="IPv6 Address" /></div>
-            ) : null}
-            <div className="flex-1 sm:col-span-2">
-              <CopyField
-                value={sshCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
-                label="SSH Command (works now)"
-              />
-              <p className="mt-1.5 text-[11px] text-text-muted">
-                Use this as-is. HostKeyAlias avoids known_hosts clashes when several clusters share one node IP.
-              </p>
-            </div>
-            <div className="flex-1 sm:col-span-2">
-              <CopyField
-                value={sshCopyIdCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
-                label="SSH Copy ID"
-              />
-            </div>
-            <div className="flex-1 sm:col-span-2">
-              <CopyField
-                value={
-                  sshConfigInstallCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"
-                }
-                label="Save SSH alias (run once on your laptop)"
-              />
-              <p className="mt-1.5 text-[11px] text-text-muted">
-                <span className="font-mono">ssh nc-{instance.hostname || "…"}</span> is not a public DNS name —
-                run the setup above first so OpenSSH reads it from <span className="font-mono">~/.ssh/config</span>.
-              </p>
-            </div>
-            <div className="flex-1 sm:col-span-2">
-              <CopyField
-                value={sshAliasCommand(instance.hostname) ?? "—"}
-                label="Connect with alias (after setup)"
-              />
-            </div>
+            {isMarketplaceAppImage(instance.installedApp?.slug ?? undefined) ? (
+              <div className="flex-1 sm:col-span-2 rounded-md border border-info/40 bg-info/5 p-3">
+                <p className="text-sm text-text">
+                  This instance runs{" "}
+                  <strong className="text-info">{instance.installedApp?.slug}</strong> and does not allow direct SSH
+                  access. Rebuild it back to an empty OS image to enable SSH.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
+                <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
+                {instance.ipv6 ? (
+                  <div className="flex-1"><CopyField value={instance.ipv6} label="IPv6 Address" /></div>
+                ) : null}
+                <div className="flex-1 sm:col-span-2">
+                  <CopyField
+                    value={sshCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
+                    label="SSH Command (works now)"
+                  />
+                  <p className="mt-1.5 text-[11px] text-text-muted">
+                    Use this as-is. HostKeyAlias avoids known_hosts clashes when several clusters share one node IP.
+                  </p>
+                </div>
+                <div className="flex-1 sm:col-span-2">
+                  <CopyField
+                    value={sshCopyIdCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
+                    label="SSH Copy ID"
+                  />
+                </div>
+                <div className="flex-1 sm:col-span-2">
+                  <CopyField
+                    value={
+                      sshConfigInstallCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"
+                    }
+                    label="Save SSH alias (run once on your laptop)"
+                  />
+                  <p className="mt-1.5 text-[11px] text-text-muted">
+                    <span className="font-mono">ssh nc-{instance.hostname || "…"}</span> is not a public DNS name —
+                    run the setup above first so OpenSSH reads it from <span className="font-mono">~/.ssh/config</span>.
+                  </p>
+                </div>
+                <div className="flex-1 sm:col-span-2">
+                  <CopyField
+                    value={sshAliasCommand(instance.hostname) ?? "—"}
+                    label="Connect with alias (after setup)"
+                  />
+                </div>
+              </>
+            )}
             <div className="flex-1 sm:col-span-2">
               <CopyField
                 value={instance.websiteUrl || platformWebsiteUrl(instance) || "—"}
