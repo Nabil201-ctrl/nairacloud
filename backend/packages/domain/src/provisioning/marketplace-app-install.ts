@@ -4,7 +4,9 @@ import { AppModel } from '@nairacloud/mongoose';
 
 const log = new Logger('MarketplaceAppInstall');
 
-/** Self-contained apps we can install on the guest (shared nodes clamp docker caps). */
+/** Self-contained apps we can install on the guest. Install scripts run on
+ * the host node (docker(1) is available there; the guest container has no
+ * Docker socket mounted). */
 const BINARY_APPS: Record<
   string,
   { port: number; install: string }
@@ -137,6 +139,10 @@ export function isMarketplaceAppImage(image: string): boolean {
 /**
  * Install a marketplace app inside a running bootstrap guest via docker exec.
  * Returns the HTTP origin port when install succeeds.
+ *
+ * The install script runs on the host node (docker(1) is available there;
+ * the guest container has no Docker socket mounted), so Docker-in-Docker
+ * capability is not required regardless of the instance's capSet.
  */
 export async function installMarketplaceAppInGuest(opts: {
   exec: (script: string) => Promise<void>;

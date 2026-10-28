@@ -238,6 +238,29 @@ export class ProvisioningService {
           await this.progress(instance.id, instance.userId, 'installing-app');
           const fullNode = await this.NodeById(selected.node.id);
           const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
+
+          // Write the env file inside the guest so the app can read it at
+          // runtime. The host path (/opt/nairacloud/instances/*) is not
+          // visible from within the guest container.
+          const envMap: Record<string, string> = {};
+          const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+          if (encKey && (instance as any).envEnc) {
+            for (const [k, v] of Object.entries((instance as any).envEnc as Record<string, string>)) {
+              try {
+                envMap[k] = aes256GcmDecrypt(v, encKey);
+              } catch (e) {
+                this.logger.warn(`could not decrypt ${k} for ${instance.id}`);
+              }
+            }
+          }
+          if (Object.keys(envMap).length) {
+            const lines = Object.entries(envMap)
+              .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+              .join('\n');
+            await this.execInGuest(fullNode, instance.id,
+              `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`);
+          }
+
           const originPort = await installMarketplaceAppInGuest({
             image: String(instance.image),
             exec: async (script) => {
@@ -629,12 +652,16 @@ export class ProvisioningService {
       }
       if (Object.keys(envMap).length) {
         const lines = Object.entries(envMap).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n');
-        const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
+        const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
         await this.execOnNode(fullNode, `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`);
+        // Also write the env file inside the guest so the app can read it at
+        // runtime. The host path is not visible from within the container.
+        await this.execInGuest(fullNode, instanceId,
+          `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`);
       }
       if (isMarketplaceAppImage(String(image))) {
-        await this.progress(instance.id, instance.userId, 'installing-app');
-        const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
+        await this.progress(instanceId, instance.userId, 'installing-app');
+        const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
         await installMarketplaceAppInGuest({
           image: String(image),
           exec: async (script) => { await this.execOnNode(fullNode, script); },
