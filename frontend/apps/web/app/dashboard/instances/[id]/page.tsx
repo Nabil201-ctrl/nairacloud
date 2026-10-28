@@ -1386,7 +1386,7 @@ const MetricChartCardInner = ({
     </DashCard>
   );
 
-export const MetricChartCard = memo(MetricChartCardInner);
+const MetricChartCard = memo(MetricChartCardInner);
 
 function platformWebsiteUrl(instance: Instance): string | null {
   const web = instance.routes?.find((r) => r.label === "web") ?? instance.routes?.[0];
