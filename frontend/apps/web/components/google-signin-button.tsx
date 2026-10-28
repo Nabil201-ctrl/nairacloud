@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useCallback } from "react";
 import { cn } from "@nairacloud/ui";
 
 const GoogleIcon = () => (
@@ -20,7 +20,7 @@ const GoogleIcon = () => (
     />
     <path
       fill="#FBBC05"
-      d="M12 23c-2.97 0-5.46-.98-7.28-2.66v-2.77c1.16-.79 1.97-1.94 2.21-3.31H12v-2.55c1.44 0 2.63-.28 3.66-.73v3.43c-2.11-.41-4.42-.25-6.28.95z"
+      d="M12 23c-2.97 0-5.46-.98 7.28-2.66v-2.77c1.16-.79-1.97-1.94-2.21-3.31H12v-2.55c1.44 0-2.63-.28-3.66-.73v3.43c-2.11-.41-4.42-.25-6.28.95z"
     />
     <path
       fill="#EA4335"
@@ -39,7 +39,15 @@ export function GoogleSignInButton({
   className?: string;
   disabled?: boolean;
 }): JSX.Element {
-  const googleLoginUrl = "/v1/auth/google/login";
+  // Use a full-page navigation (not Next.js client-side routing) so the
+  // nc_google_oauth_state cookie is set directly on api.nairacloud.xyz.
+  // With Next.js <Link>, the proxy would set the cookie on the frontend
+  // origin, and Google's redirect back to api.nairacloud.xyz would not send
+  // it, causing a state mismatch and oauth_failed.
+  const handleClick = useCallback(() => {
+    const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
+    window.location.assign(`${base}/v1/auth/google/login`);
+  }, []);
 
   if (disabled) {
     return (
@@ -53,12 +61,13 @@ export function GoogleSignInButton({
   }
 
   return (
-    <Link
-      href={googleLoginUrl}
+    <button
+      type="button"
+      onClick={handleClick}
       className={cn(BASE_CLASSES, className)}
     >
       <GoogleIcon />
       <span>Continue with Google</span>
-    </Link>
+    </button>
   );
 }
