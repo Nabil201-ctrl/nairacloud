@@ -656,6 +656,30 @@ export class InstancesService {
     // up the new SSH key / root password. A REBUILD re-images the instance, so
     // switching auth method here is safe and expected.
     const updateFields: Record<string, unknown> = { status: InstanceStatus.REBUILDING, image };
+    // Reset installed-app metadata when the image changes so the new app
+    // (or a plain OS) is reflected in routes/sites.
+    const isApp = (ALLOWED_APP_IMAGES as readonly string[]).includes(image);
+    if (isApp) {
+      const installId = newAppInstallId();
+      const originPort = marketplaceAppPort(image) || 80;
+      updateFields.installedApp = {
+        slug: image,
+        name: image,
+        installId,
+        routeLabel: installId,
+        originPort,
+        installedAt: null,
+      };
+      updateFields.routes = [
+        { label: 'web', originPort: 80, customDomains: [] },
+        { label: installId, originPort, customDomains: [] },
+      ];
+      updateFields.webOriginPort = 80;
+    } else {
+      updateFields.installedApp = null;
+      updateFields.routes = [{ label: 'web', originPort: 80, customDomains: [] }];
+      updateFields.webOriginPort = 80;
+    }
     if (authMethod !== undefined && authMethod !== instance.authMethod) {
       updateFields.authMethod = authMethod;
       if (authMethod === 'ssh-key') {
