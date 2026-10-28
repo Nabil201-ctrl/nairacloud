@@ -1,18 +1,20 @@
-import * as Sentry from "@sentry/nextjs";
+const isBuild = process.env.NEXT_PHASE === "phase-production-build";
 
 const release = process.env.SENTRY_RELEASE || process.env.NEXT_PUBLIC_SENTRY_RELEASE;
 const sentryDsn = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN;
 
-// Skip Sentry server init during Next.js builds — the Node SDK patches
-// module loading via require-in-the-middle and breaks page data collection.
-if (sentryDsn && process.env.NEXT_PHASE !== "phase-production-build") {
+// Skip Sentry during Next.js builds — the Node SDK patches module loading
+// via require-in-the-middle and breaks page data collection.
+if (!isBuild && sentryDsn) {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const Sentry = require("@sentry/nextjs");
   Sentry.init({
     dsn: sentryDsn,
     ...(release ? { release } : {}),
     environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development",
     tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE ?? "0.1"),
     sendDefaultPii: false,
-    beforeSend(event) {
+    beforeSend(event: { request?: { headers?: Record<string, string> | undefined } | undefined }) {
       const req = event.request;
       if (req?.headers) {
         const scrubbed = { ...req.headers };
@@ -27,3 +29,5 @@ if (sentryDsn && process.env.NEXT_PHASE !== "phase-production-build") {
     },
   });
 }
+
+export {};
