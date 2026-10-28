@@ -194,6 +194,24 @@ export const DOCS: DocSection[] = [
     ),
   },
   {
+    slug: "marketplace-apps",
+    title: "Marketplace apps & secrets",
+    description: "Deploy a one-click app, supply or host its dependencies, and change or reset it later.",
+    related: ["creating-an-instance", "billing-subscriptions"],
+    body: (
+      <>
+        <h2>Deploying an app</h2>
+        <p>Instead of a bare OS, pick a marketplace app (n8n, Chatwoot, WordPress, Nextcloud, Gitea, Jenkins, and more) in the deploy wizard. The app is installed into the instance during provisioning and exposed on its own site route.</p>
+        <h2>Secrets and external keys</h2>
+        <p>Apps that need a database, cache, or admin password ask for them on the <em>Get the app ready</em> step. You can either paste your own connection string (stored encrypted) or let NairaCloud host the service for a monthly fee on top of the plan. Values are injected into the instance as <code className="font-mono">/etc/nairacloud/.env</code> and into any managed service container.</p>
+        <h2>Changing or resetting the app</h2>
+        <p>From the instance settings page (next to the destroy action) open <strong>Rebuild</strong> and pick a different image or app. Rebuilding reinstalls the system and the chosen app; all disk data is destroyed. To get an empty cluster back, pick an operating system (Ubuntu 22.04/24.04, Debian 12, AlmaLinux 9) in the same selector and rebuild.</p>
+        <h2>Managed services</h2>
+        <p>When you choose <em>host it for me</em>, NairaCloud runs the dependency (PostgreSQL, MySQL, MariaDB, Redis) as a container on the node and wires its connection string into your app automatically.</p>
+      </>
+    ),
+  },
+  {
     slug: "ssh-access",
     title: "SSH access",
     description: "Keys, fingerprints, and the one-liner into your box.",
