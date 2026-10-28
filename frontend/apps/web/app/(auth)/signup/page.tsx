@@ -9,6 +9,7 @@ import { signupSchema } from "@/lib/validation";
 import { AuthLayout } from "@/components/auth-layout";
 import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
 import { PasswordStrength } from "@/components/password-strength";
+import { TurnstileWidget } from "@/components/turnstile-widget";
 import { WarningCircle } from "@phosphor-icons/react";
 
 function SignupForm() {
@@ -17,6 +18,7 @@ function SignupForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -33,12 +35,17 @@ function SignupForm() {
       setError("You must accept the Terms of Service and Privacy Policy");
       return;
     }
+    if (!turnstileToken) {
+      setError("Please complete the verification challenge");
+      return;
+    }
     setPending(true);
     setError("");
     try {
       await api().post("/v1/auth/signup", {
         email,
         password,
+        turnstileToken,
         legalAcceptances: [
           { documentType: "terms", version: "1.0.0" },
           { documentType: "privacy", version: "1.0.0" },
@@ -111,6 +118,19 @@ function SignupForm() {
           />
         </div>
 
+        <div className="pt-2 space-y-2">
+          <TurnstileWidget
+            siteKey={process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY!}
+            onVerify={setTurnstileToken}
+            onError={(msg) => setError(`Verification error: ${msg}`)}
+          />
+          {!turnstileToken && (
+            <div className="flex items-start gap-2.5 rounded-sm border border-info/25 bg-info/5 px-3.5 py-2 text-[12px] text-info">
+              Complete the verification challenge above to continue.
+            </div>
+          )}
+        </div>
+
         {error && (
           <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
             <WarningCircle
@@ -164,7 +184,7 @@ function SignupForm() {
         </div>
 
         <div className="pt-1">
-          <Submit pending={pending}>
+          <Submit pending={pending} disabled={!turnstileToken}>
             <span>Create account</span>
           </Submit>
         </div>

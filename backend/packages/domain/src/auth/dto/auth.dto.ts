@@ -54,6 +54,11 @@ export class SignupDto {
   @ValidateNested({ each: true })
   @Type(() => LegalAcceptanceDto)
   legalAcceptances!: LegalAcceptanceDto[];
+
+  @ApiPropertyOptional({ description: 'Cloudflare Turnstile token (bot protection)' })
+  @IsOptional()
+  @IsString()
+  turnstileToken?: string;
 }
 
 export class LoginDto {
@@ -65,6 +70,11 @@ export class LoginDto {
   @IsString()
   @MinLength(8)
   password!: string;
+
+  @ApiPropertyOptional({ description: 'Cloudflare Turnstile token (bot protection)' })
+  @IsOptional()
+  @IsString()
+  turnstileToken?: string;
 }
 
 export class VerifyEmailDto {
