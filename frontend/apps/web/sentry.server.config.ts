@@ -3,7 +3,9 @@ import * as Sentry from "@sentry/nextjs";
 const release = process.env.SENTRY_RELEASE || process.env.NEXT_PUBLIC_SENTRY_RELEASE;
 const sentryDsn = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN;
 
-if (sentryDsn) {
+// Skip Sentry server init during Next.js builds — the Node SDK patches
+// module loading via require-in-the-middle and breaks page data collection.
+if (sentryDsn && process.env.NEXT_PHASE !== "phase-production-build") {
   Sentry.init({
     dsn: sentryDsn,
     ...(release ? { release } : {}),
