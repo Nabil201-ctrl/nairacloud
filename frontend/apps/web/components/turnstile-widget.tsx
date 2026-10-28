@@ -44,6 +44,7 @@ export function TurnstileWidget({
   const widgetIdRef = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [siteKeyMissing, setSiteKeyMissing] = useState(false);
 
   const fakeVerify = useCallback(() => {
     onVerify("dev-bypass-turnstile-token");
@@ -137,6 +138,12 @@ export function TurnstileWidget({
     const tw = (window as unknown as { turnstile?: TurnstileGlobal }).turnstile;
     if (!tw) return;
 
+    if (!siteKey) {
+      setSiteKeyMissing(true);
+      setFailed(true);
+      return;
+    }
+
     widgetIdRef.current = tw.render(containerRef.current, {
       sitekey: siteKey,
       theme,
@@ -162,7 +169,9 @@ export function TurnstileWidget({
     return (
       <div ref={containerRef} className="w-full">
         <p className="text-[12px] text-danger text-center">
-          Turnstile unavailable. Check your connection and refresh.
+          {siteKeyMissing
+            ? "Turnstile is not configured. Set NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY."
+            : "Turnstile unavailable. Check your connection and refresh."}
         </p>
       </div>
     );
