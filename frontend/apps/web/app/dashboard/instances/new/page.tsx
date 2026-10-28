@@ -396,7 +396,16 @@ export default function DeployWizard() {
         }
         setTimeout(() => void tick(), 2500);
       } catch {
-        toast.error("Could not refresh instance status");
+        if (cancelled) return;
+        if (polls > 60) {
+          toast.error("Instance is taking longer than expected — it's still being provisioned. Refresh the page to check again.");
+          setProvisioning(false);
+          setOptimisticInstanceId(null);
+          return;
+        }
+        // Keep polling through transient API blips so the status still
+        // refreshes instead of freezing on the first error.
+        setTimeout(() => void tick(), 2500);
       }
     };
     void tick();
