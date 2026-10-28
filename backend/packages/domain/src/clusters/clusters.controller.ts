@@ -99,4 +99,14 @@ export class ClustersController {
   ) {
     return this.clusters.stopCluster(user.id, id);
   }
+
+  @Post(':id/rebuild')
+  @ApiOperation({ summary: 'Rebuild a cluster' })
+  async rebuildCluster(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto?: { image?: string },
+  ) {
+    return this.clusters.rebuildCluster(user.id, id, dto?.image);
+  }
 }

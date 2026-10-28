@@ -5,6 +5,7 @@ import { AppError, aes256GcmDecrypt, JOBS, randomToken } from '@nairacloud/commo
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import {
+  AppModel,
   InstanceModel,
   InstanceStatus,
   NodeModel,
@@ -674,20 +675,24 @@ export class ProvisioningService {
           envMap.DATABASE_URL = `mysql://root:${dbPass}@127.0.0.1:3306/${dbName}`;
         }
       }
+      const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
       if (Object.keys(envMap).length) {
         const lines = Object.entries(envMap).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n');
-        const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
         const encoded = Buffer.from(lines + '\n').toString('base64');
         const writeEnv = `mkdir -p /opt/nairacloud/instances && echo '${encoded}' | base64 -d > ${envPath} && chmod 600 ${envPath}`;
         await this.execOnNode(fullNode, writeEnv);
         // Also write the env file inside the guest so the app can read it at
         // runtime. The host path is not visible from within the container.
         await this.execInGuest(fullNode, instanceId, writeEnv);
+      } else if (isMarketplaceAppImage(String(image))) {
+        // Ensure the env file exists so docker run --env-file does not fail
+        const writeEmptyEnv = `mkdir -p /opt/nairacloud/instances && touch ${envPath} && chmod 600 ${envPath}`;
+        await this.execOnNode(fullNode, writeEmptyEnv);
+        await this.execInGuest(fullNode, instanceId, writeEmptyEnv);
       }
       if (isMarketplaceAppImage(String(image))) {
         await this.progress(instanceId, instance.userId, 'installing-app');
-        const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
-        await installMarketplaceAppInGuest({
+        const originPort = await installMarketplaceAppInGuest({
           image: String(image),
           // Base64-encode the script to avoid SSH+bash shell mangling of
           // special characters (&&, ||, &, >, quotes, newlines).
@@ -697,9 +702,63 @@ export class ProvisioningService {
           },
           envFile: envPath,
         });
+        if (originPort) {
+          const appRecord = await AppModel.findOne({ slug: String(image) }).lean();
+          const appName = (appRecord as any)?.name || String(image);
+          const currentInst = await InstanceModel.findById(instanceId).lean();
+          const existingApp = (currentInst as any)?.installedApp;
+          const installId = existingApp?.installId || String(image).slice(0, 4);
+          const routeLabel = existingApp?.routeLabel || installId;
+          const routes = [
+            { label: 'web', originPort: 80, customDomains: [] as string[] },
+            { label: routeLabel, originPort, customDomains: [] as string[] },
+          ];
+          await InstanceModel.updateOne(
+            { _id: instanceId },
+            {
+              $set: {
+                webOriginPort: 80,
+                routes,
+                installedApp: {
+                  slug: String(image),
+                  name: appName,
+                  installId,
+                  routeLabel,
+                  originPort,
+                  installedAt: new Date(),
+                },
+              },
+            },
+          );
+          await this.pushSiteRoutes(
+            {
+              id: instance.id,
+              hostname: instance.hostname,
+              nodeId: node.id,
+              routes,
+              webOriginPort: 80,
+              customDomains: (instance as any).customDomains,
+            },
+            node as any,
+            adapter,
+            ref.externalId || instance.providerRef,
+          );
+        }
       }
     } catch (err) {
       this.logger.warn(`rebuild env/app ${instance.id}: ${err instanceof Error ? err.message : String(err)}`);
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        {
+          $set: {
+            status: InstanceStatus.ERROR,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          },
+        },
+      );
+      try {
+        await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.ERROR);
+      } catch {}
       throw err;
     }
 
@@ -850,8 +909,22 @@ export class ProvisioningService {
     const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
     if (!encKey || !node.sshPasswordEnc) return;
     const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
-    const svcContainers = [`nc-${instanceId}-postgres`, `nc-${instanceId}-redis`, `nc-${instanceId}-mysql`];
-    const rmCmd = `docker rm -f ${svcContainers.join(' ')} 2>/dev/null || true`;
+    const svcContainers = [
+      `nc-${instanceId}-postgres`,
+      `nc-${instanceId}-redis`,
+      `nc-${instanceId}-mysql`,
+      'n8n',
+      'chatwoot',
+      'wordpress',
+      'nextcloud',
+      'mattermost',
+      'jenkins',
+      'plane',
+      'appwrite',
+      'supabase',
+      'rakazo',
+    ];
+    const rmCmd = `docker rm -f ${svcContainers.join(' ')} 2>/dev/null || true; pkill -f '/usr/local/bin/gitea web' 2>/dev/null || true; rm -f /opt/nairacloud/instances/${instanceId}.env 2>/dev/null || true`;
     const escapedRm = rmCmd.replace(/'/g, "'\\''");
     spawnSync(
       '/usr/bin/sshpass',

@@ -366,7 +366,15 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() dto: RebuildInstanceDto,
   ) {
-    return this.instances.rebuild(user.id, id, dto.image, user.role);
+    return this.instances.rebuild(
+      user.id,
+      id,
+      dto.image,
+      user.role,
+      dto.authMethod,
+      dto.rootPassword,
+      dto.sshKeyId,
+    );
   }
 
   /**

@@ -474,7 +474,10 @@ function InstanceDetailInner() {
               </SecondaryButton>
             )}
             {instance.status !== "Paused" && instance.status !== "SUSPENDED" && (
-              <SecondaryButton onClick={() => { setRebuildImage(instance.os ?? "ubuntu-24.04"); setConfirm("rebuild"); }}>
+              <SecondaryButton onClick={() => {
+                setRebuildImage(instance.installedApp?.slug || (instance as any).image || instance.os || "ubuntu-24.04");
+                setConfirm("rebuild");
+              }}>
                 <ArrowClockwise size={14} /> Rebuild
               </SecondaryButton>
             )}
@@ -689,7 +692,13 @@ function InstanceDetailInner() {
           </div>
         }
         confirmLabel="Rebuild instance"
-        onClose={() => { setConfirm(null); setRebuildAuthMethod("keep"); setRebuildSshKeyId(null); setRebuildPassword(""); setRebuildImage(""); }}
+        onClose={() => {
+          setConfirm(null);
+          setRebuildAuthMethod("keep");
+          setRebuildSshKeyId(null);
+          setRebuildPassword("");
+          setRebuildImage(instance.installedApp?.slug || (instance as any).image || instance.os || "ubuntu-24.04");
+        }}
         onConfirm={async () => {
           try {
             const body: Record<string, unknown> = { action: "REBUILD", image: rebuildImage || instance.os || "ubuntu-24.04" };

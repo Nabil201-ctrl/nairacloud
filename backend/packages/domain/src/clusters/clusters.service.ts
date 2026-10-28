@@ -541,6 +541,26 @@ export class ClustersService {
     return { ...cluster, status: ClusterStatus.STOPPED };
   }
 
+  /** Rebuild a cluster. */
+  async rebuildCluster(userId: string, id: string, image?: string) {
+    const cluster = await this.getCluster(userId, id);
+    await ClusterModel.updateOne(
+      { _id: id },
+      { $set: { status: ClusterStatus.PROVISIONING, updatedAt: new Date() } },
+    );
+    await this.clustersQueue.add(JOBS.CLUSTER_PROVISION, {
+      clusterId: id,
+      appId: cluster.appId,
+      planId: cluster.planId,
+      userId,
+      incusName: cluster.incusName,
+      domain: cluster.domain,
+      action: 'rebuild',
+      image,
+    });
+    return { ...cluster, status: ClusterStatus.PROVISIONING };
+  }
+
   /** Delete a cluster. */
   async deleteCluster(userId: string, id: string) {
     const cluster = await this.getCluster(userId, id);

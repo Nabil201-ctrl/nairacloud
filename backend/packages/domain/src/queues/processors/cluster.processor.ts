@@ -25,7 +25,7 @@ export class ClusterProcessor extends WorkerHost {
     );
 
     try {
-      if (action === 'start') {
+      if (action === 'start' || action === 'rebuild') {
         await this.startCluster(clusterId);
         return;
       }
