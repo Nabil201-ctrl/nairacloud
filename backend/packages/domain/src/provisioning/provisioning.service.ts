@@ -293,6 +293,7 @@ export class ProvisioningService {
           this.logger.warn(
             `marketplace install ${instance.id} image=${instance.image}: ${err instanceof Error ? err.message : String(err)}`,
           );
+          throw err;
         }
       }
 

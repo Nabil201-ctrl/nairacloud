@@ -87,4 +87,6 @@ const sentryWebpackConfig = {
   automaticVercelMonitors: false,
 };
 
-export default withSentryConfig(nextConfig, sentryWebpackConfig);
+export default process.env.SENTRY_AUTH_TOKEN
+  ? withSentryConfig(nextConfig, sentryWebpackConfig)
+  : nextConfig;
