@@ -4,7 +4,7 @@ import { AppModel } from '@nairacloud/mongoose';
 
 const log = new Logger('MarketplaceAppInstall');
 
-/** Self-contained apps we can install without nested DinD (shared nodes clamp docker caps). */
+/** Self-contained apps we can install on the guest (shared nodes clamp docker caps). */
 const BINARY_APPS: Record<
   string,
   { port: number; install: string }
@@ -22,6 +22,76 @@ pkill -f '/usr/local/bin/gitea web' 2>/dev/null || true
 su -s /bin/sh git -c 'nohup env GITEA_WORK_DIR=/var/lib/gitea /usr/local/bin/gitea web --port 3000 >/var/lib/gitea/gitea.log 2>&1 &'
 sleep 2
 ss -lntp | grep -q ':3000' || (tail -20 /var/lib/gitea/gitea.log; exit 1)
+`,
+  },
+  n8n: {
+    port: 5678,
+    install: `
+set -e
+docker rm -f n8n 2>/dev/null || true
+docker run -d --name n8n --restart unless-stopped -p 5678:5678 --env-file /etc/nairacloud/.env n8nio/n8n:latest
+sleep 3
+ss -lntp | grep -q ':5678' || (docker logs n8n 2>&1 | tail -20; exit 1)
+`,
+  },
+  chatwoot: {
+    port: 3000,
+    install: `
+set -e
+docker rm -f chatwoot 2>/dev/null || true
+docker run -d --name chatwoot --restart unless-stopped -p 3000:3000 --env-file /etc/nairacloud/.env chatwoot/chatwoot:latest
+sleep 5
+ss -lntp | grep -q ':3000' || (docker logs chatwoot 2>&1 | tail -20; exit 1)
+`,
+  },
+  wordpress: {
+    port: 80,
+    install: `
+set -e
+docker rm -f wordpress 2>/dev/null || true
+docker run -d --name wordpress --restart unless-stopped -p 80:80 --env-file /etc/nairacloud/.env wordpress:latest
+sleep 5
+ss -lntp | grep -q ':80 ' || (docker logs wordpress 2>&1 | tail -20; exit 1)
+`,
+  },
+  nextcloud: {
+    port: 80,
+    install: `
+set -e
+docker rm -f nextcloud 2>/dev/null || true
+docker run -d --name nextcloud --restart unless-stopped -p 80:80 --env-file /etc/nairacloud/.env nextcloud:apache
+sleep 8
+ss -lntp | grep -q ':80 ' || (docker logs nextcloud 2>&1 | tail -20; exit 1)
+`,
+  },
+  mattermost: {
+    port: 8065,
+    install: `
+set -e
+docker rm -f mattermost 2>/dev/null || true
+docker run -d --name mattermost --restart unless-stopped -p 8065:8065 --env-file /etc/nairacloud/.env mattermost/mattermost-team-edition:latest
+sleep 5
+ss -lntp | grep -q ':8065' || (docker logs mattermost 2>&1 | tail -20; exit 1)
+`,
+  },
+  jenkins: {
+    port: 8080,
+    install: `
+set -e
+docker rm -f jenkins 2>/dev/null || true
+docker run -d --name jenkins --restart unless-stopped -p 8080:8080 --env-file /etc/nairacloud/.env jenkins/jenkins:lts
+sleep 8
+ss -lntp | grep -q ':8080' || (docker logs jenkins 2>&1 | tail -20; exit 1)
+`,
+  },
+  plane: {
+    port: 8080,
+    install: `
+set -e
+docker rm -f plane 2>/dev/null || true
+docker run -d --name plane --restart unless-stopped -p 8080:80 --env-file /etc/nairacloud/.env makeplane/plane:latest
+sleep 8
+ss -lntp | grep -q ':8080' || (docker logs plane 2>&1 | tail -20; exit 1)
 `,
   },
 };
