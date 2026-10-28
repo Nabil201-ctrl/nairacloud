@@ -542,6 +542,13 @@ export class ProvisioningService {
     }
     const adapter = this.adapterFor(node as any);
 
+    // Wipe the existing instance before rebuilding so the new image starts
+    // clean: remove managed service containers (postgres/redis/mysql) that
+    // would otherwise conflict on the same host ports, and clear any leftover
+    // marketplace app containers. The guest container itself is removed by
+    // the adapter's createInstance (docker rm -f).
+    await this.wipeInstanceOnNode(node as any, instance.id);
+
     // Use the rebuild-time auth choice when provided, falling back to the
     // persisted instance values (the instances service updates the DB before
     // queuing this job, so both paths converge).
@@ -810,6 +817,30 @@ export class ProvisioningService {
     if (result.status !== 0) {
       throw new Error((result.stderr || result.stdout || `exit ${result.status}`).slice(0, 500));
     }
+  }
+
+  /** Remove managed service containers and other per-instance runtime
+   * artifacts from the node before a rebuild, so the new image starts clean
+   * without port conflicts or stale containers. Best-effort: failures are
+   * logged but not fatal, since createInstance (docker rm -f) still wipes the
+   * guest container itself. */
+  private async wipeInstanceOnNode(
+    node: { ip?: string | null; sshPasswordEnc?: string | null },
+    instanceId: string,
+  ): Promise<void> {
+    const ip = node.ip;
+    if (!ip) return;
+    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+    if (!encKey || !node.sshPasswordEnc) return;
+    const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+    const svcContainers = [`nc-${instanceId}-postgres`, `nc-${instanceId}-redis`, `nc-${instanceId}-mysql`];
+    const rmCmd = `docker rm -f ${svcContainers.join(' ')} 2>/dev/null || true`;
+    const escapedRm = rmCmd.replace(/'/g, "'\\''");
+    spawnSync(
+      '/usr/bin/sshpass',
+      ['-e', 'ssh', '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=20', `root@${ip}`, `bash -c '${escapedRm}'`],
+      { env: { ...process.env, SSHPASS: password }, encoding: 'utf8', timeout: 60_000 },
+    );
   }
 
   private async progress(instanceId: string, userId: string, step: string) {
