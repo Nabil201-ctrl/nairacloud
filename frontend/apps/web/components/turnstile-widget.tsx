@@ -18,6 +18,14 @@ export interface TurnstileWidgetProps {
 const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
+const MAX_RETRIES = 3;
+const RETRY_DELAY_MS = 1500;
+
+/** Dev-only bypass for environments that cannot reach Cloudflare's CDN. */
+const DEV_BYPASS =
+  process.env.NODE_ENV !== "production" &&
+  (process.env.NEXT_PUBLIC_NC_DEV_BYPASS ?? process.env.NEXT_PUBLIC_DEV_BYPASS) === "1";
+
 /**
  * Cloudflare Turnstile widget.
  *
@@ -35,6 +43,11 @@ export function TurnstileWidget({
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const fakeVerify = useCallback(() => {
+    onVerify("dev-bypass-turnstile-token");
+  }, [onVerify]);
 
   const reset = useCallback(() => {
     if (widgetIdRef.current !== null && typeof window !== "undefined") {
@@ -54,6 +67,29 @@ export function TurnstileWidget({
     }
   }, []);
 
+  const loadScript = useCallback((): Promise<void> => {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(
+        `script[src="${TURNSTILE_SCRIPT_URL}"]`,
+      );
+      if (existing) {
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => reject(new Error("load")), {
+          once: true,
+        });
+        return;
+      }
+
+      const script = document.createElement("script");
+      script.src = TURNSTILE_SCRIPT_URL;
+      script.async = true;
+      script.defer = true;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("load"));
+      document.head.appendChild(script);
+    });
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -61,25 +97,39 @@ export function TurnstileWidget({
     const tw = (window as unknown as { turnstile?: TurnstileGlobal }).turnstile;
     if (tw) {
       setReady(true);
+      setFailed(false);
       return;
     }
 
-    const script = document.createElement("script");
-    script.src = TURNSTILE_SCRIPT_URL;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
-      setReady(true);
+    let attempts = 0;
+    const tryLoad = async () => {
+      attempts += 1;
+      try {
+        await loadScript();
+        setReady(true);
+        setFailed(false);
+      } catch {
+        if (attempts < MAX_RETRIES) {
+          setTimeout(tryLoad, RETRY_DELAY_MS * attempts);
+        } else {
+          setFailed(true);
+          if (DEV_BYPASS) {
+            // In dev, auto-issue a fake token so forms remain usable
+            // without Cloudflare CDN access.
+            fakeVerify();
+          } else {
+            onError?.("Failed to load Turnstile script");
+          }
+        }
+      }
     };
-    script.onerror = () => {
-      onError?.("Failed to load Turnstile script");
-    };
-    document.head.appendChild(script);
+
+    tryLoad();
 
     return () => {
       // Don't remove the script on unmount — it may be shared
     };
-  }, [onError]);
+  }, [loadScript, onError, fakeVerify, DEV_BYPASS]);
 
   useEffect(() => {
     if (!ready || !containerRef.current || widgetIdRef.current !== null) return;
@@ -105,8 +155,16 @@ export function TurnstileWidget({
   }, [ready, siteKey, theme, size, onVerify, onError]);
 
   if (size === "invisible") {
+    return <div ref={containerRef} style={{ display: "none" }} />;
+  }
+
+  if (failed && !DEV_BYPASS) {
     return (
-      <div ref={containerRef} style={{ display: "none" }} />
+      <div ref={containerRef} className="w-full">
+        <p className="text-[12px] text-danger text-center">
+          Turnstile unavailable. Check your connection and refresh.
+        </p>
+      </div>
     );
   }
 

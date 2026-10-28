@@ -1,34 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { cn } from "@nairacloud/ui";
 
 export function GoogleSignInButton({ className }: { className?: string }): JSX.Element {
   const googleLoginUrl = "/v1/auth/google/login";
   return (
     <Link
       href={googleLoginUrl}
-      className={className}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: "100%",
-        height: 9,
-        borderRadius: 4,
-        border: "1px solid #e5e5e5",
-        background: "#ffffff",
-        color: "#333333",
-        fontSize: 13,
-        fontWeight: 500,
-        cursor: "pointer",
-        transition: "all 0.15s ease",
-      }}
+      className={cn(
+        "press inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-sm border border-border bg-white px-5 text-[14px] font-medium text-[#1f1f1f] shadow-xs transition-colors hover:bg-white/90 focus:outline-none focus:ring-1 focus:ring-accent/30",
+        className,
+      )}
     >
       <svg
-        width="18"
-        height="18"
+        width="20"
+        height="20"
         viewBox="0 0 24 24"
-        style={{ display: "inline-block", marginRight: 8 }}
+        className="shrink-0"
       >
         <path
           fill="#4285F4"
@@ -47,7 +36,7 @@ export function GoogleSignInButton({ className }: { className?: string }): JSX.E
           d="M12 5.38c1.62 0 3.06.56 4.21 1.64v2.01H12V7.05c-2.11-.41-4.42-.25-6.28.95v3.43c1.03-.45 2.22-.73 3.66-.73z"
         />
       </svg>
-      Continue with Google
+      <span>Continue with Google</span>
     </Link>
   );
 }
