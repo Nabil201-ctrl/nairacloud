@@ -176,7 +176,7 @@ export const DOCS: DocSection[] = [
         <ul>
           <li><strong>Stop</strong> -- turns the machine off cleanly. Your files are kept; billing continues until you delete the server.</li>
           <li><strong>Start</strong> -- turns it back on. Same port, same files.</li>
-          <li><strong>Rebuild</strong> -- wipes the disk and installs the system again. Your <strong>connection stays the same</strong> -- same public address, same SSH port, same key.</li>
+          <li><strong>Rebuild</strong> -- wipes the disk and installs the system again. Your <strong>connection stays the same</strong> -- same public address, same SSH port, same key. You can also switch the image or marketplace app (or reset to an empty OS) from the rebuild dialog in instance settings.</li>
           <li><strong>Delete</strong> -- removes the server for good. You must type its name to confirm. A new server later gets a fresh disk and a new SSH port.</li>
         </ul>
         <h2>Track provisioning status</h2>
