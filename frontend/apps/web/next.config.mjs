@@ -68,6 +68,7 @@ const nextConfig = {
               "frame-src https://js.paystack.co https://checkout.paystack.com https://bot.nairacloud.xyz",
             ].join("; "),
           },
+          { key: "Document-Policy", value: "js-profiling" },
         ],
       },
     ];

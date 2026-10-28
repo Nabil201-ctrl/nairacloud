@@ -9,6 +9,7 @@ import compression from 'compression';
 import { gunzipSync } from 'zlib';
 import { GlobalExceptionFilter, TransformInterceptor, corsOrigins } from '@nairacloud/common';
 import * as Sentry from '@sentry/node';
+import { nodeProfilingIntegration } from '@sentry/profiling-node';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -26,6 +27,7 @@ async function bootstrap() {
       environment: config.get<string>('NODE_ENV') ?? 'production',
       release: config.get<string>('SENTRY_RELEASE') ?? undefined,
       tracesSampleRate: Number(config.get<string>('SENTRY_TRACES_SAMPLE_RATE') ?? '0.1'),
+      profileSessionSampleRate: 1.0,
       // Never ship PII: scrub Authorization, cookie headers and the body of
       // mutating requests. The GlobalExceptionFilter already strips secrets
       // from the log payload; this is the last line before the wire.
@@ -36,6 +38,10 @@ async function bootstrap() {
         Sentry.httpIntegration(),
         Sentry.mongooseIntegration(),
         Sentry.redisIntegration(),
+        // Send console.log/warn/error as Sentry logs.
+        Sentry.consoleLoggingIntegration({ levels: ['log', 'warn', 'error'] }),
+        // Node profiling.
+        nodeProfilingIntegration(),
       ],
       // Scrub the Authorization header and any field named like a secret.
       beforeSend(event) {
@@ -52,6 +58,17 @@ async function bootstrap() {
         return event;
       },
     });
+
+    // Emit Sentry metrics to verify metrics integration.
+    Sentry.metrics.count('nairacloud.api.bootstrap', 1);
+    Sentry.metrics.gauge(
+      'nairacloud.api.bootstrap.memory_mb',
+      process.memoryUsage().rss / 1_000_000,
+    );
+    Sentry.metrics.distribution('nairacloud.api.bootstrap.duration_ms', 0);
+
+    // Profile the server startup / request handling window.
+    Sentry.profiler.startProfiler();
   }
 
   const httpAdapter = app.getHttpAdapter().getInstance();
@@ -74,7 +91,11 @@ async function bootstrap() {
         req._bodyParsed = true;
         next();
       } catch {
-        res.status(400).json({ success: false, error: { code: 'UNKNOWN', message: 'Invalid compressed request body' }, requestId: '' });
+        res.status(400).json({
+          success: false,
+          error: { code: 'UNKNOWN', message: 'Invalid compressed request body' },
+          requestId: '',
+        });
       }
     });
   });
@@ -215,6 +236,7 @@ async function bootstrap() {
 
   const port = Number(config.get('API_PORT', 3000));
   await app.listen(port, '0.0.0.0');
+  Sentry.profiler.stopProfiler();
 }
 
 bootstrap();
