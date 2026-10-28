@@ -1,13 +1,13 @@
 "use client";
 
-import { GridSkeleton } from "@nairacloud/ui";
+import { CircleNotch } from "@phosphor-icons/react";
 
 export default function InstancesLoading() {
   return (
-    <div className="space-y-8">
-      <div className="h-8 w-48 rounded bg-surface" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />
+    <div className="flex h-[40vh] w-full items-center justify-center">
+      <div className="flex flex-col items-center gap-3">
+        <CircleNotch size={32} className="animate-spin text-accent" />
+        <p className="text-sm text-text-muted">Loading instances…</p>
       </div>
     </div>
   );
