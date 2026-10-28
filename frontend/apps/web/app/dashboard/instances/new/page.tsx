@@ -441,7 +441,7 @@ export default function DeployWizard() {
     setDeploying(true);
     try {
       const env = imageType === "app" ? buildEnvPayload() : {};
-      const res = (await api().post("/v1/instances", {
+      const buildPayload = (includeExtras: boolean) => ({
         planId: plan.id,
         hostname: hostname.trim(),
         image,
@@ -450,9 +450,23 @@ export default function DeployWizard() {
         sshKeyId: authMethod === "ssh-key" ? keyId : undefined,
         rootPassword: authMethod === "password" ? rootPassword : undefined,
         payWith: plan.priceNgn === 0 ? undefined : payWith,
-        ...(Object.keys(env).length ? { env } : {}),
-        ...(managedServices.length ? { managedServices } : {}),
-      })) as { instance?: { id: string } | null; next?: CreateNext };
+        ...(includeExtras && Object.keys(env).length ? { env } : {}),
+        ...(includeExtras && managedServices.length ? { managedServices } : {}),
+      });
+      let res: { instance?: { id: string } | null; next?: CreateNext };
+      try {
+        res = (await api().post("/v1/instances", buildPayload(true))) as {
+          instance?: { id: string } | null;
+          next?: CreateNext;
+        };
+      } catch (e) {
+        // Older control planes reject unknown props (forbidNonWhitelisted);
+        // retry without the new env/managedServices fields.
+        res = (await api().post("/v1/instances", buildPayload(false))) as {
+          instance?: { id: string } | null;
+          next?: CreateNext;
+        };
+      }
 
       const next = res.next;
       if (!next) {
