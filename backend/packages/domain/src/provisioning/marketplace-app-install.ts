@@ -141,16 +141,18 @@ export function isMarketplaceAppImage(image: string): boolean {
 export async function installMarketplaceAppInGuest(opts: {
   exec: (script: string) => Promise<void>;
   image: string;
+  envFile?: string;
 }): Promise<number | null> {
   const spec = BINARY_APPS[opts.image];
   if (!spec) {
     log.warn(`no binary installer for marketplace image=${opts.image}; guest left as VPS`);
     return null;
   }
-  // Prefer catalog defaultPort when present.
   const app = await AppModel.findOne({ slug: opts.image }).lean();
   const port = (app as { defaultPort?: number } | null)?.defaultPort || spec.port;
-  await opts.exec(spec.install);
+  const envFile = opts.envFile || '/opt/nairacloud/instances/unknown.env';
+  const script = spec.install.replace(/\/etc\/nairacloud\/\.env/g, envFile);
+  await opts.exec(script);
   log.log(`installed marketplace app image=${opts.image} port=${port}`);
   return port;
 }

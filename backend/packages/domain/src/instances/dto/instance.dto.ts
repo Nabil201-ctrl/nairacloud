@@ -12,7 +12,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { ALLOWED_IMAGES, ALL_IMAGES } from '@nairacloud/common';
+import { ALL_IMAGES } from '@nairacloud/common';
 
 export class CreateInstanceDto {
   @ApiProperty()
@@ -98,9 +98,9 @@ export class CreateInstanceDto {
 }
 
 export class RebuildInstanceDto {
-  @ApiProperty({ enum: ALLOWED_IMAGES })
+  @ApiProperty({ enum: ALL_IMAGES })
   @IsString()
-  @IsIn([...ALLOWED_IMAGES])
+  @IsIn([...ALL_IMAGES])
   image!: string;
 
   @ApiPropertyOptional({ enum: ['ssh-key', 'password'], description: 'Authentication method for the rebuilt instance.' })

@@ -343,7 +343,7 @@ async function main() {
     for (const app of APPS) {
       await AppModel.findOneAndUpdate(
         { slug: app.slug },
-        { $set: { ...app, updatedAt: new Date() } },
+        { $set: { ...app, status: 'ACTIVE', updatedAt: new Date() } },
         { upsert: true, new: true },
       );
       console.log(`Seeded app: ${app.name} (${app.slug})`);

@@ -1325,7 +1325,7 @@ const appSchema = new Schema(
       // DRAFT = admin-only (test before publish); ACTIVE = customer marketplace; DISABLED = hidden
       type: String,
       enum: ['DRAFT', 'ACTIVE', 'DISABLED'],
-      default: 'DRAFT',
+      default: 'ACTIVE',
     },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
