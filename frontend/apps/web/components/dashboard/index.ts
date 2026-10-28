@@ -1,4 +1,5 @@
 export { PrimaryButton, SecondaryButton, LinkButton } from "./buttons";
+export { Icon } from "./icon";
 export { PageHeader } from "./page-header";
 export { Eyebrow } from "./eyebrow";
 export { DashCard, ChartCard } from "./dash-card";

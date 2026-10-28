@@ -2,9 +2,8 @@ import { type ReactNode } from "react";
 import Link from "next/link";
 import { StatusDot, PriceTag, EmptyState, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
-import { ArrowRight, Plus, TerminalWindow, ComputerTower, Wallet, TrendUp, HardDrive } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
-import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
+import { DashCard, Icon, PageHeader, PrimaryButton } from "@/components/dashboard";
 
 const STAT_ICON =
   "flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary";
@@ -94,7 +93,7 @@ function StatTile({
         href={href}
         className="mt-auto inline-flex items-center gap-1 pt-3 text-sm text-text-secondary transition-colors hover:text-white"
       >
-        {cta} <ArrowRight size={12} weight="bold" />
+          {cta} <Icon name="arrowRight" size={12} weight="bold" />
       </Link>
     </DashCard>
   );
@@ -161,7 +160,7 @@ export default async function OverviewPage() {
             href="/dashboard/instances/new"
             className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-white/90"
           >
-            <Plus size={14} weight="bold" /> Deploy Instance
+            <Icon name="plus" size={14} weight="bold" /> Deploy Instance
           </a>
         }
       />
@@ -169,7 +168,7 @@ export default async function OverviewPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile
           label="Active instances"
-          icon={<ComputerTower size={20} weight="bold" />}
+          icon={<Icon name="computerTower" size={20} weight="bold" />}
           href="/dashboard/instances"
           cta="Manage instances"
           value={
@@ -181,21 +180,21 @@ export default async function OverviewPage() {
         />
         <StatTile
           label="Monthly run rate"
-          icon={<TrendUp size={20} weight="bold" />}
+          icon={<Icon name="trendUp" size={20} weight="bold" />}
           href="/dashboard/usage"
           cta="View usage"
           value={<PriceTag amount={monthlySpend} />}
         />
         <StatTile
           label="Billing"
-          icon={<Wallet size={20} weight="bold" />}
+          icon={<Icon name="wallet" size={20} weight="bold" />}
           href="/dashboard/billing"
           cta="Top up"
           value={<PriceTag amount={balance} />}
         />
         <StatTile
           label="Allocated storage"
-          icon={<HardDrive size={20} weight="bold" />}
+          icon={<Icon name="hardDrive" size={20} weight="bold" />}
           href="/dashboard/usage"
           cta="View usage"
           value={`${totalStorage} GB`}
@@ -264,7 +263,7 @@ export default async function OverviewPage() {
                       <DashCard className="flex h-full flex-col p-4">
                         <div className="flex min-w-0 items-start gap-3 pr-12">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
-                            <TerminalWindow size={16} weight="bold" />
+                            <Icon name="terminalWindow" size={16} weight="bold" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="mb-1 flex min-w-0 items-center gap-2">
