@@ -1005,7 +1005,10 @@ export class InstancesService {
     })
       .sort({ timestamp: 1 })
       .limit(2000);
-    return { range, points };
+    // Downsample server-side so the frontend never receives more than ~80
+    // samples per series. Keeps the payload small (few KB instead of hundreds
+    // of KB) and avoids client-side downsampling work on every render.
+    return { range, points: downsampleMetricPoints(points, 80) };
   }
 
   /**
@@ -2325,4 +2328,52 @@ export class InstancesService {
 
     return { total: instances.length, restarted, failed };
   }
+
+}
+
+/**
+ * Largest-Triangle-Three-Buckets downsampling: keeps peaks and overall shape
+ * while reducing to at most `max` points. Runs in O(n) and produces a much
+ * better-looking chart than naive decimation.
+ */
+function downsampleMetricPoints(points: any[], max = 80): any[] {
+  if (points.length <= max) return points;
+  const sampled: any[] = [];
+  const size = points.length;
+  sampled.push(points[0]);
+  const step = (size - 2) / (max - 2);
+  let a = 0;
+  for (let i = 0; i < max - 2; i++) {
+    const avgStart = Math.floor((i + 1) * step) + 1;
+    const avgEnd = Math.floor((i + 2) * step) + 1;
+    const avgRange = points.slice(avgStart, avgEnd > size ? size : avgEnd);
+    let avgX = 0;
+    let avgY = 0;
+    for (const p of avgRange) {
+      avgX += new Date(p.timestamp).getTime();
+      avgY += p.cpuPct + p.ramMb + p.diskGb + p.networkMb;
+    }
+    avgX /= avgRange.length;
+    avgY /= avgRange.length;
+    const rangeStart = Math.floor(i * step) + 1;
+    const rangeEnd = Math.floor((i + 1) * step) + 1;
+    const rangeR = points.slice(rangeStart, rangeEnd > size ? size : rangeEnd);
+    let maxArea = -1;
+    let maxAreaIndex = rangeStart;
+    const x1 = new Date(points[a].timestamp).getTime();
+    const y1 = points[a].cpuPct + points[a].ramMb + points[a].diskGb + points[a].networkMb;
+    for (const p of rangeR) {
+      const x2 = new Date(p.timestamp).getTime();
+      const y2 = p.cpuPct + p.ramMb + p.diskGb + p.networkMb;
+      const area = Math.abs((x2 - x1) * (avgY - y1) - (avgX - x1) * (y2 - y1)) / 2;
+      if (area > maxArea) {
+        maxArea = area;
+        maxAreaIndex = points.indexOf(p);
+      }
+    }
+    sampled.push(points[maxAreaIndex]);
+    a = maxAreaIndex;
+  }
+  sampled.push(points[size - 1]);
+  return sampled;
 }

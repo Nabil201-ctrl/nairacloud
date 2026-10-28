@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
@@ -1353,7 +1353,7 @@ function formatPeak(value: number, unit: "MB" | "GB"): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
 }
 
-function MetricChartCard({
+const MetricChartCardInner = ({
   label,
   peakLabel,
   color,
@@ -1365,8 +1365,7 @@ function MetricChartCard({
   color: string;
   data: ChartPoint[];
   valueFormatter: (v: number) => string;
-}) {
-  return (
+}) => (
     <DashCard padding={false} className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
         <span className="text-sm font-medium text-white">{label}</span>
@@ -1377,7 +1376,8 @@ function MetricChartCard({
       </div>
     </DashCard>
   );
-}
+
+export const MetricChartCard = memo(MetricChartCardInner);
 
 function platformWebsiteUrl(instance: Instance): string | null {
   const web = instance.routes?.find((r) => r.label === "web") ?? instance.routes?.[0];

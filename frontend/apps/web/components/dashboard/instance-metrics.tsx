@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { DashCard } from "./dash-card";
@@ -66,7 +66,7 @@ function formatPeak(value: number, unit: "MB" | "GB"): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
 }
 
-function MetricChartCard({
+const MetricChartCardInner = ({
   label,
   peakLabel,
   color,
@@ -78,8 +78,7 @@ function MetricChartCard({
   color: string;
   data: ChartPoint[];
   valueFormatter: (v: number) => string;
-}) {
-  return (
+}) => (
     <DashCard padding={false} className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
         <span className="text-sm font-medium text-white">{label}</span>
@@ -90,7 +89,8 @@ function MetricChartCard({
       </div>
     </DashCard>
   );
-}
+
+export const MetricChartCard = memo(MetricChartCardInner);
 
 /**
  * Per-instance live resource metrics (CPU / memory / disk / network).

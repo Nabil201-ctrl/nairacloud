@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
   Area,
   AreaChart,
@@ -28,7 +28,7 @@ const tooltipStyle = {
 } as const;
 
 /** Primary resource chart — CPU / RAM / disk / network use Recharts bars. */
-export function SmoothBarChart({
+const SmoothBarChartInner = ({
   data,
   height = 180,
   color = "var(--accent)",
@@ -42,7 +42,7 @@ export function SmoothBarChart({
   className?: string;
   valueFormatter?: (v: number) => string;
   showAxes?: boolean;
-}) {
+}) => {
   // Only an empty timeline means "no samples": a series of real 0 values
   // is genuine idle usage and should render as flat bars, not the
   // "No samples" placeholder.
@@ -123,9 +123,11 @@ export function SmoothBarChart({
       </ResponsiveContainer>
     </div>
   );
-}
+};
 
-export function SmoothLineChart({
+export const SmoothBarChart = memo(SmoothBarChartInner);
+
+const SmoothLineChartInner = ({
   data,
   height = 180,
   color = "var(--accent)",
@@ -137,7 +139,7 @@ export function SmoothLineChart({
   color?: string;
   className?: string;
   valueFormatter?: (v: number) => string;
-}) {
+}) => {
   const empty = data.length === 0;
 
   const chartData = useMemo(() => data.map((d) => ({ ...d })), [data]);
@@ -200,10 +202,12 @@ export function SmoothLineChart({
       </ResponsiveContainer>
     </div>
   );
-}
+};
+
+export const SmoothLineChart = memo(SmoothLineChartInner);
 
 /** Filled area chart — used by instance Metrics and denser usage views. */
-export function SmoothAreaChart({
+const SmoothAreaChartInner = ({
   data,
   height = 180,
   color = "var(--accent)",
@@ -217,7 +221,7 @@ export function SmoothAreaChart({
   className?: string;
   valueFormatter?: (v: number) => string;
   showAxes?: boolean;
-}) {
+}) => {
   const empty = data.length === 0;
 
   if (empty) {
@@ -282,4 +286,6 @@ export function SmoothAreaChart({
       </ResponsiveContainer>
     </div>
   );
-}
+};
+
+export const SmoothAreaChart = memo(SmoothAreaChartInner);

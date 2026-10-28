@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiOperation,
@@ -397,6 +397,7 @@ export class InstancesController {
   }
 
   @Get(':id/metrics')
+  @Header('Cache-Control', 'public, max-age=5, stale-while-revalidate=15')
   metrics(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
