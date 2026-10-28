@@ -1,16 +1,19 @@
 import { Body, Controller, Get, Post, Req, Res } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
 import {
   AppError,
   CurrentUser,
   Public,
   SkipCsrf,
+  randomToken,
   type AuthenticatedUser,
 } from '@nairacloud/common';
 import { AuthService } from './auth.service';
 import { TurnstileService } from './turnstile.service';
+import { GoogleAuthService } from './google-auth.service';
 import { clearAuthCookies, setAuthCookies } from './cookies';
 import {
   ForgotPasswordDto,
@@ -26,10 +29,13 @@ import { ConfigService } from '@nestjs/config';
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly auth: AuthService,
     private readonly config: ConfigService,
     private readonly turnstile: TurnstileService,
+    private readonly googleAuth: GoogleAuthService,
   ) {}
 
   @Public()
@@ -110,6 +116,68 @@ export class AuthController {
       mfaRequired: result.mfaRequired,
       onboardingComplete: result.onboardingComplete === true,
     };
+  }
+
+  @Public()
+  @SkipCsrf()
+  @Get('google/login')
+  @ApiOperation({ summary: 'Redirect to Google to start OAuth sign-in / sign-up' })
+  async googleLogin(@Req() req: Request, @Res() res: Response) {
+    const state = randomToken(24);
+    // Store state in a short-lived cookie so the callback can verify it.
+    res.cookie('nc_google_oauth_state', state, {
+      httpOnly: true,
+      secure: this.config.get<boolean>('COOKIE_SECURE') === true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 10 * 60 * 1000,
+    });
+    const url = this.googleAuth.getAuthorizationUrl(state);
+    return res.redirect(url);
+  }
+
+  @Public()
+  @SkipCsrf()
+  @Get('google/callback')
+  @ApiOperation({ summary: 'Google OAuth callback — exchanges code and starts a session' })
+  async googleCallback(
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const code = req.query.code as string | undefined;
+    const error = req.query.error as string | undefined;
+    const state = req.query.state as string | undefined;
+    const cookieState = req.cookies?.['nc_google_oauth_state'];
+
+    if (error || !code || !state || state !== cookieState) {
+      return res.redirect(`${this.config.get('FRONTEND_URL')}/login?error=oauth_failed`);
+    }
+
+    res.clearCookie('nc_google_oauth_state', { path: '/' });
+
+    try {
+      const info = await this.googleAuth.verifyCode(code);
+      const clientIp = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim()
+        ?? req.ip
+        ?? '0.0.0.0';
+      const result = await this.auth.googleLogin(info, clientIp, req.headers['user-agent']);
+
+      const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
+      const redirectUrl = result.isNew
+        ? `${frontendBase}/onboarding`
+        : `${frontendBase}/dashboard`;
+
+      // Set auth cookies then redirect to the frontend.
+      setAuthCookies(res, this.config, {
+        access: result.access,
+        refresh: result.refresh,
+        csrf: result.csrf,
+      });
+      return res.redirect(redirectUrl);
+    } catch (err) {
+      this.logger?.error?.(`Google OAuth callback failed: ${err instanceof Error ? err.message : String(err)}`);
+      return res.redirect(`${this.config.get('FRONTEND_URL')}/login?error=oauth_failed`);
+    }
   }
 
   @SkipCsrf()

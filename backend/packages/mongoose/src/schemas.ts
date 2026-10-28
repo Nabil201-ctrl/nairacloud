@@ -42,8 +42,10 @@ const userSchema = new Schema(
   {
     _id: stringId,
     email: { type: String, required: true },
-    passwordHash: { type: String, required: true },
+    passwordHash: { type: String },
     name: { type: String },
+    avatarUrl: { type: String },
+    googleId: { type: String, unique: true, sparse: true },
     role: { type: String, enum: Object.values(Role), default: Role.CUSTOMER },
     status: {
       type: String,

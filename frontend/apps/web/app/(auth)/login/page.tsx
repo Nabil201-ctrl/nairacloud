@@ -8,6 +8,7 @@ import { loginSchema } from "@/lib/validation";
 import { AuthLayout } from "@/components/auth-layout";
 import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
 import { TurnstileWidget } from "@/components/turnstile-widget";
+import { GoogleSignInButton } from "@/components/google-signin-button";
 import { WarningCircle } from "@phosphor-icons/react";
 
 export default function LoginPage() {
@@ -71,6 +72,13 @@ export default function LoginPage() {
         className="space-y-4"
         noValidate
       >
+        <div className="pt-2 space-y-2">
+          <GoogleSignInButton />
+          <p className="text-[11px] text-text-muted text-center">
+            Or continue with email below
+          </p>
+        </div>
+
         <Field label="Email">
           <input
             type="email"

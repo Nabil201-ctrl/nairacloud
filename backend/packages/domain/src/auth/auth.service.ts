@@ -37,6 +37,8 @@ import { ReferralService } from '../referrals/referrals.service';
 import { LegalAcceptanceService } from '../legal-acceptance/legal-acceptance.service';
 import { CookieConsentService } from '../cookie-consent/cookie-consent.service';
 import type { SignupDto } from './dto/auth.dto';
+import { GoogleAuthService } from './google-auth.service';
+import type { GoogleUserInfo } from './google-auth.service';
 
 const ARGON_OPTS: argon2.Options = { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 };
 
@@ -59,6 +61,7 @@ export class AuthService {
     private readonly referrals: ReferralService,
     private readonly legalAcceptance: LegalAcceptanceService,
     private readonly cookieConsent: CookieConsentService,
+    private readonly googleAuth: GoogleAuthService,
     @injectRedis() private readonly redis: Redis,
   ) {}
 
@@ -278,6 +281,85 @@ export class AuthService {
       hasPendingLegal: pendingLegal.length > 0,
       mfaRequired: requiresMfa,
       onboardingComplete,
+      ...tokens,
+    };
+  }
+
+  async googleLogin(info: GoogleUserInfo, ip: string, userAgent?: string) {
+    // Find existing user by Google ID, then by email (account linking).
+    let user = await UserModel.findOne({ googleId: info.sub });
+    if (!user && info.email) {
+      user = await UserModel.findOne({ email: info.email.toLowerCase().trim() });
+    }
+
+    const isNew = !user;
+    if (isNew) {
+      const email = info.email.toLowerCase().trim();
+      const orgName = `${info.name ?? email.split('@')[0]}'s workspace`;
+      let userId = '';
+      await this.db.withTransaction(async (session) => {
+        const [created] = await UserModel.create(
+          [
+            {
+              email,
+              name: info.name,
+              avatarUrl: info.picture,
+              googleId: info.sub,
+              role: Role.CUSTOMER,
+              status: info.emailVerified ? UserStatus.ACTIVE : UserStatus.PENDING_VERIFICATION,
+              emailVerifiedAt: info.emailVerified ? new Date() : undefined,
+              passwordHash: undefined,
+            },
+          ],
+          { session },
+        );
+        userId = created.id;
+        await NotificationSettingsModel.create([{ userId: created.id }], { session });
+        const [org] = await OrganizationModel.create(
+          [{ name: orgName, ownerId: created.id }],
+          { session },
+        );
+        await OrganizationMemberModel.create(
+          [{ organizationId: org.id, userId: created.id, role: 'owner' }],
+          { session },
+        );
+      });
+      user = await UserModel.findOne({ _id: userId });
+    } else {
+      // Update Google profile fields on existing account.
+      await UserModel.updateOne(
+        { _id: user.id },
+        {
+          $set: {
+            googleId: info.sub,
+            avatarUrl: info.picture ?? user.avatarUrl,
+            name: info.name ?? user.name,
+            ...(info.emailVerified ? { emailVerifiedAt: new Date() } : {}),
+            ...(info.emailVerified ? { status: UserStatus.ACTIVE } : {}),
+          },
+        },
+      );
+      user = await UserModel.findOne({ _id: user.id });
+    }
+
+    const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
+    const tokens = await this.issueTokens(
+      { id: user.id, email: user.email, role: user.role, orgId: org?.organizationId ?? '' },
+      ip,
+      userAgent,
+      { mfa: false },
+    );
+
+    const sshKeyCount = await SshKeyModel.countDocuments({ userId: user.id });
+    const onboardingComplete = user.role !== Role.CUSTOMER || sshKeyCount > 0;
+
+    return {
+      user: { ...this.safeUser(user, org?.organizationId ?? ''), onboardingComplete },
+      pendingLegalAcceptances: [],
+      hasPendingLegal: false,
+      mfaRequired: false,
+      onboardingComplete,
+      isNew,
       ...tokens,
     };
   }
