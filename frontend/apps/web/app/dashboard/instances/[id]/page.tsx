@@ -300,6 +300,11 @@ function InstanceDetailInner() {
         if (seq !== instanceSeq.current) return;
         lastFetchAt.current = Date.now();
         setInstance(inst ? normalizeInstance(inst) : null);
+        // Default the rebuild image to the instance's current image so the
+        // rebuild dialog shows what will be reinstalled and doesn't silently
+        // fall back to a different app (e.g. gitea) when the user doesn't
+        // touch the selector.
+        if (inst) setRebuildImage(String((inst as any).image ?? ""));
         setPlans(pl ?? []);
         setSshKeys(Array.isArray(keys) ? keys : []);
       } catch (err) {
