@@ -201,27 +201,29 @@ export class ProvisioningService {
             const dbUser = 'nc';
             const dbPass = randomToken(8);
             const run = `docker run -d --name nc-${instance.id}-postgres -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} -p 5432:5432 --restart unless-stopped postgres:16`;
-            await this.execInGuest(fullNode, instance.id, run);
-            envMap.DATABASE_URL = `postgres://${dbUser}:${dbPass}@host.docker.internal:5432/${dbName}`;
+            await this.execOnNode(fullNode, run);
+            envMap.DATABASE_URL = `postgres://${dbUser}:${dbPass}@127.0.0.1:5432/${dbName}`;
           }
           if (dep === 'redis' && !envMap.REDIS_URL) {
             const rp = randomToken(8);
-            await this.execInGuest(fullNode, instance.id, `docker run -d --name nc-${instance.id}-redis -p 6379:6379 --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
-            envMap.REDIS_URL = `redis://:${rp}@host.docker.internal:6379`;
+            await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-redis -p 6379:6379 --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
+            envMap.REDIS_URL = `redis://:${rp}@127.0.0.1:6379`;
           }
           if (dep === 'mysql' && !envMap.DATABASE_URL) {
             const dbName = `nc_${String(instance.id).slice(-8)}`;
             const dbPass = randomToken(8);
-            await this.execInGuest(fullNode, instance.id, `docker run -d --name nc-${instance.id}-mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} -p 3306:3306 --restart unless-stopped mysql:8`);
-            envMap.DATABASE_URL = `mysql://root:${dbPass}@host.docker.internal:3306/${dbName}`;
+            await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} -p 3306:3306 --restart unless-stopped mysql:8`);
+            envMap.DATABASE_URL = `mysql://root:${dbPass}@127.0.0.1:3306/${dbName}`;
           }
         }
         if (Object.keys(envMap).length) {
           const lines = Object.entries(envMap)
             .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
             .join('\n');
-          const script = `mkdir -p /etc/nairacloud && cat > /etc/nairacloud/.env <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 /etc/nairacloud/.env`;
-          await this.execInGuest(fullNode, instance.id, script);
+          const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
+          const script = `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`;
+          await this.execOnNode(fullNode, script);
+          (instance as any)._envFilePath = envPath;
         }
       } catch (err) {
         this.logger.warn(
@@ -235,11 +237,13 @@ export class ProvisioningService {
         try {
           await this.progress(instance.id, instance.userId, 'installing-app');
           const fullNode = await this.NodeById(selected.node.id);
+          const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
           const originPort = await installMarketplaceAppInGuest({
             image: String(instance.image),
             exec: async (script) => {
-              await this.execInGuest(fullNode, instance.id, script);
+              await this.execOnNode(fullNode, script);
             },
+            envFile: envPath,
           });
           if (originPort) {
             const existing = instance as {
@@ -591,6 +595,55 @@ export class ProvisioningService {
       },
     );
     await this.pushSiteRoutes(instance as any, node as any, adapter, ref.externalId || instance.providerRef);
+
+    try {
+      const fullNode = node as any;
+      const envMap: Record<string, string> = {};
+      const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+      if (encKey && (instance as any).envEnc) {
+        for (const [k, v] of Object.entries((instance as any).envEnc as Record<string, string>)) {
+          try { envMap[k] = aes256GcmDecrypt(v, encKey); } catch {}
+        }
+      }
+      const managed = ((instance as any).managedServices ?? []) as string[];
+      for (const dep of managed) {
+        if (dep === 'postgres' && !envMap.DATABASE_URL) {
+          const dbName = `nc_${String(instance.id).slice(-8)}`;
+          const dbUser = 'nc';
+          const dbPass = randomToken(8);
+          await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-postgres -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} -p 5432:5432 --restart unless-stopped postgres:16`);
+          envMap.DATABASE_URL = `postgres://${dbUser}:${dbPass}@127.0.0.1:5432/${dbName}`;
+        }
+        if (dep === 'redis' && !envMap.REDIS_URL) {
+          const rp = randomToken(8);
+          await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-redis -p 6379:6379 --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
+          envMap.REDIS_URL = `redis://:${rp}@127.0.0.1:6379`;
+        }
+        if (dep === 'mysql' && !envMap.DATABASE_URL) {
+          const dbName = `nc_${String(instance.id).slice(-8)}`;
+          const dbPass = randomToken(8);
+          await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} -p 3306:3306 --restart unless-stopped mysql:8`);
+          envMap.DATABASE_URL = `mysql://root:${dbPass}@127.0.0.1:3306/${dbName}`;
+        }
+      }
+      if (Object.keys(envMap).length) {
+        const lines = Object.entries(envMap).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n');
+        const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
+        await this.execOnNode(fullNode, `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`);
+      }
+      if (isMarketplaceAppImage(String(image))) {
+        await this.progress(instance.id, instance.userId, 'installing-app');
+        const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
+        await installMarketplaceAppInGuest({
+          image: String(image),
+          exec: async (script) => { await this.execOnNode(fullNode, script); },
+          envFile: envPath,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`rebuild env/app ${instance.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
     try {
       await this.notifications.instanceStatus(instanceId);
     } catch (err) {
@@ -683,6 +736,40 @@ export class ProvisioningService {
         env: { ...process.env, SSHPASS: password },
         encoding: 'utf8',
         timeout: 180_000,
+      },
+    );
+    if (result.status !== 0) {
+      throw new Error((result.stderr || result.stdout || `exit ${result.status}`).slice(0, 500));
+    }
+  }
+
+  private async execOnNode(
+    node: { ip?: string | null; sshPasswordEnc?: string | null },
+    script: string,
+  ): Promise<void> {
+    const ip = node.ip;
+    if (!ip) throw new Error('node ip missing');
+    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+    if (!encKey || !node.sshPasswordEnc) throw new Error('node ssh credentials missing');
+    const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+    const result = spawnSync(
+      'sshpass',
+      [
+        '-e',
+        'ssh',
+        '-o',
+        'StrictHostKeyChecking=no',
+        '-o',
+        'ConnectTimeout=20',
+        `root@${ip}`,
+        'bash',
+        '-c',
+        script,
+      ],
+      {
+        env: { ...process.env, SSHPASS: password },
+        encoding: 'utf8',
+        timeout: 300_000,
       },
     );
     if (result.status !== 0) {
