@@ -750,8 +750,11 @@ export class ProvisioningService {
     if (!encKey || !node.sshPasswordEnc) throw new Error('node ssh credentials missing');
     const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
     const container = `nc-${instanceId}`;
+    // Pass the command as a single quoted string to ssh so the remote shell
+    // interprets it correctly.
+    const escapedScript = script.replace(/'/g, "'\\''");
     const result = spawnSync(
-      'sshpass',
+      '/usr/bin/sshpass',
       [
         '-e',
         'ssh',
@@ -760,12 +763,7 @@ export class ProvisioningService {
         '-o',
         'ConnectTimeout=20',
         `root@${ip}`,
-        'docker',
-        'exec',
-        container,
-        'sh',
-        '-c',
-        script,
+        `docker exec ${container} sh -c '${escapedScript}'`,
       ],
       {
         env: { ...process.env, SSHPASS: password },
@@ -787,8 +785,12 @@ export class ProvisioningService {
     const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
     if (!encKey || !node.sshPasswordEnc) throw new Error('node ssh credentials missing');
     const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+    // Pass the command as a single quoted string to ssh so the remote shell
+    // interprets it correctly (spawnSync passes separate args which ssh/mkdir
+    // misreads, causing "mkdir: missing operand").
+    const escapedScript = script.replace(/'/g, "'\\''");
     const result = spawnSync(
-      'sshpass',
+      '/usr/bin/sshpass',
       [
         '-e',
         'ssh',
@@ -797,9 +799,7 @@ export class ProvisioningService {
         '-o',
         'ConnectTimeout=20',
         `root@${ip}`,
-        'bash',
-        '-c',
-        script,
+        `bash -c '${escapedScript}'`,
       ],
       {
         env: { ...process.env, SSHPASS: password },
