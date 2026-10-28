@@ -27,6 +27,12 @@ import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { hostsForRoute, normalizeRoutes } from '../instances/site-routes';
 
+/** Marketplace app containers run Docker-based apps; deny direct SSH access.
+ * SSH is only granted when the user rebuilds back to an empty OS image. */
+function sshEnabledFor(image: string): boolean {
+  return !isMarketplaceAppImage(String(image));
+}
+
 @Injectable()
 export class ProvisioningService {
   private readonly logger = new Logger(ProvisioningService.name);
@@ -148,8 +154,13 @@ export class ProvisioningService {
         cpu: plan.cpu,
         ramMb: plan.ramMb,
         storageGb: plan.storageGb,
-        sshPublicKey: instance.authMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
-        rootPassword,
+        // Marketplace app containers run Docker-based apps; deny direct SSH
+        // access. SSH is only granted when the user rebuilds back to an empty
+        // OS image.
+        sshPublicKey: sshEnabledFor(instance.image) && instance.authMethod !== 'password'
+          ? (sshKey?.publicKey ?? '')
+          : '',
+        rootPassword: sshEnabledFor(instance.image) ? rootPassword : undefined,
         nodeId: selected.node.id,
         // Surface the host node's public IPv4 and friendly name in the
         // instance MOTD so users see their real cluster address instead of
@@ -587,6 +598,7 @@ export class ProvisioningService {
     const nodePublicIp = (node as { ip?: string }).ip;
     const nodeName = (node as { name?: string }).name;
 
+    const sshEnabled = !isMarketplaceAppImage(String(image));
     const spec: InstanceSpec = {
       instanceId: instance.id,
       hostname: instance.hostname,
@@ -594,9 +606,14 @@ export class ProvisioningService {
       cpu: plan.cpu,
       ramMb: plan.ramMb,
       storageGb: plan.storageGb,
-      sshPublicKey: effectiveAuthMethod === 'password' ? '' : (sshKey?.publicKey ?? ''),
+      // Marketplace app containers run Docker-based apps; deny direct SSH
+      // access. SSH is only granted when the user rebuilds back to an empty
+      // OS image.
+      sshPublicKey: sshEnabled && effectiveAuthMethod !== 'password'
+        ? (sshKey?.publicKey ?? '')
+        : '',
       nodeId: node.id,
-      ...(rootPasswordDecrypted !== undefined ? { rootPassword: rootPasswordDecrypted } : {}),
+      ...(sshEnabled && rootPasswordDecrypted !== undefined ? { rootPassword: rootPasswordDecrypted } : {}),
       ...(capSet ? { capSet } : {}),
       ...(nodePublicIp ? { nodePublicIp } : {}),
       ...(nodeName ? { nodeName } : {}),
