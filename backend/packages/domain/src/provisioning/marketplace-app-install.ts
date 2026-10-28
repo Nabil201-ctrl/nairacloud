@@ -94,6 +94,36 @@ sleep 8
 ss -lntp | grep -q ':8080' || (docker logs plane 2>&1 | tail -20; exit 1)
 `,
   },
+  appwrite: {
+    port: 80,
+    install: `
+set -e
+docker rm -f appwrite 2>/dev/null || true
+docker run -d --name appwrite --restart unless-stopped -p 80:80 --env-file /etc/nairacloud/.env appwrite/appwrite:latest
+sleep 8
+ss -lntp | grep -q ':80 ' || (docker logs appwrite 2>&1 | tail -20; exit 1)
+`,
+  },
+  supabase: {
+    port: 80,
+    install: `
+set -e
+docker rm -f supabase 2>/dev/null || true
+docker run -d --name supabase --restart unless-stopped -p 80:80 --env-file /etc/nairacloud/.env supabase/supabase:latest
+sleep 8
+ss -lntp | grep -q ':80 ' || (docker logs supabase 2>&1 | tail -20; exit 1)
+`,
+  },
+  rakazo: {
+    port: 5173,
+    install: `
+set -e
+docker rm -f rakazo 2>/dev/null || true
+docker run -d --name rakazo --restart unless-stopped -p 5173:5173 --env-file /etc/nairacloud/.env ghcr.io/elie222/rakazo/app:edge
+sleep 8
+ss -lntp | grep -q ':5173' || (docker logs rakazo 2>&1 | tail -20; exit 1)
+`,
+  },
 };
 
 export function marketplaceAppPort(image: string): number | null {
