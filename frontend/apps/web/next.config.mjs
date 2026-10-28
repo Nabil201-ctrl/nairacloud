@@ -42,6 +42,7 @@ const nextConfig = {
       "'unsafe-inline'",
       process.env.NODE_ENV === "development" ? "'unsafe-eval'" : "",
       "blob:",
+      "https://challenges.cloudflare.com",
       "https://js.paystack.co",
       "https://cdn.jsdelivr.net",
     ]
@@ -65,7 +66,7 @@ const nextConfig = {
               "connect-src 'self' http://localhost:3000 http://localhost:3002 https://api.nairacloud.xyz wss://api.nairacloud.xyz https://bot.nairacloud.xyz https://*.ingest.sentry.io https://*.ingest.us.sentry.io https:",
               "worker-src 'self' blob:",
               "child-src 'self' blob:",
-              "frame-src https://js.paystack.co https://checkout.paystack.com https://bot.nairacloud.xyz",
+              "frame-src https://challenges.cloudflare.com https://js.paystack.co https://checkout.paystack.com https://bot.nairacloud.xyz",
             ].join("; "),
           },
           { key: "Document-Policy", value: "js-profiling" },

@@ -73,7 +73,7 @@ export default function LoginPage() {
         noValidate
       >
         <div className="pt-2 space-y-2">
-          <GoogleSignInButton />
+          <GoogleSignInButton disabled={!turnstileToken} />
           <p className="text-[11px] text-text-muted text-center">
             Or continue with email below
           </p>
