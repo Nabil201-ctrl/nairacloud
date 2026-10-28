@@ -653,23 +653,30 @@ export class ProvisioningService {
       if (Object.keys(envMap).length) {
         const lines = Object.entries(envMap).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n');
         const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
-        await this.execOnNode(fullNode, `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`);
+        const encoded = Buffer.from(lines + '\n').toString('base64');
+        const writeEnv = `mkdir -p /opt/nairacloud/instances && echo '${encoded}' | base64 -d > ${envPath} && chmod 600 ${envPath}`;
+        await this.execOnNode(fullNode, writeEnv);
         // Also write the env file inside the guest so the app can read it at
         // runtime. The host path is not visible from within the container.
-        await this.execInGuest(fullNode, instanceId,
-          `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`);
+        await this.execInGuest(fullNode, instanceId, writeEnv);
       }
       if (isMarketplaceAppImage(String(image))) {
         await this.progress(instanceId, instance.userId, 'installing-app');
         const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
         await installMarketplaceAppInGuest({
           image: String(image),
-          exec: async (script) => { await this.execOnNode(fullNode, script); },
+          // Base64-encode the script to avoid SSH+bash shell mangling of
+          // special characters (&&, ||, &, >, quotes, newlines).
+          exec: async (script) => {
+            const encoded = Buffer.from(script).toString('base64');
+            await this.execOnNode(fullNode, `echo '${encoded}' | base64 -d | bash`);
+          },
           envFile: envPath,
         });
       }
     } catch (err) {
       this.logger.warn(`rebuild env/app ${instance.id}: ${err instanceof Error ? err.message : String(err)}`);
+      throw err;
     }
 
     try {
