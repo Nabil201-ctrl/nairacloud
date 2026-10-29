@@ -15,7 +15,7 @@ import { pushCommandLog, type CommandLogEntry } from './command-log';
 
 type OnboardJob = { nodeId: string };
 
-const AGENT_VERSION = '0.2.13';
+const AGENT_VERSION = '0.2.14';
 
 type BootstrapImage = {
   logical: string;
