@@ -26,6 +26,7 @@ export const DOC_NAV_SECTIONS: DocNavSection[] = [
       "deploy-api",
       "deploy-websocket",
       "deploy-backend",
+      "own-domain-backend-frontend",
       "caddy",
       "docker-caddy",
     ],

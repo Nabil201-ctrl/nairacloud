@@ -674,7 +674,7 @@ export class InstancesService {
       };
       updateFields.routes = [
         { label: 'web', originPort: 80, customDomains: [] },
-        { label: installId, originPort, customDomains: [] },
+        { label: installId, originPort, customDomains: instance.customDomains ?? [] },
       ];
       updateFields.webOriginPort = 80;
 

@@ -443,6 +443,75 @@ export const DOCS: DocSection[] = [
     ),
   },
   {
+    slug: "own-domain-backend-frontend",
+    title: "Own domain on a plain instance",
+    description: "Expose a backend plus a frontend on one OS instance under your own custom domain -- no marketplace app needed.",
+    related: ["custom-domains", "networking-firewall", "creating-an-instance", "tcp-ports"],
+    illustration: "/illustrations/networking-firewall.webp",
+    body: (
+      <>
+        <Illustration src="/illustrations/networking-firewall.webp" alt="Own domain - backend and frontend on one instance" />
+        <h2>When this is for you</h2>
+        <p>
+          You are running your own backend and frontend on a plain OS instance (Ubuntu/Debian), not a marketplace
+          app like n8n or WordPress. You want visitors to reach both under your own hostname, for example
+          <span className="font-mono">https://shop.example.com</span> for the storefront and
+          <span className="font-mono">https://shop.example.com/api</span> (or a subdomain) for the backend.
+        </p>
+        <h2>Option 1 — one site, one origin port</h2>
+        <p>
+          The simplest setup is one <strong>web</strong> site whose origin port is the port your server listens on.
+          Run a single process (or a tiny reverse proxy such as Caddy inside the instance) that serves both the
+          frontend and the backend, routing by path.
+        </p>
+        <ul>
+          <li>SSH into the instance and start your app so it listens on a port, e.g. <span className="font-mono">3000</span>.</li>
+          <li>In <strong>Networking → Sites</strong>, set the <span className="font-mono">web</span> site origin port to <span className="font-mono">3000</span>.</li>
+          <li>Attach your domain to the <span className="font-mono">web</span> site (see <a className="text-accent underline underline-offset-2" href="/docs/custom-domains">Custom domains</a>).</li>
+          <li>Point an A record at your node&rsquo;s public IP.</li>
+        </ul>
+        <p>Visitors reach everything at <span className="font-mono">https://your-domain.com</span>; the edge forwards to your instance on port 3000.</p>
+        <h2>Option 2 — separate sites for frontend and backend</h2>
+        <p>
+          If you prefer separate processes (frontend on 3000, backend API on 8000), add a second site with its own label
+          and origin port. The frontend stays on <span className="font-mono">web</span>; the API gets a label such as
+          <span className="font-mono">api</span>.
+        </p>
+        <ol>
+          <li>Run the frontend on port <span className="font-mono">3000</span> and the backend on port <span className="font-mono">8000</span>, both bound to <span className="font-mono">0.0.0.0</span>.</li>
+          <li>In <strong>Networking → Sites</strong>, keep <span className="font-mono">web</span> on origin port <span className="font-mono">3000</span>.</li>
+          <li>Add a site labeled <span className="font-mono">api</span> with origin port <span className="font-mono">8000</span>.</li>
+          <li>Attach your domain to <span className="font-mono">web</span> and a subdomain (for example <span className="font-mono">api.your-domain.com</span>) to <span className="font-mono">api</span>.</li>
+        </ol>
+        <p>The public URLs become <span className="font-mono">https://your-domain.com</span> and
+          <span className="font-mono">https://api-your-domain.nairacloud.xyz</span> (or the custom domain you attach to
+          <span className="font-mono">api</span>).
+        </p>
+        <h2>Important notes</h2>
+        <ul>
+          <li><strong>Bind to 0.0.0.0 inside the instance.</strong> The edge proxies to the guest IP; listening only on 127.0.0.1 returns 502.</li>
+          <li><strong>Origin ports 80 and 443 are owned by the node edge.</strong> Do not set a site origin port to 80 or 443 -- use your app&rsquo;s real port (3000, 8000, etc.).</li>
+          <li><strong>Denied origin ports:</strong> 22, 25, 53, 137, 138, 139, 445, 1900, and 5353 cannot be site origin ports.</li>
+          <li><strong>Keep the DNS record DNS-only</strong> (no Cloudflare orange-cloud proxy) while the certificate is issued.</li>
+          <li><strong>One hostname maps to one site.</strong> A custom domain already attached elsewhere cannot be claimed again.</li>
+          <li>This is separate from marketplace apps. Marketplace apps get their own short route such as
+            <span className="font-mono">installId-hostname.nairacloud.xyz</span>; plain OS instances use the default
+            <span className="font-mono">hostname.nairacloud.xyz</span> plus any custom domains you attach.</li>
+        </ul>
+        <TryIt title="Get your domain live on a plain instance">
+          <ol className="list-decimal space-y-1 pl-1">
+            <li className="pl-2">Deploy an Ubuntu 24.04 instance and SSH in.</li>
+            <li className="pl-2">Start your app on port <span className="font-mono">3000</span> bound to <span className="font-mono">0.0.0.0</span>.</li>
+            <li className="pl-2">Copy the node&rsquo;s public IP from <strong>Networking</strong>.</li>
+            <li className="pl-2">Add an A record for your domain at your registrar, pointing at that IP.</li>
+            <li className="pl-2">Set the <span className="font-mono">web</span> site origin port to <span className="font-mono">3000</span> and attach your domain to it.</li>
+            <li className="pl-2">Wait for the checklist: DNS resolving, pointing here, certificate issued.</li>
+          </ol>
+        </TryIt>
+      </>
+    ),
+  },
+  {
     slug: "tcp-ports",
     title: "Raw TCP ports",
     description: "Publish a database, game server, or MQTT broker on a platform-allocated public port, with the exposure and limits stated plainly.",
