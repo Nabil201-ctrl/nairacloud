@@ -1,7 +1,7 @@
 import { Check } from "@phosphor-icons/react/dist/ssr";
 import { Button, cn, formatUsd } from "@nairacloud/ui";
 import type { Plan } from "@/lib/public";
-import { WAITLIST_URL } from "@/lib/site";
+import { SIGNUP_URL } from "@/lib/site";
 
 export function isFeaturedPlan(p: Plan): boolean {
   return p.slug === "starter" || p.name.toLowerCase() === "starter";
@@ -55,7 +55,7 @@ export function PricingGrid({ plans }: { plans: Plan[] }) {
                 <span className="text-sm text-text-muted">/month</span>
               </p>
               <Button asChild variant={featured && !limited ? "default" : "secondary"} className="mt-6 w-full">
-                <a href={WAITLIST_URL}>Join waitlist</a>
+                <a href={SIGNUP_URL}>Sign up</a>
               </Button>
             </div>
 

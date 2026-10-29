@@ -1,7 +1,7 @@
 import { Logo } from "./logo";
 import { StatusBadge } from "./status-badge";
 import { Container } from "./marketing/primitives";
-import { WAITLIST_URL } from "@/lib/site";
+import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 const COLS: Array<{
   head: string;
@@ -26,7 +26,10 @@ const COLS: Array<{
       { href: "/dpa", label: "DPA" },
     ],
   },
-  { head: "Account", links: [{ href: WAITLIST_URL, label: "Join waitlist" }] },
+  { head: "Account", links: [
+    { href: LOGIN_URL, label: "Login" },
+    { href: SIGNUP_URL, label: "Sign up" },
+  ] },
 ];
 
 export function SiteFooter() {

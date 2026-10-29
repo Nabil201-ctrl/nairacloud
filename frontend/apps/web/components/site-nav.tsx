@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowRight, List, X } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight, List, X, SignIn, UserPlus } from "@phosphor-icons/react/dist/ssr";
 import { Button, cn } from "@nairacloud/ui";
 import { Logo } from "./logo";
-import { WAITLIST_URL } from "@/lib/site";
+import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 const LINKS = [
   { href: "/pricing", label: "Pricing" },
@@ -65,9 +65,18 @@ export function SiteNav() {
           </ul>
         </div>
 
-        <div className="hidden md:block">
+        <div className="hidden md:block flex items-center gap-2">
+          <Button asChild size="sm" variant="outline">
+            <a href={LOGIN_URL}>
+              <SignIn size={14} className="mr-1.5" />
+              Login
+            </a>
+          </Button>
           <Button asChild size="sm">
-            <a href={WAITLIST_URL}>Join waitlist</a>
+            <a href={SIGNUP_URL}>
+              <UserPlus size={14} className="mr-1.5" />
+              Sign up
+            </a>
           </Button>
         </div>
 
@@ -100,8 +109,17 @@ export function SiteNav() {
             ))}
           </ul>
           <div className="px-5 pt-8">
-            <Button asChild size="lg" className="w-full">
-              <a href={WAITLIST_URL}>Join waitlist</a>
+            <Button asChild size="lg" className="w-full" variant="outline">
+              <a href={LOGIN_URL}>
+                <SignIn size={14} className="mr-1.5" />
+                Login
+              </a>
+            </Button>
+            <Button asChild size="lg" className="w-full mt-2">
+              <a href={SIGNUP_URL}>
+                <UserPlus size={14} className="mr-1.5" />
+                Sign up
+              </a>
             </Button>
           </div>
         </div>

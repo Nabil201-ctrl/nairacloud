@@ -1,9 +1,9 @@
-/** Public launch waitlist. Marketing CTAs point here; /signup stays for direct testing only. */
-export const WAITLIST_URL = "https://join.nairacloud.xyz";
+/** Public launch waitlist decommissioned — marketing CTAs now point to login/signup. */
+export const LOGIN_URL = "/login";
+export const SIGNUP_URL = "/signup";
 
 /**
  * This app's own origin. Referral share links point at `/signup?ref=<code>`,
- * which the signup page reads into the signup request — the waitlist site does
- * not forward a referral code.
+ * which the signup page reads into the signup request.
  */
 export const WEB_URL = process.env.NEXT_PUBLIC_WEB_URL ?? "https://www.nairacloud.xyz";

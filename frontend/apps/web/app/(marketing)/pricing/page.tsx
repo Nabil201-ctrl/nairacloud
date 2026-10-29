@@ -10,7 +10,7 @@ import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketi
 import { PricingCalculator } from "@/components/marketing/pricing-calculator";
 import { PricingGrid } from "@/components/marketing/pricing-grid";
 import { getPlans } from "@/lib/public";
-import { WAITLIST_URL } from "@/lib/site";
+import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -102,7 +102,7 @@ export default async function PricingPage() {
           <h2 className="text-balance text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">Start free. Upgrade when it hurts.</h2>
           <p className="mx-auto mt-5 max-w-md text-lg text-text-secondary">Begin on the free plan and move up the moment your project needs it.</p>
           <Button asChild size="lg" className="mt-9">
-            <a href={WAITLIST_URL}>Join the waitlist</a>
+            <a href={SIGNUP_URL}>Sign up</a>
           </Button>
         </FadeIn>
       </FrameSection>

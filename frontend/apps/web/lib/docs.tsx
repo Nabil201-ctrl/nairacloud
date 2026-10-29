@@ -55,8 +55,8 @@ export const DOCS: DocSection[] = [
           <li><strong>Capability profiles:</strong> <code className="font-mono">minimal</code> (max isolation, read-only rootfs), <code className="font-mono">docker</code> (Docker-in-Docker, default for apps), <code className="font-mono">full</code> (privileged, dedicated plans only).</li>
           <li>You pay per server, per month, in naira. A plan change takes effect immediately; your next invoice uses the new price.</li>
         </ul>
-        <h2>Join the waitlist</h2>
-        <p>Early access is invite-only for now. Join the waitlist at join.nairacloud.xyz with your email. When your seat opens, you'll get an invite to get started and deploy.</p>
+        <h2>Create your account</h2>
+        <p>Sign up at <span className="font-mono">/signup</span> to create your account and deploy your first server. Already have an account? <a href="/login">Log in</a>.</p>
         <h2>Your first deploy</h2>
         <p>Go to the dashboard and pick <span className="font-mono">Deploy Instance</span>. You choose a plan, an operating system, an SSH key, and a name for your server. The whole flow is a handful of short steps and takes about a minute.</p>
         <ul>

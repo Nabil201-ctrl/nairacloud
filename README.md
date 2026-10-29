@@ -71,11 +71,9 @@ npm install
 
 Follow [`frontend/SOURCE_OF_TRUTH.md`](./frontend/SOURCE_OF_TRUTH.md) and [`frontend/FRONTEND_PLAN.md`](./frontend/FRONTEND_PLAN.md).
 
-### Waitlist
+### Waitlist (decommissioned)
 
-```bash
-cd waitlist && npm install && npm run dev
-```
+The standalone waitlist site (`waitlist/`) is decommissioned. New customers sign up on the main site at `/signup` (or log in at `/login`). The `waitlist/` app now redirects to `https://www.nairacloud.xyz/signup`.
 
 ## Docs map
 

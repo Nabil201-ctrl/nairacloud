@@ -14,7 +14,7 @@ import { TerminalPreview } from "@nairacloud/ui";
 import { Reveal } from "@/components/reveal";
 import { HeroBackground } from "@/components/hero-background";
 import { HoverCard } from "@/components/hover-card";
-import { WAITLIST_URL } from "@/lib/site";
+import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Your First VPS",
@@ -33,7 +33,7 @@ const INCLUDES = [
 ];
 
 const STEPS = [
-  { n: "01", title: "Join the waitlist", body: "Drop your email on the waitlist. We'll invite you when early access opens." },
+  { n: "01", title: "Create your account", body: "Sign up and verify your email. You can start deploying immediately." },
   { n: "02", title: "Deploy an instance", body: "Pick a plan, name your server, choose an OS. Free plans need no payment, so provisioning starts the moment you confirm." },
   { n: "03", title: "SSH in", body: "Use the exact connection string from the dashboard. Root access, right away." },
   { n: "04", title: "Make it yours", body: "Install software, open the HTTPS website URL, attach your own domain, and start shipping." },
@@ -63,12 +63,12 @@ export default function FirstVpsPage() {
           </Reveal>
           <Reveal delay={150}>
             <p className="mx-auto mt-8 max-w-xl text-lg leading-relaxed text-text-muted">
-              You've never run a VPS before? Perfect. This guide walks you from the waitlist to a live website —
+              You've never run a VPS before? Perfect. This guide walks you from signup to a live website —
               using the kind of server your business will actually grow on.
             </p>
             <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
-              <a href={WAITLIST_URL} className="press inline-flex items-center gap-2 rounded-lg bg-accent px-8 py-3.5 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
-                Join waitlist <ArrowRight size={16} weight="bold" />
+              <a href={SIGNUP_URL} className="press inline-flex items-center gap-2 rounded-lg bg-accent px-8 py-3.5 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
+                Sign up <ArrowRight size={16} weight="bold" />
               </a>
               <a href="/pricing" className="press rounded-lg border border-border/80 bg-surface px-8 py-3.5 font-semibold text-text transition-colors hover:bg-surface-hover">
                 See the plans
@@ -125,7 +125,7 @@ export default function FirstVpsPage() {
           <div>
             <Reveal>
               <p className="eyebrow">How it works</p>
-              <h2 className="mt-4 text-3xl font-bold tracking-tight md:text-4xl">From waitlist to SSH in four steps.</h2>
+              <h2 className="mt-4 text-3xl font-bold tracking-tight md:text-4xl">From signup to SSH in four steps.</h2>
             </Reveal>
             <div className="mt-10 space-y-8">
               {STEPS.map((s, i) => (
@@ -230,8 +230,8 @@ export default function FirstVpsPage() {
             <h2 className="text-4xl font-bold tracking-tighter text-balance sm:text-5xl">The first server is the hardest.<br /><span className="text-text-muted">We make it the easiest one.</span></h2>
             <p className="mx-auto mt-8 max-w-2xl text-lg text-text-muted">Deploy now, pay in naira, and you'll be SSH-ing into your own box within minutes.</p>
             <div className="mt-10">
-              <a href={WAITLIST_URL} className="press inline-flex items-center gap-2 rounded-lg bg-accent px-10 py-4 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
-                Join waitlist <ArrowRight size={16} weight="bold" />
+              <a href={SIGNUP_URL} className="press inline-flex items-center gap-2 rounded-lg bg-accent px-10 py-4 font-bold text-accent-fg transition-colors hover:bg-accent-hover">
+                Sign up <ArrowRight size={16} weight="bold" />
               </a>
             </div>
             <p className="mt-8 font-mono text-xs tracking-widest text-text-muted uppercase">Built for builders everywhere</p>

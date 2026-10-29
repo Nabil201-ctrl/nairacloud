@@ -113,7 +113,7 @@ export default function DocsIndexPage() {
               <Link href="/first-vps" className="font-semibold text-text underline-offset-2 hover:underline">
                 Your First VPS
               </Link>{" "}
-              walkthrough — waitlist to a live website.
+              walkthrough — signup to a live website.
             </p>
           </div>
         )}

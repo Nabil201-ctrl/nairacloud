@@ -31,7 +31,7 @@ import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketi
 import { PricingGrid } from "@/components/marketing/pricing-grid";
 import { DISTROS, PAYMENT, PLATFORMS, PLATFORM_CATEGORY_LABEL, ramLabel } from "@/lib/catalog";
 import { getPlans, getPublicStats, type Plan } from "@/lib/public";
-import { WAITLIST_URL } from "@/lib/site";
+import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "NairaCloud — Your cloud.",
@@ -92,14 +92,14 @@ export default async function Home() {
         <HeroBackground />
         <div className="mx-auto flex max-w-4xl flex-col items-center text-center">
           <FadeIn>
-            <a
-              href={WAITLIST_URL}
-              className="group inline-flex items-center gap-2 rounded-full border border-border bg-main py-1 pl-1.5 pr-3 text-[13px] text-text-secondary transition-colors hover:border-border-hover hover:text-text"
-            >
-              <span className="rounded-full bg-nav-active px-2 py-0.5 text-[11px] font-medium text-accent">New</span>
-              Now taking waitlist signups
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-            </a>
+            <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button asChild size="sm" variant="outline">
+                <a href={LOGIN_URL}>Login</a>
+              </Button>
+              <Button asChild size="sm">
+                <a href={SIGNUP_URL}>Sign up</a>
+              </Button>
+            </div>
           </FadeIn>
 
           <FadeIn delay={0.08}>
@@ -118,9 +118,9 @@ export default async function Home() {
 
           <FadeIn delay={0.24}>
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button asChild size="lg" className="group">
-                <a href={WAITLIST_URL}>
-                  Join the waitlist
+              <Button asChild size="lg">
+                <a href={SIGNUP_URL}>
+                  Sign up
                   <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
                 </a>
               </Button>
@@ -399,24 +399,22 @@ export default async function Home() {
             Your next server is one checkout away.
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
-            Join the waitlist and we&apos;ll invite you as capacity opens. Naira billing, fast servers, and an infrastructure team in your timezone.
+            Create your account and deploy your first server in minutes. Naira billing, fast servers, and an infrastructure team in your timezone.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
-              <a href={WAITLIST_URL}>Join the waitlist</a>
+              <a href={SIGNUP_URL}>
+                Sign up
+              </a>
             </Button>
             <Button asChild size="lg" variant="outline">
               <a href="/docs">Read the docs</a>
             </Button>
           </div>
           <p className="mt-6 text-xs text-text-muted">
-            By joining the waitlist you agree to our{" "}
-            <a href="/terms" className="text-text-secondary underline-offset-4 hover:text-text hover:underline">
-              Terms of Service
-            </a>{" "}
-            and{" "}
-            <a href="/privacy" className="text-text-secondary underline-offset-4 hover:text-text hover:underline">
-              Privacy Policy
+            Already have an account?{" "}
+            <a href={LOGIN_URL} className="text-text-secondary underline-offset-4 hover:text-text hover:underline">
+              Login
             </a>
             .
           </p>
