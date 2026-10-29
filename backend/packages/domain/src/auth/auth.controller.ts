@@ -12,7 +12,6 @@ import {
   type AuthenticatedUser,
 } from '@nairacloud/common';
 import { AuthService } from './auth.service';
-import { TurnstileService } from './turnstile.service';
 import { GoogleAuthService } from './google-auth.service';
 import { clearAuthCookies, setAuthCookies } from './cookies';
 import {
@@ -34,7 +33,6 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly config: ConfigService,
-    private readonly turnstile: TurnstileService,
     private readonly googleAuth: GoogleAuthService,
   ) {}
 
@@ -44,10 +42,6 @@ export class AuthController {
   @Post('signup')
   @ApiOperation({ summary: 'Create an account and send a 6-digit email OTP' })
   async signup(@Body() dto: SignupDto, @Req() req: Request) {
-    const ok = await this.turnstile.verify(dto.turnstileToken, clientIp(req));
-    if (!ok) {
-      throw new AppError('TURNSTILE_FAILED', 'Bot verification failed. Please try again.', 400);
-    }
     return this.auth.signup(dto, clientIp(req), dto.legalAcceptances);
   }
 
@@ -96,10 +90,6 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const ok = await this.turnstile.verify(dto.turnstileToken, clientIp(req));
-    if (!ok) {
-      throw new AppError('TURNSTILE_FAILED', 'Bot verification failed. Please try again.', 400);
-    }
     const result = await this.auth.login(
       dto.email,
       dto.password,

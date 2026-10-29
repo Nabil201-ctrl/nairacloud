@@ -9,7 +9,6 @@ import { LegalAcceptanceModule } from '../legal-acceptance/legal-acceptance.modu
 import { ReferralsModule } from '../referrals/referrals.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { TurnstileService } from './turnstile.service';
 import { GoogleAuthService } from './google-auth.service';
 import { CombinedAuthGuard } from './combined-auth.guard';
 import { CsrfGuard } from './csrf.guard';
@@ -36,7 +35,6 @@ import { PartnerAuthService } from './partner-auth.service';
   controllers: [AuthController],
   providers: [
     AuthService,
-    TurnstileService,
     GoogleAuthService,
     JwtStrategy,
     JwtAuthGuard,
