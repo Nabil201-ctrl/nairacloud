@@ -659,8 +659,41 @@ func ensureNetworkIsolation() {
 	// loaded; without it both invariants below are inert (see
 	// EnsureBridgeNetfilter in bridgenf.go).
 	EnsureBridgeNetfilter()
+
+	// Establish host-wide isolation (ESTABLISHED/RELATED at position 1,
+	// docker0→docker0 DROP at position 2).
 	ensureEgressDrop("-i", "docker0", "-o", "docker0", "-j", "DROP")
+
+	// Allow the host itself to reach its own containers. Without this
+	// exception, the docker0→docker0 DROP above also blocks host→container
+	// traffic once br_netfilter is loaded, so the edge (Caddy) cannot proxy
+	// to marketplace apps / managed services and returns 502 Bad Gateway.
+	if hostIP := dockerBridgeIP(); hostIP != "" {
+		hostAccept := []string{"-s", hostIP, "-i", "docker0", "-o", "docker0", "-j", "ACCEPT"}
+		_ = exec.Command("iptables", append([]string{"-D", egressChain}, hostAccept...)...).Run()
+		_ = exec.Command("iptables", append([]string{"-I", egressChain, "2"}, hostAccept...)...).Run()
+	}
 	ensureInputDrop("-i", "docker0", "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP")
+}
+
+// dockerBridgeIP returns the host's IPv4 address on the docker0 bridge, or
+// empty when docker0 is not available.
+func dockerBridgeIP() string {
+	out, err := exec.Command("ip", "-4", "-o", "addr", "show", "docker0").Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		fields := strings.Fields(line)
+		for i, f := range fields {
+			if f == "inet" && i+1 < len(fields) {
+				if ip, _, err := net.ParseCIDR(fields[i+1]); err == nil {
+					return ip.String()
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // ensureInputDrop inserts an iptables DROP rule in the INPUT chain for
