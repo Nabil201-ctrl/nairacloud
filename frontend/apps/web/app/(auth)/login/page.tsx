@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+
+export const dynamic = "force-dynamic";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
@@ -13,18 +15,11 @@ import { GoogleSignInButton } from "@/components/google-signin-button";
 import { WarningCircle } from "@phosphor-icons/react";
 
 export default function LoginPage() {
-  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    if (searchParams.get("error")) {
-      setError("OAuth sign-in failed. Please try again.");
-    }
-  }, [searchParams]);
 
   async function onSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
@@ -142,6 +137,10 @@ export default function LoginPage() {
           </div>
         )}
 
+        <Suspense fallback={null}>
+          <OAuthUrlError />
+        </Suspense>
+
         <div className="pt-1">
           <Submit pending={pending} disabled={!turnstileToken}>
             <span>Sign in</span>
@@ -183,5 +182,25 @@ export default function LoginPage() {
         </p>
       </form>
     </AuthLayout>
+  );
+}
+
+function OAuthUrlError() {
+  const searchParams = useSearchParams();
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (searchParams.get("error")) {
+      setError("OAuth sign-in failed. Please try again.");
+    }
+  }, [searchParams]);
+
+  if (!error) return null;
+
+  return (
+    <div className="flex items-start gap-2.5 rounded-sm border border-danger/25 bg-danger/5 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger">
+      <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0" />
+      <span>{error}</span>
+    </div>
   );
 }
