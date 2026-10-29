@@ -11,8 +11,11 @@ const isServer = typeof window === "undefined";
  * on the next navigation.
  */
 export function api(): ReturnType<typeof createClient> {
+  if (isServer) {
+    return createClient(process.env.NEXT_PUBLIC_API_URL ?? "");
+  }
   if (!browser) {
-    browser = createClient(isServer ? process.env.NEXT_PUBLIC_API_URL ?? "" : "");
+    browser = createClient("");
   }
   return browser;
 }

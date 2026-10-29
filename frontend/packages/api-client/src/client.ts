@@ -90,10 +90,16 @@ function throwApiError<T>(res: Response, parsed: ApiEnvelope<T> | null): never {
   throw new ApiError(code, message, parsed?.requestId ?? "");
 }
 
-export function createClient(base: string) {
+export function createClient(base: string, opts?: { headers?: Record<string, string> }) {
+  const defaultHeaders = opts?.headers ? new Headers(opts.headers) : new Headers();
+
   async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
     const method = (init.method ?? "GET").toUpperCase();
-    const headers = new Headers(init.headers);
+    const headers = new Headers(defaultHeaders);
+    if (init.headers) {
+      const extra = init.headers instanceof Headers ? init.headers : new Headers(init.headers);
+      extra.forEach((value, key) => headers.set(key, value));
+    }
     const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
     if (!isFormData) headers.set("Content-Type", "application/json");
 
@@ -161,10 +167,10 @@ export function createClient(base: string) {
     }
   }
   return {
-    get: <T>(p: string) => request<T>(p),
-    post: <T>(p: string, json?: unknown) => request<T>(p, { method: "POST", body: JSON.stringify(json ?? {}) }),
-    patch: <T>(p: string, json?: unknown) => request<T>(p, { method: "PATCH", body: JSON.stringify(json ?? {}) }),
-    del: <T>(p: string, json?: unknown) => request<T>(p, { method: "DELETE", body: JSON.stringify(json ?? {}) }),
-    upload: <T>(p: string, form: FormData) => request<T>(p, { method: "POST", body: form }),
+    get: <T>(p: string, init?: RequestInit) => request<T>(p, init),
+    post: <T>(p: string, json?: unknown, init?: RequestInit) => request<T>(p, { ...init, method: "POST", body: JSON.stringify(json ?? {}) }),
+    patch: <T>(p: string, json?: unknown, init?: RequestInit) => request<T>(p, { ...init, method: "PATCH", body: JSON.stringify(json ?? {}) }),
+    del: <T>(p: string, json?: unknown, init?: RequestInit) => request<T>(p, { ...init, method: "DELETE", body: JSON.stringify(json ?? {}) }),
+    upload: <T>(p: string, form: FormData, init?: RequestInit) => request<T>(p, { ...init, method: "POST", body: form }),
   };
 }

@@ -2,7 +2,7 @@ import { type ReactNode } from "react";
 import Link from "next/link";
 import { StatusDot, PriceTag, EmptyState, EmptyStateSkeleton } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
-import { api } from "@/lib/api";
+import { apiServer as api } from "@/lib/api-server";
 import { DashCard, Icon, PageHeader, PrimaryButton } from "@/components/dashboard";
 
 const STAT_ICON =
