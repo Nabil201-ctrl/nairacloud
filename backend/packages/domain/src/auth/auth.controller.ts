@@ -125,10 +125,14 @@ export class AuthController {
   async googleLogin(@Req() req: Request, @Res() res: Response) {
     const state = randomToken(24);
     // Store state in a short-lived cookie so the callback can verify it.
+    // Use COOKIE_DOMAIN (.nairacloud.xyz) so the cookie is sent on Google's
+    // redirect back to api.nairacloud.xyz from www.nairacloud.xyz.
+    const cookieDomain = this.config.get<string>('COOKIE_DOMAIN') || undefined;
     res.cookie('nc_google_oauth_state', state, {
       httpOnly: true,
       secure: this.config.get<boolean>('COOKIE_SECURE') === true,
       sameSite: 'lax',
+      domain: cookieDomain,
       path: '/',
       maxAge: 10 * 60 * 1000,
     });
