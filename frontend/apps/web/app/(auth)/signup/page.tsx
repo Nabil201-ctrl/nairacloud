@@ -9,7 +9,6 @@ import { signupSchema } from "@/lib/validation";
 import { AuthLayout } from "@/components/auth-layout";
 import { Field, PasswordInput, Submit, inputClass } from "@/components/field";
 import { PasswordStrength } from "@/components/password-strength";
-import { TurnstileWidget } from "@/components/turnstile-widget";
 import { GoogleSignInButton } from "@/components/google-signin-button";
 import { WarningCircle } from "@phosphor-icons/react";
 
@@ -19,7 +18,6 @@ function SignupForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -36,17 +34,12 @@ function SignupForm() {
       setError("You must accept the Terms of Service and Privacy Policy");
       return;
     }
-    if (!turnstileToken) {
-      setError("Please complete the verification challenge");
-      return;
-    }
     setPending(true);
     setError("");
     try {
       await api().post("/v1/auth/signup", {
         email,
         password,
-        turnstileToken,
         legalAcceptances: [
           { documentType: "terms", version: "1.0.0" },
           { documentType: "privacy", version: "1.0.0" },
@@ -54,9 +47,6 @@ function SignupForm() {
         ...(referralCode ? { referralCode } : {}),
       });
       toast.success("Account created");
-      // Signup does not set a session cookie — verify-email is public and
-      // issues cookies after OTP. /onboarding requires auth and would bounce
-      // straight back to /login.
       window.location.assign(`/verify-email?email=${encodeURIComponent(email)}`);
       return;
     } catch (err) {
@@ -83,7 +73,7 @@ function SignupForm() {
         noValidate
       >
         <div className="pt-2 space-y-2">
-          <GoogleSignInButton disabled={!turnstileToken} />
+          <GoogleSignInButton />
           <p className="text-[11px] text-text-muted text-center">
             Or continue with email below
           </p>
@@ -124,19 +114,6 @@ function SignupForm() {
             autoComplete="new-password"
             placeholder="Re-enter password"
           />
-        </div>
-
-        <div className="pt-2 space-y-2">
-          <TurnstileWidget
-            siteKey={process.env.NEXT_PUBLIC_CLOUDFLARE_TURNSTILE_SITE_KEY!}
-            onVerify={setTurnstileToken}
-            onError={(msg) => setError(`Verification error: ${msg}`)}
-          />
-          {!turnstileToken && (
-            <div className="flex items-start gap-2.5 rounded-sm border border-info/25 bg-info/5 px-3.5 py-2 text-[12px] text-info">
-              Complete the verification challenge above to continue.
-            </div>
-          )}
         </div>
 
         {error && (
@@ -192,7 +169,7 @@ function SignupForm() {
         </div>
 
         <div className="pt-1">
-          <Submit pending={pending} disabled={!turnstileToken}>
+          <Submit pending={pending}>
             <span>Create account</span>
           </Submit>
         </div>
