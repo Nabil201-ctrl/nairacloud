@@ -63,4 +63,10 @@ const sentryWebpackConfig = {
   automaticVercelMonitors: false,
 };
 
-export default withSentryConfig(nextConfig, sentryWebpackConfig);
+// Sentry release upload requires a valid org/project/auth token. When
+// misconfigured it fails the entire build; ship without it until fixed.
+const hasSentry = false;
+
+export default hasSentry
+  ? withSentryConfig(nextConfig, sentryWebpackConfig)
+  : nextConfig;
