@@ -313,14 +313,14 @@ export class ProvisioningService {
           });
           if (originPort) {
             const routes = [
-              { label: 'web', originPort: 80, customDomains: [] as string[] },
+              { label: 'web', originPort, customDomains: [] as string[] },
               { label: routeLabel, originPort, customDomains: instance.customDomains ?? [] },
             ];
             await InstanceModel.updateOne(
               { _id: instance.id },
               {
                 $set: {
-                  webOriginPort: 80,
+                  webOriginPort: originPort,
                   routes,
                   installedApp: {
                     slug: existing.installedApp?.slug || String(instance.image),
@@ -739,14 +739,14 @@ export class ProvisioningService {
           const appRecord = await AppModel.findOne({ slug: String(image) }).lean();
           const appName = (appRecord as any)?.name || String(image);
           const routes = [
-            { label: 'web', originPort: 80, customDomains: [] as string[] },
+            { label: 'web', originPort, customDomains: [] as string[] },
             { label: routeLabel, originPort, customDomains: instance.customDomains ?? [] },
           ];
           await InstanceModel.updateOne(
             { _id: instanceId },
             {
               $set: {
-                webOriginPort: 80,
+                webOriginPort: originPort,
                 routes,
                 installedApp: {
                   slug: String(image),

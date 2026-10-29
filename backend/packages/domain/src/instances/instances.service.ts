@@ -673,10 +673,10 @@ export class InstancesService {
         installedAt: null,
       };
       updateFields.routes = [
-        { label: 'web', originPort: 80, customDomains: [] },
+        { label: 'web', originPort, customDomains: [] },
         { label: installId, originPort, customDomains: instance.customDomains ?? [] },
       ];
-      updateFields.webOriginPort = 80;
+      updateFields.webOriginPort = originPort;
 
       // Resolve app secrets + managed deps for the rebuild. The app doc is
       // loaded from the catalog so required deps are enforced and secrets are
