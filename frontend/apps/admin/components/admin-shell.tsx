@@ -23,6 +23,7 @@ import {
   CaretLeft,
   CaretRight,
   MagnifyingGlass,
+  Package,
   CloudArrowUp,
   BookOpen,
 } from "@phosphor-icons/react";

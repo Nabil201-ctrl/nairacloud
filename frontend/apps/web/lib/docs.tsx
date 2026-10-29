@@ -193,7 +193,6 @@ export const DOCS: DocSection[] = [
       </>
     ),
   },
-  },
   {
     slug: "ssh-access",
     title: "SSH access",
