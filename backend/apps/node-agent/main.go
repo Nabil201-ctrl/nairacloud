@@ -89,6 +89,13 @@ func main() {
 	rt.HealSwap()
 	rt.HealCredentials()
 	rt.HealEdge()
+	rt.ReplaySiblings()
+	// Docker's restart policy may not have started the guests yet at boot;
+	// replay once more after they settle.
+	go func() {
+		time.Sleep(20 * time.Second)
+		rt.ReplaySiblings()
+	}()
 
 	// The cross-tenant/host isolation rules live in the kernel's filter table,
 	// which a daemon restart or firewall reload can flush without restarting

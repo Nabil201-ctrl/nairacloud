@@ -1306,6 +1306,11 @@ func (d *DockerRuntime) Create(spec Spec) (Ref, error) {
 	image := d.mapImage(spec.Image)
 	name := d.Name(spec.InstanceID)
 	d.unblockSmtp(inspectIP(name))
+	// Siblings share the guest's network namespace: drop them first or Docker
+	// refuses to remove the guest, and drop their replay files so a rebuilt
+	// image never restarts the previous app.
+	d.removeSiblings(spec.InstanceID)
+	removeSiblingFiles(spec.InstanceID)
 	_ = exec.Command("docker", "rm", "-f", name).Run()
 	creds, err := d.writeCredentials(spec)
 	if err != nil {
@@ -2165,11 +2170,41 @@ func (d *DockerRuntime) EnforceNetworkIsolation() {
 	ensureNetworkIsolation()
 }
 
+// siblingSuffixes are the marketplace app and managed-service containers that
+// join an instance's network namespace.
+var siblingSuffixes = []string{"-app", "-postgres", "-redis", "-mysql"}
+
+// removeSiblings force-removes the app + managed-service containers sharing
+// the guest's network namespace. Docker refuses to remove the guest while
+// another container is attached to its namespace.
+func (d *DockerRuntime) removeSiblings(id string) {
+	for _, suffix := range siblingSuffixes {
+		_ = exec.Command("docker", "rm", "-f", d.Name(id)+suffix).Run()
+	}
+}
+
+// removeSiblingFiles deletes the persisted replay commands and env file. They
+// belong to one image; replaying them after a rebuild or delete would start
+// containers the instance no longer has.
+func removeSiblingFiles(id string) {
+	id = normalizeInstanceID(id)
+	_ = os.Remove(filepath.Join("/opt/nairacloud/instances", id+".env"))
+	files, _ := filepath.Glob(filepath.Join("/opt/nairacloud/instances", "nc-"+id+"-*.run"))
+	for _, f := range files {
+		_ = os.Remove(f)
+	}
+}
+
 func (d *DockerRuntime) Delete(id string) error {
 	ip := inspectIP(d.Name(id))
 	d.unblockSmtp(ip)
 	d.clearPublishedPorts(id, ip)
+	d.removeSiblings(id)
 	err := run("docker", "rm", "-f", d.Name(id))
+	removeSiblingFiles(id)
+	for _, suffix := range siblingSuffixes {
+		_ = exec.Command("docker", "volume", "rm", d.Name(id)+suffix+"-data").Run()
+	}
 	d.removeCredentials(id)
 	d.removeDiskImage(id)
 	d.dropInstanceDomains(id)
@@ -2187,10 +2222,38 @@ func (d *DockerRuntime) removeDiskImage(id string) {
 	_ = os.RemoveAll(mountDir)
 	_ = os.Remove(filepath.Join(d.secretsBase, "disks", id+".img"))
 }
+
+// replaySiblings re-runs the marketplace app and managed-service commands for
+// an instance. Those containers share the guest's network namespace, and a
+// stopped guest comes back with a fresh namespace, so the old containers can
+// no longer be reached by the edge and must be recreated.
+func (d *DockerRuntime) replaySiblings(id string) {
+	pattern := filepath.Join("/opt/nairacloud/instances", "nc-"+normalizeInstanceID(id)+"-*.run")
+	files, err := filepath.Glob(pattern)
+	if err != nil {
+		return
+	}
+	for _, f := range files {
+		if out, err := exec.Command("bash", f).CombinedOutput(); err != nil {
+			log.Printf("replay sibling %s: %v: %s", f, err, strings.TrimSpace(string(out)))
+		}
+	}
+}
+
+// ReplaySiblings recreates the app/managed-service containers for every
+// running guest. At boot Docker may start them before the guest they share a
+// namespace with, leaving them attached to a dead one.
+func (d *DockerRuntime) ReplaySiblings() {
+	for _, id := range d.InstanceIDs() {
+		d.replaySiblings(id)
+	}
+}
+
 func (d *DockerRuntime) Start(id string) error {
 	if err := run("docker", "start", d.Name(id)); err != nil {
 		return err
 	}
+	d.replaySiblings(id)
 	// A host reboot flushes iptables; re-apply the SMTP block on every start.
 	ip := inspectIP(d.Name(id))
 	d.blockSmtp(ip)
@@ -2214,12 +2277,18 @@ func (d *DockerRuntime) Start(id string) error {
 	return nil
 }
 func (d *DockerRuntime) Stop(id string) error {
+	// A stopped guest's namespace dies with it, so the containers sharing it
+	// must go too; Start replays them from their .run files.
+	d.removeSiblings(id)
 	return run("docker", "stop", d.Name(id))
 }
 func (d *DockerRuntime) Restart(id string) error {
+	// restart gives the guest a fresh namespace, so recreate its siblings.
+	d.removeSiblings(id)
 	if err := run("docker", "restart", d.Name(id)); err != nil {
 		return err
 	}
+	d.replaySiblings(id)
 	d.afterGuestStart(id)
 	d.HealEdge()
 	return nil

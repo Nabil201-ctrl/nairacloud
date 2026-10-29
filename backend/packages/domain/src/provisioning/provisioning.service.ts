@@ -19,6 +19,7 @@ import {
 } from '@nairacloud/mongoose';
 import { AdapterRegistry, type InstanceSpec, type ProviderInstanceRef } from '@nairacloud/provider-adapter';
 import {
+  envFileWriteCommand,
   installMarketplaceAppInGuest,
   isMarketplaceAppImage,
 } from './marketplace-app-install';
@@ -26,12 +27,26 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
-import { hostsForRoute, normalizeRoutes } from '../instances/site-routes';
+import {
+  hostsForRoute,
+  normalizeRoutes,
+  platformRouteHostname,
+} from '../instances/site-routes';
 
 /** Marketplace app containers run Docker-based apps; deny direct SSH access.
  * SSH is only granted when the user rebuilds back to an empty OS image. */
 function sshEnabledFor(image: string): boolean {
   return !isMarketplaceAppImage(String(image));
+}
+
+/** Parse a URL, or null when it is missing or malformed. */
+function safeUrl(value?: string): URL | null {
+  if (!value) return null;
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
 }
 
 @Injectable()
@@ -212,35 +227,54 @@ export class ProvisioningService {
             const dbName = `nc_${String(instance.id).slice(-8)}`;
             const dbUser = 'nc';
             const dbPass = randomToken(8);
-            const run = `docker run -d --name nc-${instance.id}-postgres -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} -p 5432:5432 --restart unless-stopped postgres:16`;
-            await this.execOnNode(fullNode, run);
+            // Join the guest's network namespace so the app reaches the DB on
+            // 127.0.0.1 and tenants never collide on host ports.
+            const run = `docker run -d --name nc-${instance.id}-postgres --network container:nc-${instance.id} -v nc-${instance.id}-postgres-data:/var/lib/postgresql/data -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} --restart unless-stopped postgres:16`;
+            await this.runSharedContainer(fullNode, String(instance.id), 'postgres', run);
             envMap.DATABASE_URL = `postgres://${dbUser}:${dbPass}@127.0.0.1:5432/${dbName}`;
           }
           if (dep === 'redis' && !envMap.REDIS_URL) {
             const rp = randomToken(8);
-            await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-redis -p 6379:6379 --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
+            await this.runSharedContainer(fullNode, String(instance.id), 'redis', `docker run -d --name nc-${instance.id}-redis --network container:nc-${instance.id} -v nc-${instance.id}-redis-data:/data --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
             envMap.REDIS_URL = `redis://:${rp}@127.0.0.1:6379`;
           }
           if (dep === 'mysql' && !envMap.DATABASE_URL) {
             const dbName = `nc_${String(instance.id).slice(-8)}`;
             const dbPass = randomToken(8);
-            await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} -p 3306:3306 --restart unless-stopped mysql:8`);
+            await this.runSharedContainer(fullNode, String(instance.id), 'mysql', `docker run -d --name nc-${instance.id}-mysql --network container:nc-${instance.id} -v nc-${instance.id}-mysql-data:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} --restart unless-stopped mysql:8`);
             envMap.DATABASE_URL = `mysql://root:${dbPass}@127.0.0.1:3306/${dbName}`;
           }
         }
-        if (Object.keys(envMap).length) {
-          const lines = Object.entries(envMap)
-            .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-            .join('\n');
+        // Apps that generate absolute URLs need the public host the edge
+        // serves them on.
+        if (isMarketplaceAppImage(String(instance.image))) {
+          const installed = (instance as any).installedApp;
+          const routeLabel =
+            installed?.routeLabel || installed?.installId || String(instance.image).slice(0, 4);
+          const publicHost = platformRouteHostname(routeLabel, instance.hostname);
+          if (String(instance.image) === 'n8n' && publicHost) {
+            envMap.N8N_HOST = publicHost;
+            envMap.N8N_PROTOCOL = 'https';
+            envMap.WEBHOOK_URL = `https://${publicHost}/`;
+            envMap.N8N_EDITOR_BASE_URL = `https://${publicHost}/`;
+          }
+        }
+        // Write once, with managed-service URLs included: Docker apps read it
+        // from the host, in-guest installers (gitea) from inside the guest.
+        if (Object.keys(envMap).length || isMarketplaceAppImage(String(instance.image))) {
           const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
-          const script = `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`;
+          const script = envFileWriteCommand(envPath, envMap);
           await this.execOnNode(fullNode, script);
+          await this.execInGuest(fullNode, instance.id, script);
           (instance as any)._envFilePath = envPath;
         }
       } catch (err) {
         this.logger.warn(
           `env injection ${instance.id}: ${err instanceof Error ? err.message : String(err)}`,
         );
+        // An app without its env is the exact failure customers report, so
+        // fail the provision instead of starting it half-configured.
+        if (isMarketplaceAppImage(String(instance.image))) throw err;
       }
 
       // Apps install into the cluster: keep main site on web/:80 and put the
@@ -251,50 +285,33 @@ export class ProvisioningService {
           const fullNode = await this.NodeById(selected.node.id);
           const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
 
-          // Write the env file inside the guest so the app can read it at
-          // runtime. The host path (/opt/nairacloud/instances/*) is not
-          // visible from within the guest container.
-          const envMap: Record<string, string> = {};
-          const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-          if (encKey && (instance as any).envEnc) {
-            for (const [k, v] of Object.entries((instance as any).envEnc as Record<string, string>)) {
-              try {
-                envMap[k] = aes256GcmDecrypt(v, encKey);
-              } catch (e) {
-                this.logger.warn(`could not decrypt ${k} for ${instance.id}`);
-              }
-            }
-          }
-          if (Object.keys(envMap).length) {
-            const lines = Object.entries(envMap)
-              .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-              .join('\n');
-            await this.execInGuest(fullNode, instance.id,
-              `mkdir -p /opt/nairacloud/instances && cat > ${envPath} <<'NC_ENV_EOF'\n${lines}\nNC_ENV_EOF\nchmod 600 ${envPath}`);
-          }
+          const existing = instance as {
+            installedApp?: {
+              installId?: string;
+              routeLabel?: string;
+              slug?: string;
+              name?: string;
+            } | null;
+            routes?: Array<{ label: string; originPort: number; customDomains?: string[] }>;
+          };
+          const installId =
+            existing.installedApp?.installId ||
+            existing.installedApp?.routeLabel ||
+            String(instance.image).slice(0, 4);
+          const routeLabel = existing.installedApp?.routeLabel || installId;
 
           const originPort = await installMarketplaceAppInGuest({
             image: String(instance.image),
+            instanceId: String(instance.id),
             exec: async (script) => {
               await this.execOnNode(fullNode, script);
+            },
+            execInGuest: async (script) => {
+              await this.execInGuest(fullNode, instance.id, script);
             },
             envFile: envPath,
           });
           if (originPort) {
-            const existing = instance as {
-              installedApp?: {
-                installId?: string;
-                routeLabel?: string;
-                slug?: string;
-                name?: string;
-              } | null;
-              routes?: Array<{ label: string; originPort: number; customDomains?: string[] }>;
-            };
-            const installId =
-              existing.installedApp?.installId ||
-              existing.installedApp?.routeLabel ||
-              String(instance.image).slice(0, 4);
-            const routeLabel = existing.installedApp?.routeLabel || installId;
             const routes = [
               { label: 'web', originPort: 80, customDomains: [] as string[] },
               { label: routeLabel, originPort, customDomains: [] as string[] },
@@ -561,6 +578,9 @@ export class ProvisioningService {
     // would otherwise conflict on the same host ports, and clear any leftover
     // marketplace app containers. The guest container itself is removed by
     // the adapter's createInstance (docker rm -f).
+    // Capture the credentials before the wipe: managed data volumes are kept,
+    // and postgres/mysql only honour POSTGRES_PASSWORD on first init.
+    const previousEnv = await this.readInstanceEnv(node as any, instance.id);
     await this.wipeInstanceOnNode(node as any, instance.id);
 
     // Use the rebuild-time auth choice when provided, falling back to the
@@ -657,60 +677,67 @@ export class ProvisioningService {
         }
       }
       const managed = ((instance as any).managedServices ?? []) as string[];
+      // Reuse the pre-rebuild credentials so the kept data volumes still open.
+      const prevDb = safeUrl(previousEnv.DATABASE_URL);
+      const prevRedis = safeUrl(previousEnv.REDIS_URL);
       for (const dep of managed) {
         if (dep === 'postgres' && !envMap.DATABASE_URL) {
-          const dbName = `nc_${String(instance.id).slice(-8)}`;
-          const dbUser = 'nc';
-          const dbPass = randomToken(8);
-          await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-postgres -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} -p 5432:5432 --restart unless-stopped postgres:16`);
+          const dbName = prevDb?.pathname.slice(1) || `nc_${String(instance.id).slice(-8)}`;
+          const dbUser = prevDb ? decodeURIComponent(prevDb.username) : 'nc';
+          const dbPass = prevDb ? decodeURIComponent(prevDb.password) : randomToken(8);
+          await this.runSharedContainer(fullNode, String(instance.id), 'postgres', `docker run -d --name nc-${instance.id}-postgres --network container:nc-${instance.id} -v nc-${instance.id}-postgres-data:/var/lib/postgresql/data -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} --restart unless-stopped postgres:16`);
           envMap.DATABASE_URL = `postgres://${dbUser}:${dbPass}@127.0.0.1:5432/${dbName}`;
         }
         if (dep === 'redis' && !envMap.REDIS_URL) {
-          const rp = randomToken(8);
-          await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-redis -p 6379:6379 --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
+          const rp = prevRedis ? decodeURIComponent(prevRedis.password) : randomToken(8);
+          await this.runSharedContainer(fullNode, String(instance.id), 'redis', `docker run -d --name nc-${instance.id}-redis --network container:nc-${instance.id} -v nc-${instance.id}-redis-data:/data --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
           envMap.REDIS_URL = `redis://:${rp}@127.0.0.1:6379`;
         }
         if (dep === 'mysql' && !envMap.DATABASE_URL) {
-          const dbName = `nc_${String(instance.id).slice(-8)}`;
-          const dbPass = randomToken(8);
-          await this.execOnNode(fullNode, `docker run -d --name nc-${instance.id}-mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} -p 3306:3306 --restart unless-stopped mysql:8`);
+          const dbName = prevDb?.pathname.slice(1) || `nc_${String(instance.id).slice(-8)}`;
+          const dbPass = prevDb ? decodeURIComponent(prevDb.password) : randomToken(8);
+          await this.runSharedContainer(fullNode, String(instance.id), 'mysql', `docker run -d --name nc-${instance.id}-mysql --network container:nc-${instance.id} -v nc-${instance.id}-mysql-data:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} --restart unless-stopped mysql:8`);
           envMap.DATABASE_URL = `mysql://root:${dbPass}@127.0.0.1:3306/${dbName}`;
         }
       }
       const envPath = `/opt/nairacloud/instances/${instanceId}.env`;
-      if (Object.keys(envMap).length) {
-        const lines = Object.entries(envMap).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join('\n');
-        const encoded = Buffer.from(lines + '\n').toString('base64');
-        const writeEnv = `mkdir -p /opt/nairacloud/instances && echo '${encoded}' | base64 -d > ${envPath} && chmod 600 ${envPath}`;
+      const existingApp = (instance as any)?.installedApp;
+      const installId = existingApp?.installId || String(image).slice(0, 4);
+      const routeLabel = existingApp?.routeLabel || installId;
+      const publicHost = platformRouteHostname(routeLabel, instance.hostname);
+      if (String(image) === 'n8n' && publicHost) {
+        envMap.N8N_HOST = publicHost;
+        envMap.N8N_PROTOCOL = 'https';
+        envMap.WEBHOOK_URL = `https://${publicHost}/`;
+        envMap.N8N_EDITOR_BASE_URL = `https://${publicHost}/`;
+      }
+      if (Object.keys(envMap).length || isMarketplaceAppImage(String(image))) {
+        const writeEnv = envFileWriteCommand(envPath, envMap);
         await this.execOnNode(fullNode, writeEnv);
-        // Also write the env file inside the guest so the app can read it at
-        // runtime. The host path is not visible from within the container.
+        // Also write the env file inside the guest so in-guest installers
+        // (gitea) can read it; the host path is not visible from the guest.
         await this.execInGuest(fullNode, instanceId, writeEnv);
-      } else if (isMarketplaceAppImage(String(image))) {
-        // Ensure the env file exists so docker run --env-file does not fail
-        const writeEmptyEnv = `mkdir -p /opt/nairacloud/instances && touch ${envPath} && chmod 600 ${envPath}`;
-        await this.execOnNode(fullNode, writeEmptyEnv);
-        await this.execInGuest(fullNode, instanceId, writeEmptyEnv);
       }
       if (isMarketplaceAppImage(String(image))) {
         await this.progress(instanceId, instance.userId, 'installing-app');
         const originPort = await installMarketplaceAppInGuest({
           image: String(image),
+          instanceId: String(instanceId),
           // Base64-encode the script to avoid SSH+bash shell mangling of
           // special characters (&&, ||, &, >, quotes, newlines).
           exec: async (script) => {
             const encoded = Buffer.from(script).toString('base64');
             await this.execOnNode(fullNode, `echo '${encoded}' | base64 -d | bash`);
           },
+          execInGuest: async (script) => {
+            const encoded = Buffer.from(script).toString('base64');
+            await this.execInGuest(fullNode, instanceId, `echo '${encoded}' | base64 -d | sh`);
+          },
           envFile: envPath,
         });
         if (originPort) {
           const appRecord = await AppModel.findOne({ slug: String(image) }).lean();
           const appName = (appRecord as any)?.name || String(image);
-          const currentInst = await InstanceModel.findById(instanceId).lean();
-          const existingApp = (currentInst as any)?.installedApp;
-          const installId = existingApp?.installId || String(image).slice(0, 4);
-          const routeLabel = existingApp?.routeLabel || installId;
           const routes = [
             { label: 'web', originPort: 80, customDomains: [] as string[] },
             { label: routeLabel, originPort, customDomains: [] as string[] },
@@ -823,6 +850,27 @@ export class ProvisioningService {
     return (await NodeModel.findOne({ _id: id }).lean()) as any;
   }
 
+  /**
+   * Run a container that shares the guest's network namespace, and persist its
+   * command so the node agent can replay it after the guest is stopped and
+   * started again (a stopped guest comes back with a fresh netns).
+   */
+  private async runSharedContainer(
+    node: { ip?: string | null; sshPasswordEnc?: string | null },
+    instanceId: string,
+    suffix: 'postgres' | 'redis' | 'mysql',
+    command: string,
+  ) {
+    const name = `nc-${instanceId}-${suffix}`;
+    const script = `docker rm -f ${name} 2>/dev/null || true\n${command}`;
+    const encoded = Buffer.from(script + '\n').toString('base64');
+    const path = `/opt/nairacloud/instances/${name}.run`;
+    await this.execOnNode(
+      node,
+      `mkdir -p /opt/nairacloud/instances && echo '${encoded}' | base64 -d > ${path} && chmod 600 ${path} && sh ${path}`,
+    );
+  }
+
   /** Run a shell script inside the guest via node SSH + docker exec. */
   private async execInGuest(
     node: { ip?: string | null; sshPasswordEnc?: string | null },
@@ -864,7 +912,7 @@ export class ProvisioningService {
   private async execOnNode(
     node: { ip?: string | null; sshPasswordEnc?: string | null },
     script: string,
-  ): Promise<void> {
+  ): Promise<string> {
     const ip = node.ip;
     if (!ip) throw new Error('node ip missing');
     const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
@@ -895,6 +943,38 @@ export class ProvisioningService {
     if (result.status !== 0) {
       throw new Error((result.stderr || result.stdout || `exit ${result.status}`).slice(0, 500));
     }
+    return result.stdout ?? '';
+  }
+
+  /**
+   * Parse an instance env file back into a map. A rebuild reads it before the
+   * wipe so managed services keep the password their data volume was
+   * initialized with.
+   */
+  private async readInstanceEnv(
+    node: { ip?: string | null; sshPasswordEnc?: string | null },
+    instanceId: string,
+  ): Promise<Record<string, string>> {
+    let raw = '';
+    try {
+      raw = await this.execOnNode(
+        node,
+        `cat /opt/nairacloud/instances/${instanceId}.env 2>/dev/null || true`,
+      );
+    } catch {
+      return {};
+    }
+    const vars: Record<string, string> = {};
+    for (const line of raw.split('\n')) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+      if (!m) continue;
+      try {
+        vars[m[1]] = JSON.parse(m[2]);
+      } catch {
+        vars[m[1]] = m[2];
+      }
+    }
+    return vars;
   }
 
   /** Remove managed service containers and other per-instance runtime
@@ -912,21 +992,14 @@ export class ProvisioningService {
     if (!encKey || !node.sshPasswordEnc) return;
     const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
     const svcContainers = [
+      // Remove the marketplace app first: it shares the guest's network
+      // namespace, so it must go before the guest container is recreated.
+      `nc-${instanceId}-app`,
       `nc-${instanceId}-postgres`,
       `nc-${instanceId}-redis`,
       `nc-${instanceId}-mysql`,
-      'n8n',
-      'chatwoot',
-      'wordpress',
-      'nextcloud',
-      'mattermost',
-      'jenkins',
-      'plane',
-      'appwrite',
-      'supabase',
-      'rakazo',
     ];
-    const rmCmd = `docker rm -f ${svcContainers.join(' ')} 2>/dev/null || true; pkill -f '/usr/local/bin/gitea web' 2>/dev/null || true; rm -f /opt/nairacloud/instances/${instanceId}.env 2>/dev/null || true`;
+    const rmCmd = `docker rm -f ${svcContainers.join(' ')} 2>/dev/null || true; pkill -f '/usr/local/bin/gitea web' 2>/dev/null || true; rm -f /opt/nairacloud/instances/${instanceId}.env /opt/nairacloud/instances/nc-${instanceId}-*.run 2>/dev/null || true`;
     const escapedRm = rmCmd.replace(/'/g, "'\\''");
     spawnSync(
       '/usr/bin/sshpass',

@@ -30,6 +30,9 @@ type Runtime interface {
 	// RecoverStrandedInstances brings back instances an engine restart abandoned
 	// before the runtime's confinement profile was in place (boot-order race).
 	RecoverStrandedInstances()
+	// ReplaySiblings recreates the app/managed-service containers that share a
+	// guest's network namespace; they cannot survive a guest restart.
+	ReplaySiblings()
 	// HealDiskQuotas re-tags each running instance's overlay upperdir and
 	// workdir with the same XFS project so apt/dpkg/pip stop failing with
 	// "Invalid cross-device link" on guests that only got an upperdir tag.

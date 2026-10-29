@@ -658,6 +658,9 @@ func (r *IncusRuntime) ValidateCapabilities() error {
 // engine restart policy, so the Docker boot race cannot strand them here.
 func (r *IncusRuntime) RecoverStrandedInstances() {}
 
+// ReplaySiblings is a no-op for Incus: marketplace apps run on Docker nodes.
+func (r *IncusRuntime) ReplaySiblings() {}
+
 // HealDiskQuotas is a no-op for Incus: root disk size is enforced by the
 // storage driver (ZFS/dir), not XFS project quotas on an overlay workdir.
 func (r *IncusRuntime) HealDiskQuotas() {}
