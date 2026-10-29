@@ -154,6 +154,14 @@ export class AuthController {
     const cookieState = req.cookies?.['nc_google_oauth_state'];
 
     if (error || !code || !state || state !== cookieState) {
+      const reason = error
+        ? `google_error=${error}`
+        : !code
+          ? "missing_code"
+          : !state
+            ? "missing_state"
+            : `state_mismatch(query=${state}, cookie=${cookieState ?? "none"})`;
+      this.logger?.error?.(`Google OAuth callback failed: ${reason}`);
       return res.redirect(`${this.config.get('FRONTEND_URL')}/login?error=oauth_failed`);
     }
 

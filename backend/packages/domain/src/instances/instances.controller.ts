@@ -9,7 +9,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { Audit, CurrentUser, PaginationQueryDto, Roles, type AuthenticatedUser } from '@nairacloud/common';
 import { Type } from 'class-transformer';
-import { IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsArray, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import {
   AttachDomainDto,
   CreateInstanceDto,
@@ -83,6 +83,27 @@ class InstanceActionDto {
   @IsOptional()
   @IsString()
   sshKeyId?: string;
+
+  /**
+   * App secrets and BYO dependency values (connection strings, API keys),
+   * keyed by env var name. Stored encrypted on the instance as `envEnc`.
+   */
+  @ApiPropertyOptional({
+    example: { DATABASE_URL: 'postgres://user:pw@host:5432/db', N8N_PASSWORD: '…' },
+  })
+  @IsOptional()
+  @IsObject()
+  env?: Record<string, string>;
+
+  /**
+   * Dependency keys NairaCloud should provision instead of BYO
+   * (billed monthly at the dependency's managedPriceUsd). e.g. `["postgres"]`.
+   */
+  @ApiPropertyOptional({ example: ['postgres'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  managedServices?: string[];
 }
 
 class PatchInstanceDto {
@@ -224,6 +245,8 @@ export class InstancesController {
       dto.authMethod,
       dto.rootPassword,
       dto.sshKeyId,
+      dto.env,
+      dto.managedServices,
     );
   }
 
@@ -374,6 +397,8 @@ export class InstancesController {
       dto.authMethod,
       dto.rootPassword,
       dto.sshKeyId,
+      dto.env,
+      dto.managedServices,
     );
   }
 

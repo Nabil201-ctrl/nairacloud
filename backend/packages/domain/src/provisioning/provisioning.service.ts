@@ -542,6 +542,8 @@ export class ProvisioningService {
     authMethod?: 'ssh-key' | 'password',
     rootPassword?: string,
     sshKeyId?: string,
+    env?: Record<string, string>,
+    managedServices?: string[],
   ): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     const node = instance?.nodeId ? await this.NodeById(instance.nodeId) : null;

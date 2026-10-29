@@ -153,14 +153,18 @@ export default function DeployWizard() {
   const touchedEnv = useRef<Set<string>>(new Set());
 
   // Preselect marketplace app from ?imageType=app&app=<slug>&plan=<id>
+  // Depends on the individual string values (not the searchParams object,
+  // which is a new reference every render and would clobber manual UI
+  // selections every time the component re-renders — causing every app
+  // to deploy as whatever app was in the URL on first load).
+  const appParam = searchParams.get("app");
+  const typeParam = searchParams.get("imageType");
+  const planParam = searchParams.get("plan");
   useEffect(() => {
-    const type = searchParams.get("imageType");
-    const app = searchParams.get("app");
-    const plan = searchParams.get("plan");
-    if (type === "app" || app) setImageType("app");
-    if (app && platformBySlug(app)) setOs(app);
-    if (plan) setPlanId(plan);
-  }, [searchParams]);
+    if (typeParam === "app" || appParam) setImageType("app");
+    if (appParam && platformBySlug(appParam)) setOs(appParam);
+    if (planParam) setPlanId(planParam);
+  }, [appParam, typeParam, planParam]);
 
   // Reset secrets / deps when the selected marketplace app changes.
   useEffect(() => {

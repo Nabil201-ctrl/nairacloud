@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
@@ -12,11 +13,18 @@ import { GoogleSignInButton } from "@/components/google-signin-button";
 import { WarningCircle } from "@phosphor-icons/react";
 
 export default function LoginPage() {
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get("error")) {
+      setError("OAuth sign-in failed. Please try again.");
+    }
+  }, [searchParams]);
 
   async function onSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();

@@ -30,7 +30,10 @@ const GoogleIcon = () => (
 );
 
 const BASE_CLASSES =
-  "press inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-sm border border-border bg-white px-5 text-[14px] font-medium text-[#1f1f1f] shadow-xs transition-colors focus:outline-none focus:ring-1 focus:ring-accent/30";
+  "press inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-[#dadce0] bg-white px-4 py-2 text-[14px] font-medium text-[#3c4043] shadow-sm hover:border-[#888] hover:shadow-md transition-all focus:outline-none focus:ring-2 focus:ring-[#4285F4] focus:ring-offset-1 active:bg-[#f8f9fa]";
+
+const DISABLED_CLASSES =
+  "opacity-60 pointer-events-none cursor-not-allowed";
 
 export function GoogleSignInButton({
   className,
@@ -39,11 +42,6 @@ export function GoogleSignInButton({
   className?: string;
   disabled?: boolean;
 }): JSX.Element {
-  // Use a full-page navigation (not Next.js client-side routing) so the
-  // nc_google_oauth_state cookie is set directly on api.nairacloud.xyz.
-  // With Next.js <Link>, the proxy would set the cookie on the frontend
-  // origin, and Google's redirect back to api.nairacloud.xyz would not send
-  // it, causing a state mismatch and oauth_failed.
   const handleClick = useCallback(() => {
     const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
     window.location.assign(`${base}/v1/auth/google/login`);
@@ -52,7 +50,7 @@ export function GoogleSignInButton({
   if (disabled) {
     return (
       <span
-        className={cn(BASE_CLASSES, "opacity-50 pointer-events-none", className)}
+        className={cn(BASE_CLASSES, DISABLED_CLASSES, className)}
       >
         <GoogleIcon />
         <span>Continue with Google</span>

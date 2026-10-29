@@ -8,7 +8,7 @@ import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, Shiel
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
-import { PLATFORMS } from "@/lib/catalog";
+import { PLATFORMS, platformBySlug } from "@/lib/catalog";
 import {
   resolveInstanceSshHost,
   resolveInstanceSshPort,
@@ -263,6 +263,7 @@ function InstanceDetailInner() {
   const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null);
   const [rebuildPassword, setRebuildPassword] = useState("");
   const [rebuildImage, setRebuildImage] = useState<string>("");
+  const [rebuildAppEnv, setRebuildAppEnv] = useState<Record<string, string>>({});
 
   /** Guards against an out-of-order response after switching instances. */
   const instanceSeq = useRef(0);
@@ -575,11 +576,24 @@ function InstanceDetailInner() {
             </p>
               <div className="space-y-2">
                 <p className="text-xs font-medium text-text-secondary">Image / app</p>
-                <select
-                  value={rebuildImage}
-                  onChange={(e) => setRebuildImage(e.target.value)}
-                  className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
-                >
+                  <select
+                    value={rebuildImage}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setRebuildImage(val);
+                      const app = platformBySlug(val);
+                      if (app?.envVars?.length) {
+                        const next: Record<string, string> = {};
+                        for (const ev of app.envVars) {
+                          next[ev.key] = rebuildAppEnv[ev.key] ?? "";
+                        }
+                        setRebuildAppEnv(next);
+                      } else {
+                        setRebuildAppEnv({});
+                      }
+                    }}
+                    className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                  >
                   <optgroup label="Operating systems">
                     <option value="ubuntu-22.04">Ubuntu 22.04</option>
                     <option value="ubuntu-24.04">Ubuntu 24.04</option>
@@ -688,6 +702,41 @@ function InstanceDetailInner() {
                     </p>
                   </div>
                 )}
+                {isMarketplaceAppImage(rebuildImage) && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-text-secondary">App secrets &amp; keys</p>
+                    <p className="text-[10px] text-text-muted">
+                      Provide the secrets {platformBySlug(rebuildImage)?.name} needs.
+                    </p>
+                    {platformBySlug(rebuildImage)?.envVars?.map((ev) => (
+                      <label key={ev.key} className="block">
+                        <span className="mb-1 flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                          <span className="font-mono text-text-secondary">{ev.key}</span>
+                          {ev.required ? (
+                            <span className="rounded bg-danger/15 px-1.5 py-0.5 text-[9px] text-danger">Required</span>
+                          ) : (
+                            <span className="rounded bg-surface px-1.5 py-0.5 text-[9px] text-text-muted">Optional</span>
+                          )}
+                        </span>
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={rebuildAppEnv[ev.key] ?? ""}
+                          onChange={(e) =>
+                            setRebuildAppEnv((s) => ({ ...s, [ev.key]: e.target.value }))
+                          }
+                          placeholder={ev.placeholder ?? "••••••••"}
+                          className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
+                        />
+                        {ev.hint ? <span className="mt-1 block text-[11px] text-text-muted">{ev.hint}</span> : null}
+                        {ev.required && !(rebuildAppEnv[ev.key] ?? "").trim() ? (
+                          <span className="mt-1 block text-[11px] text-warn">Required before rebuild.</span>
+                        ) : null}
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
           </div>
         }
@@ -697,6 +746,7 @@ function InstanceDetailInner() {
           setRebuildAuthMethod("keep");
           setRebuildSshKeyId(null);
           setRebuildPassword("");
+          setRebuildAppEnv({});
           setRebuildImage(instance.installedApp?.slug || (instance as any).image || instance.os || "ubuntu-24.04");
         }}
         onConfirm={async () => {
@@ -708,6 +758,9 @@ function InstanceDetailInner() {
             } else if (rebuildAuthMethod === "password") {
               body.authMethod = "password";
               if (rebuildPassword.trim()) body.rootPassword = rebuildPassword.trim();
+            }
+            if (isMarketplaceAppImage(rebuildImage)) {
+              body.env = rebuildAppEnv;
             }
             // "keep" sends no auth overrides → backend preserves current method
             await api().post(`/v1/instances/${instance.id}/action`, body);

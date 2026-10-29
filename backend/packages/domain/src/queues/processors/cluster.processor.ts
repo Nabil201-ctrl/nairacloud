@@ -9,7 +9,7 @@ export class ClusterProcessor extends WorkerHost {
   private readonly logger = new Logger(ClusterProcessor.name);
 
   async process(job: Job): Promise<void> {
-    const { clusterId, appId, planId, userId, incusName, domain, action } =
+    const { clusterId, appId, planId, userId, incusName, domain, action, image } =
       job.data as {
         clusterId: string;
         appId: string;
@@ -18,15 +18,21 @@ export class ClusterProcessor extends WorkerHost {
         incusName: string;
         domain: string;
         action?: string;
+        image?: string;
       };
 
     this.logger.log(
-      `cluster job started: cluster=${clusterId} app=${appId} action=${action ?? 'provision'}`,
+      `cluster job started: cluster=${clusterId} app=${appId} action=${action ?? 'provision'} image=${image ?? 'none'}`,
     );
 
     try {
-      if (action === 'start' || action === 'rebuild') {
+      if (action === 'start') {
         await this.startCluster(clusterId);
+        return;
+      }
+
+      if (action === 'rebuild') {
+        await this.rebuildCluster(clusterId, image);
         return;
       }
 
@@ -84,5 +90,19 @@ export class ClusterProcessor extends WorkerHost {
       { $set: { status: ClusterStatus.RUNNING, updatedAt: new Date() } },
     );
     this.logger.log(`cluster started: cluster=${clusterId}`);
+  }
+
+  /** Rebuild a cluster: mark PROVISIONING, persist the new image, then mark RUNNING. */
+  private async rebuildCluster(clusterId: string, image?: string): Promise<void> {
+    await ClusterModel.updateOne(
+      { _id: clusterId },
+      { $set: { status: ClusterStatus.PROVISIONING, image: image ?? undefined, updatedAt: new Date() } },
+    );
+    this.logger.log(`cluster rebuild started: cluster=${clusterId} image=${image ?? 'unchanged'}`);
+    await ClusterModel.updateOne(
+      { _id: clusterId },
+      { $set: { status: ClusterStatus.RUNNING, updatedAt: new Date() } },
+    );
+    this.logger.log(`cluster rebuilt: cluster=${clusterId} image=${image ?? 'unchanged'}`);
   }
 }

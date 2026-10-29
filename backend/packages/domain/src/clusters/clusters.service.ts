@@ -398,10 +398,12 @@ export class ClustersService {
     const domain = `${app.slug}-${userId.slice(0, 8)}.nairacloud.app`;
 
     const appId = String(app._id);
+    const image = (app.slug ?? 'ubuntu-24.04') as string;
     const cluster = await ClusterModel.create({
       userId,
       appId,
       planId: dto.planId,
+      image,
       status: ClusterStatus.PROVISIONING,
       incusName,
       domain,
@@ -544,9 +546,10 @@ export class ClustersService {
   /** Rebuild a cluster. */
   async rebuildCluster(userId: string, id: string, image?: string) {
     const cluster = await this.getCluster(userId, id);
+    const newImage = image ?? cluster.image ?? 'ubuntu-24.04';
     await ClusterModel.updateOne(
       { _id: id },
-      { $set: { status: ClusterStatus.PROVISIONING, updatedAt: new Date() } },
+      { $set: { status: ClusterStatus.PROVISIONING, image: newImage, updatedAt: new Date() } },
     );
     await this.clustersQueue.add(JOBS.CLUSTER_PROVISION, {
       clusterId: id,
@@ -555,10 +558,10 @@ export class ClustersService {
       userId,
       incusName: cluster.incusName,
       domain: cluster.domain,
+      image: newImage,
       action: 'rebuild',
-      image,
     });
-    return { ...cluster, status: ClusterStatus.PROVISIONING };
+    return { ...cluster, status: ClusterStatus.PROVISIONING, image: newImage };
   }
 
   /** Delete a cluster. */

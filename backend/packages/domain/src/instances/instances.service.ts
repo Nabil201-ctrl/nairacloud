@@ -642,6 +642,8 @@ export class InstancesService {
     authMethod?: 'ssh-key' | 'password',
     rootPassword?: string,
     sshKeyId?: string,
+    env?: Record<string, string>,
+    managedServices?: string[],
   ) {
     const instance = await this.requireRunningCapable(userId, id, role, [
       InstanceStatus.RUNNING,
@@ -675,6 +677,23 @@ export class InstancesService {
         { label: installId, originPort, customDomains: [] },
       ];
       updateFields.webOriginPort = 80;
+
+      // Resolve app secrets + managed deps for the rebuild. The app doc is
+      // loaded from the catalog so required deps are enforced and secrets are
+      // encrypted before being queued for the provisioning job.
+      const appDoc = (await AppModel.findOne({ slug: image }).lean()) as {
+        dependencies?: AppDependency[];
+        envVars?: Array<{ key: string; required: boolean }>;
+      } | null;
+      const resolvedEnv = this.resolveInstanceEnv(
+        {
+          dependencies: (appDoc?.dependencies ?? []) as AppDependency[],
+          envVars: appDoc?.envVars ?? [],
+        },
+        { env, managedServices },
+      );
+      updateFields.envEnc = resolvedEnv.envEnc;
+      updateFields.managedServices = resolvedEnv.managedServices;
     } else {
       updateFields.installedApp = null;
       updateFields.routes = [{ label: 'web', originPort: 80, customDomains: [] }];
@@ -724,6 +743,8 @@ export class InstancesService {
         authMethod: updateFields.authMethod ?? instance.authMethod,
         rootPassword,
         sshKeyId: updateFields.sshKeyId ?? instance.sshKeyId,
+        env: updateFields.envEnc ?? instance.envEnc ?? {},
+        managedServices: updateFields.managedServices ?? instance.managedServices ?? [],
       },
       { attempts: 3, backoff: { type: 'exponential', delay: 2000 } },
     );
@@ -739,6 +760,8 @@ export class InstancesService {
     authMethod?: 'ssh-key' | 'password',
     rootPassword?: string,
     sshKeyId?: string,
+    env?: Record<string, string>,
+    managedServices?: string[],
   ) {
     switch (action) {
       case 'START':
@@ -748,7 +771,7 @@ export class InstancesService {
       case 'REBOOT':
         return this.restart(userId, id, role);
       case 'REBUILD':
-        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role, authMethod, rootPassword, sshKeyId);
+        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role, authMethod, rootPassword, sshKeyId, env, managedServices);
       default:
         throw new AppError('INVALID_ACTION', `Unknown action: ${action}`, 400);
     }

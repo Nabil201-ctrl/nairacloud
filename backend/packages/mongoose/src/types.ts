@@ -493,6 +493,7 @@ export interface Cluster {
   userId: string;
   appId: string;
   planId: string;
+  image: string;
   status: ClusterStatus;
   incusName?: string | null;
   domain?: string | null;

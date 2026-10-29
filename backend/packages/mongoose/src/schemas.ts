@@ -1343,6 +1343,7 @@ const clusterSchema = new Schema(
     userId: { type: String, required: true, index: true },
     appId: { type: String, required: true, index: true },
     planId: { type: String, required: true },
+    image: { type: String, default: 'ubuntu-24.04' },
     status: {
       type: String,
       enum: Object.values(ClusterStatus),
