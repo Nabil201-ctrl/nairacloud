@@ -179,9 +179,9 @@ Report IP + status via WS to NestJS.
 
 | Page | Description |
 |------|-------------|
-| `/marketplace` | Grid of Apps, filter by category: All, Dev Tools, Support, AI, Website |
-| `/marketplace/:appId` | App details, shows 3 plan cards with "Recommended" badge, shows Expected Performance card |
 | `/clusters` | List of user's clusters |
+<!-- | `/marketplace` | Grid of Apps, filter by category: All, Dev Tools, Support, AI, Website | -->
+<!-- | `/marketplace/:appId` | App details, shows 3 plan cards with "Recommended" badge, shows Expected Performance card | -->
 | `/clusters/:id` | Logs, domain, start/stop, upgrade plan button |
 
 ### 3.7 Non-Functional
@@ -199,7 +199,7 @@ Report IP + status via WS to NestJS.
 | Day 1-2 | Create `apps.json` with 10 apps + specs (use table below). Seed DB. |
 | Day 3 | Build `recommendation.service.ts` + `GET /apps` + `GET /plans` |
 | Day 4 | Update Go Agent to inject docker-compose.yml |
-| Day 5 | Frontend marketplace grid + App detail page with recommendation warning |
+<!-- | Day 5 | Frontend marketplace grid + App detail page with recommendation warning | -->
 | Day 6 | Provision flow end-to-end: Pick Chatwoot + Pro → See running cluster |
 | Day 7 | Stripe integration + domain + Caddy |
 
@@ -250,7 +250,7 @@ is what is still open._
 - [ ] Add a check that the published prices match `PLAN_NAIRA`
       (`frontend/apps/web/lib/plans.ts`) so the marketing mockups and the database cannot drift.
 
-**Clusters & marketplace**
+<!-- **Clusters & marketplace** -->
 
 - [ ] `cluster.processor.ts` is still a stub: it never runs an app's `dockerCompose`, so nothing
       actually starts a cluster yet. This is the biggest gap.

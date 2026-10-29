@@ -648,7 +648,7 @@ This is the cheapest reputation isolation available to us, and it solves a probl
 
 The fastest way for a customer to a working site is to not configure anything. A template should create the site, generate a reverse-proxy configuration inside the guest, and give a working URL in under a minute.
 
-**Table 18 — Template marketplace. Each template is a container image plus a site definition, which is exactly the data model in appendix C.**
+<!-- **Table 18 — Template marketplace. Each template is a container image plus a site definition, which is exactly the data model in appendix C.** -->
 
 | Template | What it does | Value for the customer |
 |---|---|---|
@@ -679,7 +679,7 @@ The edge is shared. If one tenant's traffic is heavy, other tenants must not fee
 
 ### 8.7 What we should deliberately not build yet
 
-Restrained scope is a security feature. These are tempting and premature: managed databases (huge operational and legal surface), Kubernetes exposure (a different product), email sending on shared IPs (reputation suicide), a public marketplace of third-party templates before we can police them, and multi-region before a single region is reliable.
+Restrained scope is a security feature. These are tempting and premature: managed databases (huge operational and legal surface), Kubernetes exposure (a different product), email sending on shared IPs (reputation suicide), <!-- a public marketplace of third-party templates before we can police them, --> and multi-region before a single region is reliable.
 
 **The one exception.** Backups. Customers will ask, the panel already has a Backups tab, and the question "what happens if I lose my data" is the one that loses deals. Scheduled, encrypted, off-host, with one-click restore, is a small feature with a large sales effect.
 

@@ -26,7 +26,7 @@ These facts drive every requirement below.
 |---|---|
 | Legal entity | NairaCloud Technologies Limited, Lagos, Nigeria (no RC number/TIN/registered address found in repo) |
 | Product | Linux cloud servers / VMs with root SSH, provisioned via node agents (Docker/Incus) |
-| Model conflict | PRD describes a managed PaaS + app marketplace; live product and legal docs describe IaaS/VPS — pick one |
+| Model conflict | PRD describes a managed PaaS + <!-- app marketplace -->; live product and legal docs describe IaaS/VPS — pick one |
 | Billing | Naira in Nigeria, via Paystack; prepaid wallet + ledger |
 | Wallet nature | Closed-loop prepaid service credits. No withdrawal, P2P transfer, payout, escrow or cash-out endpoints found |
 | Infrastructure | Control plane hosted at Contabo (France); compute on Contabo / InterServer; MongoDB Atlas + Redis; data may leave Nigeria |

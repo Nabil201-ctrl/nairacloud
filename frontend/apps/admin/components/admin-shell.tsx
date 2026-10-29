@@ -23,7 +23,6 @@ import {
   CaretLeft,
   CaretRight,
   MagnifyingGlass,
-  Package,
   CloudArrowUp,
   BookOpen,
 } from "@phosphor-icons/react";
@@ -49,7 +48,6 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/nodes", label: "Nodes Hub", icon: SquaresFour },
       { href: "/instances", label: "Instances", icon: Cloud },
       { href: "/plans", label: "Plan Matrix", icon: Stack },
-      { href: "/marketplace", label: "Marketplace", icon: Package },
       { href: "/agent-releases", label: "Agent Releases", icon: CloudArrowUp },
     ],
   },

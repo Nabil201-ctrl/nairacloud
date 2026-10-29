@@ -1193,56 +1193,56 @@ export class AdminController {
     return this.plans.adminUpdate(id, dto);
   }
 
-  @Get('apps')
-  @ApiOperation({ summary: 'List marketplace apps including DRAFT and DISABLED' })
-  listApps() {
-    return this.clusters.adminListApps();
-  }
-
-  @Get('apps/:id')
-  @ApiOperation({ summary: 'Get marketplace app by id or slug (any status)' })
-  getApp(@Param('id') id: string) {
-    return this.clusters.adminGetApp(id);
-  }
-
-  @Post('apps')
-  @Audit({ action: 'app.create', resource: 'App' })
-  @ApiOperation({ summary: 'Create a marketplace app (defaults to DRAFT for testing)' })
-  createApp(@Body() dto: AppCreateDto) {
-    return this.clusters.adminCreateApp(dto);
-  }
-
-  @Patch('apps/:id')
-  @Audit({ action: 'app.update', resource: 'App' })
-  @ApiOperation({ summary: 'Update marketplace app; set status ACTIVE to publish' })
-  patchApp(@Param('id') id: string, @Body() dto: AppPatchDto) {
-    return this.clusters.adminUpdateApp(id, dto);
-  }
-
-  @Delete('apps/:id')
-  @Audit({ action: 'app.delete', resource: 'App' })
-  @ApiOperation({ summary: 'Delete marketplace app when no clusters reference it' })
-  deleteApp(@Param('id') id: string) {
-    return this.clusters.adminDeleteApp(id);
-  }
-
-  @Post('apps/:id/test-deploy')
-  @Audit({ action: 'app.test_deploy', resource: 'App' })
-  @ApiOperation({
-    summary: 'Provision a cluster for this app as the admin user (works for DRAFT apps)',
-  })
-  testDeployApp(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() body: { planId: string; env?: Record<string, string>; managedServices?: string[] },
-  ) {
-    if (!body?.planId) throw new AppError('VALIDATION', 'planId is required', 400);
-    return this.clusters.createCluster(
-      user.id,
-      { appId: id, planId: body.planId, env: body.env, managedServices: body.managedServices },
-      { role: 'ADMIN' },
-    );
-  }
+//   @Get('apps')
+//   @ApiOperation({ summary: 'List marketplace apps including DRAFT and DISABLED' })
+//   listApps() {
+//     return this.clusters.adminListApps();
+//   }
+// 
+//   @Get('apps/:id')
+//   @ApiOperation({ summary: 'Get marketplace app by id or slug (any status)' })
+//   getApp(@Param('id') id: string) {
+//     return this.clusters.adminGetApp(id);
+//   }
+// 
+//   @Post('apps')
+//   @Audit({ action: 'app.create', resource: 'App' })
+//   @ApiOperation({ summary: 'Create a marketplace app (defaults to DRAFT for testing)' })
+//   createApp(@Body() dto: AppCreateDto) {
+//     return this.clusters.adminCreateApp(dto);
+//   }
+// 
+//   @Patch('apps/:id')
+//   @Audit({ action: 'app.update', resource: 'App' })
+//   @ApiOperation({ summary: 'Update marketplace app; set status ACTIVE to publish' })
+//   patchApp(@Param('id') id: string, @Body() dto: AppPatchDto) {
+//     return this.clusters.adminUpdateApp(id, dto);
+//   }
+// 
+//   @Delete('apps/:id')
+//   @Audit({ action: 'app.delete', resource: 'App' })
+//   @ApiOperation({ summary: 'Delete marketplace app when no clusters reference it' })
+//   deleteApp(@Param('id') id: string) {
+//     return this.clusters.adminDeleteApp(id);
+//   }
+// 
+//   @Post('apps/:id/test-deploy')
+//   @Audit({ action: 'app.test_deploy', resource: 'App' })
+//   @ApiOperation({
+//     summary: 'Provision a cluster for this app as the admin user (works for DRAFT apps)',
+//   })
+//   testDeployApp(
+//     @CurrentUser() user: AuthenticatedUser,
+//     @Param('id') id: string,
+//     @Body() body: { planId: string; env?: Record<string, string>; managedServices?: string[] },
+//   ) {
+//     if (!body?.planId) throw new AppError('VALIDATION', 'planId is required', 400);
+//     return this.clusters.createCluster(
+//       user.id,
+//       { appId: id, planId: body.planId, env: body.env, managedServices: body.managedServices },
+//       { role: 'ADMIN' },
+//     );
+//   }
 
   @Get('payments')
   payments(@Query() q: PaginationQueryDto) {

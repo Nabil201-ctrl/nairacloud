@@ -176,7 +176,7 @@ export const DOCS: DocSection[] = [
         <ul>
           <li><strong>Stop</strong> -- turns the machine off cleanly. Your files are kept; billing continues until you delete the server.</li>
           <li><strong>Start</strong> -- turns it back on. Same port, same files.</li>
-          <li><strong>Rebuild</strong> -- wipes the disk and installs the system again. Your <strong>connection stays the same</strong> -- same public address, same SSH port, same key. You can also switch the image or marketplace app (or reset to an empty OS) from the rebuild dialog in instance settings.</li>
+          {/* <li><strong>Rebuild</strong> -- wipes the disk and installs the system again. Your <strong>connection stays the same</strong> -- same public address, same SSH port, same key. You can also switch the image or marketplace app (or reset to an empty OS) from the rebuild dialog in instance settings.</li> */}
           <li><strong>Delete</strong> -- removes the server for good. You must type its name to confirm. A new server later gets a fresh disk and a new SSH port.</li>
         </ul>
         <h2>Track provisioning status</h2>
@@ -193,23 +193,6 @@ export const DOCS: DocSection[] = [
       </>
     ),
   },
-  {
-    slug: "marketplace-apps",
-    title: "Marketplace apps & secrets",
-    description: "Deploy a one-click app, supply or host its dependencies, and change or reset it later.",
-    related: ["creating-an-instance", "billing-subscriptions"],
-    body: (
-      <>
-        <h2>Deploying an app</h2>
-        <p>Instead of a bare OS, pick a marketplace app (n8n, Chatwoot, WordPress, Nextcloud, Gitea, Jenkins, and more) in the deploy wizard. The app is installed into the instance during provisioning and exposed on its own site route.</p>
-        <h2>Secrets and external keys</h2>
-        <p>Apps that need a database, cache, or admin password ask for them on the <em>Get the app ready</em> step. You can either paste your own connection string (stored encrypted) or let NairaCloud host the service for a monthly fee on top of the plan. Values are injected into the instance as <code className="font-mono">/etc/nairacloud/.env</code> and into any managed service container.</p>
-        <h2>Changing or resetting the app</h2>
-        <p>From the instance settings page (next to the destroy action) open <strong>Rebuild</strong> and pick a different image or app. Rebuilding reinstalls the system and the chosen app; all disk data is destroyed. To get an empty cluster back, pick an operating system (Ubuntu 22.04/24.04, Debian 12, AlmaLinux 9) in the same selector and rebuild.</p>
-        <h2>Managed services</h2>
-        <p>When you choose <em>host it for me</em>, NairaCloud runs the dependency (PostgreSQL, MySQL, MariaDB, Redis) as a container on the node and wires its connection string into your app automatically.</p>
-      </>
-    ),
   },
   {
     slug: "ssh-access",
@@ -445,7 +428,7 @@ export const DOCS: DocSection[] = [
   {
     slug: "own-domain-backend-frontend",
     title: "Own domain on a plain instance",
-    description: "Expose a backend plus a frontend on one OS instance under your own custom domain -- no marketplace app needed.",
+    description: "Expose a backend plus a frontend on one OS instance under your own custom domain.",
     related: ["custom-domains", "networking-firewall", "creating-an-instance", "tcp-ports"],
     illustration: "/illustrations/networking-firewall.webp",
     body: (
@@ -453,8 +436,7 @@ export const DOCS: DocSection[] = [
         <Illustration src="/illustrations/networking-firewall.webp" alt="Own domain - backend and frontend on one instance" />
         <h2>When this is for you</h2>
         <p>
-          You are running your own backend and frontend on a plain OS instance (Ubuntu/Debian), not a marketplace
-          app like n8n or WordPress. You want visitors to reach both under your own hostname, for example
+          You are running your own backend and frontend on a plain OS instance (Ubuntu/Debian). You want visitors to reach both under your own hostname, for example
           <span className="font-mono">https://shop.example.com</span> for the storefront and
           <span className="font-mono">https://shop.example.com/api</span> (or a subdomain) for the backend.
         </p>
@@ -494,9 +476,9 @@ export const DOCS: DocSection[] = [
           <li><strong>Denied origin ports:</strong> 22, 25, 53, 137, 138, 139, 445, 1900, and 5353 cannot be site origin ports.</li>
           <li><strong>Keep the DNS record DNS-only</strong> (no Cloudflare orange-cloud proxy) while the certificate is issued.</li>
           <li><strong>One hostname maps to one site.</strong> A custom domain already attached elsewhere cannot be claimed again.</li>
-          <li>This is separate from marketplace apps. Marketplace apps get their own short route such as
+          {/* <li>This is separate from marketplace apps. Marketplace apps get their own short route such as
             <span className="font-mono">installId-hostname.nairacloud.xyz</span>; plain OS instances use the default
-            <span className="font-mono">hostname.nairacloud.xyz</span> plus any custom domains you attach.</li>
+            <span className="font-mono">hostname.nairacloud.xyz</span> plus any custom domains you attach.</li> */}
         </ul>
         <TryIt title="Get your domain live on a plain instance">
           <ol className="list-decimal space-y-1 pl-1">

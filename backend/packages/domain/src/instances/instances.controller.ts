@@ -168,17 +168,17 @@ export class InstancesController {
     return this.instances.health(user.id, id, user.role);
   }
 
-  @Delete(':id/app')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @Audit({ action: 'instance.uninstall_app', resource: 'Instance' })
-  @ApiOperation({
-    summary: 'Remove the marketplace app and return an empty cluster on the same plan',
-    description:
-      'Keeps the cluster (compute + main site hostname.nairacloud.xyz). Removes the short-id app URL. Upgrade the plan separately if you need a larger box.',
-  })
-  uninstallApp(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.instances.uninstallApp(user.id, id, user.role);
-  }
+//   @Delete(':id/app')
+//   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+//   @Audit({ action: 'instance.uninstall_app', resource: 'Instance' })
+//   @ApiOperation({
+//     summary: 'Remove the marketplace app and return an empty cluster on the same plan',
+//     description:
+//       'Keeps the cluster (compute + main site hostname.nairacloud.xyz). Removes the short-id app URL. Upgrade the plan separately if you need a larger box.',
+//   })
+//   uninstallApp(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+//     return this.instances.uninstallApp(user.id, id, user.role);
+//   }
 
   @Post(':id/upgrade-plan')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

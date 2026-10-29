@@ -78,7 +78,7 @@ export default async function Home() {
   const showPricing = Boolean(plans && plans.length > 0);
 
   // Section numbers follow what actually renders.
-  const order = ["how", "platform", "dashboard", "billing", ...(showPricing ? ["pricing"] : []), "developers", "marketplace", "faq"];
+  const order = ["how", "platform", "dashboard", "billing", ...(showPricing ? ["pricing"] : []), "developers", "faq"];
   const label = (key: string, text: string) => (
     <SectionLabel n={order.indexOf(key) + 1} total={order.length}>
       {text}
@@ -338,46 +338,46 @@ export default async function Home() {
         </FadeIn>
       </FrameSection>
 
-      {/* ── 07 App Marketplace ─────────────────────────────────────────── */}
-      <FrameSection label={label("marketplace", "One-click apps")}>
-        <FadeIn>
-          <SectionHeading
-            title="Deploy open-source apps in one click."
-            description={`${PLATFORMS.length} platforms we run for you — pre-installed with SSL, billed monthly in naira. No Docker knowledge needed.`}
-            action={
-              <Button asChild variant="outline" className="group">
-                <a href="/marketplace">
-                  Open the marketplace <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
-                </a>
-              </Button>
-            }
-          />
-        </FadeIn>
-        <Stagger className="mt-14 grid gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-5">
-          {PLATFORMS.map((p) => (
-            <StaggerItem key={p.slug} className="flex">
-              <a
-                href={`/marketplace/${p.slug}`}
-                className="group flex w-full flex-col bg-card p-6 transition-colors hover:bg-main"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.logo} alt={`${p.name} logo`} width={22} height={22} className="h-[22px] w-[22px] object-contain" loading="lazy" />
-                  </span>
-                  <h4 className="text-[15px] font-medium text-text group-hover:text-accent">{p.name}</h4>
-                </div>
-                <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">{PLATFORM_CATEGORY_LABEL[p.category]}</p>
-                <p className="mt-2 flex-1 text-[13px] leading-relaxed text-text-muted line-clamp-3">{p.description}</p>
-                <span className="mt-4 flex items-center gap-1.5 font-mono text-[11px] text-text-muted">
-                  <span className="h-1 w-1 rounded-full bg-accent" aria-hidden />
-                  {ramLabel(p.minRamMb)} RAM min
-                </span>
-              </a>
-            </StaggerItem>
-          ))}
-        </Stagger>
-      </FrameSection>
+//       {/* ── 07 App Marketplace ─────────────────────────────────────────── */}
+//       <FrameSection label={label("marketplace", "One-click apps")}>
+//         <FadeIn>
+//           <SectionHeading
+//             title="Deploy open-source apps in one click."
+//             description={`${PLATFORMS.length} platforms we run for you — pre-installed with SSL, billed monthly in naira. No Docker knowledge needed.`}
+//             action={
+//               <Button asChild variant="outline" className="group">
+//                 <a href="/marketplace">
+//                   Open the marketplace <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
+//                 </a>
+//               </Button>
+//             }
+//           />
+//         </FadeIn>
+//         <Stagger className="mt-14 grid gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-5">
+//           {PLATFORMS.map((p) => (
+//             <StaggerItem key={p.slug} className="flex">
+//               <a
+//                 href={`/marketplace/${p.slug}`}
+//                 className="group flex w-full flex-col bg-card p-6 transition-colors hover:bg-main"
+//               >
+//                 <div className="flex items-center gap-3">
+//                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface">
+//                     {/* eslint-disable-next-line @next/next/no-img-element */}
+//                     <img src={p.logo} alt={`${p.name} logo`} width={22} height={22} className="h-[22px] w-[22px] object-contain" loading="lazy" />
+//                   </span>
+//                   <h4 className="text-[15px] font-medium text-text group-hover:text-accent">{p.name}</h4>
+//                 </div>
+//                 <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-muted">{PLATFORM_CATEGORY_LABEL[p.category]}</p>
+//                 <p className="mt-2 flex-1 text-[13px] leading-relaxed text-text-muted line-clamp-3">{p.description}</p>
+//                 <span className="mt-4 flex items-center gap-1.5 font-mono text-[11px] text-text-muted">
+//                   <span className="h-1 w-1 rounded-full bg-accent" aria-hidden />
+//                   {ramLabel(p.minRamMb)} RAM min
+//                 </span>
+//               </a>
+//             </StaggerItem>
+//           ))}
+//         </Stagger>
+//       </FrameSection>
 
       {/* ── 08 FAQ ─────────────────────────────────────────────────────── */}
       <FrameSection label={label("faq", "FAQ")}>
