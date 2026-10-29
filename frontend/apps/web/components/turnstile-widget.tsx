@@ -177,7 +177,13 @@ export function TurnstileWidget({
     );
   }
 
-  return <div ref={containerRef} className="w-full" />;
+  return (
+    <div className="flex w-full items-center justify-center py-2">
+      <div className="inline-flex items-center justify-center rounded-xl border border-border-surface bg-surface px-3 py-2 shadow-sm">
+        <div ref={containerRef} className="w-full" />
+      </div>
+    </div>
+  );
 }
 
 interface TurnstileGlobal {
