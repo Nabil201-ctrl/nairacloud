@@ -124,19 +124,17 @@ function SpecRow({
 /** Server-rendered overview page. Data is fetched on the server so the initial
  * paint has content immediately — no skeleton flash. */
 export default async function OverviewPage() {
-  const [insts, wallet, pl, me] = await Promise.all([
+  const [insts, pl, me] = await Promise.all([
     api().get("/v1/instances") as Promise<{
       items: Record<string, unknown>[];
       meta: { page: number; limit: number; total: number };
     }>,
-    api().get("/v1/billing/wallet") as Promise<{ balance: number; transactions: unknown[] }>,
     api().get("/v1/plans") as Promise<Plan[]>,
     api().get("/v1/auth/me") as Promise<{ name: string | null; email: string }>,
   ]);
 
   const instances = (insts.items ?? []).map(normalizeInstance);
   const plans = pl ?? [];
-  const balance = wallet?.balance ?? 0;
   const name = me?.name?.trim() || me?.email?.split("@")[0] || null;
 
   const running = instances.filter((i) => isActiveStatus(i.status));
@@ -165,7 +163,7 @@ export default async function OverviewPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatTile
           label="Active instances"
           icon={<Icon name="computerTower" size={20} weight="bold" />}
@@ -184,13 +182,6 @@ export default async function OverviewPage() {
           href="/dashboard/usage"
           cta="View usage"
           value={<PriceTag amount={monthlySpend} />}
-        />
-        <StatTile
-          label="Billing"
-          icon={<Icon name="wallet" size={20} weight="bold" />}
-          href="/dashboard/billing"
-          cta="Top up"
-          value={<PriceTag amount={balance} />}
         />
         <StatTile
           label="Allocated storage"

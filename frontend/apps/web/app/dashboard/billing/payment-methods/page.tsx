@@ -18,7 +18,7 @@ import {
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { DashCard, LinkButton, PageHeader, PrimaryButton } from "@/components/dashboard";
+import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
 
 type PaymentMethod = {
   id: string;
@@ -173,7 +173,6 @@ export default function PaymentMethodsPage() {
 
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setShowAdd(false)}>Close</AlertDialogCancel>
-            <LinkButton href="/dashboard/billing/wallet">Fund wallet</LinkButton>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -122,7 +122,7 @@ export default function ReferralsPage() {
             </div>
             <div>
               <p className="text-sm font-medium text-white">Your referral link</p>
-              <p className="mt-0.5 text-xs text-text-muted">Share this link — payouts credit your wallet automatically.</p>
+              <p className="mt-0.5 text-xs text-text-muted">Share this link — payouts credit your account automatically.</p>
             </div>
           </div>
           <PrimaryButton onClick={copyLink} className="shrink-0">
