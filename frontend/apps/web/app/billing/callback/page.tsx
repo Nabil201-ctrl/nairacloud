@@ -1,16 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-/**
- * Paystack checkout redirect target. After Paystack checkout, Paystack sends
- * the user back here with a `reference`/`trxref` and optional `instanceId`.
- * We store the payment reference so the instance page can verify payment
- * immediately on load, then redirect straight to the instance dashboard
- * (no intermediate "Confirming payment" polling page).
- */
-export default function BillingCallbackPage() {
+function BillingCallbackInner() {
   const router = useRouter();
   const params = useSearchParams();
   const reference = params.get("reference") ?? params.get("trxref") ?? "";
@@ -32,4 +25,19 @@ export default function BillingCallbackPage() {
   }, [reference, instanceId, router]);
 
   return null;
+}
+
+/**
+ * Paystack checkout redirect target. After Paystack checkout, Paystack sends
+ * the user back here with a `reference`/`trxref` and optional `instanceId`.
+ * We store the payment reference so the instance page can verify payment
+ * immediately on load, then redirect straight to the instance dashboard
+ * (no intermediate "Confirming payment" polling page).
+ */
+export default function BillingCallbackPage() {
+  return (
+    <Suspense fallback={<main className="p-10 text-center text-sm text-text-muted">Loading…</main>}>
+      <BillingCallbackInner />
+    </Suspense>
+  );
 }
