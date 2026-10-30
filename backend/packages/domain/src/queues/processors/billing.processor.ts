@@ -33,6 +33,15 @@ export class BillingProcessor extends WorkerHost {
       await this.billing.reconcilePayments();
       return;
     }
+    if (job.name === JOBS.VERIFY_PAYMENT) {
+      const reference = (job.data as { reference?: string })?.reference ?? job.id;
+      if (!reference) {
+        this.logger.warn(`verify-payment job ${job.id} missing reference`);
+        return;
+      }
+      await this.billing.retryVerification(reference);
+      return;
+    }
     this.logger.warn(`unknown billing job ${job.name}`);
   }
 }

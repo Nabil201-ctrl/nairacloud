@@ -64,6 +64,7 @@ export const JOBS = {
   AUTO_ASSIGN_TICKET: 'auto-assign-ticket',
   BUILD_RUN: 'build-run',
   PAYMENT_RECONCILE: 'payment-reconcile',
+  VERIFY_PAYMENT: 'verify-payment',
   CLUSTER_PROVISION: 'cluster-provision',
 } as const;
 

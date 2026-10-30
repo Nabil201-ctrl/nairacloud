@@ -10,15 +10,19 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { ApiCookieAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { Request } from 'express';
 import {
   AppError,
   CurrentUser,
+  JOBS,
   MIN_WALLET_FUND_NGN,
   PaginationQueryDto,
   Public,
+  QUEUES,
   SkipCsrf,
   type AuthenticatedUser,
 } from '@nairacloud/common';
@@ -30,6 +34,11 @@ import { InvoicesService } from '../invoices/invoices.service';
 class CheckoutDto {
   @IsString()
   instanceId!: string;
+}
+
+class VerifyCheckoutDto {
+  @IsString()
+  reference!: string;
 }
 
 class FundWalletDto {
@@ -60,6 +69,7 @@ export class BillingController {
     private readonly walletService: WalletService,
     private readonly subscriptions: SubscriptionsService,
     private readonly invoices: InvoicesService,
+    @InjectQueue(QUEUES.BILLING) private readonly billingQueue: Queue,
   ) {}
 
   @Get('wallet')
@@ -92,6 +102,30 @@ export class BillingController {
   })
   checkout(@CurrentUser() user: AuthenticatedUser, @Body() dto: CheckoutDto) {
     return this.billing.checkout(user.id, dto.instanceId);
+  }
+
+  /**
+   * Verify a checkout payment immediately (instead of waiting for the Paystack
+   * webhook). Enqueues a verify-payment job so verification is retried
+   * reliably in the background; on success the job enqueues provisioning.
+   */
+  @Post('checkout/verify')
+  @ApiCookieAuth('access-cookie')
+  @SkipCsrf()
+  @ApiOperation({
+    summary:
+      'Immediately verify a Paystack checkout reference and provision on success.',
+  })
+  async verifyCheckout(@Body() dto: VerifyCheckoutDto) {
+    if (!dto.reference) {
+      throw new AppError('VALIDATION', 'reference is required', 400);
+    }
+    await this.billingQueue.add(
+      JOBS.VERIFY_PAYMENT,
+      { reference: dto.reference },
+      { attempts: 5, backoff: { type: 'exponential', delay: 2000 }, jobId: `verify:${dto.reference}` },
+    );
+    return { queued: true, reference: dto.reference };
   }
 
   @Public()

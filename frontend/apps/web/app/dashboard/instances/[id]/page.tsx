@@ -320,6 +320,31 @@ function InstanceDetailInner() {
     void load();
   }, [params.id]);
 
+  /** Ensures we only attempt immediate payment verification once per page load. */
+  const paymentVerifyAttempted = useRef(false);
+
+  // When the instance is still CREATING, verify payment right away instead of
+  // waiting for the Paystack webhook. The verify job enqueues provisioning on success.
+  useEffect(() => {
+    if (!instance || instance.status !== "CREATING" || paymentVerifyAttempted.current) return;
+    const reference = sessionStorage.getItem("nc_checkout_reference");
+    if (!reference) return;
+    paymentVerifyAttempted.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        await api().post("/v1/billing/checkout/verify", { reference });
+      } catch {
+        // Verification is retried by the queue job; the interval poll below
+        // will pick up the status change once provisioning starts.
+      }
+      if (!cancelled) sessionStorage.removeItem("nc_checkout_reference");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [instance, params.id]);
+
   /** Live lifecycle events from the control plane (SOURCE_OF_TRUTH §6). */
   const handleInstanceStatus = useCallback(
     (instanceId: string, status: string) => {
