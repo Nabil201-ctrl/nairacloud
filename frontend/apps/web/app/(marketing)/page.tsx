@@ -29,7 +29,7 @@ import { FadeIn, Stagger, StaggerItem } from "@/components/marketing/motion";
 import { NairaCompare } from "@/components/marketing/naira-compare";
 import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketing/primitives";
 import { PricingGrid } from "@/components/marketing/pricing-grid";
-import { DISTROS, PAYMENT, PLATFORMS } from "@/lib/catalog";
+import { DISTROS } from "@/lib/catalog";
 import { getPlans, getPublicStats, type Plan } from "@/lib/public";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
@@ -148,30 +148,25 @@ export default async function Home() {
         </div>
       </FrameSection>
 
-      {/* ── Trust cells: OS images + payment ───────────────────────────── */}
+      {/* ── Trust cells: OS images ── */}
       <FrameSection innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
-        <ul className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-7" aria-label="Supported operating systems and payment processor">
+        <ul className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-7" aria-label="Supported operating systems">
           <li className={cn("col-span-2 flex items-center bg-bg py-7 text-[15px] leading-snug text-text-secondary lg:col-span-2", PAD)}>
             <span>
-              Runs the Linux you know. <span className="text-accent">Pre-installed apps, billed in naira.</span>
+              Runs the Linux you know.
             </span>
           </li>
           {DISTROS.map((d) => (
             <li key={d.slug} className="flex items-center justify-center gap-2.5 bg-bg py-7 font-mono text-[13px] text-text-secondary">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={d.logo} alt="" width={20} height={20} className="h-5 w-5 object-contain" loading="lazy" aria-hidden />
               {d.name}
             </li>
           ))}
-          <li className="flex items-center justify-center gap-2.5 bg-bg py-7 font-mono text-[13px] text-text-secondary">
-            <CurrencyDollar className="h-5 w-5 text-text-muted" aria-hidden />
-            {PAYMENT.currency} · billed monthly
-          </li>
         </ul>
       </FrameSection>
 
-      {/* ── Supported open-source platforms ────────────────────────────── */}
-      <FrameSection innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
+      {/* ── Supported open-source platforms (marketplace apps) ── disabled ────────────────────────────── */}
+      {/* <FrameSection innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
         <div className={cn("flex flex-col gap-6 border-t border-border py-10 sm:flex-row sm:items-center sm:justify-between", PAD)}>
           <FadeIn>
             <p className="max-w-sm text-[15px] leading-snug text-text-secondary">
@@ -181,14 +176,13 @@ export default async function Home() {
           <Stagger className="flex flex-wrap items-center gap-x-8 gap-y-5">
             {PLATFORMS.map((p) => (
               <StaggerItem key={p.slug} className="flex items-center gap-2.5" >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={p.logo} alt={`${p.name} logo`} width={22} height={22} className="h-[22px] w-[22px] object-contain" loading="lazy" />
                 <span className="font-mono text-[13px] text-text-secondary">{p.name}</span>
               </StaggerItem>
             ))}
           </Stagger>
         </div>
-      </FrameSection>
+      </FrameSection> */}
 
       {/* ── Live stats (real data only) ────────────────────────────────── */}
       {stats && (
