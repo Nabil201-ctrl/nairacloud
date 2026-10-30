@@ -16,6 +16,7 @@ import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader, LinkButton, SecondaryButton, DashCard, PrimaryButton } from "@/components/dashboard";
 import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
+import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 
 type Instance = {
   id: string;
@@ -130,6 +131,9 @@ export default function InstancesPage() {
     const timer = window.setInterval(() => void refreshInstances(true), ms);
     return () => window.clearInterval(timer);
   }, [realtimeConnected, refreshInstances]);
+
+  // Auto-refresh when the user returns to the tab so the list never looks stale.
+  useRefreshOnFocus(() => void refreshInstances(true), realtimeConnected === "disconnected");
 
   const planById = (slug: string) => plans.find((p) => p.slug === slug.toLowerCase() || p.name.toLowerCase() === slug.toLowerCase());
 

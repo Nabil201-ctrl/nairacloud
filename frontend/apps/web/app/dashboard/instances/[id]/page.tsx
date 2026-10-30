@@ -20,6 +20,7 @@ import {
 } from "@/lib/instance-ssh";
 import { isMarketplaceAppImage } from "@/lib/catalog";
 import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
+import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   PrimaryButton,
@@ -343,6 +344,9 @@ function InstanceDetailInner() {
     const timer = window.setInterval(() => void refreshInstance(), ms);
     return () => window.clearInterval(timer);
   }, [realtimeState, refreshInstance]);
+
+  // Auto-refresh when the user returns to the tab so the instance view never looks stale.
+  useRefreshOnFocus(() => void refreshInstance(), realtimeState === "disconnected");
 
   const plan = instance
     ? plans.find((p) => p.name === instance.plan || p.slug === instance.plan.toLowerCase() || p.name.toLowerCase() === instance.plan.toLowerCase())
