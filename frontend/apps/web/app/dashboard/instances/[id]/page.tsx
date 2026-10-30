@@ -8,7 +8,7 @@ import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, Shiel
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
-import { PLATFORMS, platformBySlug } from "@/lib/catalog";
+import { platformBySlug } from "@/lib/catalog";
 import {
   resolveInstanceSshHost,
   resolveInstanceSshPort,
@@ -600,13 +600,14 @@ function InstanceDetailInner() {
                     <option value="debian-12">Debian 12</option>
                     <option value="almalinux-9">AlmaLinux 9</option>
                   </optgroup>
-                  <optgroup label="Marketplace apps">
+                  {/* optgroup label="Marketplace apps" disabled */}
+                  {/* <optgroup label="Marketplace apps">
                     {PLATFORMS.map((p) => (
                       <option key={p.slug} value={p.slug}>
                         {p.name}
                       </option>
                     ))}
-                  </optgroup>
+                  </optgroup> */}
                 </select>
               </div>
               <div className="space-y-2">
