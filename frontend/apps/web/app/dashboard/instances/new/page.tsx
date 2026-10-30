@@ -359,9 +359,10 @@ export default function DeployWizard() {
     const activeId = pollInstanceId ?? optimisticInstanceId;
     if (!provisioning || !activeId) return;
     if (progress < PROVISION_STEPS.length - 1) {
-      // Staged, deliberately slower progress so the provisioning page doesn't
-      // flash past in under a second. Each step holds long enough to read.
-      const stepMs = progress === 0 ? 1200 : 1600;
+      // Staged, deliberately slow progress so the provisioning page shows
+      // real work being done (~60s across the four steps) instead of flashing
+      // past in under a second.
+      const stepMs = progress === 0 ? 15000 : 18000;
       const t = setTimeout(() => setProgress((p) => p + 1), stepMs);
       return () => clearTimeout(t);
     }
