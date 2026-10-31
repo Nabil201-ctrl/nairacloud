@@ -65,6 +65,7 @@ type ChartProps = {
   valueFormatter?: ((v: number) => string) | undefined;
   axisFormatter?: ((v: number) => string) | undefined;
   yMax?: number | undefined;
+  emptyFrame?: boolean | undefined;
 };
 
 function EmptyChart({ height, className }: { height: number; className?: string | undefined }) {
@@ -87,6 +88,7 @@ const SmoothBarChartInner = ({
   valueFormatter,
   axisFormatter = compactTick,
   yMax,
+  emptyFrame = false,
   showAxes = true,
 }: ChartProps & { showAxes?: boolean }) => {
   // Only an empty timeline means "no samples": a series of real 0 values
@@ -97,7 +99,7 @@ const SmoothBarChartInner = ({
   // Keep bars readable when many samples are present (instance Metrics).
   const maxBarSize = chartData.length > 40 ? 10 : chartData.length > 20 ? 16 : 36;
 
-  if (chartData.length === 0) return <EmptyChart height={height} className={className} />;
+  if (chartData.length === 0 && !emptyFrame) return <EmptyChart height={height} className={className} />;
 
   return (
     <div className={cn("w-full", className)} style={{ height }}>
@@ -133,10 +135,10 @@ const SmoothBarChartInner = ({
               tickLine={false}
               width={44}
               tickFormatter={axisFormatter}
-              domain={[0, yMax ?? "auto"]}
+              domain={[0, yMax ?? (emptyFrame && chartData.length === 0 ? 100 : "auto")]}
             />
           ) : (
-            <YAxis hide domain={[0, yMax ?? "auto"]} />
+            <YAxis hide domain={[0, yMax ?? (emptyFrame && chartData.length === 0 ? 100 : "auto")]} />
           )}
           <Tooltip
             cursor={{ fill: CURSOR_FILL }}
@@ -170,9 +172,10 @@ const SmoothLineChartInner = ({
   valueFormatter,
   axisFormatter = compactTick,
   yMax,
+  emptyFrame = false,
 }: ChartProps) => {
   const chartData = useMemo(() => data.map((d) => ({ ...d })), [data]);
-  if (chartData.length === 0) return <EmptyChart height={height} className={className} />;
+  if (chartData.length === 0 && !emptyFrame) return <EmptyChart height={height} className={className} />;
 
   return (
     <div className={cn("w-full", className)} style={{ height }}>
@@ -194,7 +197,7 @@ const SmoothLineChartInner = ({
             tickLine={false}
             width={44}
             tickFormatter={axisFormatter}
-            domain={[0, yMax ?? "auto"]}
+            domain={[0, yMax ?? (emptyFrame && chartData.length === 0 ? 100 : "auto")]}
           />
           <Tooltip
             cursor={{ stroke: GRID_STROKE }}
@@ -233,11 +236,12 @@ const SmoothAreaChartInner = ({
   valueFormatter,
   axisFormatter = compactTick,
   yMax,
+  emptyFrame = false,
   showAxes = true,
 }: ChartProps & { showAxes?: boolean }) => {
   const gradientId = `area-${useId().replace(/:/g, "")}`;
   const chartData = useMemo(() => data.map((d) => ({ ...d })), [data]);
-  if (chartData.length === 0) return <EmptyChart height={height} className={className} />;
+  if (chartData.length === 0 && !emptyFrame) return <EmptyChart height={height} className={className} />;
 
   return (
     <div className={cn("w-full", className)} style={{ height }}>
@@ -273,10 +277,10 @@ const SmoothAreaChartInner = ({
               tickLine={false}
               width={44}
               tickFormatter={axisFormatter}
-              domain={[0, yMax ?? "auto"]}
+              domain={[0, yMax ?? (emptyFrame && chartData.length === 0 ? 100 : "auto")]}
             />
           ) : (
-            <YAxis hide domain={[0, yMax ?? "auto"]} />
+            <YAxis hide domain={[0, yMax ?? (emptyFrame && chartData.length === 0 ? 100 : "auto")]} />
           )}
           <Tooltip
             cursor={{ stroke: GRID_STROKE }}

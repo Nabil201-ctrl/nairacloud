@@ -94,6 +94,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   // SSR /auth/me accepts an expired access JWT via the refresh cookie; API
   // routes do not. Rotate once before child XHRs so instance/ssh-keys/subs
   // are not stampeded with 401s after 15 minutes.
@@ -163,11 +164,11 @@ export function DashboardShell({ name, email, children }: { name: string | null;
         ? "Support"
         : "Overview");
 
-  const NavLinks = ({ onNavigate }: { onNavigate?: () => void }) => (
-    <div className="space-y-7">
+  const NavLinks = ({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) => (
+    <div className={cn(collapsed ? "space-y-4" : "space-y-7")}>
       {NAV.map((group) => (
         <div key={group.head}>
-          <p className="px-3 pb-2 text-xs font-medium text-text-disabled">{group.head}</p>
+          {!collapsed ? <p className="px-3 pb-2 text-xs font-medium text-text-disabled">{group.head}</p> : null}
           <ul className="space-y-0.5">
             {group.items.map((it) => {
               const active = isActivePath(pathname, it.href);
@@ -176,15 +177,17 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                   <Link
                     href={it.href}
                     aria-current={active ? "page" : undefined}
+                    title={collapsed ? it.label : undefined}
                     className={cn(
-                      "group relative flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-colors",
+                      "group relative flex h-9 items-center gap-2.5 rounded-md text-[13px] transition-colors",
+                      collapsed ? "justify-center px-0" : "px-3",
                       active
                         ? "bg-nav-active font-medium text-text"
                         : "text-text-muted hover:bg-nav-hover hover:text-text-hover",
                     )}
                     {...(onNavigate ? { onClick: onNavigate } : {})}
                   >
-                    {active ? (
+                    {active && !collapsed ? (
                       <span aria-hidden className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-accent" />
                     ) : null}
                     <it.icon
@@ -193,7 +196,7 @@ export function DashboardShell({ name, email, children }: { name: string | null;
                       className={cn("shrink-0", active ? "text-accent" : "text-text-muted group-hover:text-text-hover")}
                       aria-hidden
                     />
-                    <span className="truncate">{it.label}</span>
+                    {!collapsed ? <span className="truncate">{it.label}</span> : null}
                   </Link>
                 </li>
               );
@@ -215,34 +218,53 @@ export function DashboardShell({ name, email, children }: { name: string | null;
 
   return (
     <div className="dashboard min-h-[100dvh] bg-bg lg:flex lg:h-[100dvh] lg:overflow-hidden">
-      <aside className="hidden w-[236px] shrink-0 flex-col border-r border-border-subtle bg-sidebar lg:flex">
-        <div className="flex h-16 items-center px-5">
-          <Logo size="sm" />
+      <aside
+        onMouseEnter={() => setSidebarCollapsed(false)}
+        onMouseLeave={() => setSidebarCollapsed(true)}
+        className={cn(
+          "hidden shrink-0 flex-col border-r border-border-subtle bg-sidebar transition-[width] duration-200 ease-out lg:flex",
+          sidebarCollapsed ? "w-16" : "w-[236px]",
+        )}
+      >
+        <div className={cn("flex h-16 items-center", sidebarCollapsed ? "justify-center px-0" : "px-5")}>
+          <Logo size="sm" showText={!sidebarCollapsed} />
         </div>
         <nav aria-label="Dashboard" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4 pt-2">
-          <NavLinks />
+          <NavLinks collapsed={sidebarCollapsed} />
         </nav>
         <div className="space-y-3 border-t border-border-subtle p-3">
-          <LinkButton href="/dashboard/instances/new" className="w-full">
-            Create instance
+          <LinkButton
+            href="/dashboard/instances/new"
+            aria-label={sidebarCollapsed ? "Create instance" : undefined}
+            title={sidebarCollapsed ? "Create instance" : undefined}
+            className={cn("w-full", sidebarCollapsed && "px-0")}
+          >
+            {sidebarCollapsed ? <span aria-hidden className="text-base leading-none">+</span> : "Create instance"}
           </LinkButton>
-          <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-surface text-xs font-medium text-text-secondary">
+          <div className={cn("flex items-center gap-2.5 rounded-md", sidebarCollapsed ? "justify-center px-0 py-1.5" : "px-2 py-1.5")}>
+            <span
+              title={sidebarCollapsed ? (name ?? "Customer") : undefined}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-surface text-xs font-medium text-text-secondary"
+            >
               {initial}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-medium text-text-secondary">{name ?? "Customer"}</span>
-              <span className="block truncate text-xs text-text-muted">{email ?? "Signed in"}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className="rounded-sm p-1.5 text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
-              aria-label="Sign out"
-              title="Sign out"
-            >
-              <SignOut size={14} />
-            </button>
+            {!sidebarCollapsed ? (
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-text-secondary">{name ?? "Customer"}</span>
+                  <span className="block truncate text-xs text-text-muted">{email ?? "Signed in"}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="rounded-sm p-1.5 text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+                  aria-label="Sign out"
+                  title="Sign out"
+                >
+                  <SignOut size={14} />
+                </button>
+              </>
+            ) : null}
           </div>
         </div>
       </aside>

@@ -4,14 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { PriceTag, Skeleton, StatusDot } from "@nairacloud/ui";
+import { PriceTag, StatusDot } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import {
   ChartCard,
   DashCard,
   PageHeader,
   SegmentedControl,
-  SegmentedRing,
   ServiceHealthPanel,
   SmoothAreaChart,
   SmoothBarChart,
@@ -134,7 +133,7 @@ type UsageSeries = {
 };
 
 function rangeLabel(range: TimeRange): string {
-  return range === "realtime" ? "LIVE" : range.toUpperCase();
+  return range === "realtime" ? "Live" : range;
 }
 
 function planNameOf(plan: unknown): string {
@@ -515,20 +514,18 @@ export default function UsagePage() {
   const totalMonthly = rows.reduce((s, r) => s + r.cost, 0);
   const hasHistorySpend = monthBars.some((b) => b.spend > 0);
 
-  const instanceRingMax = Math.max(instances.length, liveCount, 1);
-  const instanceRingValue = liveCount;
-
   const filteredInstance = instances.length === 1 ? instances[0] : undefined;
   const filteredPlan = filteredInstance ? matchPlan(planNameOf(filteredInstance.plan) || filteredInstance.plan) : undefined;
 
   return (
     <section className="space-y-8">
       <PageHeader
-        eyebrow={filteredInstance ? "Instance metrics" : "Billing"}
-        title={filteredInstance
-          ? `Live resource usage for ${filteredInstance.hostname} · ${filteredPlan?.name ?? planNameOf(filteredInstance.plan)} (${filteredPlan?.cpu ?? 0}c / ${(filteredPlan?.ramMb ?? 0) / 1024}GB)`
-          : "Usage"}
-        description={filteredInstance ? "Updates automatically every 15 seconds." : "Instances, CPU, storage, and network usage across your account."}
+        title={filteredInstance ? filteredInstance.hostname : "Usage"}
+        description={
+          filteredInstance
+            ? `${filteredPlan?.name ?? planNameOf(filteredInstance.plan)} · ${filteredPlan?.cpu ?? 0} vCPU · ${(filteredPlan?.ramMb ?? 0) / 1024} GB RAM. Updates automatically every 15 seconds.`
+            : "CPU, memory, storage, and network across your fleet."
+        }
         actions={
           <div className="flex items-center gap-2">
             {filteredInstance ? (
@@ -543,11 +540,124 @@ export default function UsagePage() {
           </div>
         }
         meta={
-          lastUpdated ? (
+          seriesLoading ? (
+            <span className="text-xs text-text-muted">Updating usage…</span>
+          ) : lastUpdated ? (
             <span className="text-xs text-text-muted">Updated {lastUpdated}</span>
           ) : undefined
         }
       />
+
+      <section
+        aria-label="Usage summary"
+        className="grid grid-cols-1 divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4"
+      >
+        <div className="p-5">
+          <p className="text-xs font-medium text-text-muted">Instances</p>
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none text-text tabular-nums">
+            {liveCount}
+            <span className="text-sm font-normal text-text-muted"> / {instances.length || 0}</span>
+          </p>
+          <p className="mt-2 text-xs text-text-muted">Running · {rangeLabelShort}</p>
+        </div>
+        <div className="p-5">
+          <p className="text-xs font-medium text-text-muted">CPU</p>
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none text-text tabular-nums">
+            {Math.round(rangeAvgs.cpu)}%
+          </p>
+          <p className="mt-2 text-xs text-text-muted">{rangeLabelShort} average</p>
+        </div>
+        <div className="p-5">
+          <p className="text-xs font-medium text-text-muted">Storage</p>
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none text-text tabular-nums">
+            {totalStorageGb > 0 ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} GB` : "—"}
+          </p>
+          <p className="mt-2 text-xs text-text-muted">
+            {totalStorageGb > 0 ? `of ${totalStorageGb} GB allocated · ${Math.round(storagePct)}%` : "No capacity data"}
+          </p>
+        </div>
+        <div className="p-5">
+          <p className="text-xs font-medium text-text-muted">Network</p>
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none text-text tabular-nums">
+            {Math.round(rangeAvgs.network)} MB
+          </p>
+          <p className="mt-2 text-xs text-text-muted">{rangeLabelShort} average</p>
+        </div>
+      </section>
+
+      {/* Charts + live */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <ChartCard
+          title={
+            chartTab === "cpu"
+              ? "CPU"
+              : chartTab === "ram"
+                ? "Memory"
+                : chartTab === "disk"
+                  ? "Storage"
+                  : "Network traffic"
+          }
+          metric={
+            <>
+              {chartMetric}
+              <span className="ml-1 text-sm font-normal text-text-muted">{chartUnit.trim()}</span>
+              <span className="ml-2 text-xs text-text-muted">· {rangeLabelShort}</span>
+            </>
+          }
+          controls={
+            <SegmentedControl
+              size="sm"
+              accentActive
+              value={chartTab}
+              onChange={setChartTab}
+              options={[
+                { value: "cpu", label: "CPU" },
+                { value: "ram", label: "RAM" },
+                { value: "disk", label: "Disk" },
+                { value: "network", label: "Network" },
+              ]}
+            />
+          }
+        >
+          <SmoothAreaChart
+            key={`${range}-${chartTab}`}
+            data={chartSeries}
+            emptyFrame
+            color={
+              chartTab === "cpu" || chartTab === "network"
+                ? "var(--accent)"
+                : chartTab === "ram"
+                  ? "var(--info)"
+                  : "var(--warning)"
+            }
+            yMax={chartTab === "cpu" ? 100 : undefined}
+            valueFormatter={(v) => `${v}${chartUnit}`}
+            axisFormatter={(v) =>
+              chartTab === "cpu"
+                ? `${Math.round(v)}%`
+                : chartTab === "disk"
+                  ? `${Math.round(v)}G`
+                  : v >= 1024
+                    ? `${(v / 1024).toFixed(1)}G`
+                    : `${Math.round(v)}M`
+            }
+          />
+        </ChartCard>
+
+        <ChartCard
+          title="Service health"
+          metric={
+            fleetHealth
+              ? `${fleetHealth.summary.runningServices}/${fleetHealth.summary.totalServices}`
+              : liveCount
+          }
+        >
+          <ServiceHealthPanel health={fleetHealth} loading={healthLoading} />
+        </ChartCard>
+      </div>
+
+      {/* Instance metrics (moved from the instance page's Metrics tab) */}
+      <InstanceMetricsPanel instances={metricInstances} loading={loading} />
 
       {!filteredInstance && estimate && estimate.items.length > 0 ? (
         <DashCard className="space-y-4">
@@ -615,133 +725,6 @@ export default function UsagePage() {
           </div>
         </DashCard>
       ) : null}
-
-      {/* Metric rings */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <DashCard variant="surface" className="flex flex-col items-center py-5">
-          <SegmentedRing
-            value={instanceRingValue}
-            max={instanceRingMax}
-            label={`${liveCount}`}
-            sublabel={`Instances · ${rangeLabelShort}`}
-          />
-          <p className="mt-1 text-xs text-text-muted">
-            {liveCount} of {instances.length || 0} running
-          </p>
-        </DashCard>
-
-        <DashCard variant="surface" className="flex flex-col items-center py-5">
-          <SegmentedRing value={rangeAvgs.cpu} max={100} label={`${Math.round(rangeAvgs.cpu)}%`} sublabel={`CPU · ${rangeLabelShort} avg`} />
-          <p className="mt-1 text-xs text-text-muted">{rangeLabelShort} average</p>
-        </DashCard>
-
-        <DashCard variant="surface" className="flex flex-col items-center py-5">
-          <SegmentedRing
-            value={storagePct}
-            max={100}
-            label={
-              totalStorageGb > 0
-                ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)}`
-                : `${Math.round(storagePct)}%`
-            }
-            sublabel="Storage"
-          />
-          <p className="mt-1 text-xs text-text-muted">
-            {totalStorageGb > 0
-              ? `${rangeAvgs.disk < 10 ? rangeAvgs.disk.toFixed(1) : Math.round(rangeAvgs.disk)} of ${totalStorageGb} GB used · ${rangeLabelShort}`
-              : loading || seriesLoading
-                ? "Loading…"
-                : "No capacity data"}
-          </p>
-        </DashCard>
-
-        <DashCard variant="surface" className="flex flex-col items-center py-5">
-          <SegmentedRing
-            value={Math.min(100, rangeAvgs.network)}
-            max={100}
-            label={`${Math.round(rangeAvgs.network)}`}
-            sublabel="Network"
-          />
-          <p className="mt-1 text-xs text-text-muted">MB · {rangeLabelShort} average</p>
-        </DashCard>
-      </div>
-
-      {/* Charts + live */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ChartCard
-          title={
-            chartTab === "cpu"
-              ? "CPU"
-              : chartTab === "ram"
-                ? "Memory"
-                : chartTab === "disk"
-                  ? "Storage"
-                  : "Network traffic"
-          }
-          metric={
-            <>
-              {chartMetric}
-              <span className="ml-1 text-sm font-normal text-text-muted">{chartUnit.trim()}</span>
-              <span className="ml-2 text-xs text-text-muted">· {rangeLabelShort}</span>
-            </>
-          }
-          controls={
-            <SegmentedControl
-              size="sm"
-              accentActive
-              value={chartTab}
-              onChange={setChartTab}
-              options={[
-                { value: "cpu", label: "CPU" },
-                { value: "ram", label: "RAM" },
-                { value: "disk", label: "Disk" },
-                { value: "network", label: "Network" },
-              ]}
-            />
-          }
-        >
-          {seriesLoading ? (
-            <Skeleton className="h-[180px] w-full" />
-          ) : (
-            <SmoothAreaChart
-              key={`${range}-${chartTab}`}
-              data={chartSeries}
-              color={
-                chartTab === "cpu" || chartTab === "network"
-                  ? "var(--accent)"
-                  : chartTab === "ram"
-                    ? "var(--info)"
-                    : "var(--warning)"
-              }
-              yMax={chartTab === "cpu" ? 100 : undefined}
-              valueFormatter={(v) => `${v}${chartUnit}`}
-              axisFormatter={(v) =>
-                chartTab === "cpu"
-                  ? `${Math.round(v)}%`
-                  : chartTab === "disk"
-                    ? `${Math.round(v)}G`
-                    : v >= 1024
-                      ? `${(v / 1024).toFixed(1)}G`
-                      : `${Math.round(v)}M`
-              }
-            />
-          )}
-        </ChartCard>
-
-        <ChartCard
-          title="Cluster health"
-          metric={
-            fleetHealth
-              ? `${fleetHealth.summary.runningServices}/${fleetHealth.summary.totalServices}`
-              : liveCount
-          }
-        >
-          <ServiceHealthPanel health={fleetHealth} loading={healthLoading} />
-        </ChartCard>
-      </div>
-
-      {/* Instance metrics (moved from the instance page's Metrics tab) */}
-      <InstanceMetricsPanel instances={metricInstances} loading={loading} />
 
       {/* Spend + per-instance */}
       <div className="grid gap-4 lg:grid-cols-5">
