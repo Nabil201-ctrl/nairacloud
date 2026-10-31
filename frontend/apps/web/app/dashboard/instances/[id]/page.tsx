@@ -8,6 +8,7 @@ import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, Shiel
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
 import { api } from "@/lib/api";
+import { notifyError } from "@/lib/notify-error";
 import { platformBySlug } from "@/lib/catalog";
 import {
   resolveInstanceSshHost,
@@ -484,8 +485,8 @@ function InstanceDetailInner() {
                   try {
                     await api().post(`/v1/instances/${instance.id}/action`, { action: "START" });
                     toast.success(`${instance.hostname} starting`);
-                  } catch {
-                    toast.error("Action failed");
+                  } catch (err) {
+                    notifyError(err, `We couldn’t start ${instance.hostname}.`);
                   } finally {
                     setActing(false);
                   }
@@ -501,8 +502,8 @@ function InstanceDetailInner() {
                   try {
                     await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" });
                     toast.success(`${instance.hostname} stopping`);
-                  } catch {
-                    toast.error("Action failed");
+                  } catch (err) {
+                    notifyError(err, `We couldn’t stop ${instance.hostname}.`);
                   } finally {
                     setActing(false);
                   }
@@ -803,8 +804,8 @@ function InstanceDetailInner() {
             // "keep" sends no auth overrides → backend preserves current method
             await api().post(`/v1/instances/${instance.id}/action`, body);
             toast.success(`${instance.hostname} rebuild started`);
-          } catch {
-            toast.error("Rebuild failed");
+          } catch (err) {
+            notifyError(err, `We couldn’t rebuild ${instance.hostname}.`);
           }
           setConfirm(null);
         }}
@@ -816,7 +817,7 @@ function InstanceDetailInner() {
         confirmLabel="Destroy instance"
         requireText={instance.hostname}
         onClose={() => setConfirm(null)}
-        onConfirm={async () => { try { await api().del(`/v1/instances/${instance.id}`); toast.success(`${instance.hostname} destroyed`); router.push("/dashboard/instances"); } catch { toast.error("Failed to destroy instance"); setConfirm(null); } }}
+        onConfirm={async () => { try { await api().del(`/v1/instances/${instance.id}`); toast.success(`${instance.hostname} destroyed`); router.push("/dashboard/instances"); } catch (err) { notifyError(err, `We couldn’t destroy ${instance.hostname}.`); setConfirm(null); } }}
       />
     </div>
   );
@@ -931,8 +932,8 @@ function OverviewTab({
       })) as { activeUsersCount: number; activeUsersUpdatedAt: string };
       toast.success("Active users saved for next renewal");
       onActiveUsersSaved?.(res.activeUsersCount, res.activeUsersUpdatedAt);
-    } catch {
-      toast.error("Could not save active users");
+    } catch (err) {
+      notifyError(err, "We couldn’t save your active user count.");
     } finally {
       setSavingMau(false);
     }
@@ -965,8 +966,8 @@ function OverviewTab({
         allocatedRamMb: res.allocatedRamMb,
         allocatedStorageGb: res.allocatedStorageGb,
       });
-    } catch {
-      toast.error("Could not save resource rank-up");
+    } catch (err) {
+      notifyError(err, "We couldn’t save your resource change.");
     } finally {
       setSavingRank(false);
     }
@@ -1351,10 +1352,10 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
           setPoints(Array.isArray(data.points) ? data.points : []);
           if (!quiet) setLoading(false);
         }
-      } catch {
+      } catch (err) {
         if (!cancelled && !quiet) {
           setPoints([]);
-          toast.error("Failed to load metrics");
+          notifyError(err, "We couldn’t load metrics for this instance.");
           setLoading(false);
         }
       } finally {
@@ -2114,8 +2115,8 @@ function SettingsTab({
       await api().patch(`/v1/instances/${instanceId}`, { autoRenew: next });
       onAutoRenewChange(next);
       toast.success(next ? "Auto-renew enabled" : "Auto-renew disabled");
-    } catch {
-      toast.error("Failed to update auto-renew");
+    } catch (err) {
+      notifyError(err, "We couldn’t update auto-renew.");
     } finally {
       setRenewing(false);
     }
@@ -2128,7 +2129,7 @@ function SettingsTab({
       toast.success("App removed — cluster is empty on the same plan");
       onChanged();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not remove app");
+      notifyError(err, "We couldn’t remove this app.");
     } finally {
       setRemovingApp(false);
     }
@@ -2147,7 +2148,7 @@ function SettingsTab({
       toast.success(res.message || "Plan upgraded");
       onChanged();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upgrade failed");
+      notifyError(err, "We couldn’t upgrade this plan.");
     } finally {
       setUpgrading(false);
     }
@@ -2240,8 +2241,8 @@ function SettingsTab({
                 try {
                   await api().patch(`/v1/instances/${instanceId}`, { hostname: name.trim() });
                   toast.success(`Renamed to ${name.trim()}. The default site is now ${name.trim()}.nairacloud.xyz.`);
-                } catch {
-                  toast.error("Rename failed");
+                } catch (err) {
+                  notifyError(err, "We couldn’t rename this instance.");
                 }
               }}
             >

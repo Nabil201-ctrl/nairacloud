@@ -1,11 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { PriceTag, EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
 import { CaretDown, Download, FileText, Receipt } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
+import { notifyError } from "@/lib/notify-error";
 
 type InvoiceLine = {
   plan?: string;
@@ -107,28 +109,32 @@ export default function InvoicesPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api().get("/v1/billing/invoices") as { items: Invoice[]; meta: { page: number; limit: number; total: number } };
+      setInvoices(data.items ?? []);
+    } catch (err) {
+      console.error("Failed to load invoices", err);
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await api().get("/v1/billing/invoices") as { items: Invoice[]; meta: { page: number; limit: number; total: number } };
-        setInvoices(data.items ?? []);
-      } catch (err) {
-        console.error("Failed to load invoices", err);
-        toast.error("Could not load invoices");
-      } finally {
-        setLoading(false);
-      }
-    };
     void load();
-  }, []);
+  }, [load]);
 
   const handlePdf = async (inv: Invoice, mode: "view" | "download") => {
     setBusyId(inv.id);
     try {
       await openInvoicePdf(inv.id, mode);
-    } catch {
-      toast.error(mode === "download" ? "Download failed" : "Could not open invoice");
+    } catch (err) {
+      notifyError(err, mode === "download" ? "We couldn’t download that invoice." : "We couldn’t open that invoice.");
     } finally {
       setBusyId(null);
     }
@@ -150,6 +156,12 @@ export default function InvoicesPage() {
           </div>
           <TableSkeleton rows={8} columns={5} />
         </>
+      ) : error ? (
+        <ErrorState
+          title="Couldn’t load your invoices"
+          error={error}
+          onRetry={() => void load()}
+        />
       ) : invoices.length === 0 ? (
         <EmptyState
           title="No invoices"

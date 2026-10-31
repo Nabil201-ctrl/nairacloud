@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { DotsThree, Play, Stop, ArrowClockwise, CreditCard, Monitor } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { notifyError } from "@/lib/notify-error";
 
 export type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; os: string; createdAt: string; expiresAt: string; usage: { cpu: number; ram: number; disk: number } };
 
@@ -56,9 +57,9 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
                 }}
               />
               {!isRunning ? (
-                <Item Icon={Play} label="Start" onClick={async () => { setOpen(false); try { await api().post(`/v1/instances/${instance.id}/action`, { action: "START" }); toast.success(`${instance.hostname} started`); } catch { toast.error("Action failed"); } }} />
+                <Item Icon={Play} label="Start" onClick={async () => { setOpen(false); try { await api().post(`/v1/instances/${instance.id}/action`, { action: "START" }); toast.success(`${instance.hostname} started`); } catch (err) { notifyError(err, `We couldn’t start ${instance.hostname}.`); } }} />
               ) : (
-                <Item Icon={Stop} label="Stop" onClick={async () => { setOpen(false); try { await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" }); toast.success(`${instance.hostname} stopped`); } catch { toast.error("Action failed"); } }} />
+                <Item Icon={Stop} label="Stop" onClick={async () => { setOpen(false); try { await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" }); toast.success(`${instance.hostname} stopped`); } catch (err) { notifyError(err, `We couldn’t stop ${instance.hostname}.`); } }} />
               )}
               <Item
                 Icon={ArrowClockwise}
@@ -69,8 +70,8 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
                   try {
                     await api().post(`/v1/instances/${instance.id}/action`, { action: "REBUILD" });
                     toast.success(`${instance.hostname} rebuild started`);
-                  } catch {
-                    toast.error("Rebuild failed");
+                  } catch (err) {
+                    notifyError(err, `We couldn’t rebuild ${instance.hostname}.`);
                   }
                 }}
               />

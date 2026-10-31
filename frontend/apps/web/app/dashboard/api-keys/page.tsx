@@ -17,8 +17,11 @@ import {
   cn,
 } from "@nairacloud/ui";
 import { api } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
+import { notifyError } from "@/lib/notify-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 
 type ApiKey = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string; revoked?: boolean };
 
@@ -37,8 +40,8 @@ export default function ApiKeysPage() {
     try {
       const k = await api().get("/v1/api-keys") as ApiKey[];
       setKeys(k ?? []);
-    } catch {
-      setError("Could not load your API keys. Check your connection and try again.");
+    } catch (err) {
+      setError(errorMessage(err, "We couldn’t load your API keys. Check your connection and try again."));
     } finally {
       setLoading(false);
     }
@@ -64,7 +67,7 @@ export default function ApiKeysPage() {
       setSecret(key.raw);
     } catch (err) {
       setKeys((k) => k.filter((kk) => !kk.id.startsWith("opt-")));
-      toast.error("Generate failed");
+      notifyError(err, "We couldn’t generate that API key.");
     }
   };
 
@@ -76,7 +79,7 @@ export default function ApiKeysPage() {
       await api().del(`/v1/api-keys/${id}`);
     } catch (err) {
       setKeys((k) => k.map((kk) => (kk.id === id ? { ...kk, revoked: false } : kk)));
-      toast.error("Revoke failed");
+      notifyError(err, "We couldn’t revoke that API key.");
     }
     setConfirmId(null);
   };
@@ -97,12 +100,12 @@ export default function ApiKeysPage() {
       {loading ? (
         <TableSkeleton rows={5} columns={5} />
       ) : error ? (
-        <DashCard className="max-w-lg border-danger/40">
-          <p className="text-sm text-danger">{error}</p>
-          <SecondaryButton className="mt-4 h-9" onClick={() => void load()}>
-            Try again
-          </SecondaryButton>
-        </DashCard>
+        <ErrorState
+          title="Couldn’t load your API keys"
+          message={error}
+          onRetry={() => void load()}
+          className="max-w-2xl"
+        />
       ) : (
         <>
           {secret ? (

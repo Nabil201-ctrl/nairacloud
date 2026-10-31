@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { notifyError } from "@/lib/notify-error";
 import { Skeleton } from "@nairacloud/ui";
 import { DashCard, LinkButton, PrimaryButton } from "@/components/dashboard";
 
@@ -78,7 +79,7 @@ export default function TicketPage() {
       toast.success("Replied");
     } catch (err) {
       setTicket({ ...ticket, messages: ticket.messages.filter((m) => m !== newMsg) });
-      toast.error("Reply failed");
+      notifyError(err, "We couldn’t send your reply.");
     }
   };
 

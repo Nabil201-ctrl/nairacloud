@@ -20,6 +20,8 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, LinkButton, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
+import { notifyError } from "@/lib/notify-error";
 import { HardDrives, WarningCircle } from "@phosphor-icons/react";
 
 type Plan = {
@@ -79,12 +81,15 @@ export default function SubscriptionsPage() {
   const [targetPlanId, setTargetPlanId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     void load();
   }, []);
 
   const load = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const [list, pl] = await Promise.all([
         api().get("/v1/billing/subscriptions") as Promise<Subscription[]>,
@@ -94,7 +99,7 @@ export default function SubscriptionsPage() {
       setPlans(pl ?? []);
     } catch (err) {
       console.error("Failed to load subscriptions", err);
-      toast.error("Could not load subscriptions");
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -119,8 +124,8 @@ export default function SubscriptionsPage() {
       toast.success(`${manage.instance.hostname} plan changed`);
       setManageId(null);
       await load();
-    } catch {
-      toast.error("Plan change failed — original plan restored");
+    } catch (err) {
+      notifyError(err, "We couldn’t change the plan. Your original plan was restored.");
       setManageId(manageId);
       await load();
     } finally {
@@ -144,6 +149,12 @@ export default function SubscriptionsPage() {
           </div>
           <TableSkeleton rows={8} columns={4} />
         </>
+      ) : error ? (
+        <ErrorState
+          title="Couldn’t load your subscriptions"
+          error={error}
+          onRetry={() => void load()}
+        />
       ) : subs.length === 0 ? (
         <EmptyState
           title="No subscriptions"
@@ -296,8 +307,8 @@ export default function SubscriptionsPage() {
               setManageId(null);
               toast.success("Subscription cancelled. Active until cycle end.");
               await load();
-            } catch {
-              toast.error("Cancel failed");
+            } catch (err) {
+              notifyError(err, "We couldn’t cancel that subscription.");
             }
           }
           setCancelId(null);

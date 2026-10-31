@@ -16,7 +16,9 @@ import {
 import { Plus, ArrowSquareOut } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton, LinkButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 import { EmptyState, TableSkeleton } from "@nairacloud/ui";
 
 const FREESCOUT_URL =
@@ -47,8 +49,8 @@ export default function SupportPage() {
     try {
       const data = await api().get("/v1/support") as { items: Ticket[]; meta: { page: number; limit: number; total: number } };
       setTickets(data.items ?? []);
-    } catch {
-      setError("Could not load your tickets. Check your connection and try again.");
+    } catch (err) {
+      setError(errorMessage(err, "We couldn’t load your tickets. Check your connection and try again."));
     } finally {
       setLoading(false);
     }
@@ -102,12 +104,12 @@ export default function SupportPage() {
       {loading ? (
         <TableSkeleton rows={6} columns={5} />
       ) : error ? (
-        <DashCard className="max-w-lg border-danger/40">
-          <p className="text-sm text-danger">{error}</p>
-          <SecondaryButton className="mt-4 h-9" onClick={() => void load()}>
-            Try again
-          </SecondaryButton>
-        </DashCard>
+        <ErrorState
+          title="Couldn’t load your tickets"
+          message={error}
+          onRetry={() => void load()}
+          className="max-w-2xl"
+        />
       ) : tickets.length === 0 ? (
         <EmptyState
           title="No tickets yet"

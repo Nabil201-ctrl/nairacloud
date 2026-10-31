@@ -8,6 +8,7 @@ import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { WEB_URL } from "@/lib/site";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 
 type ReferralHistoryItem = {
   id: string;
@@ -100,12 +101,11 @@ export default function ReferralsPage() {
     return (
       <div className="max-w-4xl space-y-6">
         <PageHeader title="Referrals" description="Invite friends and earn cloud credits." />
-        <DashCard className="border-danger/40">
-          <p className="text-sm text-danger">{error ?? "No referral data."}</p>
-          <SecondaryButton onClick={() => void load()} className="mt-4">
-            Retry
-          </SecondaryButton>
-        </DashCard>
+        <ErrorState
+          title="Couldn’t load your referrals"
+          message={error ?? "No referral data was returned."}
+          onRetry={() => void load()}
+        />
       </div>
     );
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
@@ -20,6 +20,7 @@ import {
   type MetricInstanceOption,
   type TimeRange,
 } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 
 const InstanceMetricsPanel = dynamic(
   () => import("@/components/dashboard/instance-metrics").then((m) => m.InstanceMetricsPanel),
@@ -195,35 +196,39 @@ export default function UsagePage() {
   const [chartTab, setChartTab] = useState<ChartTab>("network");
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<BillingEstimate | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const searchParams = useSearchParams();
   const instanceFilter = searchParams.get("instance") || undefined;
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      setHealthLoading(true);
-      try {
-        const [pl, sum, hist, health, est] = await Promise.all([
-          api().get("/v1/plans") as Promise<Plan[]>,
-          api().get("/v1/usage/summary") as Promise<UsageSummary>,
-          api().get("/v1/usage/history?months=2") as Promise<UsageRollup[]>,
-          api().get("/v1/usage/health") as Promise<FleetHealth>,
-          api().get("/v1/usage/billing-estimate") as Promise<BillingEstimate>,
-        ]);
-        setPlans(pl ?? []);
-        setSummary(sum ?? null);
-        setHistory(Array.isArray(hist) ? hist : []);
-        setFleetHealth(health ?? null);
-        setEstimate(est ?? null);
-      } catch (err) {
-        console.error("Failed to load usage", err);
-      } finally {
-        setLoading(false);
-        setHealthLoading(false);
-      }
-    };
-    void load();
+  const load = useCallback(async () => {
+    setLoading(true);
+    setHealthLoading(true);
+    setLoadError(null);
+    try {
+      const [pl, sum, hist, health, est] = await Promise.all([
+        api().get("/v1/plans") as Promise<Plan[]>,
+        api().get("/v1/usage/summary") as Promise<UsageSummary>,
+        api().get("/v1/usage/history?months=2") as Promise<UsageRollup[]>,
+        api().get("/v1/usage/health") as Promise<FleetHealth>,
+        api().get("/v1/usage/billing-estimate") as Promise<BillingEstimate>,
+      ]);
+      setPlans(pl ?? []);
+      setSummary(sum ?? null);
+      setHistory(Array.isArray(hist) ? hist : []);
+      setFleetHealth(health ?? null);
+      setEstimate(est ?? null);
+    } catch (err) {
+      console.error("Failed to load usage", err);
+      setLoadError(err);
+    } finally {
+      setLoading(false);
+      setHealthLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   // Reload chart + ring averages when the range picker changes.
   // LIVE (realtime) also polls every 15s to match agent sample cadence.
@@ -516,6 +521,23 @@ export default function UsagePage() {
 
   const filteredInstance = instances.length === 1 ? instances[0] : undefined;
   const filteredPlan = filteredInstance ? matchPlan(planNameOf(filteredInstance.plan) || filteredInstance.plan) : undefined;
+
+  if (loadError) {
+    return (
+      <section className="space-y-8">
+        <PageHeader
+          title={filteredInstance ? filteredInstance.hostname : "Usage"}
+          description="CPU, memory, storage, and network across your fleet."
+        />
+        <ErrorState
+          title="Couldn’t load your usage"
+          error={loadError}
+          fallback="We couldn’t load usage data for your fleet. Try again in a moment."
+          onRetry={() => void load()}
+        />
+      </section>
+    );
+  }
 
   return (
     <section className="space-y-8">

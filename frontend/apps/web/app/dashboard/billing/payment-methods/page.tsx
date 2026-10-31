@@ -19,6 +19,8 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
+import { notifyError } from "@/lib/notify-error";
 
 type PaymentMethod = {
   id: string;
@@ -51,14 +53,17 @@ export default function PaymentMethodsPage() {
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const load = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const data = await api().get("/v1/billing/payment-methods") as PaymentMethod[];
       setCards(data ?? []);
     } catch (err) {
       console.error("Failed to load payment methods", err);
-      toast.error("Could not load payment methods");
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -77,7 +82,7 @@ export default function PaymentMethodsPage() {
       await api().del(`/v1/billing/payment-methods/${id}`);
     } catch (err) {
       if (removed) setCards((prev) => [removed, ...prev]);
-      toast.error("Remove failed");
+      notifyError(err, "We couldn’t remove that payment method.");
     }
     setConfirmId(null);
   };
@@ -103,6 +108,12 @@ export default function PaymentMethodsPage() {
           </div>
           <ListSkeleton items={6} />
         </>
+      ) : error ? (
+        <ErrorState
+          title="Couldn’t load your payment methods"
+          error={error}
+          onRetry={() => void load()}
+        />
       ) : (
         <DashCard padding={false} className="overflow-hidden">
           <ul className="divide-y divide-border-faint">

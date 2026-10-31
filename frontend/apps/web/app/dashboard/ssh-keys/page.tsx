@@ -5,10 +5,13 @@ import { EmptyState, TableSkeleton } from "@nairacloud/ui";
 import { Plus, Trash, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
+import { notifyError } from "@/lib/notify-error";
 import { ApiError } from "@nairacloud/api-client";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
 import { DashCard, PageHeader, PrimaryButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 
 type SshKey = { id: string; name: string; fingerprint: string; createdAt: string };
 
@@ -25,8 +28,8 @@ export default function SshKeysPage() {
     try {
       const data = await api().get("/v1/ssh-keys") as SshKey[];
       setKeys(data ?? []);
-    } catch {
-      setError("Could not load your SSH keys. Check your connection and try again.");
+    } catch (err) {
+      setError(errorMessage(err, "We couldn’t load your SSH keys. Check your connection and try again."));
     } finally {
       setLoading(false);
     }
@@ -47,7 +50,7 @@ export default function SshKeysPage() {
       setKeys((k) => k.map((kk) => (kk.id.startsWith("opt-") ? key : kk)));
     } catch (err) {
       setKeys((k) => k.filter((kk) => !kk.id.startsWith("opt-")));
-      toast.error(err instanceof ApiError ? err.message : "Key add failed");
+      notifyError(err, "We couldn’t add that SSH key.");
     }
   };
 
@@ -60,7 +63,7 @@ export default function SshKeysPage() {
       await api().del(`/v1/ssh-keys/${id}`);
     } catch (err) {
       if (removed) setKeys((k) => [removed, ...k]);
-      toast.error(err instanceof ApiError ? err.message : "Delete failed");
+      notifyError(err, "We couldn’t delete that SSH key.");
     }
     setConfirmId(null);
   };
@@ -81,12 +84,12 @@ export default function SshKeysPage() {
       {loading ? (
         <TableSkeleton rows={6} columns={4} />
       ) : error ? (
-        <DashCard className="max-w-lg border-danger/40">
-          <p className="text-sm text-danger">{error}</p>
-          <PrimaryButton className="mt-4 h-9" onClick={() => void load()}>
-            Try again
-          </PrimaryButton>
-        </DashCard>
+        <ErrorState
+          title="Couldn’t load your SSH keys"
+          message={error}
+          onRetry={() => void load()}
+          className="max-w-2xl"
+        />
       ) : keys.length === 0 ? (
         <EmptyState
           title="No SSH keys"

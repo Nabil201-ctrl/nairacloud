@@ -6,6 +6,8 @@ import { StatusDot, EmptyState, TableSkeleton } from "@nairacloud/ui";
 import { ArrowDown, HardDrives, MagnifyingGlass, Plus, WarningCircle } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { errorMessage } from "@/lib/errors";
+import { notifyError } from "@/lib/notify-error";
 import {
   resolveInstanceSshHost,
   resolveInstanceSshPort,
@@ -14,6 +16,7 @@ import {
 import { InstanceMenu } from "@/components/instance-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageHeader, LinkButton, SecondaryButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 import { useInstanceRealtime } from "@/hooks/use-instance-realtime";
 import { useRefreshOnFocus } from "@/hooks/use-refresh-on-focus";
 
@@ -113,7 +116,7 @@ export default function InstancesPage() {
       setLoadError(null);
     } catch (err) {
       console.error("Failed to load instances", err);
-      if (!quiet) setLoadError("We couldn't load your instances. Check your connection and try again.");
+      if (!quiet) setLoadError(errorMessage(err, "We couldn’t load your instances. Check your connection and try again."));
     } finally {
       if (!quiet) setLoading(false);
     }
@@ -196,8 +199,8 @@ export default function InstancesPage() {
       toast.success(bulk === "delete" ? `Deleted ${targets.length} instance${targets.length === 1 ? "" : "s"}` : `Restarted ${targets.length} instance${targets.length === 1 ? "" : "s"}`);
       const updated = await api().get("/v1/instances") as { items: ApiInstance[]; meta: { page: number; limit: number; total: number } };
       setInstances((updated.items ?? []).map(normalizeInstance));
-    } catch {
-      toast.error("Bulk action failed");
+    } catch (err) {
+      notifyError(err, "That bulk action didn’t finish. Try again.");
       setInstances((prev) =>
         prev.map((ii) => {
           if (selected.has(ii.id)) {
@@ -228,23 +231,15 @@ export default function InstancesPage() {
       {loading ? (
         <TableSkeleton rows={6} columns={5} />
       ) : loadError ? (
-        <div className="rounded-lg border border-danger/30 bg-danger/5 p-5">
-          <div className="flex items-start gap-3">
-            <WarningCircle size={18} weight="fill" className="mt-0.5 shrink-0 text-danger" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-text">{loadError}</p>
-              <SecondaryButton
-                className="mt-4 h-9"
-                onClick={() => {
-                  setLoading(true);
-                  void refreshInstances(false);
-                }}
-              >
-                Try again
-              </SecondaryButton>
-            </div>
-          </div>
-        </div>
+        <ErrorState
+          title="Couldn’t load your instances"
+          message={loadError}
+          onRetry={() => {
+            setLoading(true);
+            void refreshInstances(false);
+          }}
+          className="max-w-2xl"
+        />
       ) : empty ? (
         <EmptyState
           title="No instances deployed"

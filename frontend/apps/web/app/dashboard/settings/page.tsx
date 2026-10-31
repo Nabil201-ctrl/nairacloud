@@ -8,6 +8,7 @@ import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton, SegmentedControl } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 import { Skeleton, CardSkeleton, ListSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 
 const TABS = ["Profile", "Security", "Notifications", "Danger zone"] as const;
@@ -78,12 +79,12 @@ export default function SettingsPage() {
             <EmptyStateSkeleton />
           </>
         ) : error ? (
-          <DashCard className="max-w-lg border-danger/40">
-            <p className="text-sm text-danger">{error}</p>
-            <SecondaryButton onClick={() => void loadUser()} className="mt-4">
-              Retry
-            </SecondaryButton>
-          </DashCard>
+          <ErrorState
+            title="Couldn’t load your account"
+            message={error}
+            onRetry={() => void loadUser()}
+            className="max-w-2xl"
+          />
         ) : !user ? (
           <p className="text-sm text-text-muted">No profile found.</p>
         ) : tab === "Profile" ? (

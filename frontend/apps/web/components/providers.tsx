@@ -11,7 +11,17 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={client}>
       <TooltipProvider delayDuration={200}>
         {children}
-        <Toaster theme="dark" position="top-right" />
+        <Toaster
+          theme="dark"
+          position="top-right"
+          closeButton
+          toastOptions={{
+            classNames: {
+              error: "group-[.toaster]:border-danger/40 group-[.toaster]:bg-danger/10 group-[.toaster]:text-text",
+              success: "group-[.toaster]:border-accent/35 group-[.toaster]:bg-accent/10 group-[.toaster]:text-text",
+            },
+          }}
+        />
       </TooltipProvider>
     </QueryClientProvider>
   );

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { ArrowRight, CreditCard, Receipt, WarningCircle } from "@phosphor-icons/react";
 import { PriceTag, Skeleton, TableSkeleton } from "@nairacloud/ui";
 import { api } from "@/lib/api";
-import { PageHeader, PrimaryButton, SecondaryButton } from "@/components/dashboard";
+import { errorMessage } from "@/lib/errors";
+import { PageHeader, PrimaryButton } from "@/components/dashboard";
+import { ErrorState } from "@/components/error-state";
 
 type Subscription = {
   id: string;
@@ -83,7 +85,8 @@ export default function BillingOverviewPage() {
     if (cardsResult.status === "fulfilled") setCards(cardsResult.value ?? []);
 
     if ([subsResult, invoicesResult, cardsResult].every((r) => r.status === "rejected")) {
-      setError("We couldn't load your billing details. Check your connection and try again.");
+      const failed = [subsResult, invoicesResult, cardsResult].find((r): r is PromiseRejectedResult => r.status === "rejected");
+      setError(errorMessage(failed?.reason, "We couldn’t load your billing details. Check your connection and try again."));
     }
     setLoading(false);
   };
@@ -116,17 +119,12 @@ export default function BillingOverviewPage() {
       />
 
       {error ? (
-        <div className="rounded-lg border border-danger/30 bg-danger/5 p-4">
-          <div className="flex items-start gap-3">
-            <WarningCircle size={18} weight="fill" className="mt-0.5 shrink-0 text-danger" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-text">{error}</p>
-              <SecondaryButton className="mt-4 h-9" onClick={() => void load()}>
-                Try again
-              </SecondaryButton>
-            </div>
-          </div>
-        </div>
+        <ErrorState
+          title="Couldn’t load your billing details"
+          message={error}
+          onRetry={() => void load()}
+          className="max-w-2xl"
+        />
       ) : null}
 
       {needsAttention.map((s) => (
