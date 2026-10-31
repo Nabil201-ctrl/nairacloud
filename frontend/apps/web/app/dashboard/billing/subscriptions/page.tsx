@@ -162,7 +162,7 @@ export default function SubscriptionsPage() {
                   className="flex flex-col justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-surface-hover/50 sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="font-mono text-sm font-medium text-white">{s.instance.hostname}</p>
+                    <p className="font-mono text-sm font-medium text-text">{s.instance.hostname}</p>
                     <p className="mt-0.5 text-xs text-text-muted">
                       {s.plan.name}
                       {s.status === "CANCELLED"
@@ -173,10 +173,10 @@ export default function SubscriptionsPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${toneClass(st.tone)}`}>
+                    <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium ${toneClass(st.tone)}`}>
                       {st.label}
                     </span>
-                    <span className="w-24 text-right font-mono text-sm font-medium text-white">
+                    <span className="w-24 text-right font-mono text-sm font-medium text-text">
                       <PriceTag amount={s.plan.priceNgn} />
                       <span className="text-xs text-text-muted">/mo</span>
                     </span>
@@ -229,13 +229,13 @@ export default function SubscriptionsPage() {
                         disabled={disabled}
                         checked={selected}
                         onChange={() => setTargetPlanId(p.id)}
-                        className="h-4 w-4 cursor-pointer accent-white"
+                        className="h-4 w-4 cursor-pointer accent-accent"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium text-white">
+                        <span className="block text-sm font-medium text-text">
                           {p.name}{" "}
                           {p.name === "STARTER" && (
-                            <span className="ml-2 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
+                            <span className="ml-2 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
                               Popular
                             </span>
                           )}
@@ -244,7 +244,7 @@ export default function SubscriptionsPage() {
                           {p.cpu} vCPU &middot; {p.ramMb / 1024}GB &middot; {p.storageGb}GB NVMe
                         </span>
                       </span>
-                      <span className="text-right font-mono text-sm font-medium text-white">
+                      <span className="text-right font-mono text-sm font-medium text-text">
                         <PriceTag amount={p.priceNgn} />
                         <span className="block text-[10px] text-text-muted">/mo</span>
                       </span>
@@ -267,7 +267,7 @@ export default function SubscriptionsPage() {
                 onClick={() => setCancelId(manageId)}
                 className="press text-sm font-medium text-danger transition-colors hover:text-danger/80"
               >
-                Cancel subscription...
+                Cancel subscription
               </button>
               <div className="flex gap-2">
                 <SecondaryButton onClick={() => setManageId(null)}>Close</SecondaryButton>

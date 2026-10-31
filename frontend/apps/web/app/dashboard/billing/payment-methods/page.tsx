@@ -86,7 +86,7 @@ export default function PaymentMethodsPage() {
     <div className="max-w-4xl space-y-8">
       <PageHeader
         eyebrow="Billing"
-        title={loading ? "" : "Payment Methods"}
+        title={loading ? "" : "Payment methods"}
         description={loading ? "" : "Cards saved by Paystack when you complete checkout. Full details never reach our servers."}
         actions={
           <PrimaryButton onClick={() => setShowAdd(true)} disabled={loading}>
@@ -113,14 +113,14 @@ export default function PaymentMethodsPage() {
                   <CreditCard size={20} weight="regular" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-white">
+                  <p className="text-sm font-medium text-text">
                     {brandLabel(card.cardType)} &bull;&bull;&bull;&bull; {card.last4}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs text-text-muted">Exp {formatExp(card.expMonth, card.expYear)}</span>
                     {card.bank && <span className="text-xs text-text-muted">{card.bank}</span>}
                     {card.isDefault && (
-                      <span className="inline-flex items-center rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
+                      <span className="inline-flex items-center rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
                         Default
                       </span>
                     )}
@@ -156,7 +156,7 @@ export default function PaymentMethodsPage() {
       >
         <AlertDialogContent className="max-w-md">
           <AlertDialogHeader>
-            <AlertDialogTitle>Add Payment Method</AlertDialogTitle>
+            <AlertDialogTitle>Add payment method</AlertDialogTitle>
             <AlertDialogDescription>
               Cards are tokenized by Paystack during checkout.
             </AlertDialogDescription>

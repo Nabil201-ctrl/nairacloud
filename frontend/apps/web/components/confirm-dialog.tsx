@@ -49,14 +49,14 @@ export function ConfirmDialog({
         {requireText ? (
           <label className="block">
             <span className="mb-1 block font-mono text-[12px] text-text-muted">
-              Type <span className="text-white">{requireText}</span> to confirm
+              Type <span className="text-text">{requireText}</span> to confirm
             </span>
             <input
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               spellCheck={false}
               autoComplete="off"
-              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-white focus:border-border-hover focus:outline-none"
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 font-mono text-[13px] text-text focus:border-border-hover focus:outline-none"
             />
           </label>
         ) : null}

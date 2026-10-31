@@ -58,7 +58,7 @@ export function PasswordStrength({ value }: { value: string }) {
           ))}
         </div>
         <span
-          className={`text-[11px] font-medium uppercase tracking-wider ${
+          className={`text-[11px] font-medium ${
             score >= 3 ? "text-text-secondary" : "text-text-muted"
           }`}
         >

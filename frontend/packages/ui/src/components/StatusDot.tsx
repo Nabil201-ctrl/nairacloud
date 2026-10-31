@@ -69,18 +69,15 @@ export function StatusDot({
   label?: boolean;
 }) {
   const normalized = normalizeStatus(status);
-  const pulse = normalized === "Running" || normalized === "Creating" ? "dot-live" : "";
   return (
     <span
       className={cn("inline-flex max-w-full min-w-0 items-center gap-2", className)}
       title={normalized}
       aria-label={normalized}
     >
-      <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", DOT[normalized], pulse)} />
+      <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", DOT[normalized])} />
       {label ? (
-        <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-          {normalized}
-        </span>
+        <span className="truncate text-xs font-medium text-text-muted">{normalized}</span>
       ) : null}
     </span>
   );

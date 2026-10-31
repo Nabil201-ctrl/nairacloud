@@ -8,6 +8,7 @@ import {
   TerminalWindow,
   TrendUp,
   Wallet,
+  WarningCircle,
 } from "@phosphor-icons/react";
 
 type IconName =
@@ -17,7 +18,8 @@ type IconName =
   | "hardDrive"
   | "terminalWindow"
   | "arrowRight"
-  | "plus";
+  | "plus"
+  | "warning";
 
 const ICONS: Record<IconName, React.ComponentType<any>> = {
   computerTower: ComputerTower,
@@ -27,6 +29,7 @@ const ICONS: Record<IconName, React.ComponentType<any>> = {
   terminalWindow: TerminalWindow,
   arrowRight: ArrowRight,
   plus: Plus,
+  warning: WarningCircle,
 };
 
 export function Icon({

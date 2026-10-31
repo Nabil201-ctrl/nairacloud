@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,7 +17,7 @@ import { Plus, ArrowSquareOut } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton, LinkButton } from "@/components/dashboard";
-import { Skeleton, GridSkeleton } from "@nairacloud/ui";
+import { EmptyState, TableSkeleton } from "@nairacloud/ui";
 
 const FREESCOUT_URL =
   (typeof process !== "undefined" && process.env.NEXT_PUBLIC_FREESCOUT_URL?.replace(/\/$/, "")) ||
@@ -27,7 +27,9 @@ type Ticket = { id: string; subject: string; category: string; status: string; l
 
 const CATEGORIES = ["Billing", "Network", "Deployment", "Account", "Feature"];
 
-const STATUS_TONE: Record<string, string> = { open: "text-accent", closed: "text-text-muted" };
+function statusLabel(status: string): string {
+  return status === "open" ? "Open" : status === "closed" ? "Closed" : status;
+}
 
 export default function SupportPage() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -37,38 +39,39 @@ export default function SupportPage() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api().get("/v1/support") as { items: Ticket[]; meta: { page: number; limit: number; total: number } };
+      setTickets(data.items ?? []);
+    } catch {
+      setError("Could not load your tickets. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await api().get("/v1/support") as { items: Ticket[]; meta: { page: number; limit: number; total: number } };
-        setTickets(data.items ?? []);
-      } catch (err) {
-        console.error("Failed to load tickets", err);
-      } finally {
-        setLoading(false);
-      }
-    };
     void load();
-  }, []);
+  }, [load]);
 
   const openNew = async () => {
     if (!subject.trim() || !body.trim()) {
       toast.error("Give the ticket a subject and a description");
       return;
     }
-    // Optimistic: show ticket with generated ID immediately; roll back on failure.
-    const optimisticTicketId = `opt-${Date.now()}`;
-    setSubject("");
-    setBody("");
-    setShowNew(false);
-    toast.success(`Ticket created (ID: ${optimisticTicketId})`);
     try {
       const t = await api().post("/v1/support", { category, subject: subject.trim(), body: body.trim() }) as Ticket;
+      setSubject("");
+      setBody("");
+      setShowNew(false);
+      toast.success("Ticket created");
       router.push(`/dashboard/support/${t.id}`);
-    } catch (err) {
-      router.push(`/dashboard/support/${optimisticTicketId}`); // show optimistic path
-      toast.error("Failed to create ticket");
+    } catch {
+      toast.error("Could not create ticket. Your draft is still here.");
     }
   };
 
@@ -77,7 +80,7 @@ export default function SupportPage() {
       <PageHeader
         eyebrow="Support"
         title={loading ? "" : "Support"}
-        description={loading ? "" : "Open on WhatsApp, closed within the day. Anchored Nigerian time."}
+        description={loading ? "" : "Real humans, Nigerian time. Most tickets get a reply the same day."}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <LinkButton
@@ -97,42 +100,54 @@ export default function SupportPage() {
       />
 
       {loading ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Skeleton className="h-9 w-48" />
-            <Skeleton className="h-9 w-32" />
-          </div>
-          <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />
-        </>
-      ) : tickets.length === 0 ? (
-        <DashCard className="text-center">
-          <p className="text-sm text-text-muted">No tickets yet.</p>
+        <TableSkeleton rows={6} columns={5} />
+      ) : error ? (
+        <DashCard className="max-w-lg border-danger/40">
+          <p className="text-sm text-danger">{error}</p>
+          <SecondaryButton className="mt-4 h-9" onClick={() => void load()}>
+            Try again
+          </SecondaryButton>
         </DashCard>
+      ) : tickets.length === 0 ? (
+        <EmptyState
+          title="No tickets yet"
+          body="Open a ticket when something breaks. We reply within the day."
+          icon={<Plus size={32} />}
+          action={<PrimaryButton onClick={() => setShowNew(true)}>New ticket</PrimaryButton>}
+        />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tickets.map((t) => (
-            <Link
-              key={t.id}
-              href={`/dashboard/support/${t.id}`}
-              className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30"
-            >
-              <DashCard className="p-4">
-                <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-medium text-white">{t.subject}</p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      {t.category} · {t.messages.length} message{t.messages.length === 1 ? "" : "s"}
-                    </p>
-                    <p className="mt-1 text-xs text-text-muted">
-                      Updated {new Date(t.lastUpdateAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" })}
-                    </p>
-                  </div>
-                  <span className={`font-mono text-xs ${STATUS_TONE[t.status]}`}>{t.status.toUpperCase()}</span>
-                </div>
-              </DashCard>
-            </Link>
-          ))}
-        </div>
+        <DashCard padding={false} className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border-faint text-xs font-medium text-text-muted">
+                <th className="px-4 py-3">Subject</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Messages</th>
+                <th className="px-4 py-3">Updated</th>
+                <th className="px-4 py-3 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-faint">
+              {tickets.map((t) => (
+                <tr key={t.id} className="transition-colors hover:bg-surface-hover/50">
+                  <td className="relative max-w-[22rem] px-4 py-3.5 font-medium text-text">
+                    <Link href={`/dashboard/support/${t.id}`} className="block truncate after:absolute after:inset-0">
+                      {t.subject}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3.5 text-text-muted">{t.category}</td>
+                  <td className="px-4 py-3.5 text-text-muted">{t.messages.length}</td>
+                  <td className="px-4 py-3.5 text-text-muted">
+                    {new Date(t.lastUpdateAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
+                  </td>
+                  <td className={`px-4 py-3.5 text-right text-xs ${t.status === "open" ? "text-accent" : "text-text-muted"}`}>
+                    {statusLabel(t.status)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </DashCard>
       )}
 
       <AlertDialog
@@ -147,11 +162,11 @@ export default function SupportPage() {
             <AlertDialogDescription>Open a support request. We reply within the day.</AlertDialogDescription>
           </AlertDialogHeader>
           <label className="mt-4 block">
-            <span className="mb-1 block text-sm font-medium text-white">Category</span>
+            <span className="mb-1 block text-sm font-medium text-text">Category</span>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
             >
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -161,23 +176,23 @@ export default function SupportPage() {
             </select>
           </label>
           <label className="mt-4 block">
-            <span className="mb-1 block text-sm font-medium text-white">Subject</span>
+            <span className="mb-1 block text-sm font-medium text-text">Subject</span>
             <input
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="What's going on?"
               autoFocus
-              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+              className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
             />
           </label>
           <label className="mt-4 block">
-            <span className="mb-1 block text-sm font-medium text-white">Description</span>
+            <span className="mb-1 block text-sm font-medium text-text">Description</span>
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               rows={4}
               placeholder="Include the hostname and what you tried."
-              className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+              className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
             />
           </label>
           <AlertDialogFooter>

@@ -160,9 +160,9 @@ export default function InvoicesPage() {
         <DashCard padding={false} className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border-faint text-xs font-medium uppercase tracking-wider text-text-muted">
-                <th className="px-4 py-3">Invoice Number</th>
-                <th className="px-4 py-3">Issue Date</th>
+              <tr className="border-b border-border-faint text-xs font-medium text-text-muted">
+                <th className="px-4 py-3">Invoice</th>
+                <th className="px-4 py-3">Issued</th>
                 <th className="px-4 py-3">Amount</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="w-24 px-4 py-3 text-right">Actions</th>
@@ -175,7 +175,7 @@ export default function InvoicesPage() {
                 return (
                   <Fragment key={inv.id}>
                     <tr className="group transition-colors hover:bg-surface-hover/50">
-                      <td className="px-4 py-3.5 font-mono text-sm font-medium text-white">
+                      <td className="px-4 py-3.5 font-mono text-sm font-medium text-text">
                         <button
                           type="button"
                           className="inline-flex max-w-full items-center gap-1.5 truncate"
@@ -193,22 +193,22 @@ export default function InvoicesPage() {
                       <td className="px-4 py-3.5 text-text-muted">
                         {new Date(inv.createdAt ?? inv.dueDate).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-sm text-white">
+                      <td className="px-4 py-3.5 font-mono text-sm text-text">
                         <PriceTag amount={inv.amountNgn} />
                       </td>
                       <td className="px-4 py-3.5">
-                        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>
+                        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium ${STATUS_TONE[inv.status] ?? "bg-surface text-text-muted"}`}>
                           {statusLabel(inv.status)}
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
-                        <div className="flex justify-end gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
+                        <div className="flex justify-end gap-1.5">
                           <button
                             type="button"
                             disabled={busyId === inv.id}
                             onClick={() => void handlePdf(inv, "view")}
                             aria-label={`View ${inv.number}`}
-                            className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
+                            className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:opacity-50"
                           >
                             <FileText size={16} aria-hidden />
                           </button>
@@ -217,7 +217,7 @@ export default function InvoicesPage() {
                             disabled={busyId === inv.id}
                             onClick={() => void handlePdf(inv, "download")}
                             aria-label={`Download ${inv.number}`}
-                            className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-white disabled:opacity-50"
+                            className="press inline-flex h-8 w-8 items-center justify-center rounded-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:opacity-50"
                           >
                             <Download size={16} aria-hidden />
                           </button>
@@ -240,7 +240,7 @@ export default function InvoicesPage() {
                                     {lineLabel(line)}
                                     <span className="text-text-muted/80"> · {lineQty(line)}</span>
                                   </span>
-                                  <span className="shrink-0 font-mono text-white">
+                                  <span className="shrink-0 font-mono text-text">
                                     <PriceTag amount={Number(line.amountNgn ?? 0)} />
                                   </span>
                                 </li>

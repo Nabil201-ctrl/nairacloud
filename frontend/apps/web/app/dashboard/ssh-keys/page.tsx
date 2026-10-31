@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { EmptyState, TableSkeleton, Skeleton } from "@nairacloud/ui";
+import { useCallback, useEffect, useState } from "react";
+import { EmptyState, TableSkeleton } from "@nairacloud/ui";
 import { Plus, Trash, Key } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -17,20 +17,24 @@ export default function SshKeysPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api().get("/v1/ssh-keys") as SshKey[];
+      setKeys(data ?? []);
+    } catch {
+      setError("Could not load your SSH keys. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await api().get("/v1/ssh-keys") as SshKey[];
-        setKeys(data ?? []);
-      } catch (err) {
-        console.error("Failed to load ssh keys", err);
-      } finally {
-        setLoading(false);
-      }
-    };
     void load();
-  }, []);
+  }, [load]);
 
   const addKey = async (name: string, pub: string) => {
     // Optimistic: show the key immediately; roll back on failure.
@@ -65,7 +69,7 @@ export default function SshKeysPage() {
     <div className="max-w-5xl space-y-8">
       <PageHeader
         eyebrow="Account"
-        title={loading ? "" : "SSH Keys"}
+        title={loading ? "" : "SSH keys"}
         description={loading ? "" : "Manage the public keys used to access your instances securely."}
         actions={
           <PrimaryButton onClick={() => setShowAdd(true)} disabled={loading}>
@@ -75,13 +79,14 @@ export default function SshKeysPage() {
       />
 
       {loading ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Skeleton className="h-9 w-48" />
-            <Skeleton className="h-9 w-32" />
-          </div>
-          <TableSkeleton rows={6} columns={4} />
-        </>
+        <TableSkeleton rows={6} columns={4} />
+      ) : error ? (
+        <DashCard className="max-w-lg border-danger/40">
+          <p className="text-sm text-danger">{error}</p>
+          <PrimaryButton className="mt-4 h-9" onClick={() => void load()}>
+            Try again
+          </PrimaryButton>
+        </DashCard>
       ) : keys.length === 0 ? (
         <EmptyState
           title="No SSH keys"
@@ -97,7 +102,7 @@ export default function SshKeysPage() {
         <DashCard padding={false} className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-border-faint text-xs font-medium uppercase tracking-wider text-text-muted">
+              <tr className="border-b border-border-faint text-xs font-medium text-text-muted">
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Fingerprint</th>
                 <th className="px-4 py-3">Added</th>
@@ -107,13 +112,13 @@ export default function SshKeysPage() {
             <tbody className="divide-y divide-border-faint">
               {keys.map((k) => (
                 <tr key={k.id} className="group transition-colors hover:bg-surface-hover/50">
-                  <td className="max-w-[12rem] truncate px-4 py-3.5 font-medium text-white" title={k.name}>{k.name}</td>
+                  <td className="max-w-[12rem] truncate px-4 py-3.5 font-medium text-text" title={k.name}>{k.name}</td>
                   <td className="max-w-[20rem] truncate px-4 py-3.5 font-mono text-xs text-text-muted" title={k.fingerprint}>{k.fingerprint}</td>
                   <td className="px-4 py-3.5 text-text-muted">
                     {new Date(k.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" })}
                   </td>
                   <td className="px-4 py-3.5">
-                    <div className="flex justify-end opacity-0 transition-opacity group-hover:opacity-100">
+                    <div className="flex justify-end">
                       <button
                         type="button"
                         onClick={() => setConfirmId(k.id)}

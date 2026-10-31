@@ -54,7 +54,7 @@ const DASHBOARD_POINTS = [
   { icon: ChartLineUp, title: "Live metrics", body: "CPU, memory, disk and network for every instance." },
   { icon: Browser, title: "Web console", body: "A terminal in the browser when you're away from your laptop." },
   { icon: Key, title: "SSH & API keys", body: "Manage access without touching the server." },
-  { icon: Receipt, title: "Invoices", body: "Every charge in USD, ready whenever you need it." },
+  { icon: Receipt, title: "Invoices", body: "Every charge in naira, ready whenever you need it." },
 ];
 
 const DEV_POINTS = [

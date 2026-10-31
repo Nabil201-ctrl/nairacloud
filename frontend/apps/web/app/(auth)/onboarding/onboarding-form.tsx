@@ -68,11 +68,12 @@ export function OnboardingForm() {
     document.cookie = `nc_onboarded=1; path=/; max-age=31536000; samesite=lax${secure}`;
     try {
       const data = await api().get<unknown>("/v1/instances?page=1&limit=1");
-      window.location.assign(
-        Array.isArray(data) && data.length === 0
-          ? "/dashboard/instances/new"
-          : "/dashboard",
-      );
+      const items = Array.isArray(data)
+        ? data
+        : data && typeof data === "object" && Array.isArray((data as { items?: unknown[] }).items)
+          ? (data as { items: unknown[] }).items
+          : [];
+      window.location.assign(items.length === 0 ? "/dashboard/instances/new" : "/dashboard");
     } catch {
       window.location.assign("/dashboard");
     }
@@ -180,15 +181,15 @@ export function OnboardingForm() {
       }
     >
       <div className="mb-5 flex gap-1.5" aria-hidden>
-        <div className="h-[3px] flex-1 rounded-sm bg-white" />
+        <div className="h-[3px] flex-1 rounded-sm bg-primary" />
         <div
           className={`h-[3px] flex-1 rounded-sm transition-colors duration-300 ${
-            step >= 2 ? "bg-white" : "bg-border-subtle"
+            step >= 2 ? "bg-primary" : "bg-border-subtle"
           }`}
         />
         <div
           className={`h-[3px] flex-1 rounded-sm transition-colors duration-300 ${
-            step >= 3 ? "bg-white" : "bg-border-subtle"
+            step >= 3 ? "bg-primary" : "bg-border-subtle"
           }`}
         />
       </div>
@@ -327,7 +328,7 @@ export function OnboardingForm() {
               }}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-2 text-[12px] font-medium transition-colors ${
                 mode === "generate"
-                  ? "bg-white text-black"
+                  ? "bg-primary text-primary-foreground"
                   : "text-text-muted hover:text-text"
               }`}
             >
@@ -345,7 +346,7 @@ export function OnboardingForm() {
               }}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-2 text-[12px] font-medium transition-colors ${
                 mode === "paste"
-                  ? "bg-white text-black"
+                  ? "bg-primary text-primary-foreground"
                   : "text-text-muted hover:text-text"
               }`}
             >

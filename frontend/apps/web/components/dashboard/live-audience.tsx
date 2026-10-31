@@ -30,7 +30,7 @@ export function LiveAudience({
         />
       </div>
       <div className="text-center">
-        <p className="text-[22px] font-medium tracking-tight text-white">{liveCount}</p>
+        <p className="text-[22px] font-medium tracking-tight text-text">{liveCount}</p>
         <p className="mt-0.5 text-[12px] text-text-muted">{label}</p>
       </div>
     </div>

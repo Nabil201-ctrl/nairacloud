@@ -10,7 +10,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DashCard, PageHeader, PrimaryButton, SecondaryButton, SegmentedControl } from "@/components/dashboard";
 import { Skeleton, CardSkeleton, ListSkeleton, EmptyStateSkeleton } from "@nairacloud/ui";
 
-const TABS = ["Profile", "Security", "Notifications", "Danger"] as const;
+const TABS = ["Profile", "Security", "Notifications", "Danger zone"] as const;
 type Tab = (typeof TABS)[number];
 
 type UserMe = {
@@ -143,24 +143,24 @@ function ProfileTab({ user, onUpdated }: { user: UserMe; onUpdated: (u: UserMe) 
   return (
     <DashCard className="max-w-lg">
       <div className="flex items-center gap-4">
-        <span className="flex h-12 w-12 items-center justify-center rounded-md border border-border-subtle bg-surface font-mono text-base font-medium text-white">
+        <span className="flex h-12 w-12 items-center justify-center rounded-md border border-border-subtle bg-surface font-mono text-base font-medium text-text">
           {initials}
         </span>
         <div>
-          <p className="text-sm font-medium text-white">Avatar</p>
+          <p className="text-sm font-medium text-text">Avatar</p>
           <p className="text-xs text-text-muted">Generated from your name — uploads come with the profile API.</p>
         </div>
       </div>
       <label className="mt-5 block">
-        <span className="mb-1 block text-sm font-medium text-white">Full name</span>
+        <span className="mb-1 block text-sm font-medium text-text">Full name</span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+          className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
         />
       </label>
       <label className="mt-4 block">
-        <span className="mb-1 block text-sm font-medium text-white">Email</span>
+        <span className="mb-1 block text-sm font-medium text-text">Email</span>
         <input
           value={user.email}
           type="email"
@@ -214,36 +214,36 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
   return (
     <div className="grid max-w-3xl gap-3 md:grid-cols-2">
       <DashCard>
-        <h2 className="text-sm font-medium text-white">Change password</h2>
-        <p className="mt-1 text-xs text-text-muted">At least 8 characters with a letter, number and symbol.</p>
+        <h2 className="text-sm font-medium text-text">Change password</h2>
+        <p className="mt-1 text-xs text-text-muted">At least 8 characters with a letter and a number.</p>
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm font-medium text-white">Current password</span>
+          <span className="mb-1 block text-sm font-medium text-text">Current password</span>
           <input
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
             type="password"
             autoComplete="current-password"
-            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
           />
         </label>
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm font-medium text-white">New password</span>
+          <span className="mb-1 block text-sm font-medium text-text">New password</span>
           <input
             value={next}
             onChange={(e) => setNext(e.target.value)}
             type="password"
             autoComplete="new-password"
-            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
           />
         </label>
         <label className="mt-4 block">
-          <span className="mb-1 block text-sm font-medium text-white">Confirm new password</span>
+          <span className="mb-1 block text-sm font-medium text-text">Confirm new password</span>
           <input
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             type="password"
             autoComplete="new-password"
-            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+            className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
           />
         </label>
         <div className="mt-5 flex justify-end">
@@ -253,7 +253,7 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
         </div>
       </DashCard>
       <DashCard>
-        <h2 className="text-sm font-medium text-white">Two-factor authentication</h2>
+        <h2 className="text-sm font-medium text-text">Two-factor authentication</h2>
         <p className="mt-1 text-xs text-text-muted">
           Six-digit codes from your authenticator app at login. MVP+1 — toggle previews the flow.
         </p>
@@ -269,7 +269,7 @@ function SecurityTab({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
         >
           <span
             className={cn(
-              "block h-4 w-4 translate-y-[5px] rounded-full bg-white transition-transform",
+              "block h-4 w-4 translate-y-[5px] rounded-full bg-primary transition-transform",
               twoFactor ? "translate-x-7" : "translate-x-1",
             )}
           />
@@ -360,7 +360,7 @@ function NotificationsTab() {
         {items.map((i) => (
           <li key={i.key} className="flex items-center justify-between px-4 py-3.5">
             <div>
-              <p className="text-sm font-medium text-white">{i.label}</p>
+              <p className="text-sm font-medium text-text">{i.label}</p>
               <p className="text-xs text-text-muted">{i.desc}</p>
             </div>
             <button
@@ -375,7 +375,7 @@ function NotificationsTab() {
             >
               <span
                 className={cn(
-                  "block h-4 w-4 translate-y-[5px] rounded-full bg-white transition-transform",
+                  "block h-4 w-4 translate-y-[5px] rounded-full bg-primary transition-transform",
                   prefs[i.key] ? "translate-x-7" : "translate-x-1",
                 )}
               />

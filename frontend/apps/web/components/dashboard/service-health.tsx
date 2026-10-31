@@ -100,7 +100,7 @@ export function ServiceHealthPanel({
     <div className={cn("space-y-4", className)}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[22px] font-medium tracking-tight text-white">{headline}</p>
+          <p className="text-[22px] font-medium tracking-tight text-text">{headline}</p>
           <p className="mt-0.5 text-[12px] text-text-muted">
             {summary.runningServices}/{summary.totalServices} services running · {summary.instances} instance
             {summary.instances === 1 ? "" : "s"}
@@ -124,7 +124,7 @@ export function ServiceHealthPanel({
           <li key={inst.instanceId} className="rounded-md border border-border-faint bg-bg/40 px-3 py-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="truncate font-mono text-[13px] text-white">{inst.hostname}</p>
+                <p className="truncate font-mono text-[13px] text-text">{inst.hostname}</p>
                 <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-text-muted">
                   <Dot status={inst.status} />
                   {statusLabel(inst.status)}

@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { Skeleton } from "@nairacloud/ui";
 import { DashCard, LinkButton, PrimaryButton } from "@/components/dashboard";
 
 type Message = { author: "you" | "support"; at: string; text: string };
@@ -19,6 +20,7 @@ export default function TicketPage() {
   const params = useParams<{ id: string }>();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [reply, setReply] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
@@ -27,15 +29,33 @@ export default function TicketPage() {
         setTicket(t ?? null);
       } catch (err) {
         console.error("Failed to load ticket", err);
+      } finally {
+        setLoading(false);
       }
     };
     void load();
   }, [params.id]);
 
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-6">
+        <Skeleton className="h-4 w-20" />
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-2/3" />
+          <Skeleton className="h-4 w-40" />
+        </div>
+        <div className="space-y-3">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-20 w-4/5" />
+        </div>
+      </div>
+    );
+  }
+
   if (!ticket) {
     return (
       <div className="space-y-3">
-        <h1 className="text-2xl font-medium tracking-tight text-white">Ticket not found</h1>
+        <h1 className="text-2xl font-medium tracking-tight text-text">Ticket not found</h1>
         <p className="text-sm text-text-muted">It may have been archived.</p>
         <LinkButton href="/dashboard/support" variant="secondary" className="mt-2">
           Back to tickets
@@ -64,19 +84,19 @@ export default function TicketPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Link href="/dashboard/support" className="press inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-white">
+      <Link href="/dashboard/support" className="press inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-text">
         <ArrowLeft size={14} aria-hidden /> Tickets
       </Link>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-medium tracking-tight text-white sm:text-2xl">{ticket.subject}</h1>
+          <h1 className="text-2xl font-medium tracking-tight text-text sm:text-2xl">{ticket.subject}</h1>
           <p className="mt-1 text-xs text-text-muted">
             {ticket.category} · {ticket.id}
           </p>
         </div>
-        <span className={`font-mono text-xs ${ticket.status === "open" ? "text-accent" : "text-text-muted"}`}>
-          {ticket.status.toUpperCase()}
+        <span className={`text-xs ${ticket.status === "open" ? "text-accent" : "text-text-muted"}`}>
+          {ticket.status === "open" ? "Open" : ticket.status === "closed" ? "Closed" : ticket.status}
         </span>
       </div>
 
@@ -91,7 +111,7 @@ export default function TicketPage() {
               <p className="text-xs text-text-muted">
                 {m.author === "you" ? "You" : "NairaCloud support"} · {fmt(m.at)}
               </p>
-              <p className="mt-1.5 whitespace-pre-wrap text-sm text-white">{m.text}</p>
+              <p className="mt-1.5 whitespace-pre-wrap text-sm text-text">{m.text}</p>
             </div>
           </li>
         ))}
@@ -104,7 +124,7 @@ export default function TicketPage() {
             onChange={(e) => setReply(e.target.value)}
             rows={3}
             placeholder="Reply on the thread…"
-            className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-border-hover focus:outline-none"
+            className="w-full resize-none rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-border-hover focus:outline-none"
           />
           <div className="mt-3 flex justify-end">
             <PrimaryButton onClick={() => void send()} disabled={!reply.trim()}>

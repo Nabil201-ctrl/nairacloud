@@ -3,7 +3,7 @@
 import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { StatusDot, CopyField, EmptyState } from "@nairacloud/ui";
+import { StatusDot, CopyField, EmptyState, Skeleton } from "@nairacloud/ui";
 import { ArrowLeft, Play, Stop, ArrowClockwise, TerminalWindow, HardDrive, ShieldCheck, ShieldWarning, Pulse, GearSix, HardDrives } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { io, type Socket } from "socket.io-client";
@@ -26,7 +26,6 @@ import {
   PrimaryButton,
   SecondaryButton,
   DashCard,
-  Eyebrow,
   SegmentedControl,
   SmoothBarChart,
   type ChartPoint,
@@ -265,6 +264,7 @@ function InstanceDetailInner() {
   const [rebuildPassword, setRebuildPassword] = useState("");
   const [rebuildImage, setRebuildImage] = useState<string>("");
   const [rebuildAppEnv, setRebuildAppEnv] = useState<Record<string, string>>({});
+  const [acting, setActing] = useState(false);
 
   /** Guards against an out-of-order response after switching instances. */
   const instanceSeq = useRef(0);
@@ -388,8 +388,15 @@ function InstanceDetailInner() {
 
   if (loading) {
     return (
-      <div className="pt-8">
-        <p className="text-sm text-text-muted">Loading instance…</p>
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-4 w-72" />
+        <div className="flex gap-2">
+          <Skeleton className="h-9 w-24" />
+          <Skeleton className="h-9 w-24" />
+        </div>
+        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-32 w-full" />
       </div>
     );
   }
@@ -439,16 +446,15 @@ function InstanceDetailInner() {
         <button
           type="button"
           onClick={() => router.push("/dashboard/instances")}
-          className="mb-3 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-white"
+          className="mb-3 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-text"
         >
           <ArrowLeft size={14} /> Back to Instances
         </button>
 
         <div className="flex min-w-0 flex-col gap-4 border-b border-border-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <Eyebrow className="mb-2">Instance</Eyebrow>
             <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <h1 className="min-w-0 max-w-full truncate font-mono text-2xl font-medium tracking-tight text-white sm:text-3xl" title={instance.hostname}>
+              <h1 className="min-w-0 max-w-full truncate font-mono text-[24px] font-medium tracking-tight text-text sm:text-[28px]" title={instance.hostname}>
                 {instance.hostname}
               </h1>
               <StatusDot
@@ -456,17 +462,11 @@ function InstanceDetailInner() {
                 status={instance.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
               />
             </div>
-            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-sm text-text-muted">
-              <span className="max-w-full truncate font-mono text-xs uppercase tracking-wider text-text-secondary" title={instance.plan}>
-                {instance.plan}
-              </span>
-              <span aria-hidden>·</span>
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
+              <span className="max-w-full truncate" title={instance.plan}>{instance.plan}</span>
               <span className="truncate">{instance.os}</span>
-              <span className="ml-1 inline-flex items-center gap-1 text-xs">
-                <span className={`h-1.5 w-1.5 rounded-full ${realtimeState === "connected" ? "bg-accent dot-live" : realtimeState === "reconnecting" ? "bg-warning" : "bg-text-muted"}`} />
-                <span className={realtimeState === "connected" ? "text-accent" : realtimeState === "reconnecting" ? "text-warning" : "text-text-muted"}>
-                  {realtimeState === "connected" ? "Live" : realtimeState === "reconnecting" ? "Reconnecting" : realtimeState === "connecting" ? "Connecting" : "Polling"}
-                </span>
+              <span className={realtimeState === "connected" ? "text-accent" : realtimeState === "reconnecting" ? "text-warninging" : "text-text-muted"}>
+                {realtimeState === "connected" ? "Live updates on" : realtimeState === "reconnecting" ? "Reconnecting" : realtimeState === "connecting" ? "Connecting" : "Polling"}
               </span>
             </div>
           </div>
@@ -474,33 +474,41 @@ function InstanceDetailInner() {
           <div className="flex flex-wrap items-center gap-2">
             {instance.status === "Paused" || (instance.status === "SUSPENDED" && !instance.quarantine?.active) ? (
               <PrimaryButton onClick={() => router.push("/dashboard/billing")}>
-                Renew to Unpause
+                Renew subscription
               </PrimaryButton>
             ) : !isRunningStatus(instance.status) ? (
               <PrimaryButton
+                disabled={acting}
                 onClick={async () => {
+                  setActing(true);
                   try {
                     await api().post(`/v1/instances/${instance.id}/action`, { action: "START" });
                     toast.success(`${instance.hostname} starting`);
                   } catch {
                     toast.error("Action failed");
+                  } finally {
+                    setActing(false);
                   }
                 }}
               >
-                <Play size={14} weight="fill" /> Start
+                <Play size={14} weight="fill" /> {acting ? "Starting…" : "Start"}
               </PrimaryButton>
             ) : (
               <SecondaryButton
+                disabled={acting}
                 onClick={async () => {
+                  setActing(true);
                   try {
                     await api().post(`/v1/instances/${instance.id}/action`, { action: "STOP" });
                     toast.success(`${instance.hostname} stopping`);
                   } catch {
                     toast.error("Action failed");
+                  } finally {
+                    setActing(false);
                   }
                 }}
               >
-                <Stop size={14} weight="fill" /> Stop
+                <Stop size={14} weight="fill" /> {acting ? "Stopping…" : "Stop"}
               </SecondaryButton>
             )}
             {instance.status !== "Paused" && instance.status !== "SUSPENDED" && (
@@ -523,7 +531,7 @@ function InstanceDetailInner() {
 
       {(instance.status === "Paused" || instance.status === "SUSPENDED") && (
         <div className="rounded-md border border-warning/40 bg-warning/5 p-4 text-sm text-text">
-          <strong className="text-warning">Instance Paused.</strong> Your prepaid cycle has ended. Please renew your subscription via Paystack to restore access and avoid data loss.
+          <strong className="text-warninging">Instance paused.</strong> Your prepaid cycle has ended. Renew the subscription to restore access and avoid data loss.
         </div>
       )}
 
@@ -537,7 +545,7 @@ function InstanceDetailInner() {
             onClick={() => setTab(t.id)}
             className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
               tab === t.id
-                ? "border-accent text-white"
+                ? "border-accent text-text"
                 : "border-transparent text-text-muted hover:border-border hover:text-text-secondary"
             }`}
           >
@@ -621,7 +629,7 @@ function InstanceDetailInner() {
                         setRebuildAppEnv({});
                       }
                     }}
-                    className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                    className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
                   >
                   <optgroup label="Operating systems">
                     <option value="ubuntu-22.04">Ubuntu 22.04</option>
@@ -705,7 +713,7 @@ function InstanceDetailInner() {
                     <select
                       value={rebuildSshKeyId ?? ""}
                       onChange={(e) => setRebuildSshKeyId(e.target.value || null)}
-                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
                     >
                       <option value="">Select an SSH key</option>
                       {sshKeys.map((k) => (
@@ -725,7 +733,7 @@ function InstanceDetailInner() {
                       value={rebuildPassword}
                       onChange={(e) => setRebuildPassword(e.target.value)}
                       autoComplete="new-password"
-                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-white focus:border-accent focus:outline-none"
+                      className="w-full rounded-sm border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
                     />
                     <p className="text-xs text-text-muted">
                       Leave empty to auto-generate one.
@@ -740,7 +748,7 @@ function InstanceDetailInner() {
                     </p>
                     {platformBySlug(rebuildImage)?.envVars?.map((ev) => (
                       <label key={ev.key} className="block">
-                        <span className="mb-1 flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                        <span className="mb-1 flex items-center gap-2 text-[11px] font-medium text-text-muted">
                           <span className="font-mono text-text-secondary">{ev.key}</span>
                           {ev.required ? (
                             <span className="rounded bg-danger/15 px-1.5 py-0.5 text-[9px] text-danger">Required</span>
@@ -761,7 +769,7 @@ function InstanceDetailInner() {
                         />
                         {ev.hint ? <span className="mt-1 block text-[11px] text-text-muted">{ev.hint}</span> : null}
                         {ev.required && !(rebuildAppEnv[ev.key] ?? "").trim() ? (
-                          <span className="mt-1 block text-[11px] text-warn">Required before rebuild.</span>
+                          <span className="mt-1 block text-[11px] text-warning">Required before rebuild.</span>
                         ) : null}
                       </label>
                     ))}
@@ -827,7 +835,7 @@ function PublishedPorts({
   return (
     <div className="min-w-0 flex-1 sm:col-span-2">
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <div className="text-xs font-medium uppercase tracking-wider text-text-muted">Published ports</div>
+        <div className="text-xs font-medium text-text-muted">Published ports</div>
         {onManage ? (
           <button
             type="button"
@@ -968,11 +976,11 @@ function OverviewTab({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <div className="space-y-6 lg:col-span-2">
         <section>
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Connection</h2>
+          <h2 className="mb-3 text-xs font-medium text-text-muted">Connection</h2>
           {!isRunningStatus(instance.status) && (
             <div className="flex-1 sm:col-span-2 rounded-md border border-warning/40 bg-warning/5 p-3">
               <p className="text-sm text-text">
-                Instance is <strong className="text-warning">{instance.status}</strong>. Start it before SSH will work.
+                Instance is <strong className="text-warninging">{instance.status}</strong>. Start it before SSH will work.
               </p>
             </div>
           )}
@@ -987,44 +995,60 @@ function OverviewTab({
               </div>
             ) : (
               <>
-                <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
-                <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH Port" /></div>
-                {instance.ipv6 ? (
-                  <div className="flex-1"><CopyField value={instance.ipv6} label="IPv6 Address" /></div>
-                ) : null}
-                <div className="flex-1 sm:col-span-2">
+                <div className="sm:col-span-2">
+                  <p className="mb-1.5 text-xs font-medium text-text-secondary">SSH command</p>
                   <CopyField
                     value={sshCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
-                    label="SSH Command (works now)"
+                    label="SSH command"
                   />
                   <p className="mt-1.5 text-[11px] text-text-muted">
-                    Use this as-is. HostKeyAlias avoids known_hosts clashes when several clusters share one node IP.
+                    Use this as-is. The host key alias keeps known_hosts entries separate when several servers share a node.
                   </p>
                 </div>
-                <div className="flex-1 sm:col-span-2">
-                  <CopyField
-                    value={sshCopyIdCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
-                    label="SSH Copy ID"
-                  />
-                </div>
-                <div className="flex-1 sm:col-span-2">
-                  <CopyField
-                    value={
-                      sshConfigInstallCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"
-                    }
-                    label="Save SSH alias (run once on your laptop)"
-                  />
-                  <p className="mt-1.5 text-[11px] text-text-muted">
-                    <span className="font-mono">ssh nc-{instance.hostname || "…"}</span> is not a public DNS name —
-                    run the setup above first so OpenSSH reads it from <span className="font-mono">~/.ssh/config</span>.
-                  </p>
-                </div>
-                <div className="flex-1 sm:col-span-2">
-                  <CopyField
-                    value={sshAliasCommand(instance.hostname) ?? "—"}
-                    label="Connect with alias (after setup)"
-                  />
-                </div>
+                {instance.authMethod === "password" && instance.rootPassword ? (
+                  <div className="sm:col-span-2">
+                    <p className="mb-1.5 text-xs font-medium text-text-secondary">Root password</p>
+                    <CopyField value={instance.rootPassword} label="Root password" />
+                    <p className="mt-1.5 text-[11px] text-text-muted">
+                      Change this after your first login if anyone else has seen it.
+                    </p>
+                  </div>
+                ) : null}
+                <div className="flex-1"><CopyField value={instance.sshHost || "—"} label="Address" /></div>
+                <div className="flex-1"><CopyField value={instance.sshPort ? String(instance.sshPort) : "22"} label="SSH port" /></div>
+                {instance.ipv6 ? (
+                  <div className="flex-1 sm:col-span-2"><CopyField value={instance.ipv6} label="IPv6 address" /></div>
+                ) : null}
+                <details className="sm:col-span-2 rounded-md border border-border-subtle bg-card">
+                  <summary className="cursor-pointer px-3 py-2.5 text-xs font-medium text-text-secondary">More connection options</summary>
+                  <div className="space-y-3 border-t border-border-faint p-3">
+                    <div>
+                      <p className="mb-1.5 text-[11px] font-medium text-text-muted">Install your public key</p>
+                      <CopyField
+                        value={sshCopyIdCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
+                        label="Install your public key"
+                      />
+                    </div>
+                    <div>
+                      <p className="mb-1.5 text-[11px] font-medium text-text-muted">Save an SSH alias on your laptop</p>
+                      <CopyField
+                        value={sshConfigInstallCommand(instance.sshHost, instance.sshPort, instance.hostname) ?? "—"}
+                        label="Save SSH alias"
+                      />
+                      <p className="mt-1.5 text-[11px] text-text-muted">
+                        Run this once, then connect with{" "}
+                        <span className="font-mono">ssh nc-{instance.hostname || "…"}</span>.
+                      </p>
+                    </div>
+                    <div>
+                      <p className="mb-1.5 text-[11px] font-medium text-text-muted">Use the alias</p>
+                      <CopyField
+                        value={sshAliasCommand(instance.hostname) ?? "—"}
+                        label="Use the SSH alias"
+                      />
+                    </div>
+                  </div>
+                </details>
               </>
             )}
             <div className="flex-1 sm:col-span-2">
@@ -1049,7 +1073,7 @@ function OverviewTab({
         </section>
 
         <section>
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Configuration</h2>
+          <h2 className="mb-3 text-xs font-medium text-text-muted">Configuration</h2>
           <DashCard padding={false} className="overflow-hidden">
             <dl className="divide-y divide-border-faint">
               <SpecRow k="Plan" v={instance.plan || "—"} mono />
@@ -1061,7 +1085,7 @@ function OverviewTab({
         </section>
 
         <section>
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Lifecycle</h2>
+          <h2 className="mb-3 text-xs font-medium text-text-muted">Lifecycle</h2>
           <DashCard padding={false} className="overflow-hidden">
             <dl className="divide-y divide-border-faint">
               <SpecRow k="Status" v={instance.status} />
@@ -1072,40 +1096,40 @@ function OverviewTab({
         </section>
 
         <section>
-          <h2 className="mb-3 text-xs font-medium uppercase tracking-wider text-text-muted">Pay as you use</h2>
+          <h2 className="mb-3 text-xs font-medium text-text-muted">Pay as you use</h2>
           <DashCard className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="min-w-0 space-y-1.5">
-                <span className="text-xs font-medium uppercase tracking-wider text-text-muted">vCPU</span>
+                <span className="text-xs font-medium text-text-muted">vCPU</span>
                 <input
                   type="number"
                   min={planCpu}
                   step={0.5}
                   value={rankCpu}
                   onChange={(e) => setRankCpu(e.target.value)}
-                  className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent"
+                  className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent"
                 />
               </label>
               <label className="min-w-0 space-y-1.5">
-                <span className="text-xs font-medium uppercase tracking-wider text-text-muted">RAM (MB)</span>
+                <span className="text-xs font-medium text-text-muted">RAM (MB)</span>
                 <input
                   type="number"
                   min={planRamMb}
                   step={256}
                   value={rankRamMb}
                   onChange={(e) => setRankRamMb(e.target.value)}
-                  className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent"
+                  className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent"
                 />
               </label>
               <label className="min-w-0 space-y-1.5">
-                <span className="text-xs font-medium uppercase tracking-wider text-text-muted">Storage (GB)</span>
+                <span className="text-xs font-medium text-text-muted">Storage (GB)</span>
                 <input
                   type="number"
                   min={planStorageGb}
                   step={5}
                   value={rankStorageGb}
                   onChange={(e) => setRankStorageGb(e.target.value)}
-                  className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent"
+                  className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent"
                 />
               </label>
             </div>
@@ -1115,7 +1139,7 @@ function OverviewTab({
               </PrimaryButton>
               {rankEstimate != null ? (
                 <p className="text-xs text-text-muted">
-                  Estimated monthly with this size: <span className="font-mono text-white">₦{Math.round(rankEstimate).toLocaleString("en-NG")}</span>
+                  Estimated monthly with this size: <span className="font-mono text-text">₦{Math.round(rankEstimate).toLocaleString("en-NG")}</span>
                 </p>
               ) : null}
             </div>
@@ -1130,7 +1154,7 @@ function SpecRow({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
       <dt className="w-40 shrink-0 text-sm text-text-muted">{k}</dt>
-      <dd className={`min-w-0 break-all text-sm text-white ${mono ? "font-mono text-xs" : ""}`}>{v}</dd>
+      <dd className={`min-w-0 break-all text-sm text-text ${mono ? "font-mono text-xs" : ""}`}>{v}</dd>
     </div>
   );
 }
@@ -1250,7 +1274,7 @@ function ConsoleTab({ id, ip, hostname, status }: { id: string; ip: string; host
             <TerminalWindow size={18} weight="fill" />
           </div>
           <div>
-            <h2 className="text-sm font-medium text-white">Console session</h2>
+            <h2 className="text-sm font-medium text-text">Console session</h2>
             <p className="font-mono text-xs text-text-muted">{hostname}{ip ? ` · ${ip}` : ""}</p>
           </div>
         </div>
@@ -1374,7 +1398,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
     <div className="max-w-4xl space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-sm font-medium text-white">Live metrics</h2>
+          <h2 className="text-sm font-medium text-text">Live metrics</h2>
           <p className="mt-1 text-sm text-text-muted">
             Resource usage on your {planName || "instance"} plan
             {plan ? ` (${plan.cpu}c / ${plan.ramMb / 1024}g)` : ""}. Updates automatically every 15 seconds.
@@ -1396,7 +1420,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
         <p className="text-sm text-text-muted">Loading metrics…</p>
       ) : points.length === 0 ? (
         <DashCard className="py-10 text-center">
-          <p className="text-sm font-medium text-white">No metrics yet</p>
+          <p className="text-sm font-medium text-text">No metrics yet</p>
           <p className="mt-2 text-sm text-text-muted">Samples appear once our server starts reporting usage for this range.</p>
         </DashCard>
       ) : (
@@ -1431,7 +1455,7 @@ function MetricsTab({ id, planName, plan }: { id: string; planName: string; plan
           />
         </div>
       )}
-      <p className="font-mono text-[10px] uppercase tracking-wider text-text-muted">Resource usage · range {range}</p>
+      <p className="font-mono text-[10px] text-text-muted">Resource usage · range {range}</p>
     </div>
   );
 }
@@ -1460,7 +1484,7 @@ const MetricChartCardInner = ({
 }) => (
     <DashCard padding={false} className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
-        <span className="text-sm font-medium text-white">{label}</span>
+        <span className="text-sm font-medium text-text">{label}</span>
         <span className="font-mono text-xs text-text-muted">Peak: {peakLabel}</span>
       </div>
       <div className="bg-bg/40 px-2 pb-2 pt-3">
@@ -1695,7 +1719,7 @@ function NetworkingTab({
       </div>
 
       <div>
-        <h2 className="text-sm font-medium text-white">Sites</h2>
+        <h2 className="text-sm font-medium text-text">Sites</h2>
         <p className="mt-1 text-sm text-text-muted">
           Host several HTTP apps on this instance. Each site gets a NairaCloud HTTPS address and an origin port.
           The default <span className="font-mono">web</span> site uses <span className="font-mono">{"{hostname}.nairacloud.xyz"}</span>;
@@ -1714,7 +1738,7 @@ function NetworkingTab({
                 <DashCard className="min-w-0 space-y-3 overflow-hidden">
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-mono text-sm font-medium text-white" title={r.label}>
+                      <p className="truncate font-mono text-sm font-medium text-text" title={r.label}>
                         {r.label}
                       </p>
                       <p className="mt-0.5 truncate font-mono text-xs text-text-muted" title={r.hostname}>
@@ -1744,7 +1768,7 @@ function NetworkingTab({
                   ) : null}
                   <div className="flex min-w-0 flex-wrap items-end gap-3">
                     <label className="min-w-0">
-                      <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                      <span className="mb-1.5 block text-xs font-medium text-text-muted">
                         Origin port
                       </span>
                       <input
@@ -1756,7 +1780,7 @@ function NetworkingTab({
                           setOriginDrafts((prev) => ({ ...prev, [r.label]: e.target.value }))
                         }
                         disabled={busy || !running}
-                        className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                        className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent disabled:opacity-50"
                       />
                     </label>
                     <SecondaryButton
@@ -1771,7 +1795,7 @@ function NetworkingTab({
                     <ul className="space-y-2 border-t border-border-faint pt-3">
                       {(r.customDomains ?? []).map((d) => (
                         <li key={d} className="flex min-w-0 items-center justify-between gap-3">
-                          <span className="min-w-0 truncate font-mono text-sm text-white" title={d}>
+                          <span className="min-w-0 truncate font-mono text-sm text-text" title={d}>
                             {d}
                           </span>
                           <SecondaryButton onClick={() => void detachDomain(d)} disabled={busy}>
@@ -1788,7 +1812,7 @@ function NetworkingTab({
         </ul>
 
         <div className="mt-4">
-          <h3 className="text-sm font-medium text-white">Add a site</h3>
+          <h3 className="text-sm font-medium text-text">Add a site</h3>
           <p className="mt-1 text-sm text-text-muted">
             Example: label <span className="font-mono">api</span> on port{" "}
             <span className="font-mono">3000</span> →{" "}
@@ -1796,7 +1820,7 @@ function NetworkingTab({
           </p>
           <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
             <label className="min-w-0">
-              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              <span className="mb-1.5 block text-xs font-medium text-text-muted">
                 Label
               </span>
               <input
@@ -1804,12 +1828,12 @@ function NetworkingTab({
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value.toLowerCase())}
                 disabled={busy || !running || atSiteCap}
-                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent disabled:opacity-50"
                 placeholder="api"
               />
             </label>
             <label className="min-w-0">
-              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+              <span className="mb-1.5 block text-xs font-medium text-text-muted">
                 Origin port
               </span>
               <input
@@ -1819,7 +1843,7 @@ function NetworkingTab({
                 value={newOrigin}
                 onChange={(e) => setNewOrigin(e.target.value)}
                 disabled={busy || !running || atSiteCap}
-                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+                className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent disabled:opacity-50"
               />
             </label>
             <PrimaryButton
@@ -1831,13 +1855,13 @@ function NetworkingTab({
             </PrimaryButton>
           </div>
           {atSiteCap ? (
-            <p className="mt-2 text-xs text-warning">Site limit reached (max 10 per instance).</p>
+            <p className="mt-2 text-xs text-warninging">Site limit reached (max 10 per instance).</p>
           ) : null}
         </div>
       </div>
 
       <div>
-        <h2 className="text-sm font-medium text-white">Custom domain</h2>
+        <h2 className="text-sm font-medium text-text">Custom domain</h2>
         <p className="mt-1 text-sm text-text-muted">
           Point an A record at{" "}
           <span className="font-mono">{instance.sshHost || "the public IP"}</span>{" "}
@@ -1853,7 +1877,7 @@ function NetworkingTab({
         </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
           <label className="min-w-0 flex-1">
-            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+            <span className="mb-1.5 block text-xs font-medium text-text-muted">
               Hostname
             </span>
             <input
@@ -1861,19 +1885,19 @@ function NetworkingTab({
               value={domain}
               onChange={(e) => setDomain(e.target.value.toLowerCase())}
               disabled={busy || !running}
-              className="w-full min-w-0 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              className="w-full min-w-0 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent disabled:opacity-50"
               placeholder="app.example.com"
             />
           </label>
           <label className="min-w-0">
-            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+            <span className="mb-1.5 block text-xs font-medium text-text-muted">
               Site
             </span>
             <select
               value={domainRoute}
               onChange={(e) => setDomainRoute(e.target.value)}
               disabled={busy || !running}
-              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent disabled:opacity-50"
             >
               {routes.map((r) => (
                 <option key={r.label} value={r.label}>
@@ -1900,7 +1924,7 @@ function NetworkingTab({
       </DashCard>
 
       <div>
-        <h2 className="text-sm font-medium text-white">Publish a TCP port</h2>
+        <h2 className="text-sm font-medium text-text">Publish a TCP port</h2>
         <p className="mt-1 text-sm text-text-muted">
           Your service listens inside the instance (for example <span className="font-mono">5432</span>).
           We assign a public host port on the public IP —{" "}
@@ -1908,7 +1932,7 @@ function NetworkingTab({
         </p>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
           <label className="min-w-0">
-            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-text-muted">
+            <span className="mb-1.5 block text-xs font-medium text-text-muted">
               Container port
             </span>
             <input
@@ -1918,7 +1942,7 @@ function NetworkingTab({
               value={containerPort}
               onChange={(e) => setContainerPort(e.target.value)}
               disabled={busy || !running || atCap}
-              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-white outline-none focus:border-accent disabled:opacity-50"
+              className="w-36 rounded-md border border-border-subtle bg-surface px-3 py-2 font-mono text-sm text-text outline-none focus:border-accent disabled:opacity-50"
               placeholder="8080"
             />
           </label>
@@ -1934,12 +1958,12 @@ function NetworkingTab({
           <p className="mt-2 text-xs text-text-muted">Start the instance before publishing ports.</p>
         ) : null}
         {atCap ? (
-          <p className="mt-2 text-xs text-warning">Port limit reached (max 10 including SSH).</p>
+          <p className="mt-2 text-xs text-warninging">Port limit reached (max 10 including SSH).</p>
         ) : null}
       </div>
 
       <div>
-        <h2 className="text-sm font-medium text-white">Published ports</h2>
+        <h2 className="text-sm font-medium text-text">Published ports</h2>
         <p className="mt-1 text-sm text-text-muted">
           SSH stays on port {instance.sshPort || "—"}. Service ports below are reachable from the internet.
         </p>
@@ -1978,7 +2002,7 @@ function NetworkingTab({
       )}
 
       <div>
-        <h2 className="text-sm font-medium text-white">Platform network defaults</h2>
+        <h2 className="text-sm font-medium text-text">Platform network defaults</h2>
         <p className="mt-1 text-sm text-text-muted">
           Documented platform defaults — not editable per-instance firewall rules.
         </p>
@@ -1987,7 +2011,7 @@ function NetworkingTab({
       <DashCard padding={false} className="overflow-x-auto">
         <table className="w-full min-w-[600px] text-left text-sm">
           <thead>
-            <tr className="border-b border-border-subtle text-xs font-medium uppercase tracking-wider text-text-muted">
+            <tr className="border-b border-border-subtle text-xs font-medium text-text-muted">
               <th className="px-4 py-2.5 font-medium">Protocol</th>
               <th className="px-4 py-2.5 font-medium">Port Range</th>
               <th className="px-4 py-2.5 font-medium">Action</th>
@@ -2009,10 +2033,10 @@ function NetworkingTab({
 function FirewallRow({ p, port, rule, note, block }: { p: string; port: string; rule: string; note: string; block?: boolean }) {
   return (
     <tr className={`transition-colors hover:bg-surface-hover/40 ${block ? "bg-danger/5" : ""}`}>
-      <td className={`px-4 py-3 font-mono text-xs ${block ? "text-danger" : "text-white"}`}>{p}</td>
-      <td className={`px-4 py-3 font-mono text-xs ${block ? "text-danger" : "text-white"}`}>{port}</td>
+      <td className={`px-4 py-3 font-mono text-xs ${block ? "text-danger" : "text-text"}`}>{p}</td>
+      <td className={`px-4 py-3 font-mono text-xs ${block ? "text-danger" : "text-text"}`}>{port}</td>
       <td className="px-4 py-3">
-        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium uppercase tracking-wider ${block ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>{rule}</span>
+        <span className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium ${block ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>{rule}</span>
       </td>
       <td className={`px-4 py-3 text-xs ${block ? "text-danger/80" : "text-text-muted"}`}>{note}</td>
     </tr>
@@ -2025,7 +2049,7 @@ function BackupsTab({ planName }: { planName: string }) {
       <div className="mx-auto mb-4 flex h-10 w-10 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted">
         <HardDrive size={20} weight="fill" />
       </div>
-      <h2 className="text-sm font-medium text-white">Backups unavailable</h2>
+      <h2 className="text-sm font-medium text-text">Backups unavailable</h2>
       <p className="mt-2 text-sm leading-relaxed text-text-muted">
         Backups are not available yet{planName ? ` on the ${planName} plan` : " on this plan"}. Snapshot scheduling and restore will appear here when the backups API ships.
       </p>
@@ -2132,7 +2156,7 @@ function SettingsTab({
   return (
     <div className="max-w-2xl space-y-6">
       <section>
-        <h2 className="mb-3 text-sm font-medium text-white">Cluster &amp; app</h2>
+        <h2 className="mb-3 text-sm font-medium text-text">Cluster &amp; app</h2>
         <DashCard className="space-y-3">
           <p className="text-sm text-text-muted">
             Main site:{" "}
@@ -2166,10 +2190,10 @@ function SettingsTab({
       </section>
 
       <section>
-        <h2 className="mb-3 text-sm font-medium text-white">Upgrade plan</h2>
+        <h2 className="mb-3 text-sm font-medium text-text">Upgrade plan</h2>
         <DashCard className="space-y-3">
           <p className="text-sm text-text-muted">
-            Current plan: <span className="font-mono text-white">{plan?.name ?? "—"}</span>. Upgrade keeps this cluster and any installed app.
+            Current plan: <span className="font-mono text-text">{plan?.name ?? "—"}</span>. Upgrade keeps this cluster and any installed app.
           </p>
           {upgradeOptions.length === 0 ? (
             <p className="text-xs text-text-muted">You are already on the largest available plan.</p>
@@ -2196,7 +2220,7 @@ function SettingsTab({
       </section>
 
       <section>
-        <h2 className="mb-3 text-sm font-medium text-white">Rename cluster</h2>
+        <h2 className="mb-3 text-sm font-medium text-text">Rename cluster</h2>
         <DashCard>
           <label htmlFor="rename" className="mb-2 block text-sm text-text-muted">Instance Hostname</label>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -2228,10 +2252,10 @@ function SettingsTab({
       </section>
 
       <section>
-        <h2 className="mb-3 text-sm font-medium text-white">Billing & Renewal</h2>
+        <h2 className="mb-3 text-sm font-medium text-text">Billing & Renewal</h2>
         <DashCard className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h3 className="text-sm font-medium text-white">Auto-Renew Subscription</h3>
+            <h3 className="text-sm font-medium text-text">Auto-Renew Subscription</h3>
             <p className="mt-1 max-w-sm text-sm text-text-muted">Auto-renewal via Paystack to prevent the instance from pausing.</p>
           </div>
           <button
@@ -2242,7 +2266,7 @@ function SettingsTab({
             onClick={() => void toggleAutoRenew()}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg disabled:opacity-50 ${autoRenew ? "bg-accent" : "bg-border"}`}
           >
-            <span aria-hidden="true" className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${autoRenew ? "translate-x-5" : "translate-x-0"}`} />
+            <span aria-hidden="true" className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-text shadow ring-0 transition duration-200 ease-in-out ${autoRenew ? "translate-x-5" : "translate-x-0"}`} />
           </button>
         </DashCard>
       </section>
@@ -2252,7 +2276,7 @@ function SettingsTab({
         <div className="rounded-md border border-danger/30 bg-danger/5">
           <div className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
             <div>
-              <h3 className="text-sm font-medium text-white">Rebuild OS</h3>
+              <h3 className="text-sm font-medium text-text">Rebuild OS</h3>
               <p className="mt-1 text-sm text-text-muted">Reinstall the operating system. <strong className="text-danger">Disk data will be permanently destroyed.</strong></p>
             </div>
             <SecondaryButton onClick={onRequestRebuild} className="shrink-0 border-danger/40 text-danger hover:border-danger hover:bg-danger/10">

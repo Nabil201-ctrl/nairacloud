@@ -1,58 +1,59 @@
+/*
+ * Hallmark · theme: NairaCloud workbench · posture: restrained · typography: IBM Plex Sans with IBM Plex Mono for hostnames and figures · motion: quiet
+ * Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, the old shell repeated a generic admin template; the ledger now leads with the customer's actual fleet
+ */
 :root {
-  /* Page chrome - Deep slate theme */
-  --bg: #0c0d10;
-  --sidebar: #08090b;
-  --topnav: #08090b;
+  /* Paper and surfaces — dark, tinted toward the signal green. */
+  --bg: oklch(15.5% 0.008 170);
+  --sidebar: oklch(13% 0.01 170);
+  --topnav: oklch(13.5% 0.009 170);
+  --main: oklch(19.5% 0.01 170);
+  --card: oklch(18% 0.009 170);
+  --surface: oklch(21% 0.011 170);
+  --surface-secondary: oklch(21% 0.011 170);
+  --surface-hover: oklch(24.5% 0.012 170);
+  --nav-active: oklch(25% 0.034 170);
+  --nav-hover: oklch(19.5% 0.012 170);
+  --control: oklch(19% 0.009 170);
+  --control-active: oklch(25% 0.012 170);
+  --segment: oklch(17% 0.008 170);
+  --segment-active: oklch(25% 0.034 170);
+  --ring-track: oklch(30% 0.012 170);
+  --mobile-nav: oklch(17% 0.009 170);
 
-  /* Surfaces */
-  --main: #131418;
-  --card: #0f1013;
-  --surface: #17191d;
-  --surface-secondary: #17191d;
-  --surface-hover: #1e2025;
-  --nav-active: #173029;
-  --nav-hover: #121317;
-  --control: #121317;
-  --control-active: #23262b;
-  --segment: #101114;
-  --segment-active: #173029;
-  --ring-track: #23262b;
-  --mobile-nav: #0f1013;
+  /* Rules — hairlines, not boxes. */
+  --border: oklch(72% 0.012 170 / 0.16);
+  --border-hover: oklch(76% 0.014 170 / 0.26);
+  --border-subtle: oklch(72% 0.012 170 / 0.1);
+  --border-faint: oklch(72% 0.012 170 / 0.06);
+  --border-control: oklch(48% 0.015 170);
+  --border-segment: oklch(40% 0.014 170);
+  --border-secondary: oklch(34% 0.013 170);
 
-  /* Borders — extremely subtle */
-  --border: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.12);
-  --border-subtle: rgba(255, 255, 255, 0.05);
-  --border-faint: rgba(255, 255, 255, 0.03);
-  --border-control: #2a2d33;
-  --border-segment: #1f2227;
-  --border-secondary: #23262b;
+  /* Ink */
+  --text: oklch(96% 0.006 170);
+  --text-secondary: oklch(82% 0.012 170);
+  --text-muted: oklch(70% 0.012 170);
+  --muted: oklch(70% 0.012 170);
+  --text-disabled: oklch(58% 0.01 170);
+  --text-axis: oklch(55% 0.01 170);
+  --text-hover: oklch(90% 0.008 170);
 
-  /* Text */
-  --text: #f0f1f3;
-  --text-secondary: #a8adb5;
-  --text-muted: #6e747d;
-  --muted: #6e747d;
-  --text-disabled: #545961;
-  --text-axis: #5a6068;
-  --text-hover: #c8ccd2;
-
-  /* Accent — green, use sparingly (charts, rings, live status, selected tabs) */
-  --accent: #4ec9b0;
-  --accent-hover: #6dd3c0;
-  --accent-fg: #000000;
+  /* Signal — green is a signal, never a decorative wash. */
+  --accent: oklch(79% 0.13 170);
+  --accent-hover: oklch(85% 0.12 170);
+  --accent-fg: oklch(17% 0.02 170);
+  --accent-ink: var(--accent-fg);
 
   /* Semantic */
-  --danger: #f48771;
-  --warning: #cca700;
-  --info: #3794ff;
-  --success: #4ec9b0;
+  --danger: oklch(70% 0.17 25);
+  --warning: oklch(80% 0.14 85);
+  --info: oklch(72% 0.11 245);
+  --success: var(--accent);
 
   /*
    * shadcn/ui semantic roles — aliases only, never new colors.
-   * Primary CTA is white-on-dark (brand rule); green stays for small highlights.
-   * shadcn's "accent" (hover surface) is NOT mapped: our --accent is the brand
-   * green. `npm run ui:add` rewrites it to surface-hover.
+   * Primary CTA is light ink on dark surfaces; green stays a signal.
    */
   --background: var(--bg);
   --foreground: var(--text);
@@ -69,49 +70,48 @@
   --input: var(--border-control);
   --ring: var(--accent);
 
-  /* Radius */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-mobile-nav: 16px;
+  /* Type */
+  --text-caption: 0.75rem;
+  --text-label: 0.8125rem;
+  --text-body: 1rem;
+  --text-title: 1.25rem;
+  --text-section: 1.625rem;
+  --text-page: 2rem;
+
+  /* Spacing */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+
+  /* Radius — one recipe per nesting level. */
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-mobile-nav: 14px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  /* Depth */
+  --shadow-raised: 0 1px 2px oklch(8% 0.01 170 / 0.28);
+  --shadow-pop: 0 12px 32px oklch(8% 0.01 170 / 0.38);
 }
 
-/*
- * Flat palette — marketing site (apps/web (marketing) layout) and the customer
- * dashboard (.dashboard shell). Same cool-slate hue as :root, lifted so surfaces
- * separate by tone alone (no shadows):
- *   inset wells < page < card < panel < raised
- * Admin keeps :root.
- */
+/* The customer app and marketing share one palette. */
 .marketing,
 .dashboard {
-  --sidebar: #121418;      /* inset wells, footer, darker bands */
-  --topnav: #121418;
-  --bg: #17191d;           /* page */
-  --card: #1d2025;         /* cards, grid cells */
-  --main: #22252b;         /* panels, featured cells, pills */
-  --surface: #292d34;      /* raised: chips, secondary buttons, mock UI */
-  --surface-secondary: #292d34;
-  --surface-hover: #30343c;
-  --control: #22252b;      /* popovers, menus */
-  --control-active: #30343c;
-  --nav-active: #1b3832;
-  --nav-hover: #1d2025;
-  --segment: #1d2025;
-  --segment-active: #1b3832;
-  --ring-track: #30343c;
-  --mobile-nav: #1d2025;
-
-  --border: rgba(255, 255, 255, 0.09);
-  --border-hover: rgba(255, 255, 255, 0.14);
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-faint: rgba(255, 255, 255, 0.035);
-  --border-control: #353a42;
-
-  --text-muted: #858b95;   /* AA (≥4.5:1) on both page and card */
-  --muted: #858b95;
-
-  /* shadcn aliases resolve where declared, so restate them for this scope. */
   --background: var(--bg);
   --popover: var(--control);
   --primary-foreground: var(--bg);

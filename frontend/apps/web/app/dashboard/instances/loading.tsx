@@ -1,14 +1,18 @@
-"use client";
-
-import { CircleNotch } from "@phosphor-icons/react";
+import { Skeleton, TableSkeleton } from "@nairacloud/ui";
 
 export default function InstancesLoading() {
   return (
-    <div className="flex h-[40vh] w-full items-center justify-center">
-      <div className="flex flex-col items-center gap-3">
-        <CircleNotch size={32} className="animate-spin text-accent" />
-        <p className="text-sm text-text-muted">Loading instances…</p>
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <Skeleton className="h-8 w-40" />
+        <Skeleton className="h-4 w-96 max-w-full" />
       </div>
+      <div className="flex flex-wrap gap-2">
+        <Skeleton className="h-9 w-full sm:w-72" />
+        <Skeleton className="h-9 w-36" />
+        <Skeleton className="h-9 w-36" />
+      </div>
+      <TableSkeleton rows={6} columns={5} />
     </div>
   );
 }

@@ -97,8 +97,8 @@ export function AuthLayout({
             >
               <div className="flex items-center gap-2.5">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-accent" />
-                <span className="text-[11px] font-medium uppercase tracking-wider text-accent">
-                  RUNNING
+                <span className="text-[11px] font-medium text-accent">
+                  Running
                 </span>
                 <span className="text-text-muted">&middot;</span>
                 <span className="text-text-secondary">2 vCPU &middot; 4GB RAM</span>
@@ -113,7 +113,7 @@ export function AuthLayout({
               )}
             >
               <div className="flex items-center gap-2">
-                <span className="text-[10px] uppercase tracking-wider text-text-muted">
+                <span className="text-[10px] text-text-muted">
                   LOS-1
                 </span>
                 <span className="text-text-muted">&middot;</span>

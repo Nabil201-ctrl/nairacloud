@@ -17,7 +17,7 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover truncate ${danger ? "text-danger hover:text-danger" : "text-text-secondary hover:text-white"}`}
+      className={`flex w-full items-center gap-2.5 truncate px-3 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover ${danger ? "text-danger hover:text-danger" : "text-text-secondary hover:text-text"}`}
     >
       <Icon size={14} aria-hidden className="text-text-muted shrink-0" /> {label}
     </button>
@@ -33,16 +33,16 @@ export function InstanceMenu({ instance }: { instance: Instance }) {
         aria-label={`Actions for ${instance.hostname}`}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="press flex h-8 w-8 items-center justify-center rounded-sm border border-border-secondary text-text-muted transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-white"
+        className="press flex h-8 w-8 items-center justify-center rounded-md border border-border-secondary text-text-muted transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-text"
       >
         <DotsThree size={16} aria-hidden />
       </button>
       {open && (
-        <div className="absolute right-0 top-9 z-30 w-48 overflow-hidden rounded-md border border-border-faint bg-card py-1 shadow-lg">
+        <div className="absolute right-0 top-9 z-30 w-48 overflow-hidden rounded-md border border-border-subtle bg-card py-1 shadow-[var(--shadow-pop)]">
           {isPaused ? (
             <Item
               Icon={CreditCard}
-              label="Renew Subscription"
+              label="Renew subscription"
               onClick={() => { setOpen(false); router.push("/dashboard/billing"); }}
             />
           ) : (

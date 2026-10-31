@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Gift, Copy, CheckCircle, Users, ChartLineUp } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { EmptyState, PriceTag, Skeleton, StatGridSkeleton, CardSkeleton, GridSkeleton } from "@nairacloud/ui";
+import { EmptyState, PriceTag, Skeleton, TableSkeleton } from "@nairacloud/ui";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { WEB_URL } from "@/lib/site";
@@ -82,10 +82,16 @@ export default function ReferralsPage() {
   if (loading) {
     return (
       <div className="max-w-4xl space-y-6">
-        <PageHeader title="" description="" />
-        <StatGridSkeleton items={3} />
-        <CardSkeleton lines={4} />
-        <GridSkeleton items={6} cols={{ base: 1, sm: 2, lg: 3 }} />
+        <PageHeader title="Referrals" description="Invite friends and earn cloud credits." />
+        <div className="grid grid-cols-1 divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="space-y-3 p-5">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-7 w-20" />
+            </div>
+          ))}
+        </div>
+        <TableSkeleton rows={5} columns={4} />
       </div>
     );
   }
@@ -121,13 +127,13 @@ export default function ReferralsPage() {
               <Gift size={18} />
             </div>
             <div>
-              <p className="text-sm font-medium text-white">Your referral link</p>
+              <p className="text-sm font-medium text-text">Your referral link</p>
               <p className="mt-0.5 text-xs text-text-muted">Share this link — payouts credit your account automatically.</p>
             </div>
           </div>
           <PrimaryButton onClick={copyLink} className="shrink-0">
             {copied ? <CheckCircle size={14} weight="bold" className="text-accent" /> : <Copy size={14} weight="bold" />}
-            {copied ? "Copied!" : "Copy Link"}
+            {copied ? "Copied" : "Copy link"}
           </PrimaryButton>
         </div>
         <div className="mt-4 overflow-hidden rounded-sm border border-border-faint bg-bg px-3 py-2.5">
@@ -135,36 +141,45 @@ export default function ReferralsPage() {
         </div>
       </DashCard>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <DashCard>
-          <div className="mb-3 flex items-center gap-2">
-            <Users size={14} className="text-text-muted" />
-            <p className="text-sm text-text-muted">Total Signups</p>
+      <section
+        aria-label="Referral summary"
+        className="grid grid-cols-1 divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      >
+        <div className="p-5">
+          <div className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <Users size={14} aria-hidden />
+            Total signups
           </div>
-          <p className="font-mono text-2xl font-medium tracking-tight text-white">{stats.totalSignups}</p>
-        </DashCard>
-
-        <DashCard>
-          <div className="mb-3 flex items-center gap-2">
-            <ChartLineUp size={14} className="text-text-muted" />
-            <p className="text-sm text-text-muted">Conversion Rate</p>
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none text-text tabular-nums">{stats.totalSignups}</p>
+          <p className="mt-2 text-xs text-text-muted">People who joined with your link.</p>
+        </div>
+        <div className="p-5">
+          <div className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <ChartLineUp size={14} aria-hidden />
+            Conversion
           </div>
-          <p className="font-mono text-2xl font-medium tracking-tight text-white">{stats.conversionRate}%</p>
-        </DashCard>
-
-        <DashCard>
-          <div className="mb-3 flex items-center gap-2">
-            <Gift size={14} className="text-accent" />
-            <p className="text-sm text-text-muted">Total Earned</p>
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none text-text tabular-nums">{stats.conversionRate}%</p>
+          <p className="mt-2 text-xs text-text-muted">Signups that deployed a paid instance.</p>
+        </div>
+        <div className="p-5">
+          <div className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <Gift size={14} aria-hidden className="text-accent" />
+            Earned
           </div>
-          <p className="font-mono text-2xl font-medium tracking-tight text-white">
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none text-text tabular-nums">
             <PriceTag amount={stats.totalEarned} />
           </p>
-        </DashCard>
-      </div>
+          <p className="mt-2 text-xs text-text-muted">Credits added to your account.</p>
+        </div>
+      </section>
 
       <div>
-        <h2 className="mb-3 text-sm font-medium text-white">Referral History</h2>
+        <div className="mb-3 flex items-end justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-text">Referral history</h2>
+            <p className="mt-0.5 text-xs text-text-muted">Every signup and reward.</p>
+          </div>
+        </div>
         {history.length === 0 ? (
           <EmptyState
             title="No referrals yet"
@@ -172,37 +187,38 @@ export default function ReferralsPage() {
             icon={<Gift size={32} />}
           />
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {history.map((ref) => {
-              const paid = ref.status === "Paid Out";
-              return (
-                <div key={ref.id} className="elev-1">
-                  <DashCard className="p-4">
-                    <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-medium text-white">{ref.user}</p>
-                        <p className="mt-1 text-xs text-text-muted">Signed up on {formatSignedUp(ref.date)}</p>
-                      </div>
-                      <div className="text-left sm:text-right">
-                        <p className={`font-mono font-medium ${paid ? "text-accent" : "text-text-muted"}`}>
-                          {paid ? (
-                            <>
-                              +<PriceTag amount={ref.amount} />
-                            </>
-                          ) : (
-                            <PriceTag amount={ref.amount} />
-                          )}
-                        </p>
-                        <p className="mt-1 text-xs text-text-muted">
-                          {paid && ref.paidAt ? `Reward paid ${formatSignedUp(ref.paidAt)}` : ref.status}
-                        </p>
-                      </div>
-                    </div>
-                  </DashCard>
-                </div>
-              );
-            })}
-          </div>
+          <DashCard padding={false} className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-border-faint text-xs font-medium text-text-muted">
+                  <th className="px-4 py-3">Person</th>
+                  <th className="px-4 py-3">Signed up</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Reward</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-faint">
+                {history.map((ref) => {
+                  const paid = ref.status === "Paid Out";
+                  return (
+                    <tr key={ref.id} className="transition-colors hover:bg-surface-hover/50">
+                      <td className="max-w-[16rem] truncate px-4 py-3.5 font-medium text-text" title={ref.user}>{ref.user}</td>
+                      <td className="px-4 py-3.5 text-text-muted">{formatSignedUp(ref.date)}</td>
+                      <td className="px-4 py-3.5">
+                        <span className={paid ? "text-success" : "text-text-muted"}>
+                          {paid ? (ref.paidAt ? `Paid ${formatSignedUp(ref.paidAt)}` : "Paid") : ref.status}
+                        </span>
+                      </td>
+                      <td className={`px-4 py-3.5 text-right font-mono ${paid ? "text-accent" : "text-text-muted"}`}>
+                        {paid ? "+" : ""}
+                        <PriceTag amount={ref.amount} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </DashCard>
         )}
       </div>
     </div>

@@ -4,7 +4,7 @@ export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return (
     <div
       className={`
-        animate-pulse rounded-md bg-border/50
+        animate-pulse rounded-md bg-border-subtle
         ${className ?? ""}
       `}
       {...props}
@@ -20,7 +20,7 @@ export function CardSkeleton({
   return (
     <div
       className={`
-        rounded-xl border border-border/70 bg-surface/30 p-5 space-y-3 animate-pulse
+        rounded-lg border border-border-subtle bg-card/50 p-5 space-y-3 animate-pulse
         ${className ?? ""}
       `}
       {...props}
@@ -39,13 +39,13 @@ export function TableSkeleton({
   ...props
 }: { rows?: number; columns?: number } & React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-border/70 bg-surface/30 shadow-sm animate-pulse" {...props}>
-      <div className="border-b border-border/70 bg-surface/50 px-5 py-3.5 flex gap-4">
+    <div className="w-full overflow-hidden rounded-lg border border-border-subtle bg-card/50 animate-pulse" {...props}>
+      <div className="border-b border-border-subtle bg-surface/40 px-5 py-3.5 flex gap-4">
         {Array.from({ length: columns }).map((_, i) => (
           <div key={i} className="h-3.5 bg-border/60 rounded flex-1" />
         ))}
       </div>
-      <div className="divide-y divide-border/40">
+      <div className="divide-y divide-border-faint">
         {Array.from({ length: rows }).map((_, i) => (
           <div key={i} className="px-5 py-4 flex gap-4 items-center">
             {Array.from({ length: columns }).map((_, j) => (
@@ -67,7 +67,7 @@ export function ListSkeleton({
       {Array.from({ length: items }).map((_, i) => (
         <div
           key={i}
-          className="flex items-center gap-4 rounded-xl border border-border/70 bg-surface/30 p-4"
+          className="flex items-center gap-4 rounded-lg border border-border-subtle bg-card/50 p-4"
         >
           <div className="h-10 w-10 shrink-0 rounded-md bg-border/60" />
           <div className="flex-1 space-y-2">
@@ -101,7 +101,7 @@ export function GridSkeleton({
       {Array.from({ length: items }).map((_, i) => (
         <div
           key={i}
-          className="rounded-xl border border-border/70 bg-surface/30 p-5 space-y-3"
+          className="rounded-lg border border-border-subtle bg-card/50 p-5 space-y-3"
         >
           <div className="h-6 w-1/4 bg-border/60 rounded" />
           <div className="h-8 w-1/2 bg-border/80 rounded" />
@@ -119,7 +119,7 @@ export function StatGridSkeleton({
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 animate-pulse" {...props}>
       {Array.from({ length: items }).map((_, i) => (
-        <div key={i} className="rounded-xl border border-border/70 bg-surface/30 p-6 space-y-3">
+        <div key={i} className="rounded-lg border border-border-subtle bg-card/50 p-6 space-y-3">
           <div className="h-3 w-24 bg-border/60 rounded" />
           <div className="h-8 w-32 bg-border/80 rounded" />
           <div className="h-3 w-16 bg-border/40 rounded" />
@@ -143,7 +143,7 @@ export function PageHeaderSkeleton({ ...props }: React.HTMLAttributes<HTMLDivEle
 
 export function EmptyStateSkeleton({ ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-surface/20 px-6 py-14 text-center animate-pulse" {...props}>
+    <div className="flex flex-col items-center justify-center rounded-lg border border-border-subtle bg-card/50 px-6 py-14 text-center animate-pulse" {...props}>
       <div className="mb-4 h-12 w-12 rounded-full bg-border/60" />
       <div className="h-4 w-48 bg-border/60 rounded" />
       <div className="mt-2 h-3 w-64 bg-border/40 rounded" />

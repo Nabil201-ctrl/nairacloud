@@ -55,9 +55,9 @@ export function SegmentedRing({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           {label != null ? (
-            <span className="text-[18px] font-medium tracking-tight text-white">{label}</span>
+            <span className="text-[18px] font-medium tracking-tight text-text">{label}</span>
           ) : (
-            <span className="text-[18px] font-medium tracking-tight text-white">{Math.round(pct * 100)}%</span>
+            <span className="text-[18px] font-medium tracking-tight text-text">{Math.round(pct * 100)}%</span>
           )}
         </div>
       </div>

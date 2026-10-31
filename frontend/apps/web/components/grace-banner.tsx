@@ -40,22 +40,22 @@ export function GraceBanner() {
 
   return (
     <div className="relative px-4 pt-4 md:px-6 lg:px-6" data-testid="grace-banner">
-      <div className="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 px-4 py-3">
+      <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3">
         <WarningCircle size={16} className="mt-0.5 shrink-0 text-warning" />
-        <div className="min-w-0 text-[13px]">
-          <p className="font-medium text-text">Payment needed — renewing soon</p>
+        <div className="min-w-0 text-sm">
+          <p className="font-medium text-text">Payment needed to keep these instances running</p>
           <p className="mt-0.5 text-text-muted">
-            {names} {graced.length > 1 ? "are" : "is"} on <span className="font-mono">GRACE</span> after a failed payment. Update your card or top up your wallet before the grace window ends to keep running.
+            {names} {graced.length > 1 ? "are" : "is"} in the grace period after a failed payment. Update the card on file before the grace window ends.
           </p>
-          <a href="/dashboard/billing" className="mt-1.5 inline-block text-[12px] font-medium text-accent hover:text-accent-hover">
-            Fix payment →
+          <a href="/dashboard/billing" className="mt-1.5 inline-block text-xs font-medium text-accent hover:text-accent-hover">
+            Update payment method
           </a>
         </div>
         <button
           type="button"
           aria-label="Dismiss"
           onClick={() => setDismissed(true)}
-          className="ml-auto shrink-0 p-1 text-text-muted hover:text-text"
+          className="ml-auto shrink-0 rounded-sm p-1 text-text-muted transition-colors hover:bg-surface hover:text-text"
         >
           <X size={16} />
         </button>

@@ -48,8 +48,8 @@ export function SegmentedControl<T extends string>({
               "inline-flex h-full items-center justify-center gap-1 rounded-[5px] px-2.5 text-[12px] transition-colors duration-150",
               active
                 ? accentActive
-                  ? "bg-segment-active text-white"
-                  : "bg-control-active text-white"
+                  ? "bg-segment-active text-text"
+                  : "bg-control-active text-text"
                 : "text-text-muted hover:text-text-hover",
               opt.locked && "cursor-not-allowed opacity-50",
             )}
@@ -85,10 +85,10 @@ export function TimeRangePicker({
     >
       {(
         [
-          { value: "realtime", label: "LIVE" },
-          { value: "24h", label: "24H" },
-          { value: "7d", label: "7D" },
-          { value: "30d", label: "30D" },
+          { value: "realtime", label: "Live" },
+          { value: "24h", label: "24h" },
+          { value: "7d", label: "7d" },
+          { value: "30d", label: "30d" },
         ] as const
       ).map((opt) => {
         const active = opt.value === value;
@@ -101,7 +101,7 @@ export function TimeRangePicker({
             onClick={() => onChange(opt.value)}
             className={cn(
               "inline-flex h-full items-center justify-center rounded-[5px] px-2.5 text-[12px] transition-colors duration-150",
-              active ? "bg-control-active text-white" : "text-text-disabled hover:text-text-muted",
+              active ? "bg-control-active text-text" : "text-text-disabled hover:text-text-muted",
             )}
           >
             {opt.label}

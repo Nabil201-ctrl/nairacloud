@@ -1,12 +1,9 @@
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { StatusDot, PriceTag, EmptyState, EmptyStateSkeleton } from "@nairacloud/ui";
+import { StatusDot, PriceTag, EmptyState } from "@nairacloud/ui";
 import { InstanceMenu } from "@/components/instance-menu";
 import { apiServer as api } from "@/lib/api-server";
-import { DashCard, Icon, PageHeader, PrimaryButton } from "@/components/dashboard";
-
-const STAT_ICON =
-  "flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary";
+import { Icon, LinkButton, PageHeader } from "@/components/dashboard";
 
 type Instance = {
   id: string;
@@ -18,6 +15,7 @@ type Instance = {
   createdAt: string;
   expiresAt: string;
   usage: { cpu: number; ram: number; disk: number };
+  quarantine?: { active?: boolean } | null;
 };
 type Plan = {
   id: string;
@@ -30,13 +28,6 @@ type Plan = {
   priceNgn: number;
   status: string;
 };
-
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 12) return "Good morning";
-  if (h < 17) return "Good afternoon";
-  return "Good evening";
-}
 
 function planNameOf(plan: unknown): string {
   if (typeof plan === "string") return plan;
@@ -58,6 +49,7 @@ function normalizeInstance(raw: Record<string, unknown>): Instance {
     createdAt: String(raw.createdAt ?? ""),
     expiresAt: String(raw.expiresAt ?? ""),
     usage: usage ?? { cpu: 0, ram: 0, disk: 0 },
+    quarantine: (raw.quarantine as Instance["quarantine"]) ?? null,
   };
 }
 
@@ -66,63 +58,29 @@ function isActiveStatus(status: string): boolean {
   return ["RUNNING", "CREATING", "BOOTING", "RESTARTING", "REBUILDING", "WAITLISTED"].includes(key);
 }
 
-/** Stat tile — server-rendered. */
-function StatTile({
-  label,
-  value,
-  icon,
-  href,
-  cta,
-}: {
-  label: string;
-  value: ReactNode;
-  icon: ReactNode;
-  href: string;
-  cta: string;
-}) {
-  return (
-    <DashCard className="elev-1 flex flex-col">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm text-text-muted">{label}</p>
-          <p className="mt-2 font-mono text-2xl font-medium tracking-tight text-white tabular-nums">{value}</p>
-        </div>
-        <div className={STAT_ICON} aria-hidden>{icon}</div>
-      </div>
-      <Link
-        href={href}
-        className="mt-auto inline-flex items-center gap-1 pt-3 text-sm text-text-secondary transition-colors hover:text-white"
-      >
-          {cta} <Icon name="arrowRight" size={12} weight="bold" />
-      </Link>
-    </DashCard>
+function formatDate(iso: string): string {
+  const value = new Date(iso);
+  if (Number.isNaN(value.getTime())) return "—";
+  return value.toLocaleDateString("en-NG", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function Metric({ label, value, detail, href }: { label: string; value: ReactNode; detail?: string; href?: string }) {
+  const content = (
+    <>
+      <p className="text-xs font-medium text-text-muted">{label}</p>
+      <p className="mt-2 font-mono text-[22px] font-medium leading-none tracking-tight text-text tabular-nums">{value}</p>
+      {detail ? <p className="mt-2 text-xs text-text-muted">{detail}</p> : null}
+    </>
+  );
+  return href ? (
+    <Link href={href} className="block rounded-md p-5 transition-colors hover:bg-surface/60">
+      {content}
+    </Link>
+  ) : (
+    <div className="p-5">{content}</div>
   );
 }
 
-function SpecRow({
-  k,
-  v,
-  mono,
-  subtitle,
-}: {
-  k: string;
-  v: string | React.ReactNode;
-  mono?: boolean;
-  subtitle?: string;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface-hover/40 sm:flex-row sm:items-center sm:gap-4">
-      <dt className="w-40 shrink-0 text-sm text-text-muted">{k}</dt>
-      <dd className={`min-w-0 break-all text-sm text-white ${mono ? "font-mono text-xs" : ""}`}>{v}</dd>
-      {subtitle && (
-        <dd className="text-xs text-text-secondary">{subtitle}</dd>
-      )}
-    </div>
-  );
-}
-
-/** Server-rendered overview page. Data is fetched on the server so the initial
- * paint has content immediately — no skeleton flash. */
 export default async function OverviewPage() {
   const [insts, pl, me] = await Promise.all([
     api().get("/v1/instances") as Promise<{
@@ -138,8 +96,8 @@ export default async function OverviewPage() {
   const name = me?.name?.trim() || me?.email?.split("@")[0] || null;
 
   const running = instances.filter((i) => isActiveStatus(i.status));
-  const matchPlan = (name: string) =>
-    plans.find((p) => p.name === name || p.slug === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase());
+  const matchPlan = (plan: string) =>
+    plans.find((p) => p.name === plan || p.slug === plan.toLowerCase() || p.name.toLowerCase() === plan.toLowerCase());
 
   const monthlySpend = running.reduce((sum, i) => sum + (matchPlan(i.plan)?.priceNgn ?? 0), 0);
   const totalStorage = running.reduce((sum, i) => sum + (matchPlan(i.plan)?.storageGb ?? 0), 0);
@@ -147,157 +105,178 @@ export default async function OverviewPage() {
   const clusterRam = running.reduce((sum, i) => sum + i.usage.ram, 0);
   const clusterDisk = running.reduce((sum, i) => sum + i.usage.disk, 0);
 
+  const attention = instances.filter((i) => {
+    const status = i.status.toUpperCase();
+    return i.quarantine?.active || ["ERROR", "FAILED", "DEGRADED", "SUSPENDED", "PAUSED"].includes(status);
+  });
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       <PageHeader
-        eyebrow="Overview"
-        title={`${greeting()}${name ? `, ${name}` : ""}`}
-        description="Here is what is happening with your infrastructure today."
+        title={`${name ? `${name}'s fleet` : "Your fleet"}`}
+        description="Every instance, its state, and what it costs each month. Open one to connect or change it."
         actions={
-          <a
-            href="/dashboard/instances/new"
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-3.5 text-[13px] font-medium text-black transition-colors hover:bg-white/90"
-          >
-            <Icon name="plus" size={14} weight="bold" /> Deploy Instance
-          </a>
+          <LinkButton href="/dashboard/instances/new">
+            <Icon name="plus" size={14} weight="bold" /> Create instance
+          </LinkButton>
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatTile
-          label="Active instances"
-          icon={<Icon name="computerTower" size={20} weight="bold" />}
-          href="/dashboard/instances"
-          cta="Manage instances"
+      {attention.length > 0 ? (
+        <section aria-labelledby="attention-title" className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+          <div className="flex items-start gap-3">
+            <Icon name="warning" size={18} weight="fill" className="mt-0.5 shrink-0 text-warning" />
+            <div className="min-w-0 flex-1">
+              <p id="attention-title" className="text-sm font-medium text-text">
+                {attention.length} instance{attention.length === 1 ? " needs" : "s need"} attention
+              </p>
+              <ul className="mt-2 space-y-1.5">
+                {attention.slice(0, 3).map((i) => (
+                  <li key={i.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                    <Link href={`/dashboard/instances/${i.id}`} className="font-mono text-text underline decoration-border-hover underline-offset-4 hover:text-accent">
+                      {i.hostname}
+                    </Link>
+                    <StatusDot status={i.status} />
+                    <span className="text-text-muted">
+                      {i.quarantine?.active
+                        ? "Quarantined. Contact support to appeal."
+                        : i.status.toUpperCase() === "PAUSED" || i.status.toUpperCase() === "SUSPENDED"
+                          ? "Paused. Renew the subscription."
+                          : "Open the instance for details."}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {attention.length > 3 ? (
+                <Link href="/dashboard/instances" className="mt-2 inline-block text-xs font-medium text-accent hover:text-accent-hover">
+                  View all affected instances
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      <section aria-label="Fleet summary" className="grid grid-cols-1 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <Metric
+          label="Running instances"
           value={
             <>
               {running.length}
-              <span className="ml-1 text-sm font-normal text-text-muted">/ {instances.length}</span>
+              <span className="ml-1 text-sm font-normal text-text-muted">of {instances.length}</span>
             </>
           }
+          detail={instances.length === 0 ? "Nothing deployed yet" : `${attention.length} need attention`}
+          href="/dashboard/instances"
         />
-        <StatTile
-          label="Monthly run rate"
-          icon={<Icon name="trendUp" size={20} weight="bold" />}
-          href="/dashboard/usage"
-          cta="View usage"
-          value={<PriceTag amount={monthlySpend} />}
-        />
-        <StatTile
-          label="Allocated storage"
-          icon={<Icon name="hardDrive" size={20} weight="bold" />}
-          href="/dashboard/usage"
-          cta="View usage"
-          value={`${totalStorage} GB`}
-        />
-      </div>
+        <Metric label="Monthly run rate" value={<PriceTag amount={monthlySpend} />} detail="Active plans only" href="/dashboard/billing" />
+        <Metric label="Allocated storage" value={`${totalStorage} GB`} detail="Across running instances" href="/dashboard/usage" />
+        <Metric label="Billing" value="Review" detail="Subscriptions and invoices" href="/dashboard/billing" />
+      </section>
 
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-medium text-white">Usage</h2>
+      <section aria-labelledby="instances-title">
+        <div className="mb-3 flex items-end justify-between gap-3">
+          <div>
+            <h2 id="instances-title" className="text-base font-semibold text-text">Instances</h2>
+            <p className="mt-0.5 text-xs text-text-muted">{instances.length === 0 ? "Deploy your first server to get started." : `${instances.length} total, newest first.`}</p>
+          </div>
+          {instances.length > 0 ? (
+            <Link href="/dashboard/instances" className="text-xs font-medium text-text-muted transition-colors hover:text-text">
+              View all
+            </Link>
+          ) : null}
         </div>
 
-        <DashCard className="overflow-hidden">
-          <dl className="divide-y divide-border-faint">
-            <SpecRow
-              k="Cluster CPU"
-              v={`${clusterCpu}%`}
-              subtitle={`${running.length} of ${instances.length} instances running`}
-              mono
-            />
-            <SpecRow
-              k="Cluster RAM"
-              v={`${Math.round(clusterRam / 1024)} GB`}
-              subtitle="Across running instances"
-              mono
-            />
-            <SpecRow
-              k="Cluster Disk"
-              v={`${clusterDisk} GB`}
-              subtitle="Allocated across running instances"
-            />
-            <SpecRow
-              k="Monthly run rate"
-              v={<PriceTag amount={monthlySpend} />}
-              subtitle="Estimated monthly spend on active instances"
-            />
-          </dl>
-        </DashCard>
-      </div>
-
-      <div className="space-y-4">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-white">Recent instances</h2>
-            {instances.length > 0 ? (
-              <a
-                href="/dashboard/instances"
-                className="text-sm text-text-muted transition-colors hover:text-text-secondary"
-              >
-                View all →
-              </a>
+        {instances.length === 0 ? (
+          <EmptyState
+            title="No instances yet"
+            body="Deploy a server and it will appear here with its address, status, and monthly cost."
+            icon={<Icon name="computerTower" size={30} weight="duotone" />}
+            action={<LinkButton href="/dashboard/instances/new">Create instance</LinkButton>}
+          />
+        ) : (
+          <div className="overflow-hidden rounded-lg border border-border-subtle">
+            <table className="w-full table-fixed border-collapse text-left">
+              <caption className="sr-only">Your cloud instances</caption>
+              <thead className="bg-surface/50">
+                <tr className="border-b border-border-subtle text-xs text-text-muted">
+                  <th scope="col" className="w-[38%] px-4 py-2.5 font-medium sm:w-[30%]">Instance</th>
+                  <th scope="col" className="w-[22%] px-4 py-2.5 font-medium">Status</th>
+                  <th scope="col" className="hidden w-[16%] px-4 py-2.5 font-medium md:table-cell">Plan</th>
+                  <th scope="col" className="hidden w-[20%] px-4 py-2.5 font-medium lg:table-cell">Address</th>
+                  <th scope="col" className="hidden w-[12%] px-4 py-2.5 font-medium xl:table-cell">Created</th>
+                  <th scope="col" className="w-12 px-2 py-2.5"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-faint">
+                {instances.slice(0, 8).map((i) => {
+                  const plan = matchPlan(i.plan);
+                  return (
+                    <tr key={i.id} className="group transition-colors hover:bg-surface/40">
+                      <td className="min-w-0 px-4 py-3">
+                        <Link href={`/dashboard/instances/${i.id}`} className="flex min-w-0 items-center gap-2.5">
+                          <Icon name="terminalWindow" size={15} className="shrink-0 text-text-muted" />
+                          <span className="min-w-0">
+                            <span className="block truncate font-mono text-[13px] font-medium text-text">{i.hostname}</span>
+                            <span className="mt-0.5 block truncate text-[11px] text-text-muted md:hidden">{i.plan || i.os || "Instance"}</span>
+                          </span>
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusDot status={i.status} />
+                        {i.quarantine?.active ? <span className="mt-0.5 block text-[11px] text-danger">Quarantined</span> : null}
+                      </td>
+                      <td className="hidden px-4 py-3 md:table-cell">
+                        <span className="block truncate text-xs text-text-secondary">{i.plan || "—"}</span>
+                        <span className="mt-0.5 block truncate text-[11px] text-text-muted">
+                          {plan ? `${plan.cpu} vCPU / ${plan.ramMb >= 1024 ? `${plan.ramMb / 1024} GB` : `${plan.ramMb} MB`}` : i.os || "—"}
+                        </span>
+                      </td>
+                      <td className="hidden px-4 py-3 lg:table-cell">
+                        <span className="block truncate font-mono text-xs text-text-secondary">{i.ip || "—"}</span>
+                      </td>
+                      <td className="hidden px-4 py-3 text-xs text-text-muted xl:table-cell">{formatDate(i.createdAt)}</td>
+                      <td className="px-2 py-3 text-right">
+                        <InstanceMenu instance={i} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {instances.length > 8 ? (
+              <div className="border-t border-border-subtle px-4 py-2.5 text-right">
+                <Link href="/dashboard/instances" className="text-xs font-medium text-accent hover:text-accent-hover">
+                  View all {instances.length} instances
+                </Link>
+              </div>
             ) : null}
           </div>
+        )}
+      </section>
 
-          {instances.length === 0 ? (
-            <EmptyStateSkeleton />
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {instances.slice(0, 6).map((i) => {
-                const plan = matchPlan(i.plan);
-                return (
-                  <div key={i.id} className="relative">
-                    <a
-                      href={`/dashboard/instances/${i.id}`}
-                      className="elev-1 block h-full cursor-pointer rounded-md transition-colors hover:border-border"
-                    >
-                      <DashCard className="flex h-full flex-col p-4">
-                        <div className="flex min-w-0 items-start gap-3 pr-12">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-secondary">
-                            <Icon name="terminalWindow" size={16} weight="bold" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="mb-1 flex min-w-0 items-center gap-2">
-                              <p className="min-w-0 flex-1 truncate font-mono text-sm font-medium text-white" title={i.hostname}>
-                                {i.hostname}
-                              </p>
-                              <StatusDot
-                                className="shrink-0"
-                                status={i.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused" | "Degraded"}
-                              />
-                            </div>
-                            <p className="truncate font-mono text-xs text-text-muted" title={[i.plan, i.os].filter(Boolean).join(" · ")}>
-                              <span>{i.plan}</span>
-                              <span aria-hidden> · </span>
-                              <span>{i.os}</span>
-                              {plan ? (
-                                <>
-                                  <span className="hidden sm:inline" aria-hidden> · </span>
-                                  <span className="hidden sm:inline">{`${plan.cpu}vCPU`}</span>
-                                  <span className="hidden sm:inline" aria-hidden> · </span>
-                                  <span className="hidden sm:inline">
-                                    {plan.ramMb >= 1024 ? `${plan.ramMb / 1024}GB` : `${plan.ramMb}MB`} RAM
-                                  </span>
-                                </>
-                              ) : null}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="mt-3 min-w-0 border-t border-border-faint pt-3 font-mono text-xs text-text-muted">
-                          <span className="block truncate text-text-secondary" title={i.ip || undefined}>{i.ip || "—"}</span>
-                        </div>
-                      </DashCard>
-                    </a>
-                    <div className="absolute right-2 top-2">
-                      <InstanceMenu instance={i} />
-                    </div>
-                  </div>
-                );
-              })}
+      <section aria-labelledby="usage-title">
+        <h2 id="usage-title" className="mb-3 text-base font-semibold text-text">Fleet usage</h2>
+        <div className="overflow-hidden rounded-lg border border-border-subtle bg-card">
+          <dl className="divide-y divide-border-faint">
+            <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+              <dt className="w-40 shrink-0 text-xs text-text-muted">Average CPU</dt>
+              <dd className="font-mono text-sm text-text tabular-nums">{clusterCpu}%</dd>
+              <dd className="text-xs text-text-muted sm:ml-auto">{running.length} of {instances.length} running</dd>
             </div>
-          )}
+            <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+              <dt className="w-40 shrink-0 text-xs text-text-muted">RAM in use</dt>
+              <dd className="font-mono text-sm text-text tabular-nums">{Math.round(clusterRam / 1024)} GB</dd>
+              <dd className="text-xs text-text-muted sm:ml-auto">Across running instances</dd>
+            </div>
+            <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+              <dt className="w-40 shrink-0 text-xs text-text-muted">Disk in use</dt>
+              <dd className="font-mono text-sm text-text tabular-nums">{clusterDisk} GB</dd>
+              <dd className="text-xs text-text-muted sm:ml-auto">Allocated across running instances</dd>
+            </div>
+          </dl>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

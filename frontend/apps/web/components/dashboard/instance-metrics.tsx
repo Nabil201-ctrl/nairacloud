@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { DashCard } from "./dash-card";
 import { SegmentedControl } from "./segmented-control";
-import { SmoothBarChart, type ChartPoint } from "./smooth-line-chart";
+import { SmoothAreaChart, type ChartPoint } from "./smooth-line-chart";
 
 /** Raw sample returned by `GET /v1/instances/:id/metrics`. */
 export type InstanceMetricPoint = {
@@ -72,20 +72,22 @@ const MetricChartCardInner = ({
   color,
   data,
   valueFormatter,
+  yMax,
 }: {
   label: string;
   peakLabel: string;
   color: string;
   data: ChartPoint[];
   valueFormatter: (v: number) => string;
+  yMax?: number | undefined;
 }) => (
     <DashCard padding={false} className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
-        <span className="text-sm font-medium text-white">{label}</span>
+        <span className="text-sm font-medium text-text">{label}</span>
         <span className="font-mono text-xs text-text-muted">Peak: {peakLabel}</span>
       </div>
       <div className="bg-bg/40 px-2 pb-2 pt-3">
-        <SmoothBarChart data={data} height={120} color={color} valueFormatter={valueFormatter} showAxes />
+        <SmoothAreaChart data={data} height={120} color={color} valueFormatter={valueFormatter} yMax={yMax} showAxes />
       </div>
     </DashCard>
   );
@@ -180,7 +182,7 @@ export function InstanceMetricsPanel({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h2 className="text-sm font-medium text-white">Instance metrics</h2>
+          <h2 className="text-sm font-medium text-text">Instance metrics</h2>
           <p className="mt-1 text-sm text-text-muted">
             {selected ? (
               <>
@@ -200,7 +202,7 @@ export function InstanceMetricsPanel({
           {selected ? (
             <Link
               href={`/dashboard/instances/${selected.id}`}
-              className="text-sm text-text-secondary transition-colors hover:text-white"
+              className="text-sm text-text-secondary transition-colors hover:text-text"
             >
               Open instance →
             </Link>
@@ -229,12 +231,12 @@ export function InstanceMetricsPanel({
         <p className="py-10 text-center text-sm text-text-muted">Loading metrics…</p>
       ) : instances.length === 0 ? (
         <DashCard className="py-10 text-center">
-          <p className="text-sm font-medium text-white">No instances deployed</p>
+          <p className="text-sm font-medium text-text">No instances deployed</p>
           <p className="mt-2 text-sm text-text-muted">Deploy an instance to see its live resource usage here.</p>
         </DashCard>
       ) : points.length === 0 ? (
         <DashCard className="py-10 text-center">
-          <p className="text-sm font-medium text-white">No metrics yet</p>
+          <p className="text-sm font-medium text-text">No metrics yet</p>
           <p className="mt-2 text-sm text-text-muted">
             Samples appear once our server starts reporting usage for this range.
           </p>
@@ -242,28 +244,29 @@ export function InstanceMetricsPanel({
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <MetricChartCard
-            label="CPU Utilization"
+            label="CPU utilization"
             peakLabel={`${Math.round(peak(cpuVals))}%`}
             color="var(--accent)"
             data={series.cpu}
             valueFormatter={(v) => `${v}%`}
+            yMax={100}
           />
           <MetricChartCard
-            label="Memory Usage"
+            label="Memory usage"
             peakLabel={`${formatPeak(peak(ramVals), "MB")}`}
             color="var(--info)"
             data={series.ram}
             valueFormatter={(v) => formatPeak(v, "MB")}
           />
           <MetricChartCard
-            label="Disk Usage"
+            label="Disk usage"
             peakLabel={`${formatPeak(peak(diskVals), "GB")}`}
             color="var(--warning)"
             data={series.disk}
             valueFormatter={(v) => formatPeak(v, "GB")}
           />
           <MetricChartCard
-            label="Network Traffic"
+            label="Network traffic"
             peakLabel={`${formatPeak(peak(netVals), "MB")}`}
             color="var(--text)"
             data={series.net}
@@ -272,7 +275,7 @@ export function InstanceMetricsPanel({
         </div>
       )}
 
-      <p className="font-mono text-[10px] uppercase tracking-wider text-text-muted">Resource usage · range {range}</p>
+      <p className="font-mono text-[10px] text-text-muted">Resource usage · range {range}</p>
     </div>
   );
 }

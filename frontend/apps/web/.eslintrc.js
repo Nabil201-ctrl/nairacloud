@@ -1,8 +1,8 @@
 /** @type {import('eslint').Linter.Config} */
 module.exports = {
-  ignores: ['.next/', 'node_modules/'],
-  languageOptions: {
-    ecmaVersion: 2022,
-    sourceType: 'module',
+  extends: ["next/core-web-vitals"],
+  ignorePatterns: [".next/", "node_modules/"],
+  rules: {
+    "react/no-unescaped-entities": "off",
   },
 };

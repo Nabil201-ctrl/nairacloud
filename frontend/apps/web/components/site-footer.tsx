@@ -64,7 +64,7 @@ export function SiteFooter() {
               aria-label={c.head}
               className="flex flex-col gap-3"
             >
-              <h3 className="font-mono text-xs uppercase tracking-[0.18em] text-text">
+              <h3 className="font-mono text-xs text-text">
                 {c.head}
               </h3>
               <ul className="flex flex-col gap-2.5">

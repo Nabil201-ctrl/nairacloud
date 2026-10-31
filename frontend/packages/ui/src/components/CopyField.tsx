@@ -16,7 +16,7 @@ export function CopyField({ value, label }: { value: string; label: string }) {
   }
   return (
     <div
-      className={`flex min-w-0 max-w-full gap-2 overflow-hidden rounded-sm border border-border bg-surface px-3 py-2 ${
+      className={`flex min-w-0 max-w-full gap-3 overflow-hidden rounded-md border border-border-subtle bg-surface/60 px-3 py-2.5 ${
         multiline ? "items-start" : "items-center"
       }`}
     >
@@ -31,7 +31,7 @@ export function CopyField({ value, label }: { value: string; label: string }) {
       <button
         type="button"
         onClick={() => void onCopy()}
-        className="shrink-0 text-sm text-accent hover:text-accent-hover"
+        className="shrink-0 rounded-sm px-1 text-xs font-semibold text-accent transition-colors hover:text-accent-hover"
       >
         {copied ? "Copied" : "Copy"}
       </button>

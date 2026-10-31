@@ -15,7 +15,7 @@ export function DashCard({
   return (
     <div
       className={cn(
-        "min-w-0 max-w-full overflow-hidden rounded-md border border-border-subtle transition-colors duration-150 hover:border-border",
+        "min-w-0 max-w-full overflow-hidden rounded-lg border border-border-subtle",
         variant === "card" && "bg-card",
         variant === "surface" && "bg-surface",
         variant === "panel" && "bg-main",
@@ -47,7 +47,7 @@ export function ChartCard({
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-medium text-text-secondary">{title}</p>
           {metric != null ? (
-            <div className="text-2xl font-medium tracking-tight text-white tabular-nums">{metric}</div>
+            <div className="text-2xl font-medium tracking-tight text-text tabular-nums">{metric}</div>
           ) : null}
         </div>
         {controls ? <div className="shrink-0">{controls}</div> : null}

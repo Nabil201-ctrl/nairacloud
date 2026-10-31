@@ -26,7 +26,7 @@ export function AuthCard({ title, sub, badge, children }: AuthCardProps) {
 
         <div className="rounded-md border border-border bg-card px-6 py-7 sm:px-7 sm:py-8">
           {badge ? (
-            <div className="mb-4 inline-flex items-center gap-1.5 rounded-sm border border-border-subtle bg-surface px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
+            <div className="mb-4 inline-flex items-center gap-1.5 rounded-sm border border-border-subtle bg-surface px-2 py-1 text-[11px] font-medium text-text-muted">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               {badge}
             </div>

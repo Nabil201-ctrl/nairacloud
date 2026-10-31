@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PriceTag, CapacityBanner, Skeleton, CardSkeleton, formatUsd } from "@nairacloud/ui";
 import { toast } from "sonner";
-import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, CaretRight, Trash, Info, X } from "@phosphor-icons/react";
+import { Check, ArrowRight, ArrowLeft, Plus, Globe, Copy, CircleNotch, Trash } from "@phosphor-icons/react";
 import { ApiError } from "@nairacloud/api-client";
 import { api } from "@/lib/api";
 import { AddSshKeyDialog } from "@/components/add-ssh-key-dialog";
@@ -41,27 +41,26 @@ type ProvisionStep = {
 const PROVISION_STEPS: ProvisionStep[] = [
   {
     id: "payment",
-    title: "Payment verified",
-    description: "Transaction confirmed and wallet balance debited for monthly compute resources.",
-    detail: "tx_auto_confirmed · Wallet payment ok",
+    title: "Checkout confirmed",
+    description: "Paystack confirmed the charge. We are reserving the server for your workspace.",
+    detail: "Payment confirmed",
   },
   {
     id: "boot",
-    title: "Instance booting",
-    description: "Writing OS disk image to NVMe array and initializing kernel boot sequence.",
-    detail: "OS Kernel: Linux 6.x · NVMe SSD",
+    title: "Writing the disk",
+    description: "Copying the operating system image and starting the boot sequence.",
+    detail: "NVMe storage",
   },
   {
     id: "network",
-    title: "Network & Security",
-    description: "Allocating a public HTTPS hostname, a unique SSH port, and host firewall rules.",
-    showActions: true,
+    title: "Configuring access",
+    description: "Assigning the public hostname and SSH port, then applying firewall rules.",
   },
   {
     id: "ready",
     title: "Server ready",
-    description: "Your cloud instance is live and ready for secure SSH connections.",
-    detail: "Status: RUNNING · 100% Provisioned",
+    description: "The instance is online. Connection details appear on its page.",
+    detail: "Running",
   },
 ];
 
@@ -112,9 +111,9 @@ type CreateNext = {
 };
 
 const selectClass = (selected: boolean, disabled?: boolean) =>
-  `w-full rounded-md border bg-card p-4 text-left transition-colors disabled:cursor-not-allowed ${
-    selected ? "border-border-hover bg-surface-hover" : "border-border-faint hover:border-border"
-  } ${disabled ? "opacity-50" : ""}`;
+  `w-full rounded-md border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+    selected ? "border-accent/60 bg-nav-active/50" : "border-border-subtle bg-card hover:border-border-hover hover:bg-surface/60"
+  }`;
 
 export default function DeployWizard() {
   const router = useRouter();
@@ -143,7 +142,6 @@ export default function DeployWizard() {
   const [longWait, setLongWait] = useState(false);
   const [optimisticInstanceId, setOptimisticInstanceId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [sshInfoOpen, setSshInfoOpen] = useState(false);
   // Marketplace: BYO vs managed deps, catalog secrets, and free-form external keys.
   const [depMode, setDepMode] = useState<Record<string, "self" | "managed">>({});
   const [depEnv, setDepEnv] = useState<Record<string, string>>({});
@@ -262,6 +260,7 @@ export default function DeployWizard() {
     .filter((d) => d.managed && depMode[d.key] === "managed")
     .map((d) => d.key);
   const extraUsd = managedDependencyCostUsd(appDeps, managedServices);
+  const monthlyTotal = (plan?.priceNgn ?? 0) + Math.round(extraUsd * 1332);
   const unresolvedDeps = appDeps.filter(
     (d) => d.required && depMode[d.key] !== "managed" && !(depEnv[d.envKey] ?? "").trim(),
   );
@@ -587,7 +586,7 @@ export default function DeployWizard() {
     return (
       <section className="mx-auto max-w-xl pt-8">
         <DashCard className="p-6">
-          <h2 className="text-2xl font-medium tracking-tight text-white">Instance queued</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-text">Instance queued</h2>
           <p className="mt-3 text-sm leading-relaxed text-text-muted">
             <span className="font-mono text-accent">{hostname.trim()}</span> was added to the deployment queue. It
             will be provisioned automatically as soon as we can place it — you&apos;ll get an email when it boots.
@@ -619,14 +618,13 @@ export default function DeployWizard() {
         <button
           type="button"
           onClick={() => router.push("/dashboard/instances")}
-          className="mb-3 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-white"
+          className="mb-4 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-text"
         >
-          <ArrowLeft size={14} /> Back to Instances
+          <ArrowLeft size={14} /> Back to instances
         </button>
         <PageHeader
-          eyebrow="Compute"
-          title="Deploy cluster"
-          description="Create a cluster, optionally install a marketplace app, and set secrets or extra services."
+          title="Create an instance"
+          description="Pick a plan and image, set how you will connect, then name the server."
         />
       </div>
 
@@ -649,18 +647,18 @@ export default function DeployWizard() {
                       className={selectClass(selected, disabled)}
                     >
                       <div className="mb-2 flex items-center justify-between">
-                        <h3 className="text-sm font-medium text-white">{p.name}</h3>
+                        <h3 className="text-sm font-semibold text-text">{p.name}</h3>
                         {p.name === "STARTER" && (
-                          <span className="rounded-[4px] bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent">
+                          <span className="rounded-sm bg-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-accent">
                             Popular
                           </span>
                         )}
                       </div>
-                      <p className="mb-2 font-mono text-xs text-text-muted">
-                        {p.cpu} vCPU · {p.ramMb / 1024}GB RAM · {p.storageGb}GB NVMe
+                      <p className="mb-2 text-xs text-text-muted">
+                        {p.cpu} vCPU, {p.ramMb / 1024} GB RAM, {p.storageGb} GB NVMe
                       </p>
                       <p>
-                        <PriceTag amount={p.priceNgn} className="text-[18px] font-medium text-white" />
+                        <PriceTag amount={p.priceNgn} className="text-[18px] font-medium text-text" />
                         <span className="text-xs text-text-muted"> / mo</span>
                       </p>
                     </button>
@@ -697,7 +695,7 @@ export default function DeployWizard() {
                       onClick={() => setOs(o)}
                       className={selectClass(os === o)}
                     >
-                      <span className="font-mono text-sm font-medium text-white">{o}</span>
+                      <span className="font-mono text-sm font-medium text-text">{o}</span>
                     </button>
                   ))
                 : PLATFORMS.map((a) => (
@@ -714,9 +712,9 @@ export default function DeployWizard() {
                         <img src={a.logo} alt="" width={16} height={16} className="h-4 w-4 object-contain" />
                       </div>
                       <div className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-white">{a.name}</span>
+                        <span className="block truncate text-sm font-medium text-text">{a.name}</span>
                         <span className="mt-0.5 block text-xs text-text-muted">
-                          {ramLabel(a.minRamMb)} min · {a.description}
+                          {ramLabel(a.minRamMb)} minimum, {a.description}
                         </span>
                       </div>
                     </button>
@@ -737,7 +735,7 @@ export default function DeployWizard() {
             ) : null}
             {fit && fit.status !== "good" ? (
               <p
-                className={`mt-3 text-xs ${fit.status === "too-small" ? "text-danger" : "text-warn"}`}
+                className={`mt-3 text-xs ${fit.status === "too-small" ? "text-danger" : "text-warning"}`}
               >
                 {fit.message}
               </p>
@@ -754,15 +752,6 @@ export default function DeployWizard() {
                   { value: "ssh-key", label: "SSH key" },
                 ]}
               />
-            </div>
-
-            <div className="flex items-center justify-between mb-4">
-              <SecondaryButton
-                onClick={() => setSshInfoOpen(true)}
-                className="h-8 px-2 text-xs"
-              >
-                <Info size={13} /> Connection info
-              </SecondaryButton>
             </div>
 
             {authMethod === "password" ? (
@@ -797,7 +786,7 @@ export default function DeployWizard() {
                     </SecondaryButton>
                   </div>
                   <div className="mt-3">
-                    <label className="mb-1 block text-xs font-medium uppercase tracking-wider text-text-muted">
+                    <label className="mb-1 block text-xs font-medium text-text-muted">
                       Or set your own password
                     </label>
                     <input
@@ -844,7 +833,7 @@ export default function DeployWizard() {
                       className="h-3.5 w-3.5 cursor-pointer accent-accent"
                     />
                     <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:justify-between">
-                      <span className="block text-sm font-medium text-white">{k.name}</span>
+                      <span className="block text-sm font-medium text-text">{k.name}</span>
                       <span className="mt-1 block truncate font-mono text-xs text-text-muted sm:mt-0">{k.fingerprint}</span>
                     </span>
                   </label>
@@ -900,14 +889,14 @@ export default function DeployWizard() {
               </p>
 
               <DashCard className="mb-4 space-y-3 p-4">
-                  <h3 className="text-sm font-medium text-white">Secrets &amp; external keys</h3>
+                  <h3 className="text-sm font-semibold text-text">Secrets and external keys</h3>
                   <p className="text-xs text-text-muted">
                     API keys, admin passwords, and signing secrets. Stored encrypted and injected
                     when the app starts.
                   </p>
                   {appEnvVars.map((ev) => (
                     <label key={ev.key} className="block">
-                      <span className="mb-1 flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                      <span className="mb-1 flex items-center gap-2 text-xs font-medium text-text-muted">
                         <span className="font-mono text-text-secondary">{ev.key}</span>
                         {ev.required ? (
                           <span className="rounded bg-danger/15 px-1.5 py-0.5 text-[9px] text-danger">Required</span>
@@ -929,7 +918,7 @@ export default function DeployWizard() {
                       />
                       {ev.hint ? <span className="mt-1 block text-[11px] text-text-muted">{ev.hint}</span> : null}
                       {ev.required && !(appEnv[ev.key] ?? "").trim() ? (
-                        <span className="mt-1 block text-[11px] text-warn">Required before deploy.</span>
+                        <span className="mt-1 block text-[11px] text-warning">Required before deploy.</span>
                       ) : null}
                     </label>
                   ))}
@@ -986,7 +975,7 @@ export default function DeployWizard() {
               {appDeps.length > 0 ? (
                 <DashCard className="space-y-4 p-4">
                   <div>
-                    <h3 className="text-sm font-medium text-white">Extra services</h3>
+                    <h3 className="text-sm font-semibold text-text">Extra services</h3>
                     <p className="mt-1 text-xs text-text-muted">
                       {selectedPlatform.name} needs these. Bring your own connection details, or
                       let us host each one for a monthly fee on top of the plan.
@@ -1000,7 +989,7 @@ export default function DeployWizard() {
                       <div key={d.key} className="rounded-md border border-border-faint p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="font-mono text-sm text-white">{d.label}</p>
+                            <p className="font-mono text-sm text-text">{d.label}</p>
                             {d.hint ? <p className="text-[11px] text-text-muted">{d.hint}</p> : null}
                           </div>
                           <div className="flex flex-wrap gap-1">
@@ -1032,7 +1021,7 @@ export default function DeployWizard() {
                         </div>
                         {mode === "self" ? (
                           <label className="mt-3 block">
-                            <span className="text-[10px] font-medium uppercase tracking-wider text-text-muted">
+                            <span className="text-xs font-medium text-text-muted">
                               {d.envKey}
                             </span>
                             <input
@@ -1047,7 +1036,7 @@ export default function DeployWizard() {
                               className="mt-1 w-full rounded-sm border border-border bg-control px-3 py-2 font-mono text-sm text-text focus:border-accent focus:outline-none"
                             />
                             {missing ? (
-                              <span className="mt-1 block text-[11px] text-warn">
+                              <span className="mt-1 block text-[11px] text-warning">
                                 {d.managed
                                   ? `Required — paste your ${d.label} connection string, or choose “Host it for me”.`
                                   : `Required — enter a value for ${d.envKey}.`}
@@ -1076,7 +1065,7 @@ export default function DeployWizard() {
 
         <div className="shrink-0 lg:w-80">
           <DashCard className="sticky top-24 space-y-0">
-            <h2 className="mb-4 text-xs font-medium uppercase tracking-wider text-text-muted">Configuration summary</h2>
+            <h2 className="mb-4 text-sm font-semibold text-text">Summary</h2>
 
             <dl className="space-y-0 divide-y divide-border-faint text-sm">
               <SummaryRow label="Plan" value={plan ? plan.name : "Not selected"} />
@@ -1084,7 +1073,7 @@ export default function DeployWizard() {
                 label={imageType === "app" ? "App" : "OS"}
                 value={selectedPlatform?.name ?? os ?? "Not selected"}
               />
-              <SummaryRow label="Cluster" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
+              <SummaryRow label="Hostname" value={hostname && !hostnameInvalid ? hostname : "Pending"} />
               <SummaryRow
                 label="Main site"
                 value={
@@ -1131,20 +1120,20 @@ export default function DeployWizard() {
             <div className="mt-6 border-t border-border-subtle pt-4">
               <div className="mb-1 flex items-end justify-between">
                 <span className="text-sm text-text-muted">Plan</span>
-                <span className="font-mono text-sm text-white">
+                <span className="font-mono text-sm text-text">
                   {plan ? <PriceTag amount={plan.priceNgn} /> : "—"}
                 </span>
               </div>
               {extraUsd > 0 ? (
                 <div className="mb-1 flex items-end justify-between">
                   <span className="text-sm text-text-muted">Managed services</span>
-                  <span className="font-mono text-sm text-white">₦{Math.round(extraUsd * 1332).toLocaleString("en-NG")}/mo</span>
+                  <span className="font-mono text-sm text-text">₦{Math.round(extraUsd * 1332).toLocaleString("en-NG")}/mo</span>
                 </div>
               ) : null}
               <div className="mb-4 flex items-end justify-between">
-                <span className="text-sm text-text-muted">Total</span>
-                <span className="font-mono text-2xl font-medium tracking-tight text-white">
-                  {plan ? <PriceTag amount={plan.priceNgn} /> : "₦0"}
+                <span className="text-sm text-text-muted">Monthly total</span>
+                <span className="font-mono text-2xl font-medium tracking-tight text-text">
+                  {plan ? <PriceTag amount={monthlyTotal} /> : "₦0"}
                 </span>
               </div>
 
@@ -1166,7 +1155,7 @@ export default function DeployWizard() {
                   void deploy();
                 }}
               >
-                {deploying ? "Starting…" : "Pay & Deploy"} <ArrowRight size={14} weight="bold" />
+                {deploying ? "Starting…" : plan && plan.priceNgn === 0 ? "Create instance" : "Continue to payment"} <ArrowRight size={14} weight="bold" />
               </PrimaryButton>
               <p className="mt-3 text-center text-xs text-text-muted">
                 {plan && plan.priceNgn === 0
@@ -1178,7 +1167,6 @@ export default function DeployWizard() {
         </div>
       </div>
 
-      <SshInfoDialog open={sshInfoOpen} onClose={() => setSshInfoOpen(false)} />
       <AddSshKeyDialog open={showKeyModal} onSave={addDeployedKey} onClose={() => setShowKeyModal(false)} />
     </div>
   );
@@ -1187,173 +1175,17 @@ export default function DeployWizard() {
 function StepSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="mb-3 text-sm font-medium text-white">{title}</h2>
+      <h2 className="mb-3 text-sm font-semibold text-text">{title}</h2>
       {children}
     </section>
-  );
-}
-
-function InfoTip({ text }: { text: string }) {
-  return (
-    <span className="group relative inline-flex items-center">
-      <button
-        type="button"
-        className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-text-muted transition-colors hover:text-text"
-        aria-label="More info"
-      >
-        <Info size={12} weight="bold" />
-      </button>
-      <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 w-56 -translate-x-1/2 rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-text opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
-        {text}
-        <span className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-popover" />
-      </span>
-    </span>
-  );
-}
-
-function SshInfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 md:p-6" role="dialog" aria-modal="true">
-      <div className="bg-card rounded-lg border border-border p-6 max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
-        <div className="flex items-start justify-between gap-3 mb-6">
-          <h2 className="text-sm font-medium text-white">SSH &amp; connection info</h2>
-          <button type="button" onClick={onClose} className="rounded-sm p-1 text-text-muted hover:text-white transition-colors">
-            <X size={16} weight="bold" />
-          </button>
-        </div>
-
-        <div className="space-y-6">
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              Connection
-              <InfoTip text="The public IP address of the node hosting this cluster." />
-            </h3>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-cyan-400">62.171.155.107</span>
-              <span className="text-xs text-text-muted">Public IP of your instance node</span>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              Address
-              <InfoTip text="The IP address used to connect to your instance." />
-            </h3>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-cyan-400">62.171.155.107</span>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              SSH Port
-              <InfoTip text="A unique port assigned to this cluster to avoid conflicts on shared nodes." />
-            </h3>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-emerald-400">22000</span>
-              <span className="text-xs text-text-muted">Unique SSH port assigned to this cluster</span>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              SSH Command (works now)
-              <InfoTip text="Connect directly with HostKeyAlias to prevent known_hosts collisions when sharing a node IP." />
-            </h3>
-            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs overflow-x-auto">
-              <span className="text-violet-400">ssh</span>{" "}
-              <span className="text-cyan-400">-o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
-              <span className="text-emerald-400">-p 22000</span>{" "}
-              <span className="text-amber-400">root@62.171.155.107</span>
-            </pre>
-            <p className="mt-2 text-xs text-text-muted">
-              Use this as-is. <span className="text-cyan-400">HostKeyAlias</span> avoids known_hosts clashes when several clusters share one node IP.
-            </p>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              SSH Copy ID
-              <InfoTip text="Copy your public key to the instance for passwordless SSH access." />
-            </h3>
-            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs overflow-x-auto">
-              <span className="text-violet-400">ssh-copy-id</span>{" "}
-              <span className="text-cyan-400">-i ~/.ssh/id_ed25519.pub -o HostKeyAlias=nc-test-main -o StrictHostKeyChecking=accept-new</span>{" "}
-              <span className="text-emerald-400">-p 22000</span>{" "}
-              <span className="text-amber-400">root@62.171.155.107</span>
-            </pre>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              Save SSH alias (run once on your laptop)
-              <InfoTip text="Add a shorthand in ~/.ssh/config so you can connect with 'ssh nc-test-main'." />
-            </h3>
-            <pre className="mt-1 rounded-sm border border-border bg-control px-3 py-2 font-mono text-xs overflow-x-auto">
-              <span className="text-violet-400">mkdir</span> <span className="text-text-secondary">-p ~/.ssh && chmod 700 ~/.ssh</span><br />
-              <span className="text-violet-400">touch</span> <span className="text-text-secondary">~/.ssh/config && chmod 600 ~/.ssh/config</span><br />
-              <span className="text-violet-400">tmp</span><span className="text-text-secondary">=$(mktemp) && </span><span className="text-violet-400">awk</span> <span className="text-cyan-400">-v h={'nc-test-main'} {"'BEGIN{s=0} $1==\"Host\" && $2==h{s=1; next} $1==\"Host\"{s=0} !s'"}</span> <span className="text-text-secondary">~/.ssh/config &gt; "$tmp" && mv "$tmp" ~/.ssh/config</span><br />
-              <span className="text-violet-400">cat</span>{" "}<span className="text-text-secondary">{">> ~/.ssh/config <<'NC_SSH_EOF'"}</span><br />
-              <span className="text-emerald-400">Host</span> <span className="text-cyan-400">nc-test-main</span><br />
-              <span className="text-text-secondary">  </span><span className="text-emerald-400">HostName</span> <span className="text-amber-400">62.171.155.107</span><br />
-              <span className="text-text-secondary">  </span><span className="text-emerald-400">Port</span> <span className="text-emerald-400">22000</span><br />
-              <span className="text-text-secondary">  </span><span className="text-emerald-400">User</span> <span className="text-violet-400">root</span><br />
-              <span className="text-text-secondary">  </span><span className="text-emerald-400">HostKeyAlias</span> <span className="text-cyan-400">nc-test-main</span><br />
-              <span className="text-text-secondary">  </span><span className="text-emerald-400">StrictHostKeyChecking</span> <span className="text-violet-400">accept-new</span><br />
-              <span className="text-text-secondary">NC_SSH_EOF</span>
-            </pre>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              Connect with alias (after setup)
-              <InfoTip text="After adding to ~/.ssh/config, connect with this shorthand." />
-            </h3>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-violet-400">ssh</span>{" "}
-              <span className="font-mono text-cyan-400">nc-test-main</span>
-              <span className="text-xs text-text-muted">ssh nc-test-main is not a public DNS name — run the setup above first so OpenSSH reads it from ~/.ssh/config.</span>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              Cluster main site (HTTPS)
-              <InfoTip text="The public HTTPS endpoint for this cluster." />
-            </h3>
-            <div className="flex items-center gap-2">
-              <a
-                href="https://test-main.nairacloud.xyz"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-mono text-cyan-400 underline underline-offset-4 hover:text-cyan-300 transition-colors"
-              >
-                https://test-main.nairacloud.xyz
-              </a>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="flex items-center text-xs font-medium uppercase tracking-wider text-text-muted mb-2">
-              Published ports
-              <InfoTip text="Ports published on the node/dashboard for this cluster." />
-            </h3>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-text-muted">See the dashboard for published ports.</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-4 py-2.5">
-      <dt className="shrink-0 text-text-muted">{label}</dt>
-      <dd className="text-right font-mono text-xs text-white">{value}</dd>
+      <dt className="shrink-0 text-xs text-text-muted">{label}</dt>
+      <dd className="min-w-0 text-right font-mono text-xs text-text">{value}</dd>
     </div>
   );
 }
@@ -1361,118 +1193,53 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 function Provisioning({ progress, hostname }: { progress: number; hostname: string }) {
   return (
     <div className="mx-auto max-w-2xl py-4">
-      {/* Top header */}
-      <div className="mb-10 flex items-center gap-4">
-        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-border bg-surface">
-          <Globe size={32} className="relative z-10 text-white/90" weight="duotone" />
+      <div className="mb-8 flex items-center gap-4">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface">
+          <Globe size={24} className="text-text-secondary" weight="duotone" />
         </div>
         <div>
-          <h1 className="text-[24px] font-medium tracking-tight text-white sm:text-[28px]">
-            Provision server
-          </h1>
-          <p className="mt-0.5 text-sm text-text-muted">
-            Setting up your virtual server on Nairacloud cloud network.
-          </p>
+          <h1 className="text-2xl font-semibold tracking-tight text-text">Creating {hostname}</h1>
+          <p className="mt-1 text-sm text-text-muted">This usually takes about a minute. You can leave this page open.</p>
         </div>
       </div>
 
-      {/* Stepper timeline */}
-      <div className="space-y-1">
+      <div className="space-y-0">
         {PROVISION_STEPS.map((step, i) => {
           const isCompleted = i < progress || progress >= PROVISION_STEPS.length;
           const isActive = i === progress && progress < PROVISION_STEPS.length;
 
           return (
-            <div key={step.id} className="group relative flex items-start gap-5">
-              {/* Timeline vertical line & marker */}
+            <div key={step.id} className="relative flex items-start gap-4">
               <div className="relative flex flex-col items-center self-stretch">
-                {/* Node Circle */}
                 <div className="relative z-10 mt-1 flex items-center justify-center">
                   {isCompleted ? (
                     <span className="flex h-5 w-5 items-center justify-center rounded-full border border-accent/60 bg-accent/10 text-accent">
                       <Check size={11} weight="bold" />
                     </span>
                   ) : isActive ? (
-                    <span className="relative flex h-5 w-5 items-center justify-center">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent/40 opacity-75" />
-                      <span className="relative flex h-5 w-5 items-center justify-center rounded-full border-2 border-accent bg-accent text-black">
-                        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                      </span>
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-accent bg-accent text-accent-fg">
+                      <CircleNotch size={11} className="animate-spin" />
                     </span>
                   ) : (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface" />
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border-subtle bg-surface" />
                   )}
                 </div>
-
-                {/* Vertical Line to Next Step */}
                 {i < PROVISION_STEPS.length - 1 && (
-                  <div
-                    className={`w-[1.5px] flex-1 my-1 transition-colors duration-200 ${
-                      i < progress ? "bg-accent/40" : "bg-border"
-                    }`}
-                  />
+                  <div className={`my-1 w-px flex-1 ${i < progress ? "bg-accent/40" : "bg-border-subtle"}`} />
                 )}
               </div>
 
-              {/* Step Content Card / Row */}
               <div className="flex-1 pb-8">
-                {isActive ? (
-                  /* Active Step Card - Accent tinted card */
-                  <div className="rounded-lg border border-accent/40 bg-accent/10 p-5 ring-1 ring-accent/10">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base font-medium text-white">{step.title}</h3>
-                      <CircleNotch size={15} className="animate-spin text-accent" />
-                    </div>
-                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
-                      {step.description}
-                    </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2 font-mono text-sm text-accent">
-                      <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
-                    </div>
+                <div className={isActive ? "rounded-lg border border-accent/30 bg-nav-active/30 p-4" : "p-4 pt-0.5"}>
+                  <div className="flex items-center gap-2">
+                    <h3 className={`text-sm font-medium ${isActive || isCompleted ? "text-text" : "text-text-muted"}`}>{step.title}</h3>
+                    {isCompleted ? <Check size={13} weight="bold" className="text-accent" /> : null}
                   </div>
-                ) : isCompleted ? (
-                  /* Completed Step Card */
-                  <div className="rounded-lg border border-border bg-surface p-5">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base font-medium text-white">{step.title}</h3>
-                      <Check size={15} weight="bold" className="text-success" />
-                    </div>
-                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
-                      {step.description}
-                    </p>
-                    <div className="mt-4 inline-flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 py-2 font-mono text-sm text-text-secondary">
-                      <span className="text-sm">🇳🇬</span>
-                      <span>{step.id === "payment" || step.id === "ready" ? `${hostname}.nairacloud.xyz` : step.detail}</span>
-                    </div>
-                  </div>
-                ) : (
-                  /* Upcoming Step - Subtle unexpanded style */
-                  <div className="pt-0.5">
-                    <h3 className="text-base font-medium text-text-muted">{step.title}</h3>
-                    <p className="mt-1 text-sm leading-relaxed text-text-muted">
-                      {step.description}
-                    </p>
-                    {step.showActions && (
-                      <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                        <button
-                          type="button"
-                          disabled
-                          className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-black opacity-80"
-                        >
-                          <CaretRight size={12} weight="bold" /> Auto configure
-                        </button>
-                        <button
-                          type="button"
-                          disabled
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border-secondary bg-surface px-4 py-1.5 text-xs font-medium text-text-secondary opacity-80"
-                        >
-                          Manual setup
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  <p className="mt-1 text-sm leading-relaxed text-text-muted">{step.description}</p>
+                  {isActive && step.detail ? (
+                    <p className="mt-3 font-mono text-xs text-text-secondary">{step.detail}</p>
+                  ) : null}
+                </div>
               </div>
             </div>
           );

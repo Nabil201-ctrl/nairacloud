@@ -1,27 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { PriceTag, StatusDot, GridSkeleton } from "@nairacloud/ui";
+import { PriceTag, Skeleton, StatusDot } from "@nairacloud/ui";
 import { api } from "@/lib/api";
 import {
   ChartCard,
   DashCard,
-  InstanceMetricsPanel,
   PageHeader,
   SegmentedControl,
   SegmentedRing,
   ServiceHealthPanel,
+  SmoothAreaChart,
   SmoothBarChart,
   TimeRangePicker,
   type ChartPoint,
@@ -29,6 +21,14 @@ import {
   type MetricInstanceOption,
   type TimeRange,
 } from "@/components/dashboard";
+
+const InstanceMetricsPanel = dynamic(
+  () => import("@/components/dashboard/instance-metrics").then((m) => m.InstanceMetricsPanel),
+  {
+    ssr: false,
+    loading: () => <p className="py-10 text-center text-sm text-text-muted">Loading metrics…</p>,
+  },
+);
 
 type Plan = {
   id: string;
@@ -454,7 +454,7 @@ export default function UsagePage() {
       }
       return { key, label: monthLabel(key), spend, hasData: ids.size > 0 || (key === monthKey(now) && spend > 0) };
     });
-  }, [history, instancePlanPrice, instances]);
+  }, [history, instancePlanPrice, instances, instanceFilter]);
 
   const rangeLabelShort = rangeLabel(range);
 
@@ -553,14 +553,14 @@ export default function UsagePage() {
         <DashCard className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-sm font-medium text-white">Upcoming renewal estimate</h2>
+              <h2 className="text-sm font-medium text-text">Upcoming renewal estimate</h2>
               <p className="mt-1 text-xs text-text-muted">
                 Base plan (e.g. 1 vCPU / 1 GB) plus resource rank-up from peak or allocated CPU/RAM/disk, traffic, and reported active users.
               </p>
             </div>
             <div className="shrink-0 text-right">
-              <p className="text-xs uppercase tracking-wider text-text-muted">Estimated total</p>
-              <p className="font-mono text-lg text-white">
+              <p className="text-xs text-text-muted">Estimated total</p>
+              <p className="font-mono text-lg text-text">
                 <PriceTag amount={estimate.totalNgn} />
               </p>
             </div>
@@ -578,7 +578,7 @@ export default function UsagePage() {
                     >
                       {item.hostname}
                     </Link>
-                    <span className="shrink-0 font-mono text-sm text-white">
+                    <span className="shrink-0 font-mono text-sm text-text">
                       <PriceTag amount={item.quote.totalNgn} />
                     </span>
                   </div>
@@ -604,7 +604,7 @@ export default function UsagePage() {
                           {line.label}
                           {line.code !== "base" ? ` · ${line.quantity} ${line.unit}` : ""}
                         </span>
-                        <span className="shrink-0 font-mono text-white">
+                        <span className="shrink-0 font-mono text-text">
                           <PriceTag amount={line.amountNgn} />
                         </span>
                       </li>
@@ -701,12 +701,29 @@ export default function UsagePage() {
           }
         >
           {seriesLoading ? (
-            <p className="py-10 text-center text-xs text-text-muted">Loading {range} series…</p>
+            <Skeleton className="h-[180px] w-full" />
           ) : (
-            <SmoothBarChart
+            <SmoothAreaChart
               key={`${range}-${chartTab}`}
               data={chartSeries}
+              color={
+                chartTab === "cpu" || chartTab === "network"
+                  ? "var(--accent)"
+                  : chartTab === "ram"
+                    ? "var(--info)"
+                    : "var(--warning)"
+              }
+              yMax={chartTab === "cpu" ? 100 : undefined}
               valueFormatter={(v) => `${v}${chartUnit}`}
+              axisFormatter={(v) =>
+                chartTab === "cpu"
+                  ? `${Math.round(v)}%`
+                  : chartTab === "disk"
+                    ? `${Math.round(v)}G`
+                    : v >= 1024
+                      ? `${(v / 1024).toFixed(1)}G`
+                      : `${Math.round(v)}M`
+              }
             />
           )}
         </ChartCard>
@@ -733,46 +750,18 @@ export default function UsagePage() {
             <h2 className="text-sm font-medium text-text-secondary">Spend · last 6 months</h2>
             <span className="text-xs text-text-muted">billing cadence</span>
           </div>
-          <div className="mt-5 h-40">
+          <div className="mt-5">
             {loading ? (
               <p className="text-xs text-text-muted">Loading spend history…</p>
             ) : !hasHistorySpend ? (
               <p className="text-xs text-text-muted">No spend data yet.</p>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthBars} margin={{ top: 8, right: 4, left: -18, bottom: 0 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: "var(--text-axis)", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: "var(--text-axis)", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={40}
-                    tickFormatter={(v) => (Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : String(v))}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "rgba(255,255,255,0.04)" }}
-                    contentStyle={{
-                      background: "var(--card)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 6,
-                      color: "var(--text)",
-                      fontSize: 12,
-                      boxShadow: "none",
-                    }}
-                    formatter={(value) => [
-                      `₦${Number(value ?? 0).toLocaleString("en-NG")}`,
-                      "Spend",
-                    ]}
-                  />
-                  <Bar dataKey="spend" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
-                </BarChart>
-              </ResponsiveContainer>
+              <SmoothBarChart
+                data={monthBars.map((b) => ({ label: b.label, value: b.spend }))}
+                height={160}
+                valueFormatter={(v) => `₦${v.toLocaleString("en-NG")}`}
+                axisFormatter={(v) => (v >= 1000 ? `₦${Math.round(v / 1000)}k` : `₦${v}`)}
+              />
             )}
           </div>
           <p className="mt-4 text-xs text-text-muted">
@@ -798,11 +787,8 @@ export default function UsagePage() {
                 <>
                   {range === "realtime" && (
                     <span className="flex items-center gap-1.5 text-xs text-accent">
-                      <span className="relative flex h-2 w-2">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
-                      </span>
-                      LIVE
+                      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
+                      Live
                     </span>
                   )}
                   <span className="text-xs text-text-muted">{rangeLabelShort} averages</span>
@@ -810,36 +796,54 @@ export default function UsagePage() {
               )}
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 p-3">
-            {filteredRows.map((r) => (
-              <div key={r.id} className="elev-1 transition-colors hover:border-border hover:bg-surface-hover/30">
-                <DashCard className="p-4">
-                  <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-mono text-sm text-white">{r.hostname}</p>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-text-muted">
-                        <StatusDot status={r.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
-                        {r.cpuNow}% CPU · {r.ramNow} / {r.ramMb} MB RAM
-                      </p>
-                      <p className="mt-1 font-mono text-xs text-text-secondary">{r.plan}</p>
-                      <p className="mt-1 font-mono text-xs text-text-muted">
-                        {r.cpu} vCore · disk {r.diskNow < 10 ? r.diskNow.toFixed(1) : Math.round(r.diskNow)}
-                        {r.storageGb > 0 ? ` / ${r.storageGb}` : ""} GB
-                        {r.networkNow > 0 ? ` · net ${r.networkNow} MB` : ""}
-                      </p>
-                    </div>
-                    <div className="text-left sm:text-right">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-border-faint text-xs font-medium text-text-muted">
+                  <th className="px-4 py-2.5">Instance</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">CPU</th>
+                  <th className="px-4 py-2.5 text-right">Memory</th>
+                  <th className="px-4 py-2.5 text-right">Disk</th>
+                  <th className="px-4 py-2.5 text-right">Network</th>
+                  <th className="px-4 py-2.5 text-right">Cost</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-faint">
+                {filteredRows.map((r) => (
+                  <tr key={r.id} className="transition-colors hover:bg-surface-hover/50">
+                    <td className="max-w-[16rem] px-4 py-3">
+                      <Link href={`/dashboard/instances/${r.id}`} className="block truncate font-mono text-sm text-text hover:text-accent" title={r.hostname}>
+                        {r.hostname}
+                      </Link>
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-text-muted">{r.plan}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusDot status={r.status as "Running" | "Stopped" | "Error" | "Suspended" | "Creating" | "Paused"} />
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-text-muted tabular-nums">{r.cpuNow}%</td>
+                    <td className="px-4 py-3 text-right font-mono text-text-muted tabular-nums">
+                      {r.ramNow} / {r.ramMb} MB
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-text-muted tabular-nums">
+                      {r.diskNow < 10 ? r.diskNow.toFixed(1) : Math.round(r.diskNow)}
+                      {r.storageGb > 0 ? ` / ${r.storageGb}` : ""} GB
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-text-muted tabular-nums">{r.networkNow} MB</td>
+                    <td className="px-4 py-3 text-right font-mono text-text tabular-nums">
                       <PriceTag amount={r.cost} />
-                    </div>
-                  </div>
-                </DashCard>
-              </div>
-            ))}
-            {filteredRows.length === 0 && (
-              <div className="col-span-full text-center py-8 text-sm text-text-muted">
-                {instanceFilter ? "No matching instance." : loading ? "Loading…" : "No instances deployed."}
-              </div>
-            )}
+                    </td>
+                  </tr>
+                ))}
+                {filteredRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-sm text-text-muted">
+                      {instanceFilter ? "No matching instance." : loading ? "Loading…" : "No instances deployed."}
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
           </div>
         </DashCard>
       </div>

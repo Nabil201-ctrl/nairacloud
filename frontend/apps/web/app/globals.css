@@ -119,26 +119,19 @@ body {
   background: var(--bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--border-hover);
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--text-disabled);
 }
 
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  font-family: var(--font-mono), monospace;
-  font-size: 11px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
   color: var(--text-muted);
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  padding: 0.3rem 0.8rem;
-  background: var(--surface);
 }
 
 .card-lift {
@@ -159,19 +152,11 @@ body {
 }
 
 .elev-1 {
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.4),
-    0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-raised);
 }
-.elev-2 {
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.4),
-    0 2px 6px rgba(0, 0, 0, 0.25);
-}
+.elev-2,
 .elev-3 {
-  box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.45),
-    0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-pop);
 }
 
 /* Dashboard adopts the flat palette: depth comes from tone + hairlines only
@@ -193,7 +178,7 @@ body {
     transform: translateY(0);
   }
 }
-.reveal {
+.js .reveal {
   opacity: 0;
 }
 .reveal.is-visible {
@@ -202,8 +187,7 @@ body {
 
 /* Staggered entry for product visuals; set animation-delay inline. */
 .nc-in {
-  opacity: 0;
-  animation: rise 450ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: rise 450ms var(--ease-out) both;
 }
 
 @keyframes blink {
@@ -293,7 +277,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal {
+  .js .reveal {
     opacity: 1;
   }
   .reveal.is-visible {
@@ -315,6 +299,13 @@ body {
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
+}
+
+body {
+  overflow-x: clip;
+  caret-color: var(--accent);
+  scrollbar-color: var(--border-hover) var(--bg);
 }
 
 .docs-body h2 {
