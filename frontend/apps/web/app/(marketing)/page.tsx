@@ -15,7 +15,6 @@ import {
   TerminalWindow,
 } from "@phosphor-icons/react/dist/ssr";
 import { Button, cn, formatUsd } from "@nairacloud/ui";
-import { AnimatedCounter } from "@/components/animated-counter";
 import { Faq } from "@/components/faq";
 import { HeroBackground } from "@/components/hero-background";
 import { CodeTabs } from "@/components/marketing/code-tabs";
@@ -30,7 +29,7 @@ import { NairaCompare } from "@/components/marketing/naira-compare";
 import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketing/primitives";
 import { PricingGrid } from "@/components/marketing/pricing-grid";
 import { DISTROS } from "@/lib/catalog";
-import { getPlans, getPublicStats, type Plan } from "@/lib/public";
+import { getPlans, type Plan } from "@/lib/public";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -72,7 +71,7 @@ function cheapestPaid(plans: Plan[]): Plan | null {
 const PAD = "px-5 sm:px-10 lg:px-14";
 
 export default async function Home() {
-  const [stats, plans] = await Promise.all([getPublicStats(), getPlans()]);
+  const plans = await getPlans();
   const from = plans ? cheapestPaid(plans) : null;
   const hasFree = Boolean(plans?.some((p) => p.status === "ACTIVE" && p.priceNgn === 0));
   const showPricing = Boolean(plans && plans.length > 0);
@@ -183,29 +182,6 @@ export default async function Home() {
           </Stagger>
         </div>
       </FrameSection> */}
-
-      {/* ── Live stats (real data only) ────────────────────────────────── */}
-      {stats && (
-        <FrameSection innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
-          <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
-            {[
-              { v: stats.activeInstances, l: "Active instances" },
-              { v: stats.customers, l: "Developers" },
-              { v: stats.onlineNodes, l: "Nodes online" },
-            ].map((s, i) => (
-              <div key={s.l} className={cn("flex flex-col gap-3 bg-card py-10", PAD)}>
-                <dt className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-text-muted">
-                  {i === 0 && <span className="dot-live h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />}
-                  {s.l}
-                </dt>
-                <dd className="font-mono text-5xl font-medium tracking-tight text-text">
-                  <AnimatedCounter value={s.v} direction="up" />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </FrameSection>
-      )}
 
       {/* ── 01 How it works ────────────────────────────────────────────── */}
       <FrameSection label={label("how", "How it works")}>
