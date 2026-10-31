@@ -9,13 +9,11 @@ import { EASE } from "./motion";
 
 const COMMAND = "nairacloud deploy --plan starter";
 const STEPS = [
-  "Payment verified · Paystack",
-  "Server assigned · SRV-LAG-02",
+  "Slapping instance together...",
   "Instance booting · Ubuntu 24.04",
-  "Network ready · SSH port 2201",
 ];
-// phase 0 = typing, 1..4 = step N running, 5 = ready (held), then loop.
-const DURATIONS = [1300, 800, 700, 1100, 700, 4200];
+// phase 0 = typing, 1..2 = step N running, 3 = ready (held), then loop.
+const DURATIONS = [1300, 900, 900, 4200];
 const READY = STEPS.length + 1;
 
 function useDeployPhase() {

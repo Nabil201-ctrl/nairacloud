@@ -3,9 +3,8 @@ import { CheckCircle } from "@phosphor-icons/react/dist/ssr";
 import { CopyField, StatusDot } from "@nairacloud/ui";
 
 const STEPS = [
-  { content: "Payment verified · Paystack", delay: 0.9 },
-  { content: "Server assigned · SRV-LAG-02", delay: 1.5 },
-  { content: "Instance booting · Ubuntu 24.04", delay: 2.1 },
+  { content: "Slapping instance together...", delay: 0.9 },
+  { content: "Instance booting · Ubuntu 24.04", delay: 1.5 },
 ];
 
 const delay = (s: number) => ({ animationDelay: `${s}s` }) as CSSProperties;
