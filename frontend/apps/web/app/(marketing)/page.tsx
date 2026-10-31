@@ -34,14 +34,14 @@ import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "NairaCloud — Your cloud.",
-  description: "Linux servers priced in naira. Deploy and SSH in minutes — no conversion fees.",
+  description: "Affordable Linux servers priced in naira. Deploy and SSH in minutes — no conversion fees.",
   alternates: { canonical: "/" },
 };
 
 type Feature = { icon: typeof CurrencyDollar; tag: string; title: string; body: string; visual: ReactNode; link?: { href: string; label: string } };
 
 const FEATURES: Feature[] = [
-  { icon: CurrencyDollar, tag: "Naira billing", title: "Priced in naira", body: "Flat monthly pricing in naira. No conversion games. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
+  { icon: CurrencyDollar, tag: "Naira billing", title: "Priced in naira", body: "Flat monthly pricing in naira. No conversion games, no FX markup, no dollar-card premium. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
   { icon: CreditCard, tag: "Payments", title: "Pay by card", body: "Cards accepted. One subscription per cluster, receipts in your inbox.", visual: <CheckoutVisual /> },
   { icon: RocketLaunch, tag: "Provisioning", title: "Online in minutes", body: "Pick a platform, pay, and get a URL. Provisioning runs itself.", visual: <ProvisionVisual />, link: { href: "/first-vps", label: "Your first VPS" } },
   { icon: TerminalWindow, tag: "Developer tools", title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control.", visual: <TerminalVisual />, link: { href: "/docs", label: "Read the docs" } },
@@ -104,13 +104,13 @@ export default async function Home() {
             <h1 className="mt-8 text-5xl font-semibold leading-[1] tracking-[-0.03em] text-text sm:text-7xl lg:text-[5.25rem]">
               Serious cloud.
               <br />
-              <span className="text-accent">No dollar drama.</span>
+              <span className="text-accent">Cheap by design.</span>
             </h1>
           </FadeIn>
 
           <FadeIn delay={0.16}>
             <p className="mx-auto mt-7 max-w-[38rem] text-lg leading-relaxed text-text-secondary">
-              Linux servers with root SSH, priced in naira. Choose a plan, pay, and SSH in minutes later — no conversion fees.
+              Linux servers with root SSH, priced in naira. Choose a plan, pay, and SSH in minutes later — no dollar card, no conversion fees.
             </p>
           </FadeIn>
 
@@ -256,7 +256,7 @@ export default async function Home() {
       <FrameSection label={label("billing", "Billing")}>
         <FadeIn>
           <SectionHeading
-            title="Simple monthly pricing in naira."
+            title="Cheap monthly pricing in naira."
             description="One flat price per cluster, paid by card. No metered egress fees and no surprise line items."
           />
         </FadeIn>
@@ -270,8 +270,8 @@ export default async function Home() {
         <FrameSection label={label("pricing", "Pricing")}>
           <FadeIn>
             <SectionHeading
-              title="Transparent compute."
-              description="Flat monthly prices in naira. The number on the card is the number on your invoice."
+              title="Cheap compute, clear pricing."
+              description="Flat monthly prices in naira, with no FX markup. The number on the card is the number on your invoice."
               action={
                 <Button asChild variant="outline" className="group">
                   <a href="/pricing">
@@ -327,7 +327,7 @@ export default async function Home() {
             Your next server is one checkout away.
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
-            Create your account and deploy your first server in minutes. Naira billing, fast servers, and an infrastructure team in your timezone.
+            Create your account and deploy your first server in minutes. Cheap naira billing, fast servers, and an infrastructure team in your timezone.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
