@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { EmptyState } from "@/components/ui"
 import { Page, PageHeader } from "@/components/app-shell/page"
-import { useWallet, useFundWallet, useVerifyWallet } from "@/features/billing/billing"
+import { useWallet, useFundWallet, useVerifyWallet, usePaymentMethods, useDeletePaymentMethod } from "@/features/billing/billing"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -50,6 +50,8 @@ export default function BillingPage() {
   }
 
   const balance = data?.balance ?? 0
+  const { data: paymentMethods, isPending: pmPending } = usePaymentMethods()
+  const deletePaymentMethod = useDeletePaymentMethod()
 
   const onSubmit = async (values: z.infer<typeof fundSchema>) => {
     try {
@@ -87,6 +89,79 @@ export default function BillingPage() {
           <p className="mt-2 text-sm text-text">Paystack</p>
         </div>
       </div>
+      <div className="mt-8 rounded-lg border border-border-subtle bg-card p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-text">Payment methods</h3>
+        </div>
+        {pmPending ? (
+          <p className="text-text-muted">Loading payment methods…</p>
+        ) : (paymentMethods?.length ?? 0) === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-center">
+            <EmptyState title="No payment methods" body="Add a payment method to fund your wallet." />
+          </div>
+        ) : (
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="text-xs text-text-muted border-b border-border-faint">
+                <th className="px-4 py-3 font-medium">Card</th>
+                <th className="px-4 py-3 font-medium">Type</th>
+                <th className="px-4 py-3 font-medium text-right">Default</th>
+                <th className="px-4 py-3 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-faint">
+              {paymentMethods.map((pm) => (
+                <tr key={pm.id} className="px-4 py-3">
+                  <td className="font-mono text-xs text-text">•••• {pm.last4}</td>
+                  <td className="text-xs text-text-muted">{pm.cardType ?? "Card"}</td>
+                  <td className="text-xs text-right">
+                    {pm.isDefault ? (
+                      <span className="inline-flex items-center rounded-full px-2 py-0.5 bg-success/10 text-success text-xs">Default</span>
+                    ) : (
+                      <span className="text-xs text-text-muted">—</span>
+                    )}
+                  </td>
+                  <td className="text-xs text-right">
+                    <button
+                      onClick={() => void deletePaymentMethod.mutate(pm.id)}
+                      disabled={deletePaymentMethod.isPending}
+                      className="text-xs text-destructive hover:underline"
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Fund wallet</DialogTitle>
+            <DialogDescription>Add funds to your wallet via Paystack.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4 pt-4">
+            <div className="flex flex-col gap-1">
+              <label className="text-sm font-medium text-text">Amount (NGN)</label>
+              <Input {...form.register("amount")} type="number" placeholder="5000" />
+              {form.formState.errors.amount && <span className="text-xs text-destructive">{form.formState.errors.amount.message}</span>}
+            </div>
+            <Button type="submit" disabled={fundWallet.isPending} className="w-full">
+              {fundWallet.isPending ? "Funding…" : "Fund wallet"}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void verifyWallet.mutateAsync({ reference: "" })}
+              variant="outline"
+              className="w-full"
+            >
+              Verify payment
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
       <div className="mt-8 rounded-lg border border-border-subtle bg-card p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-text">Recent transactions</h3>
@@ -135,32 +210,6 @@ export default function BillingPage() {
           </table>
         )}
       </div>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Fund wallet</DialogTitle>
-            <DialogDescription>Add funds to your wallet via Paystack.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4 pt-4">
-            <div className="flex flex-col gap-1">
-              <label className="text-sm font-medium text-text">Amount (NGN)</label>
-              <Input {...form.register("amount")} type="number" placeholder="5000" />
-              {form.formState.errors.amount && <span className="text-xs text-destructive">{form.formState.errors.amount.message}</span>}
-            </div>
-            <Button type="submit" disabled={fundWallet.isPending} className="w-full">
-              {fundWallet.isPending ? "Funding…" : "Fund wallet"}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void verifyWallet.mutateAsync({ reference: "" })}
-              variant="outline"
-              className="w-full"
-            >
-              Verify payment
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
     </Page>
   )
 }

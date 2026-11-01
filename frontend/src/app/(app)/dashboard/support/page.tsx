@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { EmptyState } from "@/components/ui"
 import { Page, PageHeader } from "@/components/app-shell/page"
-import { useSupportTickets, useCreateTicket } from "@/features/support/support"
+import { useSupportTickets, useCreateTicket, useSupportChat, useSupportMacros } from "@/features/support/support"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -29,7 +29,12 @@ function SelectItem({ children, value }: { children: React.ReactNode; value: str
 export default function SupportPage() {
   const { data, isPending, error } = useSupportTickets()
   const createTicket = useCreateTicket()
+  const supportChat = useSupportChat()
+  const { data: macros } = useSupportMacros()
   const [open, setOpen] = React.useState(false)
+  const [chatOpen, setChatOpen] = React.useState(false)
+  const [chatMessage, setChatMessage] = React.useState("")
+  const [chatReplies, setChatReplies] = React.useState<Array<{ role: string; text: string }>>([])
 
   const form = useForm<z.infer<typeof createTicketSchema>>({
     resolver: zodResolver(createTicketSchema),
@@ -65,6 +70,21 @@ export default function SupportPage() {
       toast.success("Support ticket created")
     } catch {
       // error handled by sonner toast in mutation or fallback
+    }
+  }
+
+  const handleChat = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!chatMessage.trim()) return
+    const newReplies = [...chatReplies, { role: "user", text: chatMessage }]
+    setChatReplies(newReplies)
+    const current = chatMessage
+    setChatMessage("")
+    try {
+      const { reply } = await supportChat.mutateAsync({ message: current })
+      setChatReplies([...newReplies, { role: "agent", text: reply }])
+    } catch {
+      setChatReplies([...newReplies, { role: "agent", text: "Sorry, something went wrong." }])
     }
   }
 
@@ -122,6 +142,45 @@ export default function SupportPage() {
           </table>
         </div>
       )}
+      <div className="mt-8 grid gap-4 lg:grid-cols-2">
+        <div className="rounded-lg border border-border-subtle bg-card p-5">
+          <h3 className="text-sm font-semibold text-text mb-4">Quick chat</h3>
+          <div className="h-48 overflow-y-auto border border-border-subtle rounded-lg p-3 mb-3 bg-surface/30 space-y-2">
+            {chatReplies.map((m, i) => (
+              <div key={i} className={`max-w-[80%] rounded-lg p-2 text-sm ${
+                m.role === "user" ? "ml-auto bg-accent text-accent-foreground" : "mr-auto bg-surface text-text"
+              }`}>
+                {m.text}
+              </div>
+            ))}
+          </div>
+          <form onSubmit={handleChat} className="flex gap-2">
+            <Input value={chatMessage} onChange={(e) => setChatMessage(e.target.value)} placeholder="Type a message…" className="flex-1" />
+            <button type="submit" disabled={supportChat.isPending || !chatMessage.trim()} className="px-3 py-2 rounded-md bg-accent text-accent-foreground text-sm font-medium hover:bg-accent/90 disabled:opacity-50">
+              Send
+            </button>
+          </form>
+          {supportChat.isPending && <p className="mt-1 text-xs text-text-muted">Sending…</p>}
+        </div>
+        <div className="rounded-lg border border-border-subtle bg-card p-5">
+          <h3 className="text-sm font-semibold text-text mb-4">Saved replies</h3>
+          {(macros?.length ?? 0) === 0 ? (
+            <p className="text-xs text-text-muted">No saved replies yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {macros.map((m) => (
+                <li key={m.id} className="flex items-center justify-between p-2 rounded-lg border border-border-subtle hover:bg-surface/40">
+                  <div>
+                    <p className="text-xs font-medium text-text">{m.name}</p>
+                    <p className="text-[10px] text-text-muted truncate max-w-[200px]">{m.body}</p>
+                  </div>
+                  <span className="text-[10px] text-text-muted uppercase tracking-wider">{m.category}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>

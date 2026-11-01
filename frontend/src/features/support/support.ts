@@ -210,3 +210,121 @@ export const slaStatsQuery = () =>
 export function useSlaStats() {
   return useQuery(slaStatsQuery())
 }
+
+/** Support chat */
+export const supportChatSchema = z.object({
+  message: z.string().min(1),
+})
+
+export type SupportChatInput = z.infer<typeof supportChatSchema>
+
+export const supportChatResponseSchema = z.object({
+  reply: z.string(),
+})
+
+export type SupportChatResponse = z.infer<typeof supportChatResponseSchema>
+
+export function useSupportChat() {
+  return useMutation({
+    mutationFn: (input: SupportChatInput) =>
+      apiFetch<SupportChatResponse>("/v1/support/chat", {
+        method: "POST",
+        json: input,
+        schema: supportChatResponseSchema,
+      }),
+  })
+}
+
+/** Support macros */
+export const supportMacroSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  body: z.string(),
+  category: z.string(),
+})
+
+export type SupportMacro = z.infer<typeof supportMacroSchema>
+
+export const supportMacroListSchema = z.array(supportMacroSchema)
+
+export type SupportMacroList = z.infer<typeof supportMacroListSchema>
+
+export const supportMacroKeys = {
+  all: ["support", "macros"] as const,
+  list: () => [...supportMacroKeys.all, "list"] as const,
+}
+
+export const supportMacrosQuery = () =>
+  queryOptions({
+    queryKey: supportMacroKeys.list(),
+    queryFn: () => apiFetch<SupportMacroList>("/v1/support/macros", { schema: supportMacroListSchema }),
+    staleTime: 60_000,
+  })
+
+export function useSupportMacros() {
+  return useQuery(supportMacrosQuery())
+}
+
+export const supportMacroDetailSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  body: z.string(),
+  category: z.string(),
+})
+
+export type SupportMacroDetail = z.infer<typeof supportMacroDetailSchema>
+
+export const supportMacroQuery = (id: string) =>
+  queryOptions({
+    queryKey: [...supportMacroKeys.list(), id] as const,
+    queryFn: () => apiFetch<SupportMacroDetail>(`/v1/support/macros/${id}`, { schema: supportMacroDetailSchema }),
+    enabled: Boolean(id),
+  })
+
+export function useSupportMacro(id: string) {
+  return useQuery(supportMacroQuery(id))
+}
+
+export const supportMacroUpdateSchema = z.object({
+  name: z.string().optional(),
+  body: z.string().optional(),
+  category: z.string().optional(),
+})
+
+export type SupportMacroUpdateInput = z.infer<typeof supportMacroUpdateSchema>
+
+export const supportMacroUpdateResponseSchema = supportMacroSchema
+
+export function useUpdateSupportMacro() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & SupportMacroUpdateInput) =>
+      apiFetch<SupportMacro>(`/v1/support/macros/${id}`, {
+        method: "PATCH",
+        json: input,
+        schema: supportMacroUpdateResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: supportMacroKeys.all })
+      void queryClient.invalidateQueries({ queryKey: [...supportMacroKeys.list(), id] })
+    },
+  })
+}
+
+export const supportMacroDeleteResponseSchema = z.object({
+  message: z.string(),
+})
+
+export function useDeleteSupportMacro() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ message: string }>(`/v1/support/macros/${id}`, {
+        method: "DELETE",
+        schema: supportMacroDeleteResponseSchema,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: supportMacroKeys.all })
+    },
+  })
+}

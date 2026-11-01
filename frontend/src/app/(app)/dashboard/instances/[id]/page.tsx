@@ -1,53 +1,29 @@
+"use client"
+
+import { useMemo } from "react"
 import { notFound } from "next/navigation"
 
 import { Page, PageHeader } from "@/components/app-shell/page"
-import { apiFetch } from "@/lib/api-client"
-import { z } from "zod"
-import { useInstance, useInstanceAction, useInstanceStart, useInstanceStop, useInstanceRestart, useDeleteInstance, useConsoleToken, useInstancePaymentStatus, useVerifyInstancePayment, useRebuildInstance, type Instance } from "@/features/instances/instances"
 import { StatusDot } from "@/components/ui/status-dot"
+import { AreaTimeSeries, ChartCard, TickGauge } from "@/components/charts"
+import {
+  useInstance,
+  useInstanceAction,
+  useInstanceStart,
+  useInstanceStop,
+  useInstanceRestart,
+  useDeleteInstance,
+  useInstanceHealth,
+  useInstanceMetrics,
+  type Instance,
+} from "@/features/instances/instances"
 
-const instanceDetailSchema = z.object({
-  id: z.string(),
-  hostname: z.string(),
-  status: z.string(),
-  ip: z.string().nullable(),
-  sshPort: z.number().nullable(),
-  image: z.string(),
-  plan: z
-    .object({
-      id: z.string(),
-      name: z.string(),
-      slug: z.string(),
-      cpu: z.number(),
-      ramMb: z.number(),
-      storageGb: z.number(),
-      priceNgn: z.number(),
-      status: z.string(),
-    })
-    .nullable(),
-  node: z
-    .object({
-      id: z.string(),
-      name: z.string(),
-      provider: z.string(),
-      region: z.string().nullable(),
-      ip: z.string().nullable(),
-    })
-    .nullable(),
-  subscription: z
-    .object({
-      id: z.string(),
-      status: z.string(),
-      nextBillingDate: z.string().nullable(),
-    })
-    .nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-})
+const metricsSeries = [
+  { key: "cpuPct", label: "CPU %", color: "brand" as const },
+  { key: "ramMb", label: "RAM MB", color: "accent" as const },
+]
 
-type InstanceDetail = z.infer<typeof instanceDetailSchema>
-
-export default async function InstanceDetailPage({ params }: { params: { id: string } }) {
+export default function InstanceDetailPage({ params }: { params: { id: string } }) {
   const { id } = params
 
   const { data: instance, isPending, error, refetch } = useInstance(id)
@@ -56,10 +32,8 @@ export default async function InstanceDetailPage({ params }: { params: { id: str
   const restartInstance = useInstanceRestart()
   const actionInstance = useInstanceAction()
   const deleteInstance = useDeleteInstance()
-  const consoleToken = useConsoleToken()
-  const paymentStatus = useInstancePaymentStatus()
-  const verifyPayment = useVerifyInstancePayment()
-  const rebuildInstance = useRebuildInstance()
+  const health = useInstanceHealth(id)
+  const metrics = useInstanceMetrics(id, "24h")
 
   if (error && !instance) return notFound()
   if (!instance || isPending) {
@@ -85,6 +59,16 @@ export default async function InstanceDetailPage({ params }: { params: { id: str
       // errors handled by toast in mutations
     }
   }
+
+  const metricsData = useMemo(
+    () =>
+      metrics.data?.points.map((p) => ({
+        date: p.timestamp,
+        cpuPct: p.cpuPct,
+        ramMb: p.ramMb,
+      })) ?? [],
+    [metrics.data],
+  )
 
   return (
     <Page width="wide">
@@ -147,10 +131,6 @@ export default async function InstanceDetailPage({ params }: { params: { id: str
           </p>
         </div>
         <div className="rounded-lg border border-border-subtle bg-card p-5">
-          <p className="text-xs font-medium text-text-muted">Image</p>
-          <p className="mt-2 text-sm text-text">{instance.image}</p>
-        </div>
-        <div className="rounded-lg border border-border-subtle bg-card p-5">
           <p className="text-xs font-medium text-text-muted">Region</p>
           <p className="mt-2 text-sm text-text">{instance.node?.region ?? "—"}</p>
         </div>
@@ -158,14 +138,28 @@ export default async function InstanceDetailPage({ params }: { params: { id: str
           <p className="text-xs font-medium text-text-muted">Provider</p>
           <p className="mt-2 text-sm text-text">{instance.node?.provider ?? "—"}</p>
         </div>
+      </div>
+
+      {/* Health gauge */}
+      <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-border-subtle bg-card p-5">
-          <p className="text-xs font-medium text-text-muted">Created</p>
-          <p className="mt-2 text-sm text-text">{new Date(instance.createdAt).toLocaleDateString("en-NG")}</p>
+          <h3 className="text-sm font-semibold text-text mb-3">Health</h3>
+          {health.data ? (
+            <>
+              <TickGauge value={health.data.status === "RUNNING" ? 100 : 50} label={health.data.status} />
+              <p className="mt-2 text-xs text-text-muted">{health.data.services.length} services</p>
+            </>
+          ) : (
+            <p className="text-xs text-text-muted">Loading health…</p>
+          )}
         </div>
-        <div className="rounded-lg border border-border-subtle bg-card p-5">
-          <p className="text-xs font-medium text-text-muted">Subscription</p>
-          <p className="mt-2 text-sm text-text">{instance.subscription?.status ?? "—"}</p>
-        </div>
+      </div>
+
+      {/* Metrics graph */}
+      <div className="mt-8 grid gap-4 lg:grid-cols-2">
+        <ChartCard title="Instance metrics (24h)" subtitle="CPU and RAM over time">
+          <AreaTimeSeries data={metricsData} series={metricsSeries} height={260} />
+        </ChartCard>
       </div>
     </Page>
   )
