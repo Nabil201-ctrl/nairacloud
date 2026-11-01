@@ -13,10 +13,10 @@ import {
 } from "@/components/charts"
 import { chartColor } from "@/components/charts/types"
 import {
-  usageSummaryQuery,
   useUsageHistory,
   useUsageHealth,
   useUsageSeries,
+  useUsageSummary,
 } from "@/features/usage/usage"
 
 const cpuSeries = [
@@ -60,7 +60,7 @@ export default function UsagePage() {
   )
 
   const instanceCount = summary?.instanceCount ?? 0
-  const running = summary?.instances.filter((i) => i.status.toUpperCase() === "RUNNING").length ?? 0
+  const running = (summary?.instances ?? []).filter((i: { status: string }) => i.status.toUpperCase() === "RUNNING").length
   const latestCpu = series?.cpu[series.cpu.length - 1]?.value ?? 0
   const latestRam = series?.ram[series.ram.length - 1]?.value ?? 0
 
@@ -111,7 +111,7 @@ export default function UsagePage() {
         <ChartCard title="Usage heatmap (last 6 months)">
           {(history ?? []).length > 0 ? (
             <div className="flex flex-col gap-3">
-              {history.map((h) => (
+              {(history ?? []).map((h) => (
                 <div key={h.id} className="flex items-center gap-3 px-2 py-1 text-sm">
                   <span className="w-16 truncate text-text-muted">{h.period}</span>
                   <div className="flex-1 h-1 rounded-full bg-border/50 overflow-hidden">
