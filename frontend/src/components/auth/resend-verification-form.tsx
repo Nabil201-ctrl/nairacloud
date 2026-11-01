@@ -61,7 +61,7 @@ export function ResendVerificationForm() {
         </p>
       )}
       <div className="pt-2">
-        <SubmitButton loading={loading} disabled={resendVerification.isPending}>Resend code</SubmitButton>
+        <SubmitButton loading={loading || resendVerification.isPending}>Resend code</SubmitButton>
       </div>
       <p className="text-center text-xs leading-relaxed text-white/40">
         Already have a code?{" "}

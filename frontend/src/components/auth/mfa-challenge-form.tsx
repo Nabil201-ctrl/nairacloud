@@ -44,7 +44,7 @@ export function MfaChallengeForm() {
         </p>
       )}
       <div className="pt-2">
-        <SubmitButton loading={loading} disabled={mfaChallenge.isPending}>Continue</SubmitButton>
+        <SubmitButton loading={loading || mfaChallenge.isPending}>Continue</SubmitButton>
       </div>
       <p className="text-center text-xs leading-relaxed text-white/40">
         Can't access your app?{" "}

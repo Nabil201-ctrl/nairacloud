@@ -74,7 +74,7 @@ export function LoginForm() {
         )}
 
         <div className="pt-2">
-          <SubmitButton loading={loading} disabled={signIn.isPending}>Log in</SubmitButton>
+          <SubmitButton loading={loading || signIn.isPending}>Log in</SubmitButton>
         </div>
       </form>
     </>

@@ -119,7 +119,7 @@ export function SignupForm() {
         )}
 
         <div className="pt-2">
-          <SubmitButton loading={loading} disabled={signUp.isPending}>Create account</SubmitButton>
+          <SubmitButton loading={loading || signUp.isPending}>Create account</SubmitButton>
         </div>
 
         <p className="text-center text-xs leading-relaxed text-white/40">

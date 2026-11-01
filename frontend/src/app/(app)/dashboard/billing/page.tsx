@@ -110,7 +110,7 @@ export default function BillingPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border-faint">
-              {paymentMethods.map((pm) => (
+              {(paymentMethods ?? []).map((pm) => (
                 <tr key={pm.id} className="px-4 py-3">
                   <td className="font-mono text-xs text-text">•••• {pm.last4}</td>
                   <td className="text-xs text-text-muted">{pm.cardType ?? "Card"}</td>

@@ -7,31 +7,34 @@ import {
   AreaTimeSeries,
   BarTimeSeries,
   ChartCard,
-  Delta,
-  Heatmap,
   Stat,
   StatGroup,
   TickGauge,
-  UsageMeter,
 } from "@/components/charts"
-import { usageSummaryQuery, useUsageHistory, useUsageHealth, useUsageSeries } from "@/features/usage/usage"
+import { chartColor } from "@/components/charts/types"
+import {
+  usageSummaryQuery,
+  useUsageHistory,
+  useUsageHealth,
+  useUsageSeries,
+} from "@/features/usage/usage"
 
 const cpuSeries = [
-  { key: "cpu", label: "CPU %", color: "brand" as const },
+  { key: "cpu", label: "CPU %", color: "chart-1" as const },
 ]
 const ramSeries = [
-  { key: "ram", label: "RAM %", color: "accent" as const },
+  { key: "ram", label: "RAM %", color: "chart-2" as const },
 ]
 const diskSeries = [
-  { key: "disk", label: "Disk %", color: "success" as const },
+  { key: "disk", label: "Disk %", color: "chart-3" as const },
 ]
 const networkSeries = [
-  { key: "network", label: "Network MB", color: "warning" as const },
+  { key: "network", label: "Network MB", color: "chart-4" as const },
 ]
 
 export default function UsagePage() {
   const { data: summary, isPending: summaryPending, error: summaryError } = useUsageSummary()
-  const { data: history, isPending: historyPending } = useUsageHistory(6)
+  const { data: history } = useUsageHistory(6)
   const { data: series } = useUsageSeries()
   const { data: health } = useUsageHealth()
 
@@ -67,10 +70,10 @@ export default function UsagePage() {
 
       {/* Top stats */}
       <StatGroup>
-        <Stat title="Instances" value={instanceCount} delta={running} deltaSuffix="running" />
-        <Stat title="CPU" value={latestCpu.toFixed(0)} deltaSuffix="%" />
-        <Stat title="RAM" value={latestRam.toFixed(0)} deltaSuffix="%" />
-        <Stat title="Samples (24h)" value={summary?.last24h.length ?? 0} />
+        <Stat label="Instances" value={instanceCount} unit={running + " running"} />
+        <Stat label="CPU" value={latestCpu.toFixed(0)} unit="%" />
+        <Stat label="RAM" value={latestRam.toFixed(0)} unit="%" />
+        <Stat label="Samples (24h)" value={summary?.last24h.length ?? 0} />
       </StatGroup>
 
       {/* Health */}
@@ -89,40 +92,69 @@ export default function UsagePage() {
 
       {/* Time series graphs */}
       <div className="mt-8 grid gap-4 lg:grid-cols-2">
-        <ChartCard title="CPU usage" subtitle="Last 6 hours">
+        <ChartCard title="CPU usage">
           <AreaTimeSeries data={cpuData} series={cpuSeries} height={240} />
         </ChartCard>
-        <ChartCard title="RAM usage" subtitle="Last 6 hours">
+        <ChartCard title="RAM usage">
           <AreaTimeSeries data={ramData} series={ramSeries} height={240} />
         </ChartCard>
-        <ChartCard title="Disk usage" subtitle="Last 6 hours">
+        <ChartCard title="Disk usage">
           <BarTimeSeries data={diskData} series={diskSeries} height={240} />
         </ChartCard>
-        <ChartCard title="Network" subtitle="Last 6 hours">
+        <ChartCard title="Network">
           <BarTimeSeries data={networkData} series={networkSeries} height={240} />
         </ChartCard>
       </div>
 
       {/* Heatmap */}
       <div className="mt-8 grid gap-4">
-        <ChartCard title="Usage heatmap (last 6 months)" subtitle="Per-instance rollups">
-          <Heatmap
-            data={(history ?? []).map((h) => ({
-              date: h.periodStart,
-              cpu: h.avgCpuPct,
-              ram: h.avgRamMb,
-            }))}
-            series={[{ key: "cpu", label: "CPU %" }, { key: "ram", label: "RAM MB" }]}
-            height={260}
-          />
+        <ChartCard title="Usage heatmap (last 6 months)">
+          {(history ?? []).length > 0 ? (
+            <div className="flex flex-col gap-3">
+              {history.map((h) => (
+                <div key={h.id} className="flex items-center gap-3 px-2 py-1 text-sm">
+                  <span className="w-16 truncate text-text-muted">{h.period}</span>
+                  <div className="flex-1 h-1 rounded-full bg-border/50 overflow-hidden">
+                    <span
+                      className="h-full rounded-full bg-brand"
+                      style={{ width: `${Math.min(100, h.avgCpuPct)}%` }}
+                    />
+                  </div>
+                  <span className="w-20 text-right font-mono text-xs text-text">
+                    {h.avgCpuPct.toFixed(1)}% CPU
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-text-muted">No usage history available.</p>
+          )}
         </ChartCard>
       </div>
 
       {/* Usage meters */}
       <div className="mt-8 grid gap-4 lg:grid-cols-3">
-        <UsageMeter title="CPU" value={latestCpu} min={0} max={100} suffix="%" />
-        <UsageMeter title="RAM" value={latestRam} min={0} max={100} suffix="%" />
-        <UsageMeter title="Instances" value={instanceCount} min={0} max={Math.max(instanceCount, 10)} suffix="" />
+        <div className="rounded-lg border border-border-subtle bg-card p-5">
+          <p className="text-xs font-medium text-text-muted">CPU</p>
+          <div className="mt-2 h-4 w-full rounded-full bg-border/50 overflow-hidden">
+            <span className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, latestCpu)}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-text">{latestCpu.toFixed(1)}%</p>
+        </div>
+        <div className="rounded-lg border border-border-subtle bg-card p-5">
+          <p className="text-xs font-medium text-text-muted">RAM</p>
+          <div className="mt-2 h-4 w-full rounded-full bg-border/50 overflow-hidden">
+            <span className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, latestRam)}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-text">{latestRam.toFixed(1)}%</p>
+        </div>
+        <div className="rounded-lg border border-border-subtle bg-card p-5">
+          <p className="text-xs font-medium text-text-muted">Instances</p>
+          <div className="mt-2 h-4 w-full rounded-full bg-border/50 overflow-hidden">
+            <span className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, instanceCount)}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-text">{instanceCount}</p>
+        </div>
       </div>
 
       {summaryPending && <p className="text-text-muted">Loading usage data…</p>}

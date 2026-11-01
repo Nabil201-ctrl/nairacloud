@@ -90,7 +90,7 @@ export function MfaSetupForm() {
             </p>
           )}
           <div className="pt-2">
-            <SubmitButton loading={loading} disabled={mfaVerifyCode.isPending}>Enable MFA</SubmitButton>
+            <SubmitButton loading={loading || mfaVerifyCode.isPending}>Enable MFA</SubmitButton>
           </div>
         </>
       )}

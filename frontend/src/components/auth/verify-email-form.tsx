@@ -48,7 +48,7 @@ export function VerifyEmailForm() {
             required
           />
           <div className="pt-2">
-            <SubmitButton loading={loading} disabled={verifyEmail.isPending}>Send code</SubmitButton>
+            <SubmitButton loading={loading || verifyEmail.isPending}>Send code</SubmitButton>
           </div>
         </>
       ) : (
@@ -68,7 +68,7 @@ export function VerifyEmailForm() {
             </p>
           )}
           <div className="pt-2">
-            <SubmitButton loading={loading} disabled={verifyEmail.isPending}>Verify email</SubmitButton>
+            <SubmitButton loading={loading || verifyEmail.isPending}>Verify email</SubmitButton>
           </div>
           <p className="text-center text-xs text-white/50">
             Didn't receive a code?{" "}

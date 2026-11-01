@@ -164,21 +164,21 @@ export default function SupportPage() {
         </div>
         <div className="rounded-lg border border-border-subtle bg-card p-5">
           <h3 className="text-sm font-semibold text-text mb-4">Saved replies</h3>
-          {(macros?.length ?? 0) === 0 ? (
-            <p className="text-xs text-text-muted">No saved replies yet.</p>
-          ) : (
-            <ul className="space-y-2">
-              {macros.map((m) => (
-                <li key={m.id} className="flex items-center justify-between p-2 rounded-lg border border-border-subtle hover:bg-surface/40">
-                  <div>
-                    <p className="text-xs font-medium text-text">{m.name}</p>
-                    <p className="text-[10px] text-text-muted truncate max-w-[200px]">{m.body}</p>
-                  </div>
-                  <span className="text-[10px] text-text-muted uppercase tracking-wider">{m.category}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+              {macros?.length ?? 0 ? (
+                <ul className="space-y-2">
+                  {(macros ?? []).map((m) => (
+                    <li key={m.id} className="flex items-center justify-between p-2 rounded-lg border border-border-subtle hover:bg-surface/40">
+                      <div>
+                        <p className="text-xs font-medium text-text">{m.name}</p>
+                        <p className="text-[10px] text-text-muted truncate max-w-[200px]">{m.body}</p>
+                      </div>
+                      <span className="text-[10px] text-text-muted uppercase tracking-wider">{m.category}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-text-muted">No saved replies yet.</p>
+              )}
         </div>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>

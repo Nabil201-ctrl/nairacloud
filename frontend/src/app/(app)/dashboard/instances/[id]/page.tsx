@@ -6,6 +6,7 @@ import { notFound } from "next/navigation"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { StatusDot } from "@/components/ui/status-dot"
 import { AreaTimeSeries, ChartCard, TickGauge } from "@/components/charts"
+import { chartColor } from "@/components/charts/types"
 import {
   useInstance,
   useInstanceAction,
@@ -19,8 +20,8 @@ import {
 } from "@/features/instances/instances"
 
 const metricsSeries = [
-  { key: "cpuPct", label: "CPU %", color: "brand" as const },
-  { key: "ramMb", label: "RAM MB", color: "accent" as const },
+  { key: "cpuPct", label: "CPU %", color: "chart-1" as const },
+  { key: "ramMb", label: "RAM MB", color: "chart-2" as const },
 ]
 
 export default function InstanceDetailPage({ params }: { params: { id: string } }) {
@@ -157,7 +158,7 @@ export default function InstanceDetailPage({ params }: { params: { id: string } 
 
       {/* Metrics graph */}
       <div className="mt-8 grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Instance metrics (24h)" subtitle="CPU and RAM over time">
+        <ChartCard title="Instance metrics (24h)">
           <AreaTimeSeries data={metricsData} series={metricsSeries} height={260} />
         </ChartCard>
       </div>

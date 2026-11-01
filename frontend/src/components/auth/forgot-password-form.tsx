@@ -71,7 +71,7 @@ export function ForgotPasswordForm() {
         </p>
       )}
       <div className="pt-2">
-        <SubmitButton loading={loading} disabled={forgotPassword.isPending}>Send reset code</SubmitButton>
+        <SubmitButton loading={loading || forgotPassword.isPending}>Send reset code</SubmitButton>
       </div>
       <p className="text-center text-xs leading-relaxed text-white/40">
         Remember your password?{" "}

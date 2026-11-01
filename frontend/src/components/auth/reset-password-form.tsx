@@ -71,7 +71,7 @@ export function ResetPasswordForm() {
         </p>
       )}
       <div className="pt-2">
-        <SubmitButton loading={loading} disabled={resetPassword.isPending}>Reset password</SubmitButton>
+        <SubmitButton loading={loading || resetPassword.isPending}>Reset password</SubmitButton>
       </div>
       <p className="text-center text-xs leading-relaxed text-white/40">
         Remember your password?{" "}

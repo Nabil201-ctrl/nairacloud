@@ -44,7 +44,7 @@ export function MfaVerifyCodeForm() {
         </p>
       )}
       <div className="pt-2">
-        <SubmitButton loading={loading} disabled={mfaVerifyCode.isPending}>Enable MFA</SubmitButton>
+        <SubmitButton loading={loading || mfaVerifyCode.isPending}>Enable MFA</SubmitButton>
       </div>
       <p className="text-center text-xs leading-relaxed text-white/40">
         Skip MFA?{" "}
