@@ -17,7 +17,7 @@ const createInstanceSchema = z.object({
   planId: z.string().min(1, "Select a plan"),
   hostname: z.string().min(1, "Enter a hostname"),
   image: z.enum(["ubuntu-22.04", "ubuntu-24.04", "debian-12", "almalinux-9", "wordpress"]),
-  imageType: z.enum(["os", "app"]).default("os"),
+  imageType: z.enum(["os", "app"]),
   region: z.string().min(1, "Select a region"),
   payWith: z.enum(["wallet", "checkout"]),
 })

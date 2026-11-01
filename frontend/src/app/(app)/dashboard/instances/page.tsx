@@ -62,7 +62,7 @@ export default function InstancesPage() {
     try {
       if (action === "START") await startInstance.mutateAsync(id)
       if (action === "STOP") await stopInstance.mutateAsync(id)
-      if (action === "REBOOT") await actionInstance.mutateAsync({ id, action: "REBOOT" })
+      if (action === "REBOOT") await actionInstance.mutateAsync({ id, action: { action: "REBOOT" } })
       toast.success(`Instance ${action.toLowerCase()} requested`)
       void refetch()
     } catch (err) {
@@ -74,10 +74,7 @@ export default function InstancesPage() {
     const targets = instances.filter((i) => selected.has(i.id))
     try {
       for (const i of targets) {
-        setInstances((prev) =>
-          prev.map((ii) => (ii.id === i.id ? { ...ii, status: bulk === "restart" ? "PROVISIONING" : bulk === "stop" ? "STOPPING" : "DELETING" } : ii)),
-        )
-        if (bulk === "restart") await actionInstance.mutateAsync({ id: i.id, action: "REBOOT" })
+        if (bulk === "restart") await actionInstance.mutateAsync({ id: i.id, action: { action: "REBOOT" } })
         if (bulk === "stop") await stopInstance.mutateAsync(i.id)
         if (bulk === "delete") await deleteInstance.mutateAsync(i.id)
       }
