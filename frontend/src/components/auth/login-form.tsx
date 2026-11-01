@@ -63,7 +63,8 @@ export function LoginForm() {
             >
               Forgot password?
             </Link>
-          />
+          }
+          required
         />
 
         {error && (
