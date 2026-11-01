@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { LoginForm } from "@/components/auth/login-form";
 
-export const metadata: Metadata = { title: "Log in · Deplogram" };
+export const metadata: Metadata = { title: "Log in · nairacloud" };
 export const dynamic = "force-dynamic";
 
 export default function LoginPage() {

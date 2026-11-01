@@ -68,7 +68,7 @@ export function Footer() {
         className="pointer-events-none relative -mb-[4vw] select-none"
       >
         <p className="bg-linear-to-b from-foreground/10 to-transparent bg-clip-text text-center font-heading text-[19vw] leading-none font-medium tracking-tighter text-transparent">
-          deplogram
+          nairacloud
         </p>
       </div>
     </footer>

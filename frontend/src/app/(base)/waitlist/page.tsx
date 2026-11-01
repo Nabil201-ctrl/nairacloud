@@ -15,7 +15,7 @@ import type { FeatureItem } from "@/content/types"
 
 export const metadata = createMetadata({
   title: "Join the waitlist for early access",
-  description: "Deplogram opens in waves. Join the waitlist and we'll email you when your early-access invite is ready.",
+  description: "nairacloud opens in waves. Join the waitlist and we'll email you when your early-access invite is ready.",
   path: "/waitlist",
 })
 
@@ -33,7 +33,7 @@ export default function WaitlistPage() {
       <PageHeader
         eyebrow="Early access"
         title="Join the *waitlist.*"
-        description="Deplogram is opening in waves. Join the waitlist and we'll email you when your early-access invite is ready."
+        description="nairacloud is opening in waves. Join the waitlist and we'll email you when your early-access invite is ready."
       />
 
       <SectionWrapper spacing="compact" className="pb-20 sm:pb-24">

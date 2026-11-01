@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/marketing/page-header"
 
 export const metadata = createMetadata({
   title: "Contact",
-  description: "Talk to the Deplogram team about early access, enterprise, partnerships or press.",
+  description: "Talk to the nairacloud team about early access, enterprise, partnerships or press.",
   path: "/contact",
 })
 

@@ -17,38 +17,38 @@ const placeholderNotice: ContentBlock = {
 
 export const privacyPolicy: LegalDocument = {
   title: "Privacy policy",
-  description: "How Deplogram collects, uses and protects information about you and your projects.",
+  description: "How nairacloud collects, uses and protects information about you and your instances.",
   updated: "2026-10-12",
   blocks: [
     placeholderNotice,
     { type: "h2", text: "The waitlist" },
     {
       type: "p",
-      text: "If you join the waitlist we keep your email address and any optional details you give us (such as your name, role and the runtimes you use), and use them only to send your early-access invite and to understand who Deplogram is for. Ask us and we will remove you.",
+      text: "If you join the waitlist we keep your email address and any optional details you give us (such as your name, role), and use them only to send your early-access invite and to understand who nairacloud is for. Ask us and we will remove you.",
     },
     { type: "h2", text: "Information we collect" },
     {
       type: "p",
-      text: "Deplogram is operated by REKTINA. We collect the information you give us when you create an account (such as your name, email address and GitHub username), and information generated when you use the service (such as deployment metadata, build logs and usage metrics).",
+      text: "nairacloud is operated by nairacloud. We collect the information you give us when you create an account (such as your name and email address), and information generated when you use the service (such as instance metadata and usage metrics).",
     },
     { type: "h2", text: "How we use information" },
     {
       type: "ul",
       items: [
         "To provide, operate and improve the service.",
-        "To communicate with you about your account, deployments and security.",
+        "To communicate with you about your account, instances and security.",
         "To detect and prevent abuse, fraud and security incidents.",
       ],
     },
-    { type: "h2", text: "Your code and data" },
+    { type: "h2", text: "Your data" },
     {
       type: "p",
-      text: "Your source code and the data your applications process belong to you. We access them only to build, run and support your deployments, or when required by law.",
+      text: "Your data belongs to you. We access it only to run and support your instances, or when required by law.",
     },
     { type: "h2", text: "Sharing" },
     {
       type: "p",
-      text: "We do not sell personal information. We share it only with service providers who help us run Deplogram, under agreements that require them to protect it.",
+      text: "We do not sell personal information. We share it only with service providers who help us run nairacloud, under agreements that require them to protect it.",
     },
     { type: "h2", text: "Your rights" },
     {
@@ -56,34 +56,34 @@ export const privacyPolicy: LegalDocument = {
       text: "Depending on where you live — including under the Nigeria Data Protection Act — you may have the right to access, correct, export or delete your personal information. Contact us to make a request.",
     },
     { type: "h2", text: "Contact" },
-    { type: "p", text: "Questions about this policy can be sent to `hello@deplogram.app`." },
+    { type: "p", text: "Questions about this policy can be sent to `hello@nairacloud.xyz`." },
   ],
 }
 
 export const termsOfService: LegalDocument = {
   title: "Terms of service",
-  description: "The rules for using Deplogram's deployments, workspace, CodePad, storage, utilities and APIs.",
+  description: "The rules for using nairacloud's instances, plans, billing, SSH keys, support and referrals.",
   updated: "2026-10-12",
   blocks: [
     placeholderNotice,
-    { type: "h2", text: "Using Deplogram" },
+    { type: "h2", text: "Using nairacloud" },
     {
       type: "p",
-      text: "Deplogram is operated by REKTINA. By creating an account you agree to these terms. You must be old enough to form a binding contract and provide accurate account information.",
+      text: "nairacloud is operated by nairacloud. By creating an account you agree to these terms. You must be old enough to form a binding contract and provide accurate account information.",
     },
     { type: "h2", text: "Acceptable use" },
     {
       type: "ul",
       items: [
         "Don't deploy content or services that are illegal, harmful or infringe others' rights.",
-        "Don't use the service to send unsolicited messages, including through the Email and OTP APIs.",
-        "Don't attempt to disrupt, probe or overload the platform or other customers' deployments.",
+        "Don't use the service to send unsolicited messages.",
+        "Don't attempt to disrupt, probe or overload the platform or other customers' instances.",
       ],
     },
     { type: "h2", text: "Your content" },
     {
       type: "p",
-      text: "You keep all rights to the code and content you deploy. You grant us the limited permissions needed to host, build and serve it on your behalf.",
+      text: "You keep all rights to the code and content on your instances. You grant us the limited permissions needed to host and serve it on your behalf.",
     },
     { type: "h2", text: "Early access and billing" },
     {

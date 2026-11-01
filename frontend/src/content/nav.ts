@@ -2,57 +2,52 @@ import type { NavGroup, NavLink } from "@/content/types"
 
 export const productMenu: readonly NavLink[] = [
   {
-    label: "Deploy",
-    href: "/deploy",
-    description: "Source → runtime → configure → deploy → live.",
-    icon: "rocket",
+    label: "Instances",
+    href: "/dashboard/instances",
+    description: "Virtual private servers in Nigeria, priced in Naira.",
+    icon: "terminal",
   },
   {
-    label: "Runtimes",
-    href: "/runtimes",
-    description: "Vite, Next.js, Node.js, Python, PHP, Go, Static Sites, Docker.",
+    label: "Plans",
+    href: "/dashboard/plans",
+    description: "Simple, predictable NGN pricing.",
     icon: "layers",
   },
   {
-    label: "Your Galley",
-    href: "/#galley",
-    description: "One workspace for projects and deployments.",
-    icon: "layout",
+    label: "Billing",
+    href: "/dashboard/billing",
+    description: "Wallet, invoices, and Paystack payments.",
+    icon: "folder",
   },
   {
-    label: "CodePad",
-    href: "/codepad",
-    description: "A familiar editor. Run, save, preview, deploy.",
-    icon: "code",
+    label: "SSH Keys",
+    href: "/dashboard/ssh-keys",
+    description: "Secure access to your instances.",
+    icon: "key-round",
   },
   {
-    label: "Storage",
-    href: "/storage",
-    description: "Files and folders, right beside your projects.",
-    icon: "database",
-  },
-  {
-    label: "Utilities & APIs",
-    href: "/tools",
-    description: "Six utilities and four APIs, one key.",
-    icon: "wrench",
+    label: "Support",
+    href: "/dashboard/support",
+    description: "Help and support tickets.",
+    icon: "help",
   },
 ]
 
 export const mainNav: readonly NavLink[] = [
-  { label: "Roadmap", href: "/roadmap" },
+  { label: "About", href: "/about" },
   { label: "Blog", href: "/blog" },
+  { label: "Contact", href: "/contact" },
 ]
 
 export const footerNav: readonly NavGroup[] = [
   {
     title: "Product",
     links: [
-      { label: "Deploy", href: "/deploy" },
-      { label: "Runtimes", href: "/runtimes" },
-      { label: "CodePad", href: "/codepad" },
-      { label: "Storage", href: "/storage" },
-      { label: "Utilities & APIs", href: "/tools" },
+      { label: "Instances", href: "/dashboard/instances" },
+      { label: "Plans", href: "/dashboard/plans" },
+      { label: "Billing", href: "/dashboard/billing" },
+      { label: "SSH Keys", href: "/dashboard/ssh-keys" },
+      { label: "Support", href: "/dashboard/support" },
     ],
   },
   {

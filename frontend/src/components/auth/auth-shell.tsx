@@ -143,7 +143,7 @@ export function AuthShell({
         </div>
 
         <p className="relative text-center text-xs text-white/30">
-          © 2026 Deplogram. All rights reserved.
+          © 2026 nairacloud. All rights reserved.
         </p>
       </section>
 
