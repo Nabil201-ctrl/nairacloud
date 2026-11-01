@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
-import { useSignUp } from "@/features/auth/session";
+import { useSignUp, useGoogleSignIn } from "@/features/auth/session";
 import { errorMessage } from "@/lib/errors";
 
 function strength(pw: string) {
@@ -27,9 +26,19 @@ export function SignupForm() {
   const [error, setError] = useState("");
   const score = strength(password);
   const signUp = useSignUp();
+  const googleSignIn = useGoogleSignIn();
 
-  async function handleGoogle() {
-    toast.error("Google sign-in is not yet available. Please use email and password.");
+  async function handleGoogleCredential(credential: string) {
+    setError("");
+    setLoading(true);
+    try {
+      await googleSignIn.mutateAsync({ credential });
+      router.push("/dashboard");
+    } catch (err) {
+      setError(errorMessage(err, "Google sign-up failed. Please try again."));
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -65,7 +74,7 @@ export function SignupForm() {
 
   return (
     <>
-      <GoogleButton onClick={handleGoogle} />
+      <GoogleButton onCredential={handleGoogleCredential} disabled={loading || googleSignIn.isPending} />
       <OrDivider />
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>

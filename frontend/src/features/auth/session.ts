@@ -61,6 +61,22 @@ export function useSignOut() {
   })
 }
 
+/** POST /v1/auth/social/google — sign in with a Google ID token. */
+export const googleSignInSchema = z.object({
+  credential: z.string().min(1),
+})
+
+export type GoogleSignInInput = z.infer<typeof googleSignInSchema>
+
+export function useGoogleSignIn() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: GoogleSignInInput) =>
+      apiFetch("/v1/auth/social/google", { method: "POST", json: input, schema: viewerSchema }),
+    onSuccess: (viewer) => queryClient.setQueryData(sessionKeys.viewer, viewer),
+  })
+}
+
 /** POST /v1/auth/signup — create account and send 6-digit email OTP */
 export const legalAcceptanceSchema = z.object({
   documentType: z.string(),
