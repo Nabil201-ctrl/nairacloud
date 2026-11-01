@@ -22,12 +22,12 @@ type InstanceMenuProps = {
 export function InstanceMenu({ instance, onAction }: InstanceMenuProps) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 px-2">
-          Actions
-          <Icon name="chevron-down" size={12} className="ml-1" />
-        </Button>
-      </DropdownMenuTrigger>
+    <DropdownMenuTrigger>
+      <Button variant="outline" size="sm" className="h-8 px-2">
+        Actions
+          <Icon name="chevron-down" className="ml-1 size-3.5" />
+      </Button>
+    </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => onAction?.("START")} disabled={instance.status.toUpperCase() === "RUNNING"}>
           Start

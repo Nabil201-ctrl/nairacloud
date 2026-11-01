@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { StatusDot, EmptyState, TableSkeleton } from "@/components/ui"
 import { PageHeader, LinkButton, SecondaryButton } from "@/components/dashboard"
@@ -28,38 +28,6 @@ function statusBucket(status: string): (typeof STATUS_FILTERS)[number] | "Other"
   return "Other"
 }
 
-type ApiInstance = {
-  id?: string
-  hostname?: string
-  status?: string
-  plan?: string | { name?: string } | null
-  ip?: string
-  sshPort?: number
-  os?: string
-  image?: string
-  createdAt?: string
-  expiresAt?: string
-  usage?: { cpu: number; ram: number; disk: number }
-  quarantine?: { active?: boolean; reason?: string } | null
-}
-
-function normalizeInstance(i: ApiInstance): Instance {
-  return {
-    id: String(i.id ?? ""),
-    hostname: String(i.hostname ?? ""),
-    status: String((i as { containerStatus?: string }).containerStatus ?? i.status ?? ""),
-    plan: typeof i.plan === "string" ? i.plan : String(i.plan?.name ?? ""),
-    ip: String(i.ip ?? ""),
-    sshHost: String(i.ip ?? ""),
-    sshPort: i.sshPort ?? 22,
-    os: String((i as { actualImage?: string }).actualImage ?? i.os ?? i.image ?? "").replace(/^nairacloud\/bootstrap:/, ""),
-    createdAt: String(i.createdAt ?? ""),
-    expiresAt: String(i.expiresAt ?? ""),
-    usage: i.usage ?? { cpu: 0, ram: 0, disk: 0 },
-    quarantine: i.quarantine ?? null,
-  }
-}
-
 function formatDate(iso: string): string {
   const value = new Date(iso)
   if (Number.isNaN(value.getTime())) return "—"
@@ -74,7 +42,7 @@ export default function InstancesPage() {
   const actionInstance = useInstanceAction()
   const deleteInstance = useDeleteInstance()
 
-  const [instances, setInstances] = useState<Instance[]>([])
+  const instances: Instance[] = data?.items ?? []
   const [loading, setLoading] = useState(isPending)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("All")
@@ -82,14 +50,6 @@ export default function InstancesPage() {
   const [sort, setSort] = useState<"created" | "name">("created")
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [bulk, setBulk] = useState<"restart" | "stop" | "delete" | null>(null)
-
-  useEffect(() => {
-    if (data) {
-      setInstances(data.items.map(normalizeInstance))
-      setLoading(false)
-      setLoadError(null)
-    }
-  }, [data])
 
   useEffect(() => {
     if (error) {
@@ -134,7 +94,7 @@ export default function InstancesPage() {
     const needle = q.trim().toLowerCase()
     return instances
       .filter((i) => (status === "All" ? true : statusBucket(i.status) === status))
-      .filter((i) => !needle || i.hostname.toLowerCase().includes(needle) || i.ip.includes(needle))
+      .filter((i) => !needle || i.hostname.toLowerCase().includes(needle) || (i.ip ?? "").includes(needle))
       .sort((a, b) => (sort === "name" ? a.hostname.localeCompare(b.hostname) : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()))
   }, [instances, status, q, sort])
 
@@ -285,22 +245,21 @@ export default function InstancesPage() {
                         <td className="min-w-0 px-3 py-3">
                           <Link href={`/dashboard/instances/${i.id}`} className="block min-w-0">
                             <span className="block truncate font-mono text-[13px] font-medium text-text hover:text-accent">{i.hostname}</span>
-                            <span className="mt-0.5 block truncate text-[11px] text-text-muted">{i.os || "Instance"}</span>
+                            <span className="mt-0.5 block truncate text-[11px] text-text-muted">{i.image}</span>
                           </Link>
                         </td>
                         <td className="px-3 py-3">
                           <StatusDot status={i.status} />
-                          {i.quarantine?.active ? <span className="mt-0.5 block text-[11px] text-destructive">Quarantined</span> : null}
                         </td>
                         <td className="hidden px-3 py-3 md:table-cell">
-                          <span className="block truncate text-xs text-text-secondary">{i.plan || "—"}</span>
+                          <span className="block truncate text-xs text-text-secondary">{i.plan?.name ?? "—"}</span>
                         </td>
                         <td className="hidden px-3 py-3 lg:table-cell">
-                          <span className="block truncate font-mono text-xs text-text-secondary" title={i.ip}>{i.ip || "—"}</span>
+                          <span className="block truncate font-mono text-xs text-text-secondary" title={i.ip ?? ""}>{i.ip ?? "—"}</span>
                         </td>
                         <td className="hidden px-3 py-3 text-xs text-text-muted xl:table-cell">{formatDate(i.createdAt)}</td>
                         <td className="px-2 py-3 text-right">
-                          <InstanceMenu instance={i} onAction={(action) => runAction(i.id, action)} />
+                          <InstanceMenu instance={{ id: i.id, hostname: i.hostname, status: i.status, ip: i.ip }} onAction={(action) => runAction(i.id, action)} />
                         </td>
                       </tr>
                     )
@@ -335,4 +294,3 @@ export default function InstancesPage() {
     </div>
   )
 }
-

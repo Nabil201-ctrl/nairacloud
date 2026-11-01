@@ -68,7 +68,7 @@ export default function SshKeysPage() {
         title="SSH keys"
         description="Add and manage SSH keys for secure access to your instances."
         actions={
-          <DialogTrigger asChild>
+          <DialogTrigger>
             <Button>Add SSH key</Button>
           </DialogTrigger>
         }

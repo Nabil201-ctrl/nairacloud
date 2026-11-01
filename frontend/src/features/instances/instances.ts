@@ -609,7 +609,7 @@ export const passwordResetAllSchema = z.object({
 
 export function usePasswordResetAll() {
   return useMutation({
-    mutationFn: () => apiFetch<passwordResetAllSchema>("/v1/instances/password-reset-all", { method: "POST", schema: passwordResetAllSchema }),
+    mutationFn: () => apiFetch<z.infer<typeof passwordResetAllSchema>>("/v1/instances/password-reset-all", { method: "POST", schema: passwordResetAllSchema }),
   })
 }
 

@@ -361,7 +361,7 @@ export const paystackRetryResponseSchema = z.object({
 export function usePaystackRetry() {
   return useMutation({
     mutationFn: (reference: string) =>
-      apiFetch<{ received: boolean; status?: string }>("/v1/billing/paystack/retry", {
+      apiFetch<z.infer<typeof paystackRetryResponseSchema>>("/v1/billing/paystack/retry", {
         method: "POST",
         json: { reference },
         schema: paystackRetryResponseSchema,

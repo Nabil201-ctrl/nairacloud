@@ -23,9 +23,9 @@ export default function BillingPage() {
   const verifyWallet = useVerifyWallet()
   const [open, setOpen] = React.useState(false)
 
-  const form = useForm<{ amount: string }>({
+  const form = useForm({
     resolver: zodResolver(fundSchema),
-    defaultValues: { amount: "" },
+    defaultValues: { amount: 1 },
   })
 
   if (isPending) {
@@ -51,9 +51,9 @@ export default function BillingPage() {
 
   const balance = data?.balance ?? 0
 
-  const onSubmit = async (values: { amount: string }) => {
+  const onSubmit = async (values: z.infer<typeof fundSchema>) => {
     try {
-      await fundWallet.mutateAsync({ amount: Number(values.amount) })
+      await fundWallet.mutateAsync(values)
       setOpen(false)
       form.reset()
       toast.success("Wallet funded")
@@ -68,7 +68,7 @@ export default function BillingPage() {
         title="Billing"
         description="Manage your wallet balance, payment methods, and billing history."
         actions={
-          <DialogTrigger asChild>
+          <DialogTrigger>
             <Button variant="outline">Fund wallet</Button>
           </DialogTrigger>
         }

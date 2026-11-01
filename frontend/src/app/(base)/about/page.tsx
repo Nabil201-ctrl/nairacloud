@@ -10,8 +10,8 @@ import { SectionHeader } from "@/components/marketing/section-header"
 import { StoryBlock } from "@/components/marketing/story-block"
 
 export const metadata = createMetadata({
-  title: "About Deplogram",
-  description: "Deplogram is a lightweight developer cloud, operated by REKTINA — deployment at the core, a compact kit around it.",
+  title: "About nairacloud",
+  description: "nairacloud is a lightweight developer cloud, priced in Naira — deployment at the core, a compact kit around it.",
   path: "/about",
 })
 
@@ -23,7 +23,7 @@ export default function AboutPage() {
       <StoryBlock eyebrow="Our story" title={story.title} paragraphs={story.paragraphs} mission={quote} />
       <SectionWrapper>
         <Container>
-          <SectionHeader {...homeCopy.principles} />
+          <SectionHeader eyebrow="Our principles" title="Built for developers" description="Simple, predictable cloud compute in Nigeria." />
           <FeatureGrid items={principles} columns={3} className="mt-12 sm:mt-16" />
         </Container>
       </SectionWrapper>

@@ -17,6 +17,8 @@ const instanceSchema = z.object({
   createdAt: z.string().nullable(),
 })
 
+type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; createdAt: string }
+
 const planSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -24,7 +26,7 @@ const planSchema = z.object({
   priceNgn: z.number(),
 })
 
-type Instance = { id: string; hostname: string; status: string; plan: string; ip: string; createdAt: string }
+type Plan = z.infer<typeof planSchema>
 
 function planNameOf(plan: unknown): string {
   if (typeof plan === "string") return plan
@@ -39,19 +41,19 @@ function isActive(status: string): boolean {
 
 export default async function OverviewPage() {
   const [insts, plans] = await Promise.all([
-    apiFetch<{ items: Record<string, unknown>[] }>("/v1/instances", {
+    apiFetch<{ items: z.infer<typeof instanceSchema>[] }>("/v1/instances", {
       schema: z.object({ items: z.array(instanceSchema) }),
     }),
     apiFetch<{ items: Plan[] }>("/v1/plans", { schema: z.object({ items: z.array(planSchema) }) }),
   ])
 
   const instances: Instance[] = (insts.items ?? []).map((i) => ({
-    id: i.id,
-    hostname: i.hostname,
-    status: i.status,
+    id: String(i.id ?? ""),
+    hostname: String(i.hostname ?? ""),
+    status: String(i.status ?? ""),
     plan: planNameOf(i.plan),
-    ip: i.ip ?? "",
-    createdAt: i.createdAt ?? "",
+    ip: String(i.ip ?? ""),
+    createdAt: String(i.createdAt ?? ""),
   }))
   const running = instances.filter((i) => isActive(i.status))
   const planFor = (name: string) => plans.items.find((p) => p.slug === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase())

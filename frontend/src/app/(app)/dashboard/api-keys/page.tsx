@@ -66,7 +66,7 @@ export default function ApiKeysPage() {
         title="API keys"
         description="Create and manage API keys for programmatic access to nairacloud."
         actions={
-          <DialogTrigger asChild>
+          <DialogTrigger>
             <Button>Add API key</Button>
           </DialogTrigger>
         }

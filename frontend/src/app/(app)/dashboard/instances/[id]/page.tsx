@@ -79,7 +79,7 @@ export default async function InstanceDetailPage({ params }: { params: { id: str
     try {
       if (action === "START") await startInstance.mutateAsync(id)
       if (action === "STOP") await stopInstance.mutateAsync(id)
-      if (action === "REBOOT") await actionInstance.mutateAsync({ id, action: "REBOOT" })
+      if (action === "REBOOT") await actionInstance.mutateAsync({ id, action: { action: "REBOOT" } })
       void refetch()
     } catch {
       // errors handled by toast in mutations
@@ -143,7 +143,7 @@ export default async function InstanceDetailPage({ params }: { params: { id: str
           <p className="text-xs font-medium text-text-muted">Plan</p>
           <p className="mt-2 text-sm text-text">{instance.plan?.name ?? "—"}</p>
           <p className="mt-1 text-xs text-text-muted">
-            {instance.plan?.cpu} vCPU · {instance.plan?.ramMb / 1024} GB RAM · {instance.plan?.storageGb} GB disk
+            {instance.plan?.cpu} vCPU · {((instance.plan?.ramMb ?? 0) / 1024).toFixed(1)} GB RAM · {instance.plan?.storageGb ?? 0} GB disk
           </p>
         </div>
         <div className="rounded-lg border border-border-subtle bg-card p-5">

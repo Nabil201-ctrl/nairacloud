@@ -34,7 +34,7 @@ export const homeCopy = {
       {
         title: "Naira billing",
         description: "Pay in NGN via Paystack. No foreign-currency friction.",
-        icon: "credit-card",
+        icon: "folder",
       },
       {
         title: "Instant instances",
@@ -55,11 +55,11 @@ export const homeCopy = {
   },
   /** Your dashboard, explained in words — the areas of the workspace. */
   workspace: [
-    { title: "Instances", description: "Every VPS with its plan, IP and status at a glance.", icon: "computer" },
+    { title: "Instances", description: "Every VPS with its plan, IP and status at a glance.", icon: "terminal" },
     { title: "Plans", description: "Available VPS plans with CPU, RAM, storage and NGN price.", icon: "layers" },
-    { title: "SSH keys", description: "Add and manage SSH keys for instance access.", icon: "key" },
-    { title: "Billing", description: "Wallet, subscriptions, invoices and payment methods.", icon: "credit-card" },
-    { title: "Support", description: "Tickets and replies for account and instance issues.", icon: "headset" },
+    { title: "SSH keys", description: "Add and manage SSH keys for instance access.", icon: "key-round" },
+    { title: "Billing", description: "Wallet, subscriptions, invoices and payment methods.", icon: "folder" },
+    { title: "Support", description: "Tickets and replies for account and instance issues.", icon: "help" },
   ],
   platform: {
     eyebrow: "The platform",

@@ -74,7 +74,7 @@ export default function SupportPage() {
         title="Support"
         description="Open a support ticket for billing, technical, network, abuse, or account issues."
         actions={
-          <DialogTrigger asChild>
+          <DialogTrigger>
             <Button>New ticket</Button>
           </DialogTrigger>
         }

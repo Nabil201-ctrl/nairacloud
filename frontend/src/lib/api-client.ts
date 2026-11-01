@@ -4,11 +4,15 @@ import { z } from "zod"
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? ""
 
 export class ApiError extends Error {
+  readonly status: number
+  readonly body: unknown
   readonly code: string
   readonly requestId: string
   constructor(status: number, body: unknown, message = `API request failed with ${status}`) {
     super(message)
     this.name = "ApiError"
+    this.status = status
+    this.body = body
     const parsed = body && typeof body === "object" && !Array.isArray(body) ? body as { error?: { code?: string; message?: string; details?: unknown }; requestId?: string } : {}
     this.code = parsed.error?.code ?? String(status)
     this.requestId = parsed.requestId ?? ""
@@ -59,7 +63,7 @@ async function doRefresh(base: string): Promise<void> {
   await refreshing
 }
 
-function parseEnvelope<T>(body: unknown): { success: true; data: T } | { success: false; error: { code: string; message: string; details?: unknown }; requestId: string } | null {
+function parseEnvelope(body: unknown): { success: boolean; data?: unknown; error?: { code: string; message: string; details?: unknown }; requestId?: string } | null {
   try {
     return body as { success: boolean; data?: unknown; error?: { code: string; message: string; details?: unknown }; requestId?: string }
   } catch {
