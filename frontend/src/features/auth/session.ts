@@ -1,5 +1,4 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRouter } from "next/navigation"
 import { z } from "zod"
 
 import { ApiError, apiFetch } from "@/lib/api-client"
@@ -68,14 +67,12 @@ export function useSignOut() {
  * which sets the session cookies and returns to the frontend.
  */
 export function useGoogleSignIn() {
-  const router = useRouter()
   return {
     signInWithGoogle: () => {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? ""
-      const callbackUrl = encodeURIComponent(
-        `${typeof window !== "undefined" ? window.location.origin : ""}/login?provider=google`
-      )
-      window.location.assign(`${apiUrl}/v1/auth/google/login?next=${callbackUrl}`)
+      const origin = typeof window !== "undefined" ? window.location.origin : ""
+      const next = encodeURIComponent(`${origin}/login?provider=google`)
+      window.location.assign(`${apiUrl}/v1/auth/google/login?next=${next}`)
     },
   }
 }
