@@ -1,92 +1,35 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ButtonHTMLAttributes } from "react";
 
 export type GoogleButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  /** Called with the Google ID token credential after the user signs in with Google. */
-  onCredential: (credential: string) => void;
+  /** Called when the user completes Google sign-in (after the OAuth redirect returns). */
+  onSuccess?: () => void;
   disabled?: boolean;
 };
 
 /**
- * Google Sign-In button using the Google Identity Services SDK.
- * Loads https://accounts.google.com/gsi/client on mount and renders the native
- * Google One Tap / popup button. On success, calls onCredential with the ID token.
+ * Google Sign-In button using the backend's server-side OAuth redirect flow.
+ * Clicking sends the user to GET /v1/auth/google/login, which redirects to Google.
+ * After the user authorizes, Google redirects to /v1/auth/google/callback, which
+ * sets the nc_access / nc_refresh cookies and returns to the frontend.
  */
-export function GoogleButton({ onCredential, disabled, className, ...props }: GoogleButtonProps) {
-  const clientIdRef = useRef<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export function GoogleButton({ onSuccess, disabled, className, ...props }: GoogleButtonProps) {
+  const router = useRouter();
 
-  useEffect(() => {
-    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-    if (!clientId) {
-      setError("Google sign-in is not configured (missing NEXT_PUBLIC_GOOGLE_CLIENT_ID).");
-      return;
-    }
-    clientIdRef.current = clientId;
-
-    // Load the Google Identity Services SDK.
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    script.onload = () => setLoaded(true);
-    script.onerror = () => setError("Failed to load Google sign-in SDK.");
-    document.head.appendChild(script);
-
-    return () => {
-      document.head.removeChild(script);
-      setLoaded(false);
-      clientIdRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!loaded || !clientIdRef.current || !window.google) return;
-
-    // Render the Google Sign-In button inside the existing button element.
-    // We hide the native GSI button and trigger it programmatically on click.
-    const handleCredentialResponse = (response: { credential: string }) => {
-      onCredential(response.credential);
-    };
-
-    try {
-      (window.google as any).accounts.id.initialize({
-        client_id: clientIdRef.current,
-        callback: handleCredentialResponse,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Google sign-in initialization failed.");
-    }
-  }, [loaded, onCredential]);
-
-  if (error) {
-    return (
-      <button
-        type="button"
-        disabled
-        className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-red-500/30 bg-red-500/10 px-4 text-[15px] font-medium text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {error}
-      </button>
-    );
-  }
+  const handleClick = () => {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "";
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const next = encodeURIComponent(`${origin}/login?provider=google`);
+    window.location.assign(`${apiUrl}/v1/auth/google/login?next=${next}`);
+  };
 
   return (
     <button
       type="button"
-      onClick={() => {
-        if (!loaded || !clientIdRef.current || !window.google) return;
-        (window.google as any).accounts.id.prompt((notification: any) => {
-          if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-            // Fallback to popup if One Tap isn't shown.
-            (window.google as any).accounts.id.signIn();
-          }
-        });
-      }}
-      disabled={disabled || !loaded}
+      onClick={handleClick}
+      disabled={disabled}
       {...props}
       className={`flex h-12 w-full items-center justify-center gap-3 rounded-full border border-white/10 bg-[#161616] text-[15px] font-medium text-white transition hover:border-white/20 hover:bg-[#1e1e1e] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff5a26]/20 disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ""}`}
     >
@@ -108,7 +51,7 @@ export function GoogleButton({ onCredential, disabled, className, ...props }: Go
           d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
         />
       </svg>
-      {loaded ? "Continue with Google" : "Loading Google…"}
+      Continue with Google
     </button>
   );
 }

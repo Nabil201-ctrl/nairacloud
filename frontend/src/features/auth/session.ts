@@ -1,4 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useRouter } from "next/navigation"
 import { z } from "zod"
 
 import { ApiError, apiFetch } from "@/lib/api-client"
@@ -61,20 +62,22 @@ export function useSignOut() {
   })
 }
 
-/** POST /v1/auth/social/google — sign in with a Google ID token. */
-export const googleSignInSchema = z.object({
-  credential: z.string().min(1),
-})
-
-export type GoogleSignInInput = z.infer<typeof googleSignInSchema>
-
+/**
+ * Google OAuth uses a server-side redirect flow: the frontend sends the user to
+ * GET /v1/auth/google/login, Google redirects back to /v1/auth/google/callback,
+ * which sets the session cookies and returns to the frontend.
+ */
 export function useGoogleSignIn() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (input: GoogleSignInInput) =>
-      apiFetch("/v1/auth/social/google", { method: "POST", json: input, schema: viewerSchema }),
-    onSuccess: (viewer) => queryClient.setQueryData(sessionKeys.viewer, viewer),
-  })
+  const router = useRouter()
+  return {
+    signInWithGoogle: () => {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? ""
+      const callbackUrl = encodeURIComponent(
+        `${typeof window !== "undefined" ? window.location.origin : ""}/login?provider=google`
+      )
+      window.location.assign(`${apiUrl}/v1/auth/google/login?next=${callbackUrl}`)
+    },
+  }
 }
 
 /** POST /v1/auth/signup — create account and send 6-digit email OTP */

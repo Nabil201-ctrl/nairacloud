@@ -6,7 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
-import { useSignIn, useGoogleSignIn } from "@/features/auth/session";
+import { useSignIn } from "@/features/auth/session";
 import { errorMessage } from "@/lib/errors";
 
 export function LoginForm() {
@@ -15,20 +15,6 @@ export function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const signIn = useSignIn();
-  const googleSignIn = useGoogleSignIn();
-
-  async function handleGoogleCredential(credential: string) {
-    setError("");
-    setLoading(true);
-    try {
-      await googleSignIn.mutateAsync({ credential });
-      router.push(searchParams.get("callbackUrl") ?? "/dashboard");
-    } catch (err) {
-      setError(errorMessage(err, "Google sign-in failed. Please try again."));
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -49,7 +35,7 @@ export function LoginForm() {
 
   return (
     <>
-      <GoogleButton onCredential={handleGoogleCredential} disabled={loading || googleSignIn.isPending} />
+      <GoogleButton disabled={loading} />
       <OrDivider />
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
