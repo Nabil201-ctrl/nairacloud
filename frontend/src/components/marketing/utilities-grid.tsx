@@ -99,7 +99,7 @@ function JwtDemo() {
 }
 
 function Base64Demo() {
-  const plain = "deplogram"
+  const plain = "nairacloud"
   const encoded = "ZGVwbG9ncmFt"
   const { ref, step } = useCycle(encoded.length + 14, 110)
   const shown = Math.min(step, encoded.length)

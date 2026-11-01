@@ -214,7 +214,7 @@ export function ApiIllustration({ className }: { className?: string }) {
   return (
     <div ref={ref} className="flex w-full justify-center">
       <Panel className={className}>
-        <PanelBar title="api.deplogram.app" right={<span className="text-emerald-400">{linesShown > 0 ? "200" : ""}</span>} />
+        <PanelBar title="api.nairacloud.xyz" right={<span className="text-emerald-400">{linesShown > 0 ? "200" : ""}</span>} />
         <div className="min-h-36 px-4 py-3 font-mono text-xs leading-6">
           <p>
             <span className="text-orange-300">$ </span>
@@ -243,7 +243,7 @@ export function RoadmapIllustration({ className }: { className?: string }) {
   return (
     <div ref={ref} className="flex w-full justify-center">
       <Panel className={cn("max-w-xl", className)}>
-        <PanelBar title="deplogram / roadmap" right={<span className="text-orange-300">building</span>} />
+        <PanelBar title="nairacloud / roadmap" right={<span className="text-orange-300">building</span>} />
         <ol className="grid gap-1 p-3">
           {roadmap.map((phase, i) => {
             const progress = phaseProgress[phase.status]

@@ -10,7 +10,7 @@ import { Icon } from "@/components/shared/icon"
 import { GradientStage } from "@/components/marketing/gradient-stage"
 import { ProductWindow } from "@/components/marketing/product-window"
 
-const BASE = "https://api.deplogram.app"
+const BASE = "https://api.nairacloud.xyz"
 const languages = ["cURL", "Node.js", "Python"] as const
 type Language = (typeof languages)[number]
 

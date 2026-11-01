@@ -73,7 +73,7 @@ export function AccountMenu() {
         </DropdownMenuItem>
         <DropdownMenuItem render={<Link href="/" />}>
           <Icon name="home" />
-          Deplogram home
+          nairacloud home
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

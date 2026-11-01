@@ -11,7 +11,7 @@ export function Logo() {
         <circle cx="20" cy="12" r="3.6" fill="#ff5a26" />
       </svg>
       <span className="text-xl font-semibold tracking-tight text-white">
-        deplogram
+        nairacloud
       </span>
     </Link>
   );

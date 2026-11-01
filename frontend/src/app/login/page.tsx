@@ -13,7 +13,7 @@ export default function LoginPage() {
       subtitle="Log in to pick up where your deploys left off."
       footer={
         <>
-          New to Deplogram?{" "}
+          New to nairacloud?{" "}
           <Link href="/signup" className="font-medium text-white hover:text-[#ff7a4d]">
             Create an account
           </Link>

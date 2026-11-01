@@ -75,15 +75,15 @@ export function OgCard({ title, eyebrow }: { title: string; eyebrow: string }) {
     >
       <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
         <BrandMark size={64} glow />
-        <span style={{ fontSize: 44, letterSpacing: -1 }}>deplogram</span>
+        <span style={{ fontSize: 44, letterSpacing: -1 }}>nairacloud</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         <span style={{ fontSize: 26, color: themeColors.brand, letterSpacing: 4, textTransform: "uppercase" }}>{eyebrow}</span>
         <span style={{ fontSize: 76, lineHeight: 1.02, letterSpacing: -2.5, maxWidth: 980 }}>{title}</span>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 26, color: themeColors.mutedForeground }}>
-        <span>deplogram.app</span>
-        <span>Deploy · CodePad · Storage · Utilities · APIs</span>
+        <span>nairacloud.xyz</span>
+        <span>Instances · Plans · Billing · SSH Keys · Support</span>
       </div>
     </div>
   )
