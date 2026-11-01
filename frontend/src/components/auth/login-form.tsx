@@ -1,18 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
+import { useSignIn } from "@/features/auth/session";
 
 export function LoginForm() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const signIn = useSignIn();
 
   async function handleGoogle() {
     // TODO: plug in your auth provider, e.g.
     //   NextAuth:  signIn("google", { callbackUrl: "/dashboard" })
-    //   Supabase:  supabase.auth.signInWithOAuth({ provider: "google" })
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -23,9 +27,8 @@ export function LoginForm() {
     const email = String(form.get("email"));
     const password = String(form.get("password"));
     try {
-      // TODO: call your auth provider with { email, password }
-      void email;
-      void password;
+      await signIn.mutateAsync({ email, password });
+      router.push(searchParams.get("callbackUrl") ?? "/dashboard");
     } catch {
       setError("Invalid email or password.");
     } finally {
@@ -60,7 +63,7 @@ export function LoginForm() {
             >
               Forgot password?
             </Link>
-          }
+          />
         />
 
         {error && (
@@ -70,7 +73,7 @@ export function LoginForm() {
         )}
 
         <div className="pt-2">
-          <SubmitButton loading={loading}>Log in</SubmitButton>
+          <SubmitButton loading={loading} disabled={signIn.isPending}>Log in</SubmitButton>
         </div>
       </form>
     </>

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
+import { useSignUp } from "@/features/auth/session";
 
 function strength(pw: string) {
   let score = 0;
@@ -17,15 +19,16 @@ function strength(pw: string) {
 const LABELS = ["Too short", "Weak", "Okay", "Good", "Strong"];
 
 export function SignupForm() {
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const score = strength(password);
+  const signUp = useSignUp();
 
   async function handleGoogle() {
     // TODO: plug in your auth provider, e.g.
     //   NextAuth:  signIn("google", { callbackUrl: "/dashboard" })
-    //   Supabase:  supabase.auth.signInWithOAuth({ provider: "google" })
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -40,9 +43,18 @@ export function SignupForm() {
     const name = String(form.get("name"));
     const email = String(form.get("email"));
     try {
-      // TODO: call your auth provider with { name, email, password }
-      void name;
-      void email;
+      await signUp.mutateAsync({
+        email,
+        password,
+        name,
+        legalAcceptances: [
+          { documentType: "terms", version: "1.0.0" },
+          { documentType: "privacy", version: "1.0.0" },
+          { documentType: "acceptable-use", version: "1.0.0" },
+          { documentType: "dpa", version: "1.0.0" },
+        ],
+      });
+      router.push("/verify-email");
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -107,7 +119,7 @@ export function SignupForm() {
         )}
 
         <div className="pt-2">
-          <SubmitButton loading={loading}>Create account</SubmitButton>
+          <SubmitButton loading={loading} disabled={signUp.isPending}>Create account</SubmitButton>
         </div>
 
         <p className="text-center text-xs leading-relaxed text-white/40">
