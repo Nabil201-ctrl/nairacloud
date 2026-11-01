@@ -35,9 +35,9 @@ export function UsageOverview() {
         <p className="mt-2 text-xs text-text-muted">Per-instance averages</p>
       </div>
       <div className="rounded-lg border border-border-subtle bg-card p-5">
-        <p className="text-xs font-medium text-text-muted">Latest sample</p>
+        <p className="text-xs font-medium text-text-muted">Latest avg CPU</p>
         <p className="mt-2 font-mono text-[22px] font-medium leading-none tracking-tight text-text tabular-nums">{data.last24h[0]?._avg.cpuPct ?? 0}%</p>
-        <p className="mt-2 text-xs text-text-muted">Avg CPU</p>
+        <p className="mt-2 text-xs text-text-muted">Most recent sample</p>
       </div>
     </div>
   )

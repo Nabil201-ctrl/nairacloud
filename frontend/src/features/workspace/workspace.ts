@@ -5,8 +5,10 @@ import { apiFetch } from "@/lib/api-client"
 
 /** Nairacloud has no workspace concept; the "workspace" is the signed-in user's account. */
 export const accountSchema = z.object({
+  id: z.string(),
   name: z.string().nullable(),
   email: z.string(),
+  image: z.string().nullable(),
 })
 
 export type Account = z.infer<typeof accountSchema>
@@ -20,10 +22,7 @@ export const currentAccountQuery = () =>
     queryKey: accountKeys.current(),
     queryFn: async () => {
       try {
-        const viewer = await apiFetch("/v1/auth/me", {
-          schema: z.object({ id: z.string(), name: z.string().nullable(), email: z.string(), image: z.string().nullable() }),
-        })
-        return { name: viewer.name, email: viewer.email }
+        return await apiFetch<Account>("/v1/auth/me", { schema: accountSchema })
       } catch {
         return null
       }
