@@ -116,7 +116,15 @@ export async function apiFetch<T>(path: string, { schema, json, headers, ...init
     const envelope = parseEnvelope(raw)
 
     if (envelope && envelope.success) {
-      return schema.parse(envelope.data)
+      try {
+        return schema.parse(envelope.data)
+      } catch {
+        throw new ApiError(
+          res.status,
+          { error: { code: "validation_error", message: "Invalid response format" }, requestId: envelope.requestId },
+          "Invalid response format",
+        )
+      }
     }
 
     // 401: retry once with token refresh.
