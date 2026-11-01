@@ -27,13 +27,14 @@ export const viewerQuery = () =>
     queryFn: async () => {
       try {
         return await apiFetch("/v1/auth/me", { schema: viewerSchema })
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) return null
-        throw error
+      } catch {
+        // If we can't determine the viewer (401, Zod validation error, network, etc.),
+        // treat the user as not signed in rather than crashing the app.
+        return null
       }
     },
     staleTime: 5 * 60_000,
-    retry: (failureCount, error) => !(error instanceof ApiError && error.status === 401) && failureCount < 1,
+    retry: (failureCount) => failureCount < 1,
   })
 
 export function useViewer() {
