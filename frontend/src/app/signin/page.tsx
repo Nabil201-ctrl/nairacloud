@@ -3,6 +3,8 @@
 import { useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 
+export const dynamic = "force-dynamic"
+
 import { useSignIn } from "@/features/auth/session"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
