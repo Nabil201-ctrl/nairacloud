@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, SubmitButton } from "./field";
 import { useMfaSetup, useMfaVerifyCode } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 export function MfaSetupForm() {
   const router = useRouter();
@@ -25,8 +26,8 @@ export function MfaSetupForm() {
       setSecret(result.secret);
       setOtpauthUrl(result.otpauthUrl);
       setStage("verify");
-    } catch {
-      setError("Failed to set up MFA. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Failed to set up MFA. Please try again."));
     } finally {
       setLoading(false);
     }

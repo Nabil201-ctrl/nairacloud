@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Alert } from "@/components/ui/alert"
+import { errorMessage } from "@/lib/errors"
 
 // TODO (authentication task): design this page; add GitHub sign-in once the backend exposes it.
 export default function SignInPage() {
@@ -27,7 +28,7 @@ export default function SignInPage() {
       { email, password },
       {
         onSuccess: () => router.push(searchParams.get("callbackUrl") ?? "/dashboard"),
-        onError: () => setError("Invalid email or password"),
+        onError: (err) => setError(errorMessage(err, "Invalid email or password")),
       }
     )
   }

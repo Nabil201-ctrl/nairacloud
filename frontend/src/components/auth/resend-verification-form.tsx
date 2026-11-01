@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Field, SubmitButton } from "./field";
 import { useResendVerification } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 export function ResendVerificationForm() {
   const [email, setEmail] = useState("");
@@ -19,8 +20,8 @@ export function ResendVerificationForm() {
     try {
       await resendVerification.mutateAsync({ email });
       setSent(true);
-    } catch {
-      setError("Couldn't resend code. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Couldn't resend code. Please try again."));
     } finally {
       setLoading(false);
     }

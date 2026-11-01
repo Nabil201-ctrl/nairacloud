@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, SubmitButton } from "./field";
 import { useVerifyEmail } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 export function VerifyEmailForm() {
   const router = useRouter();
@@ -26,8 +27,8 @@ export function VerifyEmailForm() {
         await verifyEmail.mutateAsync({ email, otp });
       }
       router.push("/dashboard");
-    } catch {
-      setError("Invalid code. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Invalid code. Please try again."));
     } finally {
       setLoading(false);
     }

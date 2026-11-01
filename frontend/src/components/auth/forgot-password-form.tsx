@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { useForgotPassword } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 export function ForgotPasswordForm() {
   const router = useRouter();
@@ -21,8 +23,8 @@ export function ForgotPasswordForm() {
     try {
       await forgotPassword.mutateAsync({ email });
       setSent(true);
-    } catch {
-      setError("Couldn't send reset email. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Couldn't send reset email. Please try again."));
     } finally {
       setLoading(false);
     }

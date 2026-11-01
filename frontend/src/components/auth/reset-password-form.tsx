@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { useResetPassword } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 export function ResetPasswordForm() {
   const router = useRouter();
@@ -30,8 +31,8 @@ export function ResetPasswordForm() {
     try {
       await resetPassword.mutateAsync({ token, password });
       router.push("/login");
-    } catch {
-      setError("Invalid or expired reset token. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Invalid or expired reset token. Please try again."));
     } finally {
       setLoading(false);
     }

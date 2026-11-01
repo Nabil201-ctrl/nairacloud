@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
 import { useSignUp } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 function strength(pw: string) {
   let score = 0;
@@ -27,8 +29,7 @@ export function SignupForm() {
   const signUp = useSignUp();
 
   async function handleGoogle() {
-    // TODO: plug in your auth provider, e.g.
-    //   NextAuth:  signIn("google", { callbackUrl: "/dashboard" })
+    toast.error("Google sign-in is not yet available. Please use email and password.");
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -55,8 +56,8 @@ export function SignupForm() {
         ],
       });
       router.push("/verify-email");
-    } catch {
-      setError("Something went wrong. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Something went wrong. Please try again."));
     } finally {
       setLoading(false);
     }

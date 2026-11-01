@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, SubmitButton } from "./field";
 import { useMfaVerifyCode } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 export function MfaVerifyCodeForm() {
   const router = useRouter();
@@ -20,8 +21,8 @@ export function MfaVerifyCodeForm() {
     try {
       await mfaVerifyCode.mutateAsync({ token: otp });
       router.push("/dashboard");
-    } catch {
-      setError("Invalid code. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Invalid code. Please try again."));
     } finally {
       setLoading(false);
     }

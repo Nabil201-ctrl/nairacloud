@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, SubmitButton } from "./field";
 import { useMfaChallenge } from "@/features/auth/session";
+import { errorMessage } from "@/lib/errors";
 
 export function MfaChallengeForm() {
   const router = useRouter();
@@ -20,8 +21,8 @@ export function MfaChallengeForm() {
     try {
       await mfaChallenge.mutateAsync({ token });
       router.push("/dashboard");
-    } catch {
-      setError("Invalid code. Please try again.");
+    } catch (err) {
+      setError(errorMessage(err, "Invalid code. Please try again."));
     } finally {
       setLoading(false);
     }
