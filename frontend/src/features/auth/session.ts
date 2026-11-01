@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { z } from "zod"
 
-import { ApiError, apiFetch } from "@/lib/api-client"
+import { apiFetch } from "@/lib/api-client"
 
 /**
  * Authentication is owned by the nairacloud backend (nc_access / nc_refresh cookies). The frontend
