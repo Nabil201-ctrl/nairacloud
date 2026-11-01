@@ -123,7 +123,12 @@ export class BillingController {
     await this.billingQueue.add(
       JOBS.VERIFY_PAYMENT,
       { reference: dto.reference },
-      { attempts: 5, backoff: { type: 'exponential', delay: 2000 }, jobId: `verify:${dto.reference}` },
+      {
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 2000 },
+        // BullMQ rejects custom job IDs containing ':' (reserved for repeatable jobs).
+        jobId: `verify-${dto.reference}`,
+      },
     );
     return { queued: true, reference: dto.reference };
   }
