@@ -19,7 +19,6 @@ import {
   List,
   Receipt,
   SignOut,
-  TerminalWindow,
   X,
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
@@ -40,6 +39,7 @@ const NAV: Array<{ head: string; items: Item[] }> = [
       { href: "/dashboard/ssh-keys", label: "SSH keys", icon: Key },
     ],
   },
+
   {
     head: "Billing",
     items: [
@@ -53,7 +53,6 @@ const NAV: Array<{ head: string; items: Item[] }> = [
     head: "Account",
     items: [
       { href: "/dashboard/referrals", label: "Earn credit", icon: Gift },
-      { href: "/dashboard/api-keys", label: "API and keys", icon: TerminalWindow },
       { href: "/dashboard/support", label: "Support", icon: Lifebuoy },
       { href: "/dashboard/settings", label: "Settings", icon: GearSix },
       { href: "/docs", label: "Documentation", icon: BookOpen },
@@ -79,7 +78,6 @@ const TITLES: Record<string, string> = {
   "/dashboard/billing/payment-methods": "Payment methods",
   "/dashboard/billing/subscriptions": "Subscriptions",
   "/dashboard/referrals": "Earn credit",
-  "/dashboard/api-keys": "API and keys",
   "/dashboard/support": "Support",
   "/dashboard/settings": "Settings",
 };

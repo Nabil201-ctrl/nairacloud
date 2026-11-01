@@ -163,15 +163,3 @@ test.describe('Support and Tickets', () => {
   });
 });
 
-test.describe('API Keys', () => {
-  test('should allow creating an API key', async ({ authenticatedPage }) => {
-    await authenticatedPage.goto('/dashboard/api-keys');
-    await authenticatedPage.click('button:has-text("Create API Key")');
-    await authenticatedPage.fill('input[name="name"]', 'Test API Key');
-    await authenticatedPage.click('button[type="submit"]');
-    
-    const keyDialog = authenticatedPage.locator('[data-testid="api-key-dialog"], .api-key-dialog');
-    await expect(keyDialog).toBeVisible();
-    await expect(keyDialog.locator('text=Key created successfully')).toBeVisible();
-  });
-});
