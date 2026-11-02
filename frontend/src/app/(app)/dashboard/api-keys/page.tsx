@@ -94,7 +94,7 @@ export default function ApiKeysPage() {
                     <span className="font-mono text-xs text-text-muted truncate block max-w-[520px]">{k.key ?? "••••••••"}</span>
                   </td>
                   <td className="px-4 py-3 text-xs text-text-muted">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString("en-NG") : "—"}</td>
-                  <td className="px-4 py-3 text-xs text-text-muted">{new Date(k.createdAt).toLocaleDateString("en-NG")}</td>
+                  <td className="px-4 py-3 text-xs text-text-muted">{k.createdAt ? new Date(k.createdAt).toLocaleDateString("en-NG") : "—"}</td>
                 </tr>
               ))}
             </tbody>

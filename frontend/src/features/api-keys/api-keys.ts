@@ -4,12 +4,12 @@ import { z } from "zod"
 import { apiFetch } from "@/lib/api-client"
 
 export const apiKeySchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  prefix: z.string().nullable(),
+  id: z.string().nullable().default(null),
+  name: z.string().nullable().default(""),
+  prefix: z.string().nullable().default(null),
   key: z.string().nullable().optional(),
-  lastUsedAt: z.string().nullable(),
-  createdAt: z.string(),
+  lastUsedAt: z.string().nullable().default(null),
+  createdAt: z.string().nullable().default(null),
 })
 
 export type ApiKey = z.infer<typeof apiKeySchema>
