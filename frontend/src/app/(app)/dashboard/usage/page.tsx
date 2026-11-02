@@ -33,7 +33,6 @@ const networkSeries = [
   { key: "value", label: "Network MB", color: "chart-4" as const },
 ]
 
-const DAY_MS = 86_400_000
 const monthShort = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" })
 
 type UsageHeatmap = {
@@ -43,68 +42,56 @@ type UsageHeatmap = {
   columnTicks: Record<number, string>
 }
 
-/** Average CPU per instance per week, for the calendar-style heatmap. */
-function buildCpuHeatmap(
-  history: UsageHistory,
-  hostnames: Map<string, string>,
-): UsageHeatmap | null {
+const HEATMAP_COLUMNS = Array.from({ length: 31 }, (_, i) => String(i + 1))
+const HEATMAP_COLUMN_TICKS: Record<number, string> = {
+  0: "1",
+  4: "5",
+  9: "10",
+  14: "15",
+  19: "20",
+  24: "25",
+  29: "30",
+}
+
+/** Average CPU per calendar day over the last six months: one row per month. */
+function buildCpuHeatmap(history: UsageHistory): UsageHeatmap | null {
   if (!history.length) return null
 
-  const weekStart = (iso: string) => {
-    const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`)
-    if (Number.isNaN(date.getTime())) return null
-    const offset = (date.getUTCDay() + 6) % 7
-    return date.getTime() - offset * DAY_MS
-  }
-
-  const weeks = new Set<number>()
-  const instanceIds = new Set<string>()
-  const buckets = new Map<string, { sum: number; count: number }>()
-
+  const byDay = new Map<string, { sum: number; count: number }>()
   for (const row of history) {
-    const week = weekStart(row.periodStart)
-    if (week === null) continue
-    weeks.add(week)
-    instanceIds.add(row.instanceId)
-    const key = `${row.instanceId}|${week}`
-    const bucket = buckets.get(key) ?? { sum: 0, count: 0 }
+    const day = row.periodStart.slice(0, 10)
+    if (!day) continue
+    const bucket = byDay.get(day) ?? { sum: 0, count: 0 }
     bucket.sum += row.avgCpuPct ?? 0
     bucket.count += 1
-    buckets.set(key, bucket)
+    byDay.set(day, bucket)
   }
 
-  const sortedWeeks = [...weeks].sort((a, b) => a - b)
-  const sortedInstances = [...instanceIds]
-  if (!sortedWeeks.length || !sortedInstances.length) return null
+  const months = [...new Set([...byDay.keys()].map((day) => day.slice(0, 7)))].sort()
+  if (!months.length) return null
 
-  const columns = sortedWeeks.map((week) => {
-    const date = new Date(week)
-    return `week of ${monthShort.format(date)} ${date.getUTCDate()}`
+  const rows = months.map((month) => {
+    const [year, monthIndex] = month.split("-").map(Number)
+    return monthShort.format(new Date(Date.UTC(year, monthIndex - 1, 1)))
   })
 
-  const columnTicks: Record<number, string> = {}
-  let lastMonth = -1
-  sortedWeeks.forEach((week, index) => {
-    const date = new Date(week)
-    const month = date.getUTCMonth()
-    if (month !== lastMonth) {
-      columnTicks[index] = monthShort.format(date)
-      lastMonth = month
+  const values = months.map((month) => {
+    const days = Array<number>(HEATMAP_COLUMNS.length).fill(0)
+    for (const [day, bucket] of byDay) {
+      if (!day.startsWith(month)) continue
+      const date = Number(day.slice(8, 10))
+      if (date >= 1 && date <= HEATMAP_COLUMNS.length) {
+        days[date - 1] = bucket.count ? bucket.sum / bucket.count : 0
+      }
     }
+    return days
   })
-
-  const values = sortedInstances.map((instanceId) =>
-    sortedWeeks.map((week) => {
-      const bucket = buckets.get(`${instanceId}|${week}`)
-      return bucket && bucket.count ? bucket.sum / bucket.count : 0
-    }),
-  )
 
   return {
-    rows: sortedInstances.map((instanceId) => hostnames.get(instanceId) ?? instanceId.slice(-8)),
-    columns,
+    rows,
+    columns: HEATMAP_COLUMNS,
     values,
-    columnTicks,
+    columnTicks: HEATMAP_COLUMN_TICKS,
   }
 }
 
@@ -135,14 +122,7 @@ export default function UsagePage() {
   const diskData = useMemo(() => byMetric("diskGb"), [points])
   const networkData = useMemo(() => byMetric("networkMb"), [points])
 
-  const heatmap = useMemo(() => {
-    const hostnames = new Map(
-      (summary?.instances ?? []).flatMap((i) =>
-        i.instanceId ? [[i.instanceId, i.hostname] as const] : [],
-      ),
-    )
-    return buildCpuHeatmap(history ?? [], hostnames)
-  }, [history, summary?.instances])
+  const heatmap = useMemo(() => buildCpuHeatmap(history ?? []), [history])
 
   const instanceCount = summary?.instanceCount ?? 0
   const running = (summary?.instances ?? []).filter((i: { status: string }) => i.status.toUpperCase() === "RUNNING").length
