@@ -14,7 +14,7 @@ export default function LoginPage() {
       footer={
         <>
           New to nairacloud?{" "}
-          <Link href="/signup" className="font-medium text-white hover:text-[#ff7a4d]">
+          <Link href="/signup" className="font-medium text-white hover:text-[#86efac]">
             Create an account
           </Link>
         </>

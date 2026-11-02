@@ -96,7 +96,7 @@ export function SignupForm() {
                   <span
                     key={i}
                     className={`h-1 flex-1 rounded-full transition-colors ${
-                      i <= score ? "bg-[#ff5a26]" : "bg-white/10"
+                      i <= score ? "bg-[#86efac]" : "bg-white/10"
                     }`}
                   />
                 ))}

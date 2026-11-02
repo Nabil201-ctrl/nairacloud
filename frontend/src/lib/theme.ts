@@ -3,9 +3,9 @@
  * (next/og ImageResponse: OG image, app icons). Keep in sync with globals.css + docs/design-system.md.
  */
 export const themeColors = {
-  brand: "#FF5C35",
+  brand: "#86EFAC",
   /** `--brand` at 16% — the OG card's corner wash. */
-  brandWash: "rgba(255, 92, 53, 0.16)",
+  brandWash: "rgba(134, 239, 172, 0.16)",
   brandForeground: "#0a0a0a",
   background: "#000000",
   card: "#0a0a0a",

@@ -19,7 +19,7 @@ export function useEntered() {
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 
 /**
- * How close a limit is. Under 80%: neutral. 80% and up: brand orange, so it's noticed. At or
+ * How close a limit is. Under 80%: neutral. 80% and up: brand green, so it's noticed. At or
  * over the limit: red.
  */
 export function limitTone(ratio: number): { fill: string; text: string; label: "ok" | "near" | "reached" } {

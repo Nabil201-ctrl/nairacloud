@@ -8,7 +8,7 @@ export function Logo() {
         <circle cx="7" cy="7" r="3.5" stroke="white" strokeWidth="1.6" />
         <circle cx="14.5" cy="4.5" r="2.2" stroke="white" strokeWidth="1.4" />
         <circle cx="10.5" cy="14" r="2.6" stroke="white" strokeWidth="1.4" />
-        <circle cx="20" cy="12" r="3.6" fill="#ff5a26" />
+        <circle cx="20" cy="12" r="3.6" fill="#86efac" />
       </svg>
       <span className="text-xl font-semibold tracking-tight text-white">
         nairacloud
@@ -26,19 +26,19 @@ const STEPS = [
 
 function Showcase() {
   return (
-    <div className="relative hidden overflow-hidden rounded-[28px] bg-[radial-gradient(120%_90%_at_15%_0%,#ffb04a_0%,#ff6a2b_32%,#f2491b_66%,#c93a10_100%)] lg:flex lg:flex-col">
+    <div className="relative hidden overflow-hidden rounded-[28px] bg-[radial-gradient(120%_90%_at_15%_0%,#d1fae5_0%,#86efac_32%,#4ade80_66%,#22c55e_100%)] lg:flex lg:flex-col">
       {/* soft light + grain-like depth */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_40%_at_80%_100%,rgba(0,0,0,0.35),transparent)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_40%_at_80%_100%,rgba(0,0,0,0.18),transparent)]" />
 
       <div className="relative z-10 px-12 pt-14">
-        <span className="inline-flex items-center gap-2 rounded-full bg-black/25 px-3 py-1 text-xs font-medium text-white/90 backdrop-blur">
-          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+        <span className="inline-flex items-center gap-2 rounded-full bg-black/10 px-3 py-1 text-xs font-medium text-neutral-900 backdrop-blur">
+          <span className="h-1.5 w-1.5 rounded-full bg-neutral-900" />
           Early access
         </span>
-        <h2 className="mt-6 max-w-md text-4xl font-semibold leading-[1.08] tracking-tight text-white xl:text-5xl">
+        <h2 className="mt-6 max-w-md text-4xl font-semibold leading-[1.08] tracking-tight text-neutral-950 xl:text-5xl">
           From GitHub repo to live URL in minutes.
         </h2>
-        <p className="mt-4 max-w-sm text-base leading-relaxed text-white/80">
+        <p className="mt-4 max-w-sm text-base leading-relaxed text-neutral-800">
           Eight runtimes, one workspace, code editor, storage and APIs — all on
           one lightweight developer cloud.
         </p>
@@ -58,8 +58,8 @@ function Showcase() {
                 galley / orders-api / deployments / #42
               </span>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ff5a26]/50 px-2.5 py-0.5 font-mono text-[10px] tracking-widest text-[#ff7a4d]">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#ff5a26]" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#86efac]/50 px-2.5 py-0.5 font-mono text-[10px] tracking-widest text-[#86efac]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#86efac]" />
               BUILDING
             </span>
           </div>
@@ -78,14 +78,14 @@ function Showcase() {
                     <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
                       <path
                         d="M3 7.5l2.5 2.5L11 4.5"
-                        stroke="#ff7a4d"
+                        stroke="#86efac"
                         strokeWidth="1.6"
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />
                     </svg>
                   ) : (
-                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/15 border-t-[#ff5a26]" />
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/15 border-t-[#86efac]" />
                   )}
                   {s.label}
                 </span>
@@ -116,8 +116,8 @@ export function AuthShell({
   return (
     <main className="relative min-h-screen bg-black text-white lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-4 lg:p-4">
       <section className="relative flex min-h-screen flex-col overflow-hidden px-6 py-8 sm:px-10 lg:min-h-0 lg:px-14">
-        {/* ambient orange glow, same warmth as the landing page header */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(60%_100%_at_50%_0%,rgba(255,90,38,0.16),transparent)]" />
+        {/* ambient green glow, same tone as the landing page header */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(60%_100%_at_50%_0%,rgba(134,239,172,0.16),transparent)]" />
 
         <header className="relative flex items-center justify-between">
           <Logo />

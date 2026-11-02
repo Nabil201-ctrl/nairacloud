@@ -51,7 +51,7 @@ export function MfaSetupForm() {
     <form noValidate className="space-y-4">
       {stage === "setup" ? (
         <>
-          <button type="button" onClick={handleSetup} disabled={mfaSetup.isPending} className="w-full py-3 rounded-full bg-white text-[15px] font-semibold text-black shadow-[0_1px_0_rgba(255,255,255,0.6)_inset,0_8px_24px_-8px_rgba(255,90,38,0.45)] transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff5a26]/30">
+          <button type="button" onClick={handleSetup} disabled={mfaSetup.isPending} className="w-full py-3 rounded-full bg-white text-[15px] font-semibold text-black shadow-[0_1px_0_rgba(255,255,255,0.6)_inset,0_8px_24px_-8px_rgba(134,239,172,0.45)] transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#86efac]/30">
             {mfaSetup.isPending ? "Setting up…" : "Set up MFA"}
           </button>
           {secret && (

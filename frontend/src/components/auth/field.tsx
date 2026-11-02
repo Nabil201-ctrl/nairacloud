@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 
 const inputClass =
-  "h-12 w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 text-[15px] text-white placeholder:text-white/30 outline-none transition focus:border-[#ff5a26]/70 focus:bg-white/[0.05] focus:ring-4 focus:ring-[#ff5a26]/15 aria-[invalid=true]:border-red-500/60";
+  "h-12 w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 text-[15px] text-white placeholder:text-white/30 outline-none transition focus:border-[#86efac]/70 focus:bg-white/[0.05] focus:ring-4 focus:ring-[#86efac]/15 aria-[invalid=true]:border-red-500/60";
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
@@ -87,7 +87,7 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={loading}
-      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[15px] font-semibold text-black shadow-[0_1px_0_rgba(255,255,255,0.6)_inset,0_8px_24px_-8px_rgba(255,90,38,0.45)] transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff5a26]/30 disabled:cursor-not-allowed disabled:opacity-70"
+      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[15px] font-semibold text-black shadow-[0_1px_0_rgba(255,255,255,0.6)_inset,0_8px_24px_-8px_rgba(134,239,172,0.45)] transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#86efac]/30 disabled:cursor-not-allowed disabled:opacity-70"
     >
       {loading ? (
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-black/20 border-t-black" />

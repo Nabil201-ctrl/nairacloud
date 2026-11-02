@@ -54,7 +54,7 @@ export function DeployIllustration({ className }: { className?: string }) {
       <Panel className={className}>
         <PanelBar
           title={running ? `orders-api.${siteConfig.deployDomain}` : "orders-api · main"}
-          right={<span className={running ? "text-emerald-400" : "text-orange-300"}>{running ? "Live" : "Deploying"}</span>}
+          right={<span className={running ? "text-emerald-400" : "text-green-300"}>{running ? "Live" : "Deploying"}</span>}
         />
         <ol className="grid gap-0.5 p-2">
           {lifecycle.map((step, i) => {
@@ -66,7 +66,7 @@ export function DeployIllustration({ className }: { className?: string }) {
                 {done ? (
                   <Icon name="check" size="xs" className={step.state === "RUNNING" ? "text-emerald-400" : "text-white/70"} />
                 ) : active ? (
-                  <span className="size-1.5 animate-pulse-dot rounded-full bg-orange-400" />
+                  <span className="size-1.5 animate-pulse-dot rounded-full bg-green-400" />
                 ) : null}
               </li>
             )
@@ -140,7 +140,7 @@ export function CodePadIllustration({ className }: { className?: string }) {
                 <span className="w-6 shrink-0 text-white/25 select-none">{i + 1}</span>
                 <code className="text-white/85">
                   {visible}
-                  {isCursorLine && !done && <span className="ml-px inline-block h-3.5 w-1.5 translate-y-0.5 animate-blink bg-orange-400" />}
+                  {isCursorLine && !done && <span className="ml-px inline-block h-3.5 w-1.5 translate-y-0.5 animate-blink bg-green-400" />}
                 </code>
               </div>
             )
@@ -217,9 +217,9 @@ export function ApiIllustration({ className }: { className?: string }) {
         <PanelBar title="api.nairacloud.xyz" right={<span className="text-emerald-400">{linesShown > 0 ? "200" : ""}</span>} />
         <div className="min-h-36 px-4 py-3 font-mono text-xs leading-6">
           <p>
-            <span className="text-orange-300">$ </span>
+            <span className="text-green-300">$ </span>
             {command.slice(0, typed)}
-            {typed < command.length && <span className="ml-px inline-block h-3.5 w-1.5 translate-y-0.5 animate-blink bg-orange-400" />}
+            {typed < command.length && <span className="ml-px inline-block h-3.5 w-1.5 translate-y-0.5 animate-blink bg-green-400" />}
           </p>
           {response.slice(0, linesShown).map((line) => (
             <p key={line} className="text-white/70">
@@ -243,7 +243,7 @@ export function RoadmapIllustration({ className }: { className?: string }) {
   return (
     <div ref={ref} className="flex w-full justify-center">
       <Panel className={cn("max-w-xl", className)}>
-        <PanelBar title="nairacloud / roadmap" right={<span className="text-orange-300">building</span>} />
+        <PanelBar title="nairacloud / roadmap" right={<span className="text-green-300">building</span>} />
         <ol className="grid gap-1 p-3">
           {roadmap.map((phase, i) => {
             const progress = phaseProgress[phase.status]
@@ -255,18 +255,18 @@ export function RoadmapIllustration({ className }: { className?: string }) {
                     <span
                       className={cn(
                         "flex size-5 shrink-0 items-center justify-center rounded-full border font-mono text-[0.5625rem]",
-                        phase.status === "done" ? "border-white bg-white text-neutral-950" : now ? "border-orange-400 text-orange-300" : "border-white/20 text-white/40"
+                        phase.status === "done" ? "border-white bg-white text-neutral-950" : now ? "border-green-400 text-green-300" : "border-white/20 text-white/40"
                       )}
                     >
                       {phase.status === "done" ? <Icon name="check" className="size-3" /> : i + 1}
                     </span>
                     <span className={cn("truncate", phase.status === "later" || phase.status === "next" ? "text-white/55" : "text-white")}>{phase.title}</span>
                   </span>
-                  <span className={cn("shrink-0 font-mono text-[0.625rem]", now ? "text-orange-300" : "text-white/45")}>{roadmapStatusLabel[phase.status]}</span>
+                  <span className={cn("shrink-0 font-mono text-[0.625rem]", now ? "text-green-300" : "text-white/45")}>{roadmapStatusLabel[phase.status]}</span>
                 </div>
                 <div className="relative ml-8 h-1 overflow-hidden rounded-full bg-white/10">
                   <motion.div
-                    className={cn("h-full rounded-full", now ? "bg-orange-400" : "bg-white")}
+                    className={cn("h-full rounded-full", now ? "bg-green-400" : "bg-white")}
                     initial={{ width: reduceMotion ? `${progress * 100}%` : "0%" }}
                     animate={{ width: inView ? `${progress * 100}%` : "0%" }}
                     transition={{ duration: 1.4, delay: 0.2 + i * 0.15, ease: [0.16, 1, 0.3, 1] }}

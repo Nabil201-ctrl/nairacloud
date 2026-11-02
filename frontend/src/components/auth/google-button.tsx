@@ -31,7 +31,7 @@ export function GoogleButton({ onSuccess, disabled, className, ...props }: Googl
       onClick={handleClick}
       disabled={disabled}
       {...props}
-      className={`flex h-12 w-full items-center justify-center gap-3 rounded-full border border-white/10 bg-[#161616] text-[15px] font-medium text-white transition hover:border-white/20 hover:bg-[#1e1e1e] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ff5a26]/20 disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ""}`}
+      className={`flex h-12 w-full items-center justify-center gap-3 rounded-full border border-white/10 bg-[#161616] text-[15px] font-medium text-white transition hover:border-white/20 hover:bg-[#1e1e1e] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#86efac]/20 disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ""}`}
     >
       <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden>
         <path

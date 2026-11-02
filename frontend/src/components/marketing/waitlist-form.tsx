@@ -69,7 +69,7 @@ type WaitlistInlineProps = {
   cta?: string
   /** Fine print under the field. */
   note?: string
-  /** Brand orange for the one primary conversion on a view; inverted elsewhere. */
+  /** Brand green for the one primary conversion on a view; inverted elsewhere. */
   primary?: boolean
 }
 

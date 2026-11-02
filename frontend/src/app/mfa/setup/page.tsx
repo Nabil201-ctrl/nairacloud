@@ -13,7 +13,7 @@ export default function MfaSetupPage() {
       footer={
         <>
           Skip for now?{" "}
-          <Link href="/dashboard" className="font-medium text-white hover:text-[#ff7a4d]">
+          <Link href="/dashboard" className="font-medium text-white hover:text-[#86efac]">
             Go to dashboard
           </Link>
         </>

@@ -13,7 +13,7 @@ export default function MfaChallengePage() {
       footer={
         <>
           Can't access your app?{" "}
-          <Link href="/login" className="font-medium text-white hover:text-[#ff7a4d]">
+          <Link href="/login" className="font-medium text-white hover:text-[#86efac]">
             Log in without MFA
           </Link>
         </>

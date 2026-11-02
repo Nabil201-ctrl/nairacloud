@@ -24,7 +24,7 @@ export function WorkspaceSwitcher() {
     <li className="min-w-0">
       <DropdownMenu>
         <CrumbTrigger label={`Account: ${name}`}>
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-brand to-amber-400 text-[0.625rem] font-semibold text-white">
+          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-brand to-emerald-400 text-[0.625rem] font-semibold text-white">
             {name.replace(/^your\s+/i, "").charAt(0).toUpperCase()}
           </span>
           {isPending ? (

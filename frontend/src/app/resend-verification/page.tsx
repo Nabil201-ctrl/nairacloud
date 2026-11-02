@@ -13,7 +13,7 @@ export default function ResendVerificationPage() {
       footer={
         <>
           Already have a code?{" "}
-          <Link href="/verify-email" className="font-medium text-white hover:text-[#ff7a4d]">
+          <Link href="/verify-email" className="font-medium text-white hover:text-[#86efac]">
             Verify email
           </Link>
         </>

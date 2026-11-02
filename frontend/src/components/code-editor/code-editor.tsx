@@ -41,7 +41,7 @@ function readTheme() {
     foreground: toHex(v("--foreground"), dark ? "#fafafa" : "#111111"),
     muted: toHex(v("--muted-foreground"), "#888888"),
     line: toHex(v("--muted"), dark ? "#262626" : "#eeeeee"),
-    brand: toHex(v("--brand"), "#ff5c35"),
+    brand: toHex(v("--brand"), "#86efac"),
     font: v("--font-geist-mono") || "ui-monospace, monospace",
   }
 }

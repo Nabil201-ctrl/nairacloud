@@ -13,7 +13,7 @@ export default function MfaVerifyCodePage() {
       footer={
         <>
           Having trouble?{" "}
-          <Link href="/dashboard" className="font-medium text-white hover:text-[#ff7a4d]">
+          <Link href="/dashboard" className="font-medium text-white hover:text-[#86efac]">
             Go to dashboard
           </Link>
         </>

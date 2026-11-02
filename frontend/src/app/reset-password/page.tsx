@@ -13,7 +13,7 @@ export default function ResetPasswordPage() {
       footer={
         <>
           Remember your password?{" "}
-          <Link href="/login" className="font-medium text-white hover:text-[#ff7a4d]">
+          <Link href="/login" className="font-medium text-white hover:text-[#86efac]">
             Log in
           </Link>
         </>
