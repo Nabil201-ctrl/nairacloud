@@ -1,10 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { StatusDot, EmptyState, TableSkeleton } from "@/components/ui"
 import { PageHeader, LinkButton, SecondaryButton } from "@/components/dashboard"
+import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { ErrorState } from "@/components/error-state"
 import { InstanceMenu } from "@/components/instance-menu"
@@ -201,68 +202,49 @@ export default function InstancesPage() {
           {filtered.length === 0 ? (
             <EmptyState title="No matching instances" body="Try a different search term or status filter." />
           ) : (
-            <div className="overflow-hidden rounded-lg border border-border-subtle">
-              <table className="w-full table-fixed border-collapse text-left">
-                <caption className="sr-only">All instances in your workspace</caption>
-                <thead className="bg-surface/50">
-                  <tr className="border-b border-border-subtle text-xs text-text-muted">
-                    <th scope="col" className="w-10 px-3 py-2.5">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {filtered.map((i) => {
+                const isSelected = selected.has(i.id)
+                return (
+                  <div
+                    key={i.id}
+                    className={cn(
+                      "rounded-lg border p-4 flex flex-col gap-3",
+                      isSelected ? "ring-2 ring-offset-1 ring-accent bg-nav-active/60" : "border-border-subtle bg-card hover:bg-surface/40 transition-colors",
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <Link href={`/dashboard/instances/${i.id}`} className="block">
+                          <span className="block truncate font-mono text-[13px] font-medium text-text hover:text-accent">{i.hostname ?? "—"}</span>
+                          <span className="mt-0.5 block truncate text-[11px] text-text-muted">{i.image ?? "—"}</span>
+                        </Link>
+                      </div>
+                      <InstanceMenu instance={{ id: i.id, hostname: i.hostname ?? "", status: i.status ?? "", ip: i.ip }} onAction={(action) => runAction(i.id, action)} />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <StatusDot status={i.status ?? ""} />
+                        <span className="text-text-secondary truncate">{i.status ?? ""}</span>
+                      </div>
+                      <span className="truncate text-text-muted">{i.ip ?? "—"}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 text-xs text-text-muted">
+                      <span className="truncate">{i.plan?.name ?? "—"}</span>
+                      <span>{formatDate(i.createdAt ?? "")}</span>
+                    </div>
+                    <div className="mt-auto flex items-center gap-2">
                       <input
-                        ref={useRef<HTMLInputElement>(null)}
                         type="checkbox"
-                        aria-label="Select all instances"
-                        checked={allSelected}
-                        disabled={filtered.length === 0}
-                        onChange={toggleAll}
-                        className="h-4 w-4 cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-50"
+                        aria-label={`Select ${i.hostname}`}
+                        checked={isSelected}
+                        onChange={(e) => toggle(e, i.id)}
+                        className="h-4 w-4 cursor-pointer accent-accent"
                       />
-                    </th>
-                    <th scope="col" className="w-[32%] px-3 py-2.5 font-medium">Instance</th>
-                    <th scope="col" className="w-[18%] px-3 py-2.5 font-medium">Status</th>
-                    <th scope="col" className="hidden w-[18%] px-3 py-2.5 font-medium md:table-cell">Plan</th>
-                    <th scope="col" className="hidden w-[20%] px-3 py-2.5 font-medium lg:table-cell">Address</th>
-                    <th scope="col" className="hidden w-[12%] px-3 py-2.5 font-medium xl:table-cell">Created</th>
-                    <th scope="col" className="w-12 px-2 py-2.5"><span className="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-faint">
-                  {filtered.map((i) => {
-                    const isSelected = selected.has(i.id)
-                    return (
-                      <tr key={i.id} className={isSelected ? "bg-nav-active/60" : "transition-colors hover:bg-surface/40"}>
-                        <td className="px-3 py-3">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${i.hostname}`}
-                            checked={isSelected}
-                            onChange={(e) => toggle(e, i.id)}
-                            className="h-4 w-4 cursor-pointer accent-accent"
-                          />
-                        </td>
-                        <td className="min-w-0 px-3 py-3">
-                          <Link href={`/dashboard/instances/${i.id}`} className="block min-w-0">
-                            <span className="block truncate font-mono text-[13px] font-medium text-text hover:text-accent">{i.hostname ?? "—"}</span>
-                            <span className="mt-0.5 block truncate text-[11px] text-text-muted">{i.image ?? "—"}</span>
-                          </Link>
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusDot status={i.status ?? ""} />
-                        </td>
-                        <td className="hidden px-3 py-3 md:table-cell">
-                          <span className="block truncate text-xs text-text-secondary">{i.plan?.name ?? "—"}</span>
-                        </td>
-                        <td className="hidden px-3 py-3 lg:table-cell">
-                          <span className="block truncate font-mono text-xs text-text-secondary" title={i.ip ?? ""}>{i.ip ?? "—"}</span>
-                        </td>
-                        <td className="hidden px-3 py-3 text-xs text-text-muted xl:table-cell">{formatDate(i.createdAt ?? "")}</td>
-                        <td className="px-2 py-3 text-right">
-                          <InstanceMenu instance={{ id: i.id, hostname: i.hostname ?? "", status: i.status ?? "", ip: i.ip }} onAction={(action) => runAction(i.id, action)} />
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
         </>

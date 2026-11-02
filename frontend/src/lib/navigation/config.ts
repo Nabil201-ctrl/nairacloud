@@ -33,7 +33,6 @@ const workspace: NavScope = {
       items: [
         { id: "overview", label: "Overview", href: "/dashboard", icon: "home", match: "exact", keywords: ["home", "dashboard", "instances"] },
         { id: "instances", label: "Instances", href: "/dashboard/instances", icon: "terminal", keywords: ["vps", "servers", "instances"] },
-        { id: "plans", label: "Plans", href: "/dashboard/plans", icon: "layers", keywords: ["pricing", "plans", "cpu", "ram"] },
         { id: "ssh-keys", label: "SSH keys", href: "/dashboard/ssh-keys", icon: "key-round", keywords: ["ssh", "access", "keys"] },
         { id: "api-keys", label: "API keys", href: "/dashboard/api-keys", icon: "plug", keywords: ["api", "tokens", "credentials"] },
         { id: "billing", label: "Billing", href: "/dashboard/billing", icon: "folder", keywords: ["wallet", "payments", "ngn"] },
