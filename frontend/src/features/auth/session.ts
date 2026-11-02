@@ -11,10 +11,17 @@ export const viewerSchema = z.object({
   id: z.string(),
   name: z.string().nullable(),
   email: z.string(),
-  image: z.string().nullable(),
+  image: z.string().nullable().optional(),
 })
 
 export type Viewer = z.infer<typeof viewerSchema>
+
+/** Shape of the body returned by POST /v1/auth/login (data nested under `user`). */
+export const loginResponseSchema = z.object({
+  user: viewerSchema,
+})
+
+export type LoginResponse = z.infer<typeof loginResponseSchema>
 
 export const sessionKeys = {
   viewer: ["session", "viewer"] as const,
@@ -46,15 +53,17 @@ export type SignInInput = { email: string; password: string }
 export function useSignIn() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: SignInInput) => apiFetch("/v1/auth/login", { method: "POST", json: input, schema: viewerSchema }),
-    onSuccess: (viewer) => queryClient.setQueryData(sessionKeys.viewer, viewer),
+    mutationFn: (input: SignInInput) =>
+      apiFetch<LoginResponse>("/v1/auth/login", { method: "POST", json: input, schema: loginResponseSchema }),
+    onSuccess: (data) => queryClient.setQueryData(sessionKeys.viewer, data.user),
   })
 }
 
 export function useSignOut() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => apiFetch("/v1/auth/logout", { method: "POST", schema: z.null() }),
+    mutationFn: () =>
+      apiFetch<{ message: string }>("/v1/auth/logout", { method: "POST", schema: z.object({ message: z.string() }) }),
     onSuccess: () => {
       queryClient.clear()
       queryClient.setQueryData(sessionKeys.viewer, null)
@@ -99,8 +108,12 @@ export type SignupInput = z.infer<typeof signupSchema>
 export function useSignUp() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: SignupInput) => apiFetch("/v1/auth/signup", { method: "POST", json: input, schema: viewerSchema }),
-    onSuccess: (viewer) => queryClient.setQueryData(sessionKeys.viewer, viewer),
+    mutationFn: (input: SignupInput) =>
+      apiFetch<{ message: string }>("/v1/auth/signup", { method: "POST", json: input, schema: z.object({ message: z.string() }) }),
+    onSuccess: () => {
+      // Signup does not start a session — the user must verify their email first.
+      void queryClient.invalidateQueries({ queryKey: sessionKeys.viewer })
+    },
   })
 }
 
@@ -112,8 +125,7 @@ export const forgotPasswordSchema = z.object({
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>
 
 export const forgotPasswordResponseSchema = z.object({
-  ok: z.boolean(),
-  message: z.string().optional(),
+  message: z.string(),
 })
 
 export type ForgotPasswordResponse = z.infer<typeof forgotPasswordResponseSchema>
@@ -134,8 +146,7 @@ export const resetPasswordSchema = z.object({
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>
 
 export const resetPasswordResponseSchema = z.object({
-  ok: z.boolean(),
-  message: z.string().optional(),
+  message: z.string(),
 })
 
 export type ResetPasswordResponse = z.infer<typeof resetPasswordResponseSchema>
@@ -155,8 +166,7 @@ export const resendVerificationSchema = z.object({
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>
 
 export const resendVerificationResponseSchema = z.object({
-  ok: z.boolean(),
-  message: z.string().optional(),
+  message: z.string(),
 })
 
 export type ResendVerificationResponse = z.infer<typeof resendVerificationResponseSchema>
@@ -177,8 +187,8 @@ export const verifyEmailSchema = z.object({
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>
 
 export const verifyEmailResponseSchema = z.object({
-  ok: z.boolean(),
-  message: z.string().optional(),
+  message: z.string(),
+  user: viewerSchema,
 })
 
 export type VerifyEmailResponse = z.infer<typeof verifyEmailResponseSchema>
@@ -188,7 +198,8 @@ export function useVerifyEmail() {
   return useMutation({
     mutationFn: (input: VerifyEmailInput) =>
       apiFetch<VerifyEmailResponse>("/v1/auth/verify-email", { method: "POST", json: input, schema: verifyEmailResponseSchema }),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      queryClient.setQueryData(sessionKeys.viewer, data.user)
       void queryClient.invalidateQueries({ queryKey: sessionKeys.viewer })
     },
   })
@@ -204,8 +215,9 @@ export const mfaChallengeSchema = z.object({
 export type MfaChallengeInput = z.infer<typeof mfaChallengeSchema>
 
 export const mfaChallengeResponseSchema = z.object({
-  ok: z.boolean(),
-  message: z.string().optional(),
+  access: z.string(),
+  refresh: z.string(),
+  csrf: z.string(),
 })
 
 export type MfaChallengeResponse = z.infer<typeof mfaChallengeResponseSchema>
@@ -218,10 +230,12 @@ export function useMfaChallenge() {
 }
 
 /** POST /v1/auth/mfa/setup — generate TOTP secret for MFA enrollment */
-export const mfaSetupResponseSchema = z.object({
-  secret: z.string(),
-  otpauthUrl: z.string(),
-})
+export const mfaSetupResponseSchema = z
+  .object({
+    secret: z.string(),
+    uri: z.string(),
+  })
+  .transform(({ secret, uri }) => ({ secret, otpauthUrl: uri }))
 
 export type MfaSetupResponse = z.infer<typeof mfaSetupResponseSchema>
 
@@ -235,7 +249,7 @@ export function useMfaSetup() {
 export function useMfaDisable() {
   return useMutation({
     mutationFn: (input: MfaChallengeInput) =>
-      apiFetch<MfaChallengeResponse>("/v1/auth/mfa/disable", { method: "POST", json: input, schema: mfaChallengeResponseSchema }),
+      apiFetch<{ message: string }>("/v1/auth/mfa/disable", { method: "POST", json: input, schema: z.object({ message: z.string() }) }),
   })
 }
 
@@ -243,6 +257,6 @@ export function useMfaDisable() {
 export function useMfaVerifyCode() {
   return useMutation({
     mutationFn: (input: MfaChallengeInput) =>
-      apiFetch<MfaChallengeResponse>("/v1/auth/mfa/verify-code", { method: "POST", json: input, schema: mfaChallengeResponseSchema }),
+      apiFetch<{ message: string }>("/v1/auth/mfa/verify-code", { method: "POST", json: input, schema: z.object({ message: z.string() }) }),
   })
 }

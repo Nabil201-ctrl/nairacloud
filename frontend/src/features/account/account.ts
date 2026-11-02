@@ -52,7 +52,8 @@ export function useUpdateAccountSettings() {
 export function useDeleteAccount() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => apiFetch("/v1/users/me", { method: "DELETE", schema: z.null() }),
+    mutationFn: () =>
+      apiFetch<{ message: string }>("/v1/users/me", { method: "DELETE", schema: z.object({ message: z.string() }) }),
     onSuccess: () => {
       queryClient.clear()
       queryClient.setQueryData(sessionKeys.viewer, null)

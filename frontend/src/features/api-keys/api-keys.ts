@@ -7,7 +7,7 @@ export const apiKeySchema = z.object({
   id: z.string(),
   name: z.string(),
   prefix: z.string().nullable(),
-  key: z.string().nullable(),
+  key: z.string().nullable().optional(),
   lastUsedAt: z.string().nullable(),
   createdAt: z.string(),
 })

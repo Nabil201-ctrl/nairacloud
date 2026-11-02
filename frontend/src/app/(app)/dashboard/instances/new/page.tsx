@@ -2,16 +2,17 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { useForm } from "react-hook-form"
+import { useForm, Controller } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Select } from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { useCreateInstance } from "@/features/instances/instances"
+import { usePlans, type Plan } from "@/features/plans/plans"
 
 const createInstanceSchema = z.object({
   planId: z.string().min(1, "Select a plan"),
@@ -19,13 +20,13 @@ const createInstanceSchema = z.object({
   image: z.enum(["ubuntu-22.04", "ubuntu-24.04", "debian-12", "almalinux-9", "wordpress"]),
   imageType: z.enum(["os", "app"]),
   region: z.string().min(1, "Select a region"),
-  payWith: z.enum(["wallet", "checkout"]),
+  payWith: z.literal("checkout"),
 })
 
 export default function NewInstancePage() {
   const router = useRouter()
   const createInstance = useCreateInstance()
-  const [plans, setPlans] = useState<Array<{ id: string; name: string; priceNgn: number }>>([])
+  const { data: plans = [] } = usePlans()
 
   const form = useForm<z.infer<typeof createInstanceSchema>>({
     resolver: zodResolver(createInstanceSchema),
@@ -35,7 +36,7 @@ export default function NewInstancePage() {
       image: "ubuntu-24.04",
       imageType: "os",
       region: "Nigeria",
-      payWith: "wallet",
+      payWith: "checkout",
     },
   })
 
@@ -45,7 +46,7 @@ export default function NewInstancePage() {
       toast.success("Instance creation started")
       router.push("/dashboard/instances")
     } catch {
-      // error toast handled by mutation or sonner
+      // error toast handled by mutation
     }
   }
 
@@ -63,13 +64,24 @@ export default function NewInstancePage() {
           </div>
           <div className="flex flex-col gap-2">
             <label className="text-sm font-medium text-text">Plan</label>
-            <Select {...form.register("planId")}>
-              {plans.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name} — ₦{p.priceNgn}
-                </SelectItem>
-              ))}
-            </Select>
+            <Controller
+              name="planId"
+              control={form.control}
+              render={({ field }) => (
+                <Select value={field.value ?? null} onValueChange={field.onChange}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select a plan" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {plans.map((p: Plan) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name} — ₦{p.priceNgn}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
             {form.formState.errors.planId && (
               <span className="text-xs text-destructive">{form.formState.errors.planId.message}</span>
             )}
@@ -78,29 +90,64 @@ export default function NewInstancePage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <label className="text-sm font-medium text-text">Image</label>
-            <Select {...form.register("image")}>
-              <SelectItem value="ubuntu-24.04">Ubuntu 24.04</SelectItem>
-              <SelectItem value="ubuntu-22.04">Ubuntu 22.04</SelectItem>
-              <SelectItem value="debian-12">Debian 12</SelectItem>
-              <SelectItem value="almalinux-9">AlmaLinux 9</SelectItem>
-              <SelectItem value="wordpress">WordPress</SelectItem>
-            </Select>
+            <Controller
+              name="image"
+              control={form.control}
+              render={({ field }) => (
+                <Select value={field.value ?? null} onValueChange={field.onChange}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select an image" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ubuntu-24.04">Ubuntu 24.04</SelectItem>
+                    <SelectItem value="ubuntu-22.04">Ubuntu 22.04</SelectItem>
+                    <SelectItem value="debian-12">Debian 12</SelectItem>
+                    <SelectItem value="almalinux-9">AlmaLinux 9</SelectItem>
+                    <SelectItem value="wordpress">WordPress</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </div>
           <div className="flex flex-col gap-2">
             <label className="text-sm font-medium text-text">Region</label>
-            <Select {...form.register("region")}>
-              <SelectItem value="Nigeria">Nigeria</SelectItem>
-              <SelectItem value="us-east-1">US East (N. Virginia)</SelectItem>
-              <SelectItem value="eu-west-1">EU West (Ireland)</SelectItem>
-            </Select>
+            <Controller
+              name="region"
+              control={form.control}
+              render={({ field }) => (
+                <Select value={field.value ?? null} onValueChange={field.onChange}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select a region" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Nigeria">Nigeria</SelectItem>
+                    <SelectItem value="us-east-1">US East (N. Virginia)</SelectItem>
+                    <SelectItem value="eu-west-1">EU West (Ireland)</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </div>
         </div>
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-text">Pay with</label>
-          <Select {...form.register("payWith")}>
-            <SelectItem value="wallet">Wallet balance</SelectItem>
-            <SelectItem value="checkout">Paystack checkout</SelectItem>
-          </Select>
+          <Controller
+            name="payWith"
+            control={form.control}
+            render={({ field }) => (
+              <Select value={field.value ?? null} onValueChange={field.onChange}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select payment method" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="checkout">Paystack checkout</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          />
+          <span className="text-xs text-text-muted">
+            Wallet balance isn't available yet — instances are provisioned after a successful Paystack checkout.
+          </span>
         </div>
         <Button type="submit" disabled={createInstance.isPending} className="w-full">
           {createInstance.isPending ? "Creating…" : "Create instance"}
@@ -108,8 +155,4 @@ export default function NewInstancePage() {
       </form>
     </Page>
   )
-}
-
-function SelectItem({ children, value }: { children: React.ReactNode; value: string }) {
-  return <option value={value}>{children}</option>
 }

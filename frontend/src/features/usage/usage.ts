@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query"
 import { z } from "zod"
 
 import { apiFetch } from "@/lib/api-client"
+import { instanceHealthSchema } from "@/features/instances/instances"
 
 /** nairacloud usage summary: GET /v1/usage/summary */
 export const instanceUsageSchema = z.object({
@@ -26,7 +27,14 @@ export const usageSummarySchema = z.object({
       }),
     }),
   ),
-  instances: z.array(instanceUsageSchema),
+  instances: z.array(
+    z.object({
+      instanceId: z.string().optional(),
+      hostname: z.string(),
+      plan: z.string(),
+      status: z.string(),
+    }),
+  ),
 })
 
 export type UsageSummary = z.infer<typeof usageSummarySchema>
@@ -50,18 +58,40 @@ export const usageHistorySchema = z.array(usageRollupSchema)
 export type UsageHistory = z.infer<typeof usageHistorySchema>
 
 export const usageHealthSchema = z.object({
-  status: z.string(),
-  instances: z.number(),
-  nodes: z.number(),
+  summary: z.object({
+    instances: z.number(),
+    healthy: z.number(),
+    degraded: z.number(),
+    down: z.number(),
+    runningServices: z.number(),
+    totalServices: z.number(),
+  }),
+  instances: z.array(instanceHealthSchema),
 })
 
 export type UsageHealth = z.infer<typeof usageHealthSchema>
 
 export const usageSeriesSchema = z.object({
-  cpu: z.array(z.object({ timestamp: z.string(), value: z.number() })),
-  ram: z.array(z.object({ timestamp: z.string(), value: z.number() })),
-  disk: z.array(z.object({ timestamp: z.string(), value: z.number() })),
-  network: z.array(z.object({ timestamp: z.string(), value: z.number() })),
+  range: z.string(),
+  granularity: z.string(),
+  averages: z.object({
+    cpuPct: z.number(),
+    ramMb: z.number(),
+    diskGb: z.number(),
+    networkMb: z.number(),
+  }),
+  points: z.array(
+    z.object({
+      label: z.string(),
+      periodStart: z.string(),
+      instanceId: z.string(),
+      cpuPct: z.number(),
+      ramMb: z.number(),
+      diskGb: z.number(),
+      networkMb: z.number(),
+      samples: z.number(),
+    }),
+  ),
 })
 
 export type UsageSeries = z.infer<typeof usageSeriesSchema>

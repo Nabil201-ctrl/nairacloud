@@ -151,9 +151,9 @@ export const subscriptionSchema = z.object({
     .object({
       id: z.string(),
       hostname: z.string(),
-      image: z.string(),
+      image: z.string().optional(),
       status: z.string(),
-      ip: z.string().nullable(),
+      ip: z.string().nullable().optional(),
     })
     .nullable(),
 })

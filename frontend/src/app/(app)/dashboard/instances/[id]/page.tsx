@@ -147,7 +147,7 @@ export default function InstanceDetailPage({ params }: { params: { id: string } 
           <h3 className="text-sm font-semibold text-text mb-3">Health</h3>
           {health.data ? (
             <>
-              <TickGauge value={health.data.status === "RUNNING" ? 100 : 50} label={health.data.status} />
+              <TickGauge value={health.data.status === "healthy" ? 100 : health.data.status === "degraded" ? 50 : 0} label={health.data.status} />
               <p className="mt-2 text-xs text-text-muted">{health.data.services.length} services</p>
             </>
           ) : (

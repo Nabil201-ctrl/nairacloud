@@ -5,9 +5,9 @@ import { apiFetch } from "@/lib/api-client"
 
 export const sshKeySchema = z.object({
   id: z.string(),
-  userId: z.string(),
+  userId: z.string().optional(),
   name: z.string(),
-  publicKey: z.string(),
+  publicKey: z.string().optional(),
   fingerprint: z.string(),
   createdAt: z.string(),
 })

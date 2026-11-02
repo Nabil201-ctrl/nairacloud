@@ -38,31 +38,31 @@ export default function UsagePage() {
   const { data: series } = useUsageSeries()
   const { data: health } = useUsageHealth()
 
-  const cpuData = useMemo(
-    () =>
-      series?.cpu.map((p) => ({ date: p.timestamp, cpu: p.value })) ?? [],
-    [series],
-  )
-  const ramData = useMemo(
-    () =>
-      series?.ram.map((p) => ({ date: p.timestamp, ram: p.value })) ?? [],
-    [series],
-  )
-  const diskData = useMemo(
-    () =>
-      series?.disk.map((p) => ({ date: p.timestamp, disk: p.value })) ?? [],
-    [series],
-  )
-  const networkData = useMemo(
-    () =>
-      series?.network.map((p) => ({ date: p.timestamp, network: p.value })) ?? [],
-    [series],
-  )
+  const points = series?.points ?? []
+
+  const byMetric = (key: "cpuPct" | "ramMb" | "diskGb" | "networkMb") => {
+    const byTime = new Map<string, { sum: number; count: number }>()
+    for (const p of points) {
+      const cur = byTime.get(p.periodStart) ?? { sum: 0, count: 0 }
+      cur.sum += p[key]
+      cur.count += 1
+      byTime.set(p.periodStart, cur)
+    }
+    return [...byTime.entries()].map(([periodStart, { sum, count }]) => ({
+      date: periodStart,
+      value: count ? sum / count : 0,
+    }))
+  }
+
+  const cpuData = useMemo(() => byMetric("cpuPct"), [points])
+  const ramData = useMemo(() => byMetric("ramMb"), [points])
+  const diskData = useMemo(() => byMetric("diskGb"), [points])
+  const networkData = useMemo(() => byMetric("networkMb"), [points])
 
   const instanceCount = summary?.instanceCount ?? 0
   const running = (summary?.instances ?? []).filter((i: { status: string }) => i.status.toUpperCase() === "RUNNING").length
-  const latestCpu = series?.cpu[series.cpu.length - 1]?.value ?? 0
-  const latestRam = series?.ram[series.ram.length - 1]?.value ?? 0
+  const latestCpu = cpuData[cpuData.length - 1]?.value ?? 0
+  const latestRam = ramData[ramData.length - 1]?.value ?? 0
 
   return (
     <Page width="wide">
@@ -82,10 +82,12 @@ export default function UsagePage() {
           <div className="rounded-lg border border-border-subtle bg-card p-5">
             <h3 className="text-sm font-semibold text-text mb-3">Platform health</h3>
             <div className="flex items-center gap-3">
-              <TickGauge value={health.instances} label="Instances" />
-              <TickGauge value={health.nodes} label="Nodes" />
+              <TickGauge value={health.summary.instances} label="Instances" />
+              <TickGauge value={health.summary.healthy} label="Healthy" />
             </div>
-            <p className="mt-2 text-xs text-text-muted">{health.status}</p>
+            <p className="mt-2 text-xs text-text-muted">
+              {health.summary.healthy} healthy · {health.summary.degraded} degraded · {health.summary.down} down
+            </p>
           </div>
         </div>
       )}

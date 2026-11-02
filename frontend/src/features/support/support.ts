@@ -18,7 +18,7 @@ export const supportTicketSchema = z.object({
   userId: z.string(),
   category: z.string(),
   subject: z.string(),
-  body: z.string().nullable(),
+  body: z.string().nullable().optional(),
   status: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -192,10 +192,9 @@ export function useAssignTicket() {
 }
 
 export const slaStatsSchema = z.object({
-  totalTickets: z.number(),
-  openTickets: z.number(),
-  resolvedTickets: z.number(),
-  avgResponseTimeMinutes: z.number(),
+  total: z.number(),
+  breached: z.number(),
+  atRisk: z.number(),
 })
 
 export type SlaStats = z.infer<typeof slaStatsSchema>

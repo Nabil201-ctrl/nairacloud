@@ -37,14 +37,16 @@ export const instanceSchema = z.object({
     .nullable(),
   node: z
     .object({
-      id: z.string(),
-      name: z.string(),
-      provider: z.string(),
-      region: z.string().nullable(),
+      id: z.string().nullable().optional(),
+      name: z.string().nullable().optional(),
+      provider: z.string().nullable().optional(),
+      region: z.string().nullable().optional(),
       ip: z.string().nullable(),
-      agentUrl: z.string().nullable(),
+      ipv6: z.string().nullable().optional(),
+      agentUrl: z.string().nullable().optional(),
     })
-    .nullable(),
+    .nullable()
+    .optional(),
   subscription: z
     .object({
       id: z.string(),
@@ -110,7 +112,7 @@ export const createInstanceSchema = z.object({
   imageType: z.enum(["os", "app"]).default("os"),
   region: z.string().min(1),
   sshKeyId: z.string().nullable().optional(),
-  payWith: z.enum(["wallet", "checkout"]).default("wallet"),
+  payWith: z.literal("checkout").default("checkout"),
 })
 
 export type CreateInstanceInput = z.infer<typeof createInstanceSchema>
@@ -297,7 +299,10 @@ export function useConsoleToken() {
 }
 
 export const paymentStatusSchema = z.object({
-  status: z.string(),
+  instanceStatus: z.string(),
+  paymentStatus: z.string(),
+  verified: z.boolean(),
+  provisioned: z.boolean(),
 })
 
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>
@@ -312,8 +317,8 @@ export function useInstancePaymentStatus() {
 }
 
 export const verifyPaymentSchema = z.object({
-  ok: z.boolean(),
   status: z.string(),
+  message: z.string().optional(),
 })
 
 export type VerifyPaymentResponse = z.infer<typeof verifyPaymentSchema>
@@ -360,7 +365,7 @@ export function useRebuildInstance() {
 }
 
 export const instanceHealthSchema = z.object({
-  id: z.string(),
+  instanceId: z.string(),
   status: z.string(),
   services: z.array(
     z.object({
@@ -440,9 +445,9 @@ export const portPublishSchema = z.object({
 export type PortPublishInput = z.infer<typeof portPublishSchema>
 
 export const portPublishResponseSchema = z.object({
-  ok: z.boolean(),
   hostPort: z.number(),
   containerPort: z.number(),
+  publicUrl: z.string().nullable().optional(),
 })
 
 export type PortPublishResponse = z.infer<typeof portPublishResponseSchema>
@@ -489,8 +494,8 @@ export type AttachDomainInput = z.infer<typeof attachDomainSchema>
 export const attachDomainResponseSchema = z.object({
   ok: z.boolean(),
   domain: z.string(),
-  customDomains: z.array(z.string()),
   websiteUrl: z.string().nullable(),
+  routeLabel: z.string().optional(),
 })
 
 export type AttachDomainResponse = z.infer<typeof attachDomainResponseSchema>

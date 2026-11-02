@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, SubmitButton } from "./field";
-import { useVerifyEmail } from "@/features/auth/session";
+import { useVerifyEmail, useResendVerification } from "@/features/auth/session";
 import { errorMessage } from "@/lib/errors";
 
 export function VerifyEmailForm() {
@@ -14,7 +14,8 @@ export function VerifyEmailForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [step, setStep] = useState<"email" | "otp">("email");
-  const verifyEmail = useVerifyEmail();
+  const verifyEmail = useVerifyEmail()
+  const resendVerification = useResendVerification()
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -22,11 +23,12 @@ export function VerifyEmailForm() {
     setLoading(true);
     try {
       if (step === "email") {
-        await verifyEmail.mutateAsync({ email, otp });
+        await resendVerification.mutateAsync({ email })
+        setStep("otp")
       } else {
-        await verifyEmail.mutateAsync({ email, otp });
+        await verifyEmail.mutateAsync({ email, otp })
+        router.push("/dashboard")
       }
-      router.push("/dashboard");
     } catch (err) {
       setError(errorMessage(err, "Invalid code. Please try again."));
     } finally {
