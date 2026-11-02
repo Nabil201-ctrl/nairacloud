@@ -90,9 +90,9 @@ export default function InstancesPage() {
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return instances
-      .filter((i) => (status === "All" ? true : statusBucket(i.status) === status))
-      .filter((i) => !needle || i.hostname.toLowerCase().includes(needle) || (i.ip ?? "").includes(needle))
-      .sort((a, b) => (sort === "name" ? a.hostname.localeCompare(b.hostname) : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()))
+      .filter((i) => (status === "All" ? true : statusBucket(i.status ?? "") === status))
+      .filter((i) => !needle || (i.hostname ?? "").toLowerCase().includes(needle) || (i.ip ?? "").includes(needle))
+      .sort((a, b) => (sort === "name" ? (a.hostname ?? "").localeCompare(b.hostname ?? "") : new Date(b.createdAt ?? "").getTime() - new Date(a.createdAt ?? "").getTime()))
   }, [instances, status, q, sort])
 
   const allSelected = filtered.length > 0 && filtered.every((i) => selected.has(i.id))
@@ -241,12 +241,12 @@ export default function InstancesPage() {
                         </td>
                         <td className="min-w-0 px-3 py-3">
                           <Link href={`/dashboard/instances/${i.id}`} className="block min-w-0">
-                            <span className="block truncate font-mono text-[13px] font-medium text-text hover:text-accent">{i.hostname}</span>
-                            <span className="mt-0.5 block truncate text-[11px] text-text-muted">{i.image}</span>
+                            <span className="block truncate font-mono text-[13px] font-medium text-text hover:text-accent">{i.hostname ?? "—"}</span>
+                            <span className="mt-0.5 block truncate text-[11px] text-text-muted">{i.image ?? "—"}</span>
                           </Link>
                         </td>
                         <td className="px-3 py-3">
-                          <StatusDot status={i.status} />
+                          <StatusDot status={i.status ?? ""} />
                         </td>
                         <td className="hidden px-3 py-3 md:table-cell">
                           <span className="block truncate text-xs text-text-secondary">{i.plan?.name ?? "—"}</span>
@@ -254,9 +254,9 @@ export default function InstancesPage() {
                         <td className="hidden px-3 py-3 lg:table-cell">
                           <span className="block truncate font-mono text-xs text-text-secondary" title={i.ip ?? ""}>{i.ip ?? "—"}</span>
                         </td>
-                        <td className="hidden px-3 py-3 text-xs text-text-muted xl:table-cell">{formatDate(i.createdAt)}</td>
+                        <td className="hidden px-3 py-3 text-xs text-text-muted xl:table-cell">{formatDate(i.createdAt ?? "")}</td>
                         <td className="px-2 py-3 text-right">
-                          <InstanceMenu instance={{ id: i.id, hostname: i.hostname, status: i.status, ip: i.ip }} onAction={(action) => runAction(i.id, action)} />
+                          <InstanceMenu instance={{ id: i.id, hostname: i.hostname ?? "", status: i.status ?? "", ip: i.ip }} onAction={(action) => runAction(i.id, action)} />
                         </td>
                       </tr>
                     )

@@ -48,7 +48,7 @@ export default function InstanceDetailPage({ params }: { params: { id: string } 
     )
   }
 
-  const isActive = ["RUNNING", "CREATING", "BOOTING", "RESTARTING", "REBUILDING", "WAITLISTED"].includes(instance.status.toUpperCase())
+  const isActive = ["RUNNING", "CREATING", "BOOTING", "RESTARTING", "REBUILDING", "WAITLISTED"].includes((instance.status ?? "").toUpperCase())
 
   const handleAction = async (action: "START" | "STOP" | "REBOOT") => {
     try {
@@ -64,9 +64,9 @@ export default function InstanceDetailPage({ params }: { params: { id: string } 
   const metricsData = useMemo(
     () =>
       metrics.data?.points.map((p) => ({
-        date: p.timestamp,
-        cpuPct: p.cpuPct,
-        ramMb: p.ramMb,
+        date: p.timestamp ?? "",
+        cpuPct: p.cpuPct ?? 0,
+        ramMb: p.ramMb ?? 0,
       })) ?? [],
     [metrics.data],
   )
@@ -112,8 +112,8 @@ export default function InstanceDetailPage({ params }: { params: { id: string } 
         <div className="rounded-lg border border-border-subtle bg-card p-5">
           <p className="text-xs font-medium text-text-muted">Status</p>
           <div className="mt-2 flex items-center gap-2">
-            <StatusDot status={instance.status} />
-            <span className="font-mono text-xs text-text">{instance.status}</span>
+            <StatusDot status={instance.status ?? ""} />
+            <span className="font-mono text-xs text-text">{instance.status ?? ""}</span>
           </div>
         </div>
         <div className="rounded-lg border border-border-subtle bg-card p-5">

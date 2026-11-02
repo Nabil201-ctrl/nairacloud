@@ -6,22 +6,22 @@ import { apiFetch } from "@/lib/api-client"
 /** nairacloud instance shape from GET /v1/instances and GET /v1/instances/:id */
 export const instanceSchema = z.object({
   id: z.string(),
-  userId: z.string().nullable(),
-  organizationId: z.string().nullable(),
-  nodeId: z.string().nullable(),
-  planId: z.string().nullable(),
-  hostname: z.string(),
-  ip: z.string().nullable(),
-  sshPort: z.number().nullable(),
-  image: z.string(),
-  sshKeyId: z.string().nullable(),
-  status: z.string(),
-  providerRef: z.string().nullable(),
-  errorMessage: z.string().nullable(),
-  autoRenew: z.boolean().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  deletedAt: z.string().nullable(),
+  userId: z.string().nullable().default(null),
+  organizationId: z.string().nullable().default(null),
+  nodeId: z.string().nullable().default(null),
+  planId: z.string().nullable().default(null),
+  hostname: z.string().nullable().default(null),
+  ip: z.string().nullable().default(null),
+  sshPort: z.number().nullable().default(null),
+  image: z.string().nullable().default(null),
+  sshKeyId: z.string().nullable().default(null),
+  status: z.string().nullable().default(null),
+  providerRef: z.string().nullable().default(null),
+  errorMessage: z.string().nullable().default(null),
+  autoRenew: z.boolean().nullable().default(null),
+  createdAt: z.string().nullable().default(null),
+  updatedAt: z.string().nullable().default(null),
+  deletedAt: z.string().nullable().default(null),
   plan: z
     .object({
       id: z.string(),
@@ -38,13 +38,13 @@ export const instanceSchema = z.object({
     .optional(),
   node: z
     .object({
-      id: z.string().nullable().optional(),
-      name: z.string().nullable().optional(),
-      provider: z.string().nullable().optional(),
-      region: z.string().nullable().optional(),
-      ip: z.string().nullable(),
-      ipv6: z.string().nullable().optional(),
-      agentUrl: z.string().nullable().optional(),
+      id: z.string().nullable().default(null),
+      name: z.string().nullable().default(null),
+      provider: z.string().nullable().default(null),
+      region: z.string().nullable().default(null),
+      ip: z.string().nullable().default(null),
+      ipv6: z.string().nullable().default(null),
+      agentUrl: z.string().nullable().default(null),
     })
     .nullable()
     .optional(),
@@ -55,9 +55,9 @@ export const instanceSchema = z.object({
       instanceId: z.string(),
       planId: z.string(),
       status: z.string(),
-      nextBillingDate: z.string().nullable(),
-      graceEndsAt: z.string().nullable(),
-      cancelledAt: z.string().nullable(),
+      nextBillingDate: z.string().nullable().default(null),
+      graceEndsAt: z.string().nullable().default(null),
+      cancelledAt: z.string().nullable().default(null),
       createdAt: z.string(),
       updatedAt: z.string(),
     })
@@ -409,13 +409,13 @@ export function useFleetHealth() {
 }
 
 export const metricsPointSchema = z.object({
-  id: z.string(),
-  instanceId: z.string(),
-  cpuPct: z.number(),
-  ramMb: z.number(),
-  diskGb: z.number(),
-  networkMb: z.number(),
-  timestamp: z.string(),
+  id: z.string().nullable().default(null),
+  instanceId: z.string().nullable().default(null),
+  cpuPct: z.number().nullable().default(0),
+  ramMb: z.number().nullable().default(0),
+  diskGb: z.number().nullable().default(0),
+  networkMb: z.number().nullable().default(0),
+  timestamp: z.string().nullable().default(""),
 })
 
 export type MetricsPoint = z.infer<typeof metricsPointSchema>
