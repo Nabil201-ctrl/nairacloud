@@ -13,6 +13,7 @@ export const instanceSchema = z.object({
   hostname: z.string().nullable().default(null),
   ip: z.string().nullable().default(null),
   sshPort: z.number().nullable().default(null),
+  actualSshPort: z.number().nullable().default(null),
   image: z.string().nullable().default(null),
   sshKeyId: z.string().nullable().default(null),
   status: z.string().nullable().default(null),

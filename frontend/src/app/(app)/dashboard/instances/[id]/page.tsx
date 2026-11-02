@@ -4,9 +4,9 @@ import { useMemo } from "react"
 import { notFound, useParams } from "next/navigation"
 
 import { Page, PageHeader } from "@/components/app-shell/page"
+import { CopyField } from "@/components/shared/copy-field"
 import { StatusDot } from "@/components/ui/status-dot"
-import { AreaTimeSeries, ChartCard, TickGauge } from "@/components/charts"
-import { chartColor } from "@/components/charts/types"
+import { AreaTimeSeries, BarTimeSeries, ChartCard, TickGauge } from "@/components/charts"
 import {
   useInstance,
   useInstanceAction,
@@ -19,10 +19,10 @@ import {
   type Instance,
 } from "@/features/instances/instances"
 
-const metricsSeries = [
-  { key: "cpuPct", label: "CPU %", color: "chart-1" as const },
-  { key: "ramMb", label: "RAM MB", color: "chart-2" as const },
-]
+const cpuSeries = [{ key: "cpuPct", label: "CPU %", color: "chart-1" as const }]
+const ramSeries = [{ key: "ramMb", label: "RAM MB", color: "chart-2" as const }]
+const diskSeries = [{ key: "diskGb", label: "Disk GB", color: "chart-3" as const }]
+const networkSeries = [{ key: "networkMb", label: "Network MB", color: "chart-4" as const }]
 
 export default function InstanceDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -50,6 +50,11 @@ export default function InstanceDetailPage() {
 
   const isActive = ["RUNNING", "CREATING", "BOOTING", "RESTARTING", "REBUILDING", "WAITLISTED"].includes((instance.status ?? "").toUpperCase())
 
+  const sshPort = instance.actualSshPort ?? instance.sshPort
+  const connectionString = instance.ip
+    ? `ssh ${sshPort ? `-p ${sshPort} ` : ""}root@${instance.ip}`
+    : ""
+
   const handleAction = async (action: "START" | "STOP" | "REBOOT") => {
     try {
       if (action === "START") await startInstance.mutateAsync(id)
@@ -67,6 +72,8 @@ export default function InstanceDetailPage() {
         date: p.timestamp ?? "",
         cpuPct: p.cpuPct ?? 0,
         ramMb: p.ramMb ?? 0,
+        diskGb: p.diskGb ?? 0,
+        networkMb: p.networkMb ?? 0,
       })) ?? [],
     [metrics.data],
   )
@@ -141,6 +148,19 @@ export default function InstanceDetailPage() {
         </div>
       </div>
 
+      {/* Connection string */}
+      <div className="mt-4 rounded-lg border border-border-subtle bg-card p-5">
+        <p className="text-xs font-medium text-text-muted">Connection string</p>
+        <div className="mt-2 max-w-2xl">
+          <CopyField value={connectionString} label="SSH connection string" />
+        </div>
+        <p className="mt-2 text-xs text-text-muted">
+          {connectionString
+            ? "Run this from a terminal to connect to the instance."
+            : "Available once the instance has an IP address."}
+        </p>
+      </div>
+
       {/* Health gauge */}
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-border-subtle bg-card p-5">
@@ -156,10 +176,43 @@ export default function InstanceDetailPage() {
         </div>
       </div>
 
-      {/* Metrics graph */}
+      {/* Metrics graphs */}
       <div className="mt-8 grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Instance metrics (24h)">
-          <AreaTimeSeries data={metricsData} series={metricsSeries} height={260} />
+        <ChartCard
+          title="CPU usage (24h)"
+          icon="cpu"
+          loading={metrics.isPending}
+          error={metrics.error}
+          onRetry={() => void metrics.refetch()}
+        >
+          <AreaTimeSeries data={metricsData} series={cpuSeries} height={240} />
+        </ChartCard>
+        <ChartCard
+          title="RAM usage (24h)"
+          icon="activity"
+          loading={metrics.isPending}
+          error={metrics.error}
+          onRetry={() => void metrics.refetch()}
+        >
+          <AreaTimeSeries data={metricsData} series={ramSeries} height={240} />
+        </ChartCard>
+        <ChartCard
+          title="Disk usage (24h)"
+          icon="database"
+          loading={metrics.isPending}
+          error={metrics.error}
+          onRetry={() => void metrics.refetch()}
+        >
+          <BarTimeSeries data={metricsData} series={diskSeries} height={240} />
+        </ChartCard>
+        <ChartCard
+          title="Network usage (24h)"
+          icon="network"
+          loading={metrics.isPending}
+          error={metrics.error}
+          onRetry={() => void metrics.refetch()}
+        >
+          <BarTimeSeries data={metricsData} series={networkSeries} height={240} />
         </ChartCard>
       </div>
     </Page>

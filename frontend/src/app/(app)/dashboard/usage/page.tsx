@@ -7,16 +7,17 @@ import {
   AreaTimeSeries,
   BarTimeSeries,
   ChartCard,
+  Heatmap,
   Stat,
   StatGroup,
   TickGauge,
 } from "@/components/charts"
-import { chartColor } from "@/components/charts/types"
 import {
   useUsageHistory,
   useUsageHealth,
   useUsageSeries,
   useUsageSummary,
+  type UsageHistory,
 } from "@/features/usage/usage"
 
 const cpuSeries = [
@@ -31,6 +32,81 @@ const diskSeries = [
 const networkSeries = [
   { key: "value", label: "Network MB", color: "chart-4" as const },
 ]
+
+const DAY_MS = 86_400_000
+const monthShort = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" })
+
+type UsageHeatmap = {
+  rows: string[]
+  columns: string[]
+  values: number[][]
+  columnTicks: Record<number, string>
+}
+
+/** Average CPU per instance per week, for the calendar-style heatmap. */
+function buildCpuHeatmap(
+  history: UsageHistory,
+  hostnames: Map<string, string>,
+): UsageHeatmap | null {
+  if (!history.length) return null
+
+  const weekStart = (iso: string) => {
+    const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`)
+    if (Number.isNaN(date.getTime())) return null
+    const offset = (date.getUTCDay() + 6) % 7
+    return date.getTime() - offset * DAY_MS
+  }
+
+  const weeks = new Set<number>()
+  const instanceIds = new Set<string>()
+  const buckets = new Map<string, { sum: number; count: number }>()
+
+  for (const row of history) {
+    const week = weekStart(row.periodStart)
+    if (week === null) continue
+    weeks.add(week)
+    instanceIds.add(row.instanceId)
+    const key = `${row.instanceId}|${week}`
+    const bucket = buckets.get(key) ?? { sum: 0, count: 0 }
+    bucket.sum += row.avgCpuPct ?? 0
+    bucket.count += 1
+    buckets.set(key, bucket)
+  }
+
+  const sortedWeeks = [...weeks].sort((a, b) => a - b)
+  const sortedInstances = [...instanceIds]
+  if (!sortedWeeks.length || !sortedInstances.length) return null
+
+  const columns = sortedWeeks.map((week) => {
+    const date = new Date(week)
+    return `week of ${monthShort.format(date)} ${date.getUTCDate()}`
+  })
+
+  const columnTicks: Record<number, string> = {}
+  let lastMonth = -1
+  sortedWeeks.forEach((week, index) => {
+    const date = new Date(week)
+    const month = date.getUTCMonth()
+    if (month !== lastMonth) {
+      columnTicks[index] = monthShort.format(date)
+      lastMonth = month
+    }
+  })
+
+  const values = sortedInstances.map((instanceId) =>
+    sortedWeeks.map((week) => {
+      const bucket = buckets.get(`${instanceId}|${week}`)
+      return bucket && bucket.count ? bucket.sum / bucket.count : 0
+    }),
+  )
+
+  return {
+    rows: sortedInstances.map((instanceId) => hostnames.get(instanceId) ?? instanceId.slice(-8)),
+    columns,
+    values,
+    columnTicks,
+  }
+}
 
 export default function UsagePage() {
   const { data: summary, isPending: summaryPending, error: summaryError } = useUsageSummary()
@@ -58,6 +134,15 @@ export default function UsagePage() {
   const ramData = useMemo(() => byMetric("ramMb"), [points])
   const diskData = useMemo(() => byMetric("diskGb"), [points])
   const networkData = useMemo(() => byMetric("networkMb"), [points])
+
+  const heatmap = useMemo(() => {
+    const hostnames = new Map(
+      (summary?.instances ?? []).flatMap((i) =>
+        i.instanceId ? [[i.instanceId, i.hostname] as const] : [],
+      ),
+    )
+    return buildCpuHeatmap(history ?? [], hostnames)
+  }, [history, summary?.instances])
 
   const instanceCount = summary?.instanceCount ?? 0
   const running = (summary?.instances ?? []).filter((i: { status: string }) => i.status.toUpperCase() === "RUNNING").length
@@ -110,24 +195,15 @@ export default function UsagePage() {
 
       {/* Heatmap */}
       <div className="mt-8 grid gap-4">
-        <ChartCard title="Usage heatmap (last 6 months)">
-          {(history ?? []).length > 0 ? (
-            <div className="flex flex-col gap-3">
-              {(history ?? []).map((h) => (
-                <div key={h.id} className="flex items-center gap-3 px-2 py-1 text-sm">
-                  <span className="w-16 truncate text-text-muted">{h.period}</span>
-                  <div className="flex-1 h-1 rounded-full bg-border/50 overflow-hidden">
-                    <span
-                      className="h-full rounded-full bg-brand"
-                      style={{ width: `${Math.min(100, h.avgCpuPct)}%` }}
-                    />
-                  </div>
-                  <span className="w-20 text-right font-mono text-xs text-text">
-                    {h.avgCpuPct.toFixed(1)}% CPU
-                  </span>
-                </div>
-              ))}
-            </div>
+        <ChartCard title="CPU usage heatmap (last 6 months)">
+          {heatmap ? (
+            <Heatmap
+              rows={heatmap.rows}
+              columns={heatmap.columns}
+              values={heatmap.values}
+              columnTicks={heatmap.columnTicks}
+              format={(value) => `${value.toFixed(1)}% CPU`}
+            />
           ) : (
             <p className="text-xs text-text-muted">No usage history available.</p>
           )}
