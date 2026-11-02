@@ -7,7 +7,7 @@ import { Page, PageHeader } from "@/components/app-shell/page"
 import { useWallet, useFundWallet, useVerifyWallet, usePaymentMethods, useDeletePaymentMethod } from "@/features/billing/billing"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "sonner"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
@@ -70,9 +70,7 @@ export default function BillingPage() {
         title="Billing"
         description="Manage your wallet balance, payment methods, and billing history."
         actions={
-          <DialogTrigger>
-            <Button variant="outline">Fund wallet</Button>
-          </DialogTrigger>
+          <Button variant="outline" onClick={() => setOpen(true)}>Fund wallet</Button>
         }
       />
       <div className="grid gap-4 sm:grid-cols-3">

@@ -8,7 +8,7 @@ import { useSshKeys, useCreateSshKey, useDeleteSshKey } from "@/features/ssh-key
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "sonner"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
@@ -68,9 +68,7 @@ export default function SshKeysPage() {
         title="SSH keys"
         description="Add and manage SSH keys for secure access to your instances."
         actions={
-          <DialogTrigger>
-            <Button>Add SSH key</Button>
-          </DialogTrigger>
+          <Button onClick={() => setOpen(true)}>Add SSH key</Button>
         }
       />
       {(data?.length ?? 0) === 0 ? (

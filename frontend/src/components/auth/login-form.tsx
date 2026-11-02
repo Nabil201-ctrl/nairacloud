@@ -25,7 +25,7 @@ export function LoginForm() {
     const password = String(form.get("password"));
     try {
       await signIn.mutateAsync({ email, password });
-      router.push(searchParams.get("callbackUrl") ?? "/dashboard");
+      router.push(searchParams.get("next") ?? searchParams.get("callbackUrl") ?? "/dashboard");
     } catch (err) {
       setError(errorMessage(err, "Invalid email or password."));
     } finally {

@@ -7,7 +7,7 @@ import { Page, PageHeader } from "@/components/app-shell/page"
 import { useApiKeys, useCreateApiKey, useDeleteApiKey } from "@/features/api-keys/api-keys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "sonner"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
@@ -66,9 +66,7 @@ export default function ApiKeysPage() {
         title="API keys"
         description="Create and manage API keys for programmatic access to nairacloud."
         actions={
-          <DialogTrigger>
-            <Button>Add API key</Button>
-          </DialogTrigger>
+          <Button onClick={() => setOpen(true)}>Add API key</Button>
         }
       />
       {(data?.length ?? 0) === 0 ? (

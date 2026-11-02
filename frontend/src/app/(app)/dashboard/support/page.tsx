@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { useSupportTickets, useCreateTicket, useSupportChat, useSupportMacros } from "@/features/support/support"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
@@ -94,9 +94,7 @@ export default function SupportPage() {
         title="Support"
         description="Open a support ticket for billing, technical, network, abuse, or account issues."
         actions={
-          <DialogTrigger>
-            <Button>New ticket</Button>
-          </DialogTrigger>
+          <Button onClick={() => setOpen(true)}>New ticket</Button>
         }
       />
       {(data?.items?.length ?? 0) === 0 ? (

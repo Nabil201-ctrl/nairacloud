@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo } from "react"
-import { notFound } from "next/navigation"
+import { notFound, useParams } from "next/navigation"
 
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { StatusDot } from "@/components/ui/status-dot"
@@ -24,8 +24,8 @@ const metricsSeries = [
   { key: "ramMb", label: "RAM MB", color: "chart-2" as const },
 ]
 
-export default function InstanceDetailPage({ params }: { params: { id: string } }) {
-  const { id } = params
+export default function InstanceDetailPage() {
+  const { id } = useParams<{ id: string }>()
 
   const { data: instance, isPending, error, refetch } = useInstance(id)
   const startInstance = useInstanceStart()

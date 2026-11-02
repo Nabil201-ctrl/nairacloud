@@ -1,14 +1,16 @@
+"use client"
+
 import * as React from "react"
-import { notFound } from "next/navigation"
+import { notFound, useParams } from "next/navigation"
 
 import { Page, PageHeader } from "@/components/app-shell/page"
-import { useSupportTicket, useReplyTicket, useAddMessage } from "@/features/support/support"
+import { useSupportTicket, useReplyTicket } from "@/features/support/support"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 
-export default function SupportTicketPage({ params }: { params: { id: string } }) {
-  const { id } = params
+export default function SupportTicketPage() {
+  const { id } = useParams<{ id: string }>()
   const { data: ticket, isPending, error, refetch } = useSupportTicket(id)
   const replyTicket = useReplyTicket()
   const [body, setBody] = React.useState("")

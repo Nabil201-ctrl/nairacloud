@@ -20,16 +20,16 @@ import {
 } from "@/features/usage/usage"
 
 const cpuSeries = [
-  { key: "cpu", label: "CPU %", color: "chart-1" as const },
+  { key: "value", label: "CPU %", color: "chart-1" as const },
 ]
 const ramSeries = [
-  { key: "ram", label: "RAM %", color: "chart-2" as const },
+  { key: "value", label: "RAM MB", color: "chart-2" as const },
 ]
 const diskSeries = [
-  { key: "disk", label: "Disk %", color: "chart-3" as const },
+  { key: "value", label: "Disk GB", color: "chart-3" as const },
 ]
 const networkSeries = [
-  { key: "network", label: "Network MB", color: "chart-4" as const },
+  { key: "value", label: "Network MB", color: "chart-4" as const },
 ]
 
 export default function UsagePage() {
