@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { apiFetch } from "@/lib/api-client"
+import { planListSchema } from "@/features/plans/plans"
 import { z } from "zod"
 
 export const metadata: Metadata = {
@@ -44,7 +45,7 @@ export default async function OverviewPage() {
     apiFetch<{ items: z.infer<typeof instanceSchema>[] }>("/v1/instances", {
       schema: z.object({ items: z.array(instanceSchema) }),
     }),
-    apiFetch<{ items: Plan[] }>("/v1/plans", { schema: z.object({ items: z.array(planSchema) }) }),
+    apiFetch<Plan[]>("/v1/plans", { schema: planListSchema }),
   ])
 
   const instances: Instance[] = (insts.items ?? []).map((i) => ({
@@ -56,7 +57,7 @@ export default async function OverviewPage() {
     createdAt: String(i.createdAt ?? ""),
   }))
   const running = instances.filter((i) => isActive(i.status))
-  const planFor = (name: string) => plans.items.find((p) => p.slug === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase())
+  const planFor = (name: string) => plans.find((p) => p.slug === name.toLowerCase() || p.name.toLowerCase() === name.toLowerCase())
   const monthlySpend = running.reduce((s, i) => s + (planFor(i.plan)?.priceNgn ?? 0), 0)
 
   return (
@@ -75,7 +76,7 @@ export default async function OverviewPage() {
         </div>
         <div className="rounded-lg border border-border-subtle bg-card p-5">
           <p className="text-xs font-medium text-text-muted">Plans available</p>
-          <p className="mt-2 font-mono text-[22px] font-medium leading-none tracking-tight text-text tabular-nums">{plans.items.length}</p>
+          <p className="mt-2 font-mono text-[22px] font-medium leading-none tracking-tight text-text tabular-nums">{plans.length}</p>
           <p className="mt-2 text-xs text-text-muted">Public catalog</p>
         </div>
       </div>

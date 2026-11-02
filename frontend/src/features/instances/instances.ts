@@ -34,7 +34,8 @@ export const instanceSchema = z.object({
       status: z.string(),
       sortOrder: z.number().nullable(),
     })
-    .nullable(),
+    .nullable()
+    .optional(),
   node: z
     .object({
       id: z.string().nullable().optional(),
@@ -60,7 +61,8 @@ export const instanceSchema = z.object({
       createdAt: z.string(),
       updatedAt: z.string(),
     })
-    .nullable(),
+    .nullable()
+    .optional(),
 })
 
 export type Instance = z.infer<typeof instanceSchema>
