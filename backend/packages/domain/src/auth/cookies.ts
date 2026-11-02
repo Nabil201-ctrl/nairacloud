@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { CookieOptions, Response } from 'express';
 
 export function cookieBase(config: ConfigService): CookieOptions {
-  const sameSite = config.get<'lax' | 'strict' | 'none'>('COOKIE_SAMESITE', 'lax');
+  const sameSite = config.get<'lax' | 'strict' | 'none'>('COOKIE_SAMESITE', 'none');
   const domain = config.get<string>('COOKIE_DOMAIN') || undefined;
   return {
     httpOnly: true,

@@ -39,7 +39,7 @@ export const envSchema = z.object({
     .union([z.boolean(), z.string()])
     .transform((v) => v === true || v === 'true')
     .default(false),
-  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('none'),
   COOKIE_ACCESS: z.string().default('nc_access'),
   COOKIE_REFRESH: z.string().default('nc_refresh'),
   COOKIE_CSRF: z.string().default('nc_csrf'),
