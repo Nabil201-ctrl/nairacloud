@@ -36,6 +36,18 @@ export default function InstanceDetailPage() {
   const health = useInstanceHealth(id)
   const metrics = useInstanceMetrics(id, "24h")
 
+  const metricsData = useMemo(
+    () =>
+      metrics.data?.points.map((p) => ({
+        date: p.timestamp ?? "",
+        cpuPct: p.cpuPct ?? 0,
+        ramMb: p.ramMb ?? 0,
+        diskGb: p.diskGb ?? 0,
+        networkMb: p.networkMb ?? 0,
+      })) ?? [],
+    [metrics.data],
+  )
+
   if (error && !instance) return notFound()
   if (!instance || isPending) {
     return (
@@ -65,18 +77,6 @@ export default function InstanceDetailPage() {
       // errors handled by toast in mutations
     }
   }
-
-  const metricsData = useMemo(
-    () =>
-      metrics.data?.points.map((p) => ({
-        date: p.timestamp ?? "",
-        cpuPct: p.cpuPct ?? 0,
-        ramMb: p.ramMb ?? 0,
-        diskGb: p.diskGb ?? 0,
-        networkMb: p.networkMb ?? 0,
-      })) ?? [],
-    [metrics.data],
-  )
 
   return (
     <Page width="wide">

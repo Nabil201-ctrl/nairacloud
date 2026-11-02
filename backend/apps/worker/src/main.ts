@@ -2,7 +2,6 @@ import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { WorkerModule } from './app.module';
 import * as Sentry from '@sentry/node';
-import { nodeProfilingIntegration } from '@sentry/profiling-node';
 
 process.on('uncaughtException', (err) => {
   console.error('WORKER UNCAUGHT EXCEPTION:', err);
@@ -27,7 +26,6 @@ async function bootstrap() {
       environment: config.get<string>('NODE_ENV') ?? 'production',
       release: config.get<string>('SENTRY_RELEASE') ?? undefined,
       tracesSampleRate: Number(config.get<string>('SENTRY_TRACES_SAMPLE_RATE') ?? '0.1'),
-      profileSessionSampleRate: 1.0,
       sendDefaultPii: false,
       integrations: [
         Sentry.onUncaughtExceptionIntegration(),
@@ -36,20 +34,8 @@ async function bootstrap() {
         Sentry.redisIntegration(),
         // Send console.log/warn/error as Sentry logs.
         Sentry.consoleLoggingIntegration({ levels: ['log', 'warn', 'error'] }),
-        // Node profiling.
-        nodeProfilingIntegration(),
       ],
     });
-
-    // Emit Sentry metrics to verify metrics integration.
-    Sentry.metrics.count('nairacloud.worker.bootstrap', 1);
-    Sentry.metrics.gauge(
-      'nairacloud.worker.bootstrap.memory_mb',
-      process.memoryUsage().rss / 1_000_000,
-    );
-
-    // Profile the worker.
-    Sentry.profiler.startProfiler();
   }
 
   const logger = app.get('APP_LOGGER');

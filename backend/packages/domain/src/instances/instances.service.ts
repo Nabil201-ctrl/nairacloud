@@ -113,13 +113,16 @@ function sanitizeInstance(doc: unknown): unknown {
   return out;
 }
 
-/** Latest agent sample for dashboards: cpu % of plan, ram MB used, disk GB used. */
-async function latestUsage(
-  instanceId: string,
-): Promise<{ cpu: number; ram: number; disk: number; bandwidth: number }> {
-  const row = await UsageMetricModel.findOne({ instanceId }).sort({ timestamp: -1 }).lean();
-  if (!row) return { cpu: 0, ram: 0, disk: 0, bandwidth: 0 };
-  const m = row as { cpuPct?: number; ramMb?: number; diskGb?: number; networkMb?: number };
+type DashboardUsage = { cpu: number; ram: number; disk: number; bandwidth: number };
+
+const EMPTY_USAGE: DashboardUsage = { cpu: 0, ram: 0, disk: 0, bandwidth: 0 };
+
+function usageFromMetric(m: {
+  cpuPct?: number;
+  ramMb?: number;
+  diskGb?: number;
+  networkMb?: number;
+}): DashboardUsage {
   return {
     cpu: Math.round((m.cpuPct ?? 0) * 10) / 10,
     ram: Math.round(m.ramMb ?? 0),
@@ -128,8 +131,52 @@ async function latestUsage(
   };
 }
 
+/** Latest agent sample for dashboards: cpu % of plan, ram MB used, disk GB used. */
+async function latestUsage(instanceId: string): Promise<DashboardUsage> {
+  const row = await UsageMetricModel.findOne({ instanceId }).sort({ timestamp: -1 }).lean();
+  return row ? usageFromMetric(row as any) : EMPTY_USAGE;
+}
+
+/** Batch variant of latestUsage: one round trip for every instance on the page. */
+async function latestUsageMany(instanceIds: string[]): Promise<Map<string, DashboardUsage>> {
+  const byId = new Map<string, DashboardUsage>();
+  if (instanceIds.length === 0) return byId;
+  const rows = await UsageMetricModel.aggregate([
+    { $match: { instanceId: { $in: instanceIds } } },
+    { $sort: { instanceId: 1, timestamp: -1 } },
+    {
+      $group: {
+        _id: '$instanceId',
+        cpuPct: { $first: '$cpuPct' },
+        ramMb: { $first: '$ramMb' },
+        diskGb: { $first: '$diskGb' },
+        networkMb: { $first: '$networkMb' },
+      },
+    },
+  ]);
+  for (const row of rows) byId.set(String(row._id), usageFromMetric(row as any));
+  return byId;
+}
+
 const HEARTBEAT_STALE_MS = 2 * 60_000;
 const HEARTBEAT_DEAD_MS = 5 * 60_000;
+const AGENT_HEALTH_TIMEOUT_MS = 2_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Agent request timed out')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 type NodeHealth = {
   status?: string | null;
@@ -448,54 +495,59 @@ export class InstancesService {
         .skip((page - 1) * limit)
         .limit(limit),
     ]);
-    const items = await Promise.all(
-      rows.map(async (i) => {
-        const [plan, node, usage] = await Promise.all([
-          PlanModel.findOne({ _id: i.planId }),
-          i.nodeId
-            ? NodeModel.findOne({ _id: i.nodeId }).select({
-                name: 1,
-                region: 1,
-                provider: 1,
-                ip: 1,
-                ipv6: 1,
-                status: 1,
-                lastHeartbeatAt: 1,
-              })
-            : null,
-          latestUsage(i.id),
-        ]);
-        const row = i.toJSON() as any;
-        delete row.rootPasswordEnc;
-        const lifecycleStatus = row.status as string;
-        const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
-        const routes = publicizeRoutes(
-          instanceRoutesOf(row),
-          row.hostname,
-          node?.ip,
-          node?.ipv6,
-        );
-        const web = routes.find((r) => r.label === 'web') ?? routes[0];
-        const appLabel = row.installedApp?.routeLabel || row.installedApp?.installId;
-        const appRoute = appLabel ? routes.find((r) => r.label === appLabel) : undefined;
-        return {
-          ...row,
-          os: row.image,
-          status: displayStatus,
-          lifecycleStatus,
-          routes,
-          webOriginPort: web?.originPort ?? 80,
-          websiteUrl: web?.url || platformWebsiteUrl(row.hostname, node?.ip),
-          appUrl: appRoute?.url || (appLabel ? platformRouteUrl(appLabel, row.hostname) : null),
-          node: {
-            ip: node?.ip ?? null,
-            ipv6: node?.ipv6 ?? null,
-          },
-          plan: plan?.toJSON() ?? null,
-          usage,
-        };
-      }),
-    );
+    const planIds = [...new Set(rows.map((i) => i.planId).filter(Boolean))];
+    const nodeIds = [...new Set(rows.map((i) => i.nodeId).filter(Boolean))];
+    const [plans, nodes, usageById] = await Promise.all([
+      planIds.length ? PlanModel.find({ _id: { $in: planIds } }) : [],
+      nodeIds.length
+        ? NodeModel.find({ _id: { $in: nodeIds } }).select({
+            name: 1,
+            region: 1,
+            provider: 1,
+            ip: 1,
+            ipv6: 1,
+            status: 1,
+            lastHeartbeatAt: 1,
+          })
+        : [],
+      latestUsageMany(rows.map((i) => i.id)),
+    ]);
+    const planById = new Map(plans.map((p) => [p.id, p]));
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const items = rows.map((i) => {
+      const plan = planById.get(i.planId);
+      const node = i.nodeId ? nodeById.get(i.nodeId) : null;
+      const usage = usageById.get(i.id) ?? EMPTY_USAGE;
+      const row = i.toJSON() as any;
+      delete row.rootPasswordEnc;
+      const lifecycleStatus = row.status as string;
+      const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
+      const routes = publicizeRoutes(
+        instanceRoutesOf(row),
+        row.hostname,
+        node?.ip,
+        node?.ipv6,
+      );
+      const web = routes.find((r) => r.label === 'web') ?? routes[0];
+      const appLabel = row.installedApp?.routeLabel || row.installedApp?.installId;
+      const appRoute = appLabel ? routes.find((r) => r.label === appLabel) : undefined;
+      return {
+        ...row,
+        os: row.image,
+        status: displayStatus,
+        lifecycleStatus,
+        routes,
+        webOriginPort: web?.originPort ?? 80,
+        websiteUrl: web?.url || platformWebsiteUrl(row.hostname, node?.ip),
+        appUrl: appRoute?.url || (appLabel ? platformRouteUrl(appLabel, row.hostname) : null),
+        node: {
+          ip: node?.ip ?? null,
+          ipv6: node?.ipv6 ?? null,
+        },
+        plan: plan?.toJSON() ?? null,
+        usage,
+      };
+    });
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
@@ -549,12 +601,15 @@ export class InstancesService {
           agentUrl: node.agentUrl ?? undefined,
           hmacSecret,
         });
-        const health = await adapter.getInstanceHealth({
-          instanceId: String(instance.id),
-          nodeId: String(node.id),
-          provider: node.provider,
-          externalId: instance.providerRef,
-        });
+        const health = await withTimeout(
+          adapter.getInstanceHealth({
+            instanceId: String(instance.id),
+            nodeId: String(node.id),
+            provider: node.provider,
+            externalId: instance.providerRef,
+          }),
+          AGENT_HEALTH_TIMEOUT_MS,
+        );
         if (health.image) actualImage = health.image;
         if (health.sshPort) actualSshPort = health.sshPort;
         containerStatus = health.status;
@@ -1018,8 +1073,19 @@ export class InstancesService {
     return { message: 'Deletion queued', id };
   }
 
+  private async ownedInstance(userId: string, id: string, role?: string) {
+    const instance = await InstanceModel.findOne({ _id: id });
+    if (!instance || instance.deletedAt) {
+      throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    }
+    if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
+      throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    }
+    return instance;
+  }
+
   async metrics(userId: string, id: string, range: '1h' | '24h' | '7d', role?: string) {
-    await this.get(userId, id, role);
+    await this.ownedInstance(userId, id, role);
     const hours = range === '1h' ? 1 : range === '24h' ? 24 : 168;
     const since = new Date(Date.now() - hours * 3600 * 1000);
     const points = await UsageMetricModel.find({
@@ -1039,8 +1105,22 @@ export class InstancesService {
    * (compose apps inside shared DinD). Used by the usage health panel.
    */
   async health(userId: string, id: string, role?: string) {
-    const instance = await this.get(userId, id, role);
-    return this.probeInstanceHealth(instance as any);
+    const instance = await this.ownedInstance(userId, id, role);
+    try {
+      return await this.probeInstanceHealth(instance as any);
+    } catch (err) {
+      return {
+        instanceId: id,
+        status: 'down' as const,
+        running: false,
+        dockerAvailable: false,
+        services: [],
+        runningServices: 0,
+        totalServices: 0,
+        checkedAt: Date.now(),
+        message: (err as Error).message || 'health probe failed',
+      };
+    }
   }
 
   /**
@@ -1142,11 +1222,10 @@ export class InstancesService {
       typeof nodeIdRaw === 'string'
         ? nodeIdRaw
         : String((nodeIdRaw as any)?.id ?? (nodeIdRaw as any)?._id ?? '');
-    const nodeDoc =
-      (instance.node as any) ??
-      (typeof nodeIdRaw === 'object' && nodeIdRaw && 'provider' in (nodeIdRaw as object)
-        ? nodeIdRaw
-        : await NodeModel.findById(nodeId).lean());
+    const nodeDoc = await this.fullNodeFor({
+      node: instance.node,
+      nodeId,
+    });
     if (!nodeDoc) {
       throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     }
@@ -1170,7 +1249,7 @@ export class InstancesService {
       provider: (nodeDoc as any).provider,
       externalId: instance.providerRef ?? instanceId,
     };
-    return adapter.getInstanceHealth(ref);
+    return withTimeout(adapter.getInstanceHealth(ref), AGENT_HEALTH_TIMEOUT_MS);
   }
 
   async consoleToken(userId: string, id: string, role?: string) {
