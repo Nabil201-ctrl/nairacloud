@@ -96,13 +96,16 @@ export const DOCS: DocSection[] = [
         <h2>Signing up</h2>
         <p>On the Sign up page, enter your email and a password. A six-digit verification code arrives in your inbox. Enter that code and the account is ready -- email verification protects your account from unauthorized use.</p>
         <h2>Logging in</h2>
-        <p>On the login page, enter the same email and password. You stay signed in -- the dashboard remembers you with a secure session cookie. If you are ever logged out, just sign in again with the same credentials.</p>
+        <p>On the login page, enter the same email and password. You stay signed in with a secure session cookie shared across the site: the dashboard, docs, and marketing pages all see the same login. Open docs while you are in the dashboard and the header shows your account instead of Login.</p>
         <h2>Your session</h2>
         <ul>
-          <li>The access cookie lasts about 15 minutes and refreshes automatically while you use the dashboard.</li>
+          <li>The same cookies work on <span className="font-mono">www.nairacloud.xyz</span> for both <strong>Dashboard</strong> and <strong>Docs</strong>.</li>
+          <li>The access cookie lasts about 15 minutes and refreshes automatically while you use the app.</li>
           <li>If a request is denied because the session expired, the app retries with a refresh behind the scenes -- you will usually not notice anything.</li>
-          <li>Sign out to end the session on that device. Your password, API keys, and settings stay safe.</li>
+          <li>Use the account menu (avatar) to open Account settings, jump to the dashboard, or sign out on that device.</li>
         </ul>
+        <h2>Account settings</h2>
+        <p>Open <a href="/dashboard/settings">Dashboard → Settings</a> to update your profile and preferences, or manage security options such as password and MFA from the same area.</p>
         <h2>API keys</h2>
         <p>Under <strong>API & Keys</strong> you can create a key for scripts and automation. It starts with <span className="font-mono">nc_live_</span> and is shown once at creation -- copy it to a password manager or CI secret, because it is not shown again. Keys currently have the same reach as the dashboard: provision, start, stop, rebuild, and delete instances.</p>
         <h2>SSH keys</h2>

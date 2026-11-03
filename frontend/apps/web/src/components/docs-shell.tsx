@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { List, X } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
 import { Logo } from "@/components/logo";
 import { SidebarNavigation } from "@/components/sidebar-navigation";
+import { MarketingAuthActions } from "@/components/marketing/auth-actions";
 
 export function DocsShell({
   children,
@@ -14,16 +16,8 @@ export function DocsShell({
   children: React.ReactNode;
   rightRail?: React.ReactNode;
 }) {
+  const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [isNarrow, setIsNarrow] = useState(false);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 767px)");
-    const sync = () => setIsNarrow(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, []);
 
   useEffect(() => {
     if (sidebarOpen) document.body.style.overflow = "hidden";
@@ -33,12 +27,19 @@ export function DocsShell({
     };
   }, [sidebarOpen]);
 
+  const linkClass = (href: string) =>
+    cn(
+      "transition-colors",
+      pathname === href || (href !== "/docs" && pathname.startsWith(href))
+        ? "text-white font-semibold"
+        : "text-neutral-400 hover:text-white",
+    );
+
   return (
     <div className="min-h-screen bg-black text-white">
-      {/* Resend-style Top Header Bar */}
       <header className="sticky top-0 z-40 border-b border-neutral-800/80 bg-black/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-[90rem] items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-4">
+        <div className="mx-auto flex h-14 max-w-[90rem] items-center gap-4 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-900 hover:text-white lg:hidden"
@@ -52,18 +53,22 @@ export function DocsShell({
             <Logo size="sm" />
           </div>
 
-          {/* Center Navigation Links matching Resend header */}
-          <nav aria-label="Main Documentation" className="hidden md:flex items-center gap-6 text-[13px] font-medium">
-            <Link href="/docs" className="text-white font-semibold transition-colors">
+          <nav aria-label="Main Documentation" className="ml-2 hidden items-center gap-5 text-[13px] font-medium md:flex">
+            <Link href="/docs" className={linkClass("/docs")}>
               Documentation
             </Link>
-            <Link href="/docs" className="text-neutral-400 hover:text-white transition-colors">
+            <Link href="/docs/getting-started" className={linkClass("/docs/getting-started")}>
               Guides
             </Link>
-            <Link href="/docs/api-reference" className="text-neutral-400 hover:text-white transition-colors">
+            <Link href="/docs/api-reference" className={linkClass("/docs/api-reference")}>
               API Reference
             </Link>
+            <Link href="/docs/account" className={linkClass("/docs/account")}>
+              Account
+            </Link>
           </nav>
+
+          <MarketingAuthActions tone="docs" className="ml-auto" />
         </div>
       </header>
 

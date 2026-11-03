@@ -38,7 +38,7 @@ export function AccountMenu() {
 
   if (!viewer) {
     return (
-      <Link href="/signin?callbackUrl=/dashboard" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+      <Link href="/login" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
         Sign in
       </Link>
     )
@@ -67,9 +67,17 @@ export function AccountMenu() {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        <DropdownMenuItem render={<Link href="/dashboard" />}>
+          <Icon name="layout" />
+          Dashboard
+        </DropdownMenuItem>
         <DropdownMenuItem render={<Link href="/dashboard/settings" />}>
           <Icon name="user" />
           Account settings
+        </DropdownMenuItem>
+        <DropdownMenuItem render={<Link href="/docs" />}>
+          <Icon name="book" />
+          Docs
         </DropdownMenuItem>
         <DropdownMenuItem render={<Link href="/" />}>
           <Icon name="home" />

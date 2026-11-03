@@ -7,12 +7,14 @@ import { apiFetch } from "@/lib/api-client"
  * Authentication is owned by the nairacloud backend (nc_access / nc_refresh cookies). The frontend
  * reads who is signed in via /v1/auth/me and calls sign-in / sign-out / sign-up against /v1/auth/*.
  */
-export const viewerSchema = z.object({
-  id: z.string(),
-  name: z.string().nullable(),
-  email: z.string(),
-  image: z.string().nullable().optional(),
-})
+export const viewerSchema = z
+  .object({
+    id: z.string(),
+    name: z.string().nullable(),
+    email: z.string(),
+    image: z.string().nullable().optional(),
+  })
+  .passthrough()
 
 export type Viewer = z.infer<typeof viewerSchema>
 

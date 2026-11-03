@@ -35,6 +35,7 @@ import {
   removeBackupFiles,
   writeManifest,
 } from './backup-storage';
+import { RealtimePublisher } from '../realtime/realtime.publisher';
 
 const IN_FLIGHT = new Set<string>([
   BackupStatus.PENDING,
@@ -104,6 +105,7 @@ export class BackupsService {
   constructor(
     private readonly config: ConfigService,
     @InjectQueue(QUEUES.BACKUPS) private readonly queue: Queue,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   private root() {
@@ -287,6 +289,11 @@ export class BackupsService {
     await InstanceModel.updateOne(
       { _id: instanceId },
       { $set: { status: InstanceStatus.REBUILDING, updatedAt: new Date() } },
+    );
+    await this.realtime.instanceStatus(
+      instanceId,
+      String(instance.userId),
+      InstanceStatus.REBUILDING,
     );
 
     await this.queue.add(
@@ -518,6 +525,7 @@ export class BackupsService {
       ? ((await PlanModel.findOne({ _id: instance.planId }).lean()) as unknown as any)
       : null;
 
+    const userId = String(instance?.userId || '');
     const failInstance = async (msg: string) => {
       await InstanceModel.updateOne(
         { _id: instanceId },
@@ -529,6 +537,9 @@ export class BackupsService {
           },
         },
       );
+      if (userId) {
+        await this.realtime.instanceStatus(instanceId, userId, InstanceStatus.ERROR);
+      }
     };
 
     if (!backup || backup.status !== BackupStatus.READY || !backup.relPath) {
@@ -612,6 +623,9 @@ export class BackupsService {
           },
         },
       );
+      if (userId) {
+        await this.realtime.instanceStatus(instanceId, userId, InstanceStatus.RUNNING);
+      }
       this.logger.log(`restore ready backup=${backupId} instance=${instanceId} ref=${externalId.slice(0, 12)}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

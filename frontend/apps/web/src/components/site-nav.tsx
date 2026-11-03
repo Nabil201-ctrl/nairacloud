@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowRight, List, X, SignIn, UserPlus } from "@phosphor-icons/react/dist/ssr";
-import { Button, cn } from "@nairacloud/ui";
+import { ArrowRight, List, X } from "@phosphor-icons/react/dist/ssr";
+import { cn } from "@nairacloud/ui";
 import { Logo } from "./logo";
+import { MarketingAuthActions } from "@/components/marketing/auth-actions";
+import { useViewer } from "@/features/auth/session";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 const LINKS = [
@@ -17,20 +19,27 @@ export function SiteNav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const { data: viewer } = useViewer();
+  const onDocs = pathname === "/docs" || pathname.startsWith("/docs/");
 
   useEffect(() => {
+    if (onDocs) return;
     const onScroll = () => setScrolled(window.scrollY > 8);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [onDocs]);
 
   useEffect(() => {
+    if (onDocs) return;
     document.body.style.overflow = open ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
-  }, [open]);
+  }, [open, onDocs]);
+
+  // DocsShell owns its header — skip the marketing nav there.
+  if (onDocs) return null;
 
   const solid = scrolled || open;
 
@@ -65,20 +74,7 @@ export function SiteNav() {
           </ul>
         </div>
 
-        <div className="hidden md:block flex items-center gap-2">
-          <Button asChild size="sm" variant="outline">
-            <a href={LOGIN_URL}>
-              <SignIn size={14} className="mr-1.5" />
-              Login
-            </a>
-          </Button>
-          <Button asChild size="sm">
-            <a href={SIGNUP_URL}>
-              <UserPlus size={14} className="mr-1.5" />
-              Sign up
-            </a>
-          </Button>
-        </div>
+        <MarketingAuthActions className="hidden md:flex" />
 
         <button
           type="button"
@@ -108,19 +104,30 @@ export function SiteNav() {
               </li>
             ))}
           </ul>
-          <div className="px-5 pt-8">
-            <Button asChild size="lg" className="w-full" variant="outline">
-              <a href={LOGIN_URL}>
-                <SignIn size={14} className="mr-1.5" />
-                Login
+          <div className="flex flex-col gap-2 px-5 pt-8" onClick={() => setOpen(false)}>
+            {viewer ? (
+              <a
+                href="/dashboard"
+                className="flex h-11 items-center justify-center rounded-full bg-accent px-6 text-sm font-medium text-black"
+              >
+                Dashboard
               </a>
-            </Button>
-            <Button asChild size="lg" className="w-full mt-2">
-              <a href={SIGNUP_URL}>
-                <UserPlus size={14} className="mr-1.5" />
-                Sign up
-              </a>
-            </Button>
+            ) : (
+              <>
+                <a
+                  href={LOGIN_URL}
+                  className="flex h-11 items-center justify-center rounded-full border border-border px-6 text-sm font-medium text-text"
+                >
+                  Login
+                </a>
+                <a
+                  href={SIGNUP_URL}
+                  className="flex h-11 items-center justify-center rounded-full bg-accent px-6 text-sm font-medium text-black"
+                >
+                  Sign up
+                </a>
+              </>
+            )}
           </div>
         </div>
       )}

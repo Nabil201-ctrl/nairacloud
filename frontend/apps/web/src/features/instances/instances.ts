@@ -142,11 +142,30 @@ export const instanceKeys = {
   detail: (id: string) => [...instanceKeys.all, "detail", id] as const,
 }
 
+const TRANSITIONAL_STATUSES = new Set([
+  "CREATING",
+  "PROVISIONING",
+  "BOOTING",
+  "REBUILDING",
+  "RESTARTING",
+  "DELETING",
+  "WAITLISTED",
+])
+
+function isTransitionalStatus(status?: string | null) {
+  return Boolean(status && TRANSITIONAL_STATUSES.has(status.toUpperCase()))
+}
+
 export const instanceListQuery = () =>
   queryOptions({
     queryKey: instanceKeys.list(),
     queryFn: () => apiFetch<InstanceList>("/v1/instances", { schema: instanceListSchema }),
     staleTime: 30_000,
+    refetchInterval: (q) => {
+      const rows = q.state.data?.items
+      if (rows?.some((i) => isTransitionalStatus(i.status))) return 3000
+      return false
+    },
   })
 
 export function useInstances() {
@@ -158,6 +177,7 @@ export const instanceDetailQuery = (id: string) =>
     queryKey: instanceKeys.detail(id),
     queryFn: () => apiFetch<Instance>(`/v1/instances/${id}`, { schema: instanceSchema }),
     enabled: Boolean(id),
+    refetchInterval: (q) => (isTransitionalStatus(q.state.data?.status) ? 3000 : false),
   })
 
 export function useInstance(id: string) {
@@ -822,6 +842,9 @@ export function useRestoreBackup() {
         }),
       }),
     onSuccess: (_data, { instanceId }) => {
+      queryClient.setQueryData<Instance>(instanceKeys.detail(instanceId), (prev) =>
+        prev ? { ...prev, status: "REBUILDING" } : prev,
+      )
       void queryClient.invalidateQueries({ queryKey: ["instances", instanceId, "backups"] })
       void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(instanceId) })
       void queryClient.invalidateQueries({ queryKey: instanceKeys.list() })

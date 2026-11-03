@@ -1,38 +1,53 @@
+"use client";
+
+import { usePathname } from "next/navigation";
 import { Logo } from "./logo";
 import { StatusBadge } from "./status-badge";
 import { Container } from "./marketing/primitives";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
+import { useViewer } from "@/features/auth/session";
 
-const COLS: Array<{
-  head: string;
-  links: Array<{ href: string; label: string }>;
-}> = [
-  {
-    head: "Product",
-    links: [
-      { href: "/first-vps", label: "First VPS" },
-      { href: "/docs", label: "Docs" },
-      { href: "/pricing", label: "Pricing" },
-      { href: "/status", label: "Status" },
-    ],
-  },
-  {
-    head: "Company",
-    links: [
-      { href: "/terms", label: "Terms" },
-      { href: "/privacy", label: "Privacy" },
-      { href: "/cookies", label: "Cookies" },
-      { href: "/aup", label: "Acceptable use" },
-      { href: "/dpa", label: "DPA" },
-    ],
-  },
-  { head: "Account", links: [
-    { href: LOGIN_URL, label: "Login" },
-    { href: SIGNUP_URL, label: "Sign up" },
-  ] },
+const PRODUCT_LINKS = [
+  { href: "/first-vps", label: "First VPS" },
+  { href: "/docs", label: "Docs" },
+  { href: "/pricing", label: "Pricing" },
+  { href: "/status", label: "Status" },
+];
+
+const COMPANY_LINKS = [
+  { href: "/terms", label: "Terms" },
+  { href: "/privacy", label: "Privacy" },
+  { href: "/cookies", label: "Cookies" },
+  { href: "/aup", label: "Acceptable use" },
+  { href: "/dpa", label: "DPA" },
 ];
 
 export function SiteFooter() {
+  const pathname = usePathname();
+  const { data: viewer } = useViewer();
+
+  // DocsShell is full-page; skip the marketing footer there.
+  if (pathname === "/docs" || pathname.startsWith("/docs/")) {
+    return null;
+  }
+
+  const accountLinks = viewer
+    ? [
+        { href: "/dashboard", label: "Dashboard" },
+        { href: "/dashboard/settings", label: "Account settings" },
+        { href: "/docs/account", label: "Account docs" },
+      ]
+    : [
+        { href: LOGIN_URL, label: "Login" },
+        { href: SIGNUP_URL, label: "Sign up" },
+      ];
+
+  const cols = [
+    { head: "Product", links: PRODUCT_LINKS },
+    { head: "Company", links: COMPANY_LINKS },
+    { head: "Account", links: accountLinks },
+  ];
+
   return (
     <footer className="relative mt-auto overflow-hidden border-t border-border bg-sidebar">
       {/* Dot-grid texture, top right, fading out */}
@@ -58,7 +73,7 @@ export function SiteFooter() {
         </div>
 
         <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
-          {COLS.map((c) => (
+          {cols.map((c) => (
             <nav
               key={c.head}
               aria-label={c.head}
