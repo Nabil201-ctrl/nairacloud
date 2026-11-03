@@ -45,7 +45,6 @@ type Node = {
   isPrivate?: boolean;
   purpose?: string;
   allowsContainerization?: boolean;
-  runtime?: string;
   privateAllowUserIds?: string[];
   /** Derived server-side: private node with an empty allowlist = dead capacity. */
   deadCapacity?: boolean;
