@@ -116,6 +116,13 @@ function publicHost(instance: Instance): string {
   return candidates.find((ip) => !isPrivateIp(ip)) || candidates[0] || ""
 }
 
+/** Safe SSH config Host alias — no trailing dots or odd chars. */
+function sshAlias(instance: Instance): string {
+  const raw = (instance.hostname || instance.id || "instance").trim().replace(/\.+$/, "")
+  const safe = raw.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "instance"
+  return `nc-${safe}`
+}
+
 function sshCommand(instance: Instance): string {
   const host = publicHost(instance)
   if (!host) return ""
@@ -128,6 +135,16 @@ function ssCopyIdCommand(instance: Instance): string {
   if (!host) return ""
   const port = instance.actualSshPort ?? instance.sshPort
   return `ssh-copy-id ${port ? `-p ${port} ` : ""}-i ~/.ssh/id_ed25519.pub root@${host}`
+}
+
+function sshConfigSnippet(instance: Instance): string {
+  const host = publicHost(instance)
+  const port = instance.actualSshPort ?? instance.sshPort ?? 22
+  const alias = sshAlias(instance)
+  return `Host ${alias}
+  HostName ${host}
+  User root
+  Port ${port}`
 }
 
 export default function InstanceDetailPage() {
@@ -429,8 +446,25 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
   const health = useInstanceHealth(instance.id)
   const running = isRunningStatus(instance.status)
   const plan = instance.plan
-  const healthStatus = health.data?.status?.toLowerCase()
-  const healthValue = healthStatus === "healthy" ? 1 : healthStatus === "degraded" ? 0.5 : 0
+  const healthStatus = (health.data?.status || "").toLowerCase()
+  const healthValue =
+    healthStatus === "healthy" ? 1 : healthStatus === "degraded" ? 0.55 : healthStatus === "down" ? 0.08 : 0
+  const healthColor =
+    healthStatus === "healthy" ? "chart-1" : healthStatus === "degraded" ? "chart-3" : "chart-5"
+  const serviceCount = health.data?.services?.length ?? 0
+  const runningServices =
+    health.data?.runningServices ??
+    health.data?.services?.filter((s) => {
+      const st = s.status.toLowerCase()
+      return st === "running" || st === "healthy" || st === "up"
+    }).length ??
+    0
+  const healthSubtitle =
+    serviceCount === 0
+      ? healthStatus === "healthy" || health.data?.running
+        ? "Cluster is up"
+        : health.data?.message || "No nested services"
+      : `${runningServices} of ${serviceCount} services up`
   const host = publicHost(instance)
 
   return (
@@ -464,17 +498,26 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
               </div>
             ) : null}
             <details className="sm:col-span-2 rounded-lg border border-border/70 bg-card">
-              <summary className="cursor-pointer px-3 py-2.5 text-xs font-medium text-muted-foreground">More connection options</summary>
-              <div className="space-y-3 border-t border-border/60 p-3">
+              <summary className="cursor-pointer px-3 py-2.5 text-xs font-medium text-muted-foreground">
+                More connection options
+              </summary>
+              <div className="space-y-4 border-t border-border/60 p-3">
                 <div>
                   <FieldLabel>Install your public key</FieldLabel>
                   <CopyField value={ssCopyIdCommand(instance) || "—"} label="Install your public key" />
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    Copies your local <span className="font-mono">~/.ssh/id_ed25519.pub</span> onto this
+                    cluster so you can log in without a password.
+                  </p>
                 </div>
                 {host ? (
                   <div>
-                    <FieldLabel>Save an SSH alias on your laptop</FieldLabel>
-                    <CopyField value={`printf 'Host nc-${instance.hostname}\\n  HostName ${host}\\n  User root\\n  Port ${instance.actualSshPort ?? instance.sshPort ?? 22}\\n' >> ~/.ssh/config`} label="Save SSH alias" />
-                    <p className="mt-1.5 text-[11px] text-muted-foreground">Run this once, then connect with <span className="font-mono">ssh nc-{instance.hostname}</span>.</p>
+                    <FieldLabel>SSH config alias</FieldLabel>
+                    <CopyField value={sshConfigSnippet(instance)} label="SSH config alias" />
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      Paste into <span className="font-mono">~/.ssh/config</span>, then connect with{" "}
+                      <span className="font-mono">ssh {sshAlias(instance)}</span>.
+                    </p>
                   </div>
                 ) : null}
               </div>
@@ -513,22 +556,39 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
           <SectionHeading>Health</SectionHeading>
           <Panel className="p-4">
             {health.data ? (
-              <div className="space-y-3">
-                <TickGauge value={healthValue} size={170} label={health.data.status}>
-                  <span className="text-sm font-medium capitalize text-foreground">{health.data.status}</span>
-                  <span className="text-xs text-muted-foreground">{health.data.services.length} services</span>
+              <div className="space-y-4">
+                <TickGauge
+                  value={healthValue}
+                  size={170}
+                  color={healthColor}
+                  label={`Cluster health: ${health.data.status}`}
+                >
+                  <div className="flex max-w-[7.5rem] flex-col items-center gap-1 px-2">
+                    <span className="text-sm font-semibold capitalize leading-none text-foreground">
+                      {health.data.status}
+                    </span>
+                    <span className="text-[11px] leading-snug text-muted-foreground">{healthSubtitle}</span>
+                  </div>
                 </TickGauge>
-                <ul className="grid gap-2">
-                  {health.data.services.map((service) => (
-                    <li key={service.name} className="flex items-center justify-between gap-3 text-xs">
-                      <span className="truncate text-muted-foreground">{service.name}</span>
-                      <span className="flex items-center gap-1.5 text-foreground">
-                        <StatusDot status={service.status} />
-                        {service.status}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                {serviceCount > 0 ? (
+                  <ul className="grid gap-2">
+                    {health.data.services.map((service) => (
+                      <li key={service.name} className="flex items-center justify-between gap-3 text-xs">
+                        <span className="truncate text-muted-foreground">{service.name}</span>
+                        <span className="flex items-center gap-1.5 capitalize text-foreground">
+                          <StatusDot status={service.status} />
+                          {service.status}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-center text-[11px] text-muted-foreground">
+                    {health.data.running
+                      ? "This cluster has no nested Docker services — the guest itself is the health signal."
+                      : health.data.message || "Waiting for the cluster to report health."}
+                  </p>
+                )}
               </div>
             ) : health.isPending ? (
               <Skeleton className="h-44 w-full" />

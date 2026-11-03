@@ -426,6 +426,12 @@ export function useRebuildInstance() {
 export const instanceHealthSchema = z.object({
   instanceId: z.string(),
   status: z.string(),
+  running: z.boolean().optional().default(false),
+  dockerAvailable: z.boolean().optional().default(false),
+  runningServices: z.number().optional().default(0),
+  totalServices: z.number().optional().default(0),
+  message: z.string().nullable().optional().default(null),
+  checkedAt: z.number().nullable().optional().default(null),
   services: z.array(
     z.object({
       name: z.string(),
