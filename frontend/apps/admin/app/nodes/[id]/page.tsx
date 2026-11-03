@@ -44,8 +44,6 @@ type Node = {
   onboardError?: string | null;
   isPrivate?: boolean;
   purpose?: string;
-  allowsContainerization?: boolean;
-  runtime?: string;
   privateAllowUserIds?: string[];
   /** Derived server-side: private node with an empty allowlist = dead capacity. */
   deadCapacity?: boolean;
@@ -209,12 +207,6 @@ export default function NodeDetailPage() {
                 : node.purpose === "private"
                 ? "Private"
                 : "Public"}
-            </Pill>
-            <Pill
-              tone={node.allowsContainerization ? "info" : "muted"}
-              className="bg-surface border-border/60"
-            >
-              {node.allowsContainerization ? "Docker pool" : "No-Docker"}
             </Pill>
             {node.isPrivate && (
               <Pill tone="muted" className="bg-surface border-border/60">
