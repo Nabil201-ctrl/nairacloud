@@ -35,11 +35,32 @@ import {
   writeManifest,
 } from './backup-storage';
 
-const IN_FLIGHT = new Set([
+const IN_FLIGHT = new Set<string>([
   BackupStatus.PENDING,
   BackupStatus.RUNNING,
   BackupStatus.UPLOADING,
 ]);
+
+type BackupRow = {
+  _id?: string;
+  id?: string;
+  instanceId: string;
+  userId?: string;
+  organizationId?: string;
+  nodeIdAtBackup?: string;
+  hostname?: string;
+  image?: string;
+  status: string;
+  trigger?: string;
+  bytes?: number;
+  sha256?: string;
+  relPath?: string;
+  absPathHint?: string;
+  errorMessage?: string;
+  createdAt?: Date;
+  startedAt?: Date;
+  completedAt?: Date;
+};
 
 @Injectable()
 export class BackupsService {
@@ -55,7 +76,10 @@ export class BackupsService {
   }
 
   private async requireInstance(userId: string, instanceId: string, role?: string) {
-    const instance = await InstanceModel.findOne({ _id: instanceId, deletedAt: null });
+    const instance = (await InstanceModel.findOne({
+      _id: instanceId,
+      deletedAt: null,
+    })) as any;
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     const admin = role === Role.ADMIN || role === Role.SUPPORT;
     if (!admin && instance.userId !== userId) {
@@ -67,9 +91,7 @@ export class BackupsService {
   async create(userId: string, instanceId: string, role?: string) {
     const instance = await this.requireInstance(userId, instanceId, role);
     if (
-      ![InstanceStatus.RUNNING, InstanceStatus.STOPPED].includes(
-        instance.status as (typeof InstanceStatus)[keyof typeof InstanceStatus],
-      )
+      ![InstanceStatus.RUNNING, InstanceStatus.STOPPED].includes(instance.status)
     ) {
       throw new AppError(
         'BAD_STATE',
@@ -81,10 +103,10 @@ export class BackupsService {
       throw new AppError('NOT_PROVISIONED', 'Instance has no node', 409);
     }
 
-    const inflight = await BackupModel.findOne({
+    const inflight = (await BackupModel.findOne({
       instanceId,
       status: { $in: [...IN_FLIGHT] },
-    }).lean();
+    }).lean()) as unknown as BackupRow | null;
     if (inflight) {
       throw new AppError(
         'BACKUP_IN_FLIGHT',
@@ -94,9 +116,11 @@ export class BackupsService {
     }
 
     const plan = instance.planId
-      ? await PlanModel.findOne({ _id: instance.planId }).lean()
+      ? ((await PlanModel.findOne({ _id: instance.planId }).lean()) as unknown as {
+          storageGb?: number;
+        } | null)
       : null;
-    const needGb = Number((plan as { storageGb?: number } | null)?.storageGb ?? 20) + 2;
+    const needGb = Number(plan?.storageGb ?? 20) + 2;
     const free = backupFreeBytes(this.root());
     if (free < needGb * 1024 * 1024 * 1024) {
       throw new AppError(
@@ -106,19 +130,19 @@ export class BackupsService {
       );
     }
 
-    const instanceIdKey = String((instance as { _id?: string })._id ?? instance.id);
-    const doc = await BackupModel.create({
+    const instanceIdKey = String(instance._id ?? instance.id);
+    const doc = (await BackupModel.create({
       instanceId: instanceIdKey,
       userId: instance.userId,
-      organizationId: (instance as { organizationId?: string }).organizationId,
+      organizationId: instance.organizationId,
       nodeIdAtBackup: instance.nodeId,
       hostname: instance.hostname,
       image: instance.image,
       status: BackupStatus.PENDING,
       trigger: 'manual',
       updatedAt: new Date(),
-    });
-    const backupId = String((doc as { _id?: string })._id ?? doc.id);
+    })) as any;
+    const backupId = String(doc._id ?? doc.id);
 
     await this.queue.add(
       JOBS.BACKUP_INSTANCE,
@@ -126,24 +150,26 @@ export class BackupsService {
       { attempts: 2, backoff: { type: 'exponential', delay: 5000 } },
     );
 
-    const lean = typeof (doc as { toObject?: () => Record<string, unknown> }).toObject === 'function'
-      ? (doc as { toObject: () => Record<string, unknown> }).toObject()
-      : (doc as unknown as Record<string, unknown>);
+    const lean =
+      typeof doc.toObject === 'function' ? doc.toObject() : (doc as BackupRow);
     return this.toPublic({ ...lean, _id: backupId });
   }
 
   async list(userId: string, instanceId: string, role?: string) {
     await this.requireInstance(userId, instanceId, role);
-    const rows = await BackupModel.find({ instanceId })
+    const rows = (await BackupModel.find({ instanceId })
       .sort({ createdAt: -1 })
       .limit(100)
-      .lean();
+      .lean()) as unknown as BackupRow[];
     return rows.map((r) => this.toPublic(r));
   }
 
   async get(userId: string, instanceId: string, backupId: string, role?: string) {
     await this.requireInstance(userId, instanceId, role);
-    const row = await BackupModel.findOne({ _id: backupId, instanceId }).lean();
+    const row = (await BackupModel.findOne({
+      _id: backupId,
+      instanceId,
+    }).lean()) as unknown as BackupRow | null;
     if (!row) throw new AppError('NOT_FOUND', 'Backup not found', 404);
     return this.toPublic(row);
   }
@@ -155,7 +181,10 @@ export class BackupsService {
     role?: string,
   ): Promise<{ file: StreamableFile; filename: string }> {
     await this.requireInstance(userId, instanceId, role);
-    const row = await BackupModel.findOne({ _id: backupId, instanceId }).lean();
+    const row = (await BackupModel.findOne({
+      _id: backupId,
+      instanceId,
+    }).lean()) as unknown as BackupRow | null;
     if (!row) throw new AppError('NOT_FOUND', 'Backup not found', 404);
     if (row.status !== BackupStatus.READY || !row.relPath) {
       throw new AppError('BAD_STATE', 'Backup is not ready to download', 409);
@@ -175,9 +204,12 @@ export class BackupsService {
 
   async remove(userId: string, instanceId: string, backupId: string, role?: string) {
     await this.requireInstance(userId, instanceId, role);
-    const row = await BackupModel.findOne({ _id: backupId, instanceId });
+    const row = (await BackupModel.findOne({
+      _id: backupId,
+      instanceId,
+    })) as any;
     if (!row) throw new AppError('NOT_FOUND', 'Backup not found', 404);
-    if (IN_FLIGHT.has(row.status as (typeof BackupStatus)[keyof typeof BackupStatus])) {
+    if (IN_FLIGHT.has(String(row.status))) {
       throw new AppError('BAD_STATE', 'Cannot delete a backup that is still running', 409);
     }
     removeBackupFiles(instanceId, backupId, this.root());
@@ -191,16 +223,18 @@ export class BackupsService {
    * shortcut: SSH pull instead of HTTP upload — nginx body limit cannot fit full guests.
    */
   async runBackupJob(backupId: string): Promise<void> {
-    const backup = await BackupModel.findOne({ _id: backupId });
+    const backup = (await BackupModel.findOne({ _id: backupId })) as any;
     if (!backup) {
       this.logger.warn(`backup job missing catalog row ${backupId}`);
       return;
     }
-    const instance = await InstanceModel.findOne({ _id: backup.instanceId });
+    const instance = (await InstanceModel.findOne({
+      _id: backup.instanceId,
+    })) as any;
     const node = instance?.nodeId
-      ? await NodeModel.findOne({ _id: instance.nodeId }).lean()
+      ? ((await NodeModel.findOne({ _id: instance.nodeId }).lean()) as unknown as any)
       : null;
-    if (!instance || !node || !(node as { ip?: string }).ip) {
+    if (!instance || !node || !node.ip) {
       await BackupModel.updateOne(
         { _id: backupId },
         {
@@ -228,10 +262,11 @@ export class BackupsService {
     );
 
     const root = this.root();
-    ensureBackupDirs(instance.id, root);
-    const dest = backupAbsPath(instance.id, backupId, root);
+    const instanceId = String(instance._id ?? instance.id);
+    ensureBackupDirs(instanceId, root);
+    const dest = backupAbsPath(instanceId, backupId, root);
     const temp = `${dest}.partial`;
-    const container = `nc-${instance.id}`;
+    const container = `nc-${instanceId}`;
 
     try {
       await BackupModel.updateOne(
@@ -240,14 +275,12 @@ export class BackupsService {
       );
 
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-      const sshPasswordEnc = (node as { sshPasswordEnc?: string }).sshPasswordEnc;
-      if (!encKey || !sshPasswordEnc) {
+      if (!encKey || !node.sshPasswordEnc) {
         throw new Error('node ssh credentials missing');
       }
-      const password = aes256GcmDecrypt(sshPasswordEnc, encKey);
-      const ip = (node as { ip: string }).ip;
+      const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+      const ip = String(node.ip);
 
-      // Stream docker export|gzip from the compute node onto master (no full buffer).
       const out = createWriteStream(temp, { mode: 0o600 });
       const hash = createHash('sha256');
       let bytes = 0;
@@ -300,10 +333,10 @@ export class BackupsService {
       const sha256 = hash.digest('hex');
       await finalizeTemp(temp, dest);
 
-      const relPath = backupRelPath(instance.id, backupId);
+      const relPath = backupRelPath(instanceId, backupId);
       const manifest = {
         backupId,
-        instanceId: instance.id,
+        instanceId,
         userId: instance.userId,
         hostname: instance.hostname,
         image: instance.image,
@@ -314,7 +347,7 @@ export class BackupsService {
         createdAt: new Date().toISOString(),
         trigger: 'manual',
       };
-      writeManifest(backupManifestPath(instance.id, backupId, root), manifest);
+      writeManifest(backupManifestPath(instanceId, backupId, root), manifest);
 
       await BackupModel.updateOne(
         { _id: backupId },
@@ -332,11 +365,11 @@ export class BackupsService {
         },
       );
       this.logger.log(
-        `backup ready ${backupId} instance=${instance.id} bytes=${manifest.bytes} sha256=${sha256.slice(0, 12)}`,
+        `backup ready ${backupId} instance=${instanceId} bytes=${manifest.bytes} sha256=${sha256.slice(0, 12)}`,
       );
     } catch (err) {
       try {
-        removeBackupFiles(instance.id, backupId, root);
+        removeBackupFiles(instanceId, backupId, root);
       } catch {
         /* ignore */
       }
@@ -362,24 +395,26 @@ export class BackupsService {
     }
   }
 
-  private toPublic(row: Record<string, any>) {
+  private toPublic(row: BackupRow) {
+    const id = String(row._id ?? row.id);
     return {
-      id: String(row._id ?? row.id),
+      id,
       instanceId: row.instanceId,
-      hostname: row.hostname,
-      image: row.image,
+      hostname: row.hostname ?? null,
+      image: row.image ?? null,
       status: row.status,
-      trigger: row.trigger,
+      trigger: row.trigger ?? null,
       bytes: row.bytes ?? null,
       sha256: row.sha256 ?? null,
       nodeIdAtBackup: row.nodeIdAtBackup ?? null,
       errorMessage: row.errorMessage ?? null,
-      createdAt: row.createdAt,
+      createdAt: row.createdAt ?? null,
       startedAt: row.startedAt ?? null,
       completedAt: row.completedAt ?? null,
-      downloadName: row.status === BackupStatus.READY
-        ? `${row.hostname || row.instanceId}-${String(row._id ?? row.id)}.tar.gz`
-        : null,
+      downloadName:
+        row.status === BackupStatus.READY
+          ? `${row.hostname || row.instanceId}-${id}.tar.gz`
+          : null,
     };
   }
 }
