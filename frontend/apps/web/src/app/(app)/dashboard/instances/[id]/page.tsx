@@ -1127,12 +1127,7 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-medium text-foreground">Backups</h2>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            Included on every plan. Full filesystem archives are zipped to the master host and tracked in the catalog so they survive rebuilds and moves. Manual only — restore comes later.
-          </p>
-        </div>
+        <h2 className="text-sm font-medium text-foreground">Backups</h2>
         <Button
           type="button"
           onClick={() => void create()}

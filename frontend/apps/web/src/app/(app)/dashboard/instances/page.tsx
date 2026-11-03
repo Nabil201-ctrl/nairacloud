@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import Link from "next/link"
 import { StatusDot, EmptyState, TableSkeleton } from "@/components/ui"
 import { PageHeader, LinkButton, SecondaryButton } from "@/components/dashboard"
@@ -36,7 +36,7 @@ function formatDate(iso: string): string {
 }
 
 export default function InstancesPage() {
-  const { data, isPending, error, refetch } = useInstances()
+  const { data, isPending, isError, error, refetch } = useInstances()
   const startInstance = useInstanceStart()
   const stopInstance = useInstanceStop()
   const restartInstance = useInstanceRestart()
@@ -44,20 +44,11 @@ export default function InstancesPage() {
   const deleteInstance = useDeleteInstance()
 
   const instances: Instance[] = data?.items ?? []
-  const [loading, setLoading] = useState(isPending)
-  const [loadError, setLoadError] = useState<string | null>(null)
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("All")
   const [q, setQ] = useState("")
   const [sort, setSort] = useState<"created" | "name">("created")
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [bulk, setBulk] = useState<"restart" | "stop" | "delete" | null>(null)
-
-  useEffect(() => {
-    if (error) {
-      setLoadError(errorMessage(error, "We couldn’t load your instances. Check your connection and try again."))
-      setLoading(false)
-    }
-  }, [error])
 
   const runAction = async (id: string, action: "START" | "STOP" | "REBOOT") => {
     try {
@@ -121,14 +112,13 @@ export default function InstancesPage() {
         }
       />
 
-      {loading ? (
+      {isPending ? (
         <TableSkeleton rows={6} columns={5} />
-      ) : loadError ? (
+      ) : isError ? (
         <ErrorState
           title="Couldn’t load your instances"
-          message={loadError}
+          message={errorMessage(error, "We couldn’t load your instances. Check your connection and try again.")}
           onRetry={() => {
-            setLoading(true)
             void refetch()
           }}
           className="max-w-2xl"
