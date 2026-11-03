@@ -37,7 +37,7 @@ import {
   useInstanceBackups,
   useCreateBackup,
   useDeleteBackup,
-  downloadBackupFile,
+  useRestoreBackup,
   type Instance,
   type SiteRoute,
 } from "@/features/instances/instances"
@@ -1090,12 +1090,13 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
   const list = useInstanceBackups(instanceId)
   const createBackup = useCreateBackup()
   const deleteBackup = useDeleteBackup()
-  const [downloading, setDownloading] = useState<string | null>(null)
+  const restoreBackup = useRestoreBackup()
+  const [restoreId, setRestoreId] = useState<string | null>(null)
 
   const create = async () => {
     try {
       await createBackup.mutateAsync(instanceId)
-      toast.success("Backup started — archive lands on the control plane when ready")
+      toast.success("Backup started")
     } catch (error) {
       notifyError(error, "We couldn't start a backup.")
     }
@@ -1110,30 +1111,31 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
     }
   }
 
-  const download = async (backupId: string, name: string) => {
-    setDownloading(backupId)
+  const confirmRestore = async () => {
+    if (!restoreId) return
+    const backupId = restoreId
+    setRestoreId(null)
     try {
-      await downloadBackupFile(instanceId, backupId, name)
-      toast.success("Download started")
+      await restoreBackup.mutateAsync({ instanceId, backupId })
+      toast.success("Restore started — the cluster will reboot into this backup")
     } catch (error) {
-      notifyError(error, "We couldn't download that backup.")
-    } finally {
-      setDownloading(null)
+      notifyError(error, "We couldn't restore that backup.")
     }
   }
 
   const rows = list.data ?? []
+  const atLimit = rows.filter((b) => b.status === "READY" || b.status === "FAILED").length >= 3
+  const busy =
+    createBackup.isPending ||
+    restoreBackup.isPending ||
+    rows.some((b) => ["PENDING", "RUNNING", "UPLOADING"].includes(b.status))
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-medium text-foreground">Backups</h2>
-        <Button
-          type="button"
-          onClick={() => void create()}
-          disabled={createBackup.isPending || rows.some((b) => ["PENDING", "RUNNING", "UPLOADING"].includes(b.status))}
-        >
-          {createBackup.isPending ? "Starting…" : "Create backup"}
+        <Button type="button" onClick={() => void create()} disabled={busy}>
+          {createBackup.isPending ? "Starting…" : atLimit ? "Create backup (replaces oldest)" : "Create backup"}
         </Button>
       </div>
 
@@ -1146,7 +1148,7 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
           </div>
           <h3 className="text-sm font-medium text-foreground">No backups yet</h3>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-            Create a backup to snapshot this cluster&apos;s disk onto the control plane.
+            Up to 3 backups. Restore puts that snapshot back on this cluster.
           </p>
         </Panel>
       ) : (
@@ -1186,10 +1188,10 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={downloading === b.id}
-                          onClick={() => void download(b.id, b.downloadName || `${b.hostname || instanceId}-${b.id}.tar.gz`)}
+                          disabled={busy}
+                          onClick={() => setRestoreId(b.id)}
                         >
-                          {downloading === b.id ? "…" : "Download"}
+                          Restore
                         </Button>
                       ) : null}
                       {b.status === "READY" || b.status === "FAILED" ? (
@@ -1197,7 +1199,7 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          disabled={deleteBackup.isPending}
+                          disabled={deleteBackup.isPending || busy}
                           onClick={() => void remove(b.id)}
                         >
                           Delete
@@ -1211,6 +1213,16 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
           </table>
         </Panel>
       )}
+
+      <ConfirmDialog
+        open={restoreId !== null}
+        title="Restore this backup?"
+        body="The cluster will be replaced with this snapshot. Current disk state that is not in a backup will be lost."
+        confirmLabel="Restore"
+        destructive
+        onClose={() => setRestoreId(null)}
+        onConfirm={() => void confirmRestore()}
+      />
     </div>
   )
 }

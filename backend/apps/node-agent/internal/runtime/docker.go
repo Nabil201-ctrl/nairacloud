@@ -2913,6 +2913,10 @@ func (d *DockerRuntime) mapImage(logical string) string {
 	case "almalinux-9":
 		return d.cfg.ImageAlma9
 	default:
+		// Pass through docker refs (restore imports use nairacloud/restore:…).
+		if strings.Contains(logical, "/") || strings.Contains(logical, ":") {
+			return logical
+		}
 		return d.cfg.ImageUbuntu2204
 	}
 }

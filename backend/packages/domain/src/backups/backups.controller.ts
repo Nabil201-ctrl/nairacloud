@@ -59,6 +59,16 @@ export class BackupsController {
     return rawResponse(file);
   }
 
+  @Post(':backupId/restore')
+  @Audit({ action: 'instance.backup.restore', resource: 'Backup' })
+  restore(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('instanceId') instanceId: string,
+    @Param('backupId') backupId: string,
+  ) {
+    return this.backups.restore(user.id, instanceId, backupId, user.role);
+  }
+
   @Delete(':backupId')
   @Audit({ action: 'instance.backup.delete', resource: 'Backup' })
   remove(

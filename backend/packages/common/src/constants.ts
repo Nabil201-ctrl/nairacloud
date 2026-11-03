@@ -68,7 +68,11 @@ export const JOBS = {
   VERIFY_PAYMENT: 'verify-payment',
   CLUSTER_PROVISION: 'cluster-provision',
   BACKUP_INSTANCE: 'backup-instance',
+  RESTORE_BACKUP: 'restore-backup',
 } as const;
+
+/** Max retained backups per instance (oldest READY/FAILED pruned on create). */
+export const MAX_INSTANCE_BACKUPS = 3;
 
 /** Pending wallet funding older than this is marked FAILED (expired). */
 export const WALLET_PENDING_EXPIRY_HOURS = 24;

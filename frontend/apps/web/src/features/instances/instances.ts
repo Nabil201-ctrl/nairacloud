@@ -809,36 +809,22 @@ export function useDeleteBackup() {
   })
 }
 
-/** Download a READY backup as a file (raw gzip stream, not JSON envelope). */
-export async function downloadBackupFile(
-  instanceId: string,
-  backupId: string,
-  filename: string,
-): Promise<void> {
-  const base = process.env.NEXT_PUBLIC_API_URL ?? ""
-  const csrf =
-    typeof document !== "undefined"
-      ? document.cookie.match(/(?:^|;\s*)nc_csrf=([^;]*)/)?.[1]
-      : null
-  const res = await fetch(`${base}/v1/instances/${instanceId}/backups/${backupId}/download`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      Accept: "application/gzip, application/octet-stream, */*",
-      ...(csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
+export function useRestoreBackup() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ instanceId, backupId }: { instanceId: string; backupId: string }) =>
+      apiFetch(`/v1/instances/${instanceId}/backups/${backupId}/restore`, {
+        method: "POST",
+        schema: z.object({
+          message: z.string(),
+          id: z.string(),
+          instanceId: z.string(),
+        }),
+      }),
+    onSuccess: (_data, { instanceId }) => {
+      void queryClient.invalidateQueries({ queryKey: ["instances", instanceId, "backups"] })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(instanceId) })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.list() })
     },
   })
-  if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    throw new Error(body?.error?.message || `Download failed (${res.status})`)
-  }
-  const blob = await res.blob()
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement("a")
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
 }

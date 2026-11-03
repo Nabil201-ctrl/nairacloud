@@ -12,12 +12,20 @@ export class BackupProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ backupId: string }>): Promise<void> {
+  async process(
+    job: Job<{ backupId: string; instanceId?: string }>,
+  ): Promise<void> {
     this.logger.log(`job=${job.name} backup=${job.data.backupId}`);
-    if (job.name !== JOBS.BACKUP_INSTANCE) {
-      this.logger.warn(`unknown backups job ${job.name}`);
+    if (job.name === JOBS.BACKUP_INSTANCE) {
+      await this.backups.runBackupJob(job.data.backupId);
       return;
     }
-    await this.backups.runBackupJob(job.data.backupId);
+    if (job.name === JOBS.RESTORE_BACKUP) {
+      const instanceId = job.data.instanceId;
+      if (!instanceId) throw new Error('restore job missing instanceId');
+      await this.backups.runRestoreJob(job.data.backupId, instanceId);
+      return;
+    }
+    this.logger.warn(`unknown backups job ${job.name}`);
   }
 }
