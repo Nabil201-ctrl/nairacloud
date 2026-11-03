@@ -64,7 +64,47 @@ aptget() {
     apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Options::="--force-confnew" "$@"
 }
 
+# Some hosts (fresh images, broken overlay, wiped /var/lib/dpkg) return
+# "Could not open lock file … lock-frontend - No such file or directory /
+# are you root?" even as root. Recreate the dpkg tree and clear orphan locks.
+heal_dpkg() {
+    mkdir -p /var/lib/dpkg/updates /var/lib/dpkg/info /var/lib/dpkg/triggers \
+        /var/lib/apt/lists/partial /var/cache/apt/archives/partial /var/log/apt \
+        /etc/apt/apt.conf.d 2>/dev/null || true
+    touch /var/lib/dpkg/status 2>/dev/null || true
+    # Drop orphan locks when no process holds them (ENOENT or stale files).
+    for lock in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock \
+        /var/cache/apt/archives/lock; do
+        if [ -e "$lock" ] && ! fuser "$lock" >/dev/null 2>&1; then
+            rm -f "$lock" 2>/dev/null || true
+        fi
+    done
+    # Overlay EXDEV heal: whiteouts on status-old break apt on overlay roots.
+    for f in /var/lib/dpkg/status-old /var/lib/dpkg/status-new /var/log/apt/eipp.log.xz; do
+        if [ -e "$f" ]; then
+            mv -f "$f" "/tmp/nc-$(basename "$f")" 2>/dev/null || rm -f "$f" 2>/dev/null || true
+            rm -f "/tmp/nc-$(basename "$f")" 2>/dev/null || true
+        fi
+    done
+    rm -f /var/lib/dpkg/updates/* 2>/dev/null || true
+}
+
+# Retry apt once after healing dpkg. Soft packages: warn and continue if already present.
+aptget_retry() {
+    sleep_unattended_upgrades
+    heal_dpkg
+    if aptget "$@"; then
+        return 0
+    fi
+    log "WARN: apt-get $* failed — healing dpkg and retrying once"
+    sleep_unattended_upgrades
+    heal_dpkg
+    dpkg --configure -a 2>/dev/null || true
+    aptget "$@"
+}
+
 [ "$EUID" -eq 0 ] || fail "must run as root"
+heal_dpkg
 
 # ---------------------------------------------------------------------------
 # Safety net: always try to leave falco+watchdog running on EXIT, and restore
@@ -158,13 +198,23 @@ install_falco_runtime() {
                 | gpg --batch --yes --dearmor -o /usr/share/keyrings/falco-archive-keyring.gpg
             echo "deb [signed-by=/usr/share/keyrings/falco-archive-keyring.gpg] https://download.falco.org/packages/deb stable main" \
                 > /etc/apt/sources.list.d/falcosecurity.list
-            aptget update
-            aptget install -y oathtool gnupg jq iproute2 ca-certificates curl \
-                || fail "failed to install falco runtime deps"
-            if ! aptget install -y --allow-downgrades "falco=$FALCO_VERSION"; then
-                if ! aptget install -y --allow-downgrades "falco=$FALCO_VERSION-*"; then
+            aptget_retry update \
+                || fail "failed to apt-get update for falco repo"
+            if ! aptget_retry install -y oathtool gnupg jq iproute2 ca-certificates curl; then
+                # Host may already have these; only hard-fail when a required binary is missing.
+                missing=""
+                for bin in gpg jq ip curl; do
+                    command -v "$bin" >/dev/null 2>&1 || missing="$missing $bin"
+                done
+                if [ -n "$missing" ]; then
+                    fail "failed to install falco runtime deps (missing:$missing)"
+                fi
+                log "WARN: falco runtime deps apt failed but required binaries are present — continuing"
+            fi
+            if ! aptget_retry install -y --allow-downgrades "falco=$FALCO_VERSION"; then
+                if ! aptget_retry install -y --allow-downgrades "falco=$FALCO_VERSION-*"; then
                     log "WARN: falco=$FALCO_VERSION not in repo — installing latest stable"
-                    aptget install -y falco \
+                    aptget_retry install -y falco \
                         || { command -v falco >/dev/null 2>&1 || fail "failed to install falco"; log "WARN: continuing with existing falco"; }
                 fi
             fi
