@@ -69,6 +69,7 @@ export const footerNavigation: readonly NavSection[] = [
   {
     id: "help",
     items: [
+      { id: "docs", label: "Documentation", href: "/docs", icon: "book", keywords: ["docs", "guides", "documentation"] },
       { id: "support", label: "Help & support", href: "/contact", icon: "help", keywords: ["contact", "support"] },
     ],
   },

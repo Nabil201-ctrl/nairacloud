@@ -3,6 +3,18 @@ import { z } from "zod"
 
 import { apiFetch } from "@/lib/api-client"
 
+export const siteRouteSchema = z.object({
+  label: z.string(),
+  originPort: z.number(),
+  hostname: z.string().nullable().default(""),
+  url: z.string().nullable().default(""),
+  sslipHostname: z.string().nullable().default(null),
+  sslipUrl: z.string().nullable().default(null),
+  customDomains: z.array(z.string()).nullable().default([]),
+})
+
+export type SiteRoute = z.infer<typeof siteRouteSchema>
+
 /** nairacloud instance shape from GET /v1/instances and GET /v1/instances/:id */
 export const instanceSchema = z.object({
   id: z.string(),
@@ -17,12 +29,56 @@ export const instanceSchema = z.object({
   image: z.string().nullable().default(null),
   sshKeyId: z.string().nullable().default(null),
   status: z.string().nullable().default(null),
+  lifecycleStatus: z.string().nullable().default(null),
+  containerStatus: z.string().nullable().default(null),
+  os: z.string().nullable().default(null),
+  actualImage: z.string().nullable().default(null),
+  authMethod: z.enum(["ssh-key", "password"]).nullable().default(null),
+  rootPassword: z.string().nullable().default(null),
   providerRef: z.string().nullable().default(null),
   errorMessage: z.string().nullable().default(null),
   autoRenew: z.boolean().nullable().default(null),
   createdAt: z.string().nullable().default(null),
   updatedAt: z.string().nullable().default(null),
   deletedAt: z.string().nullable().default(null),
+  expiresAt: z.string().nullable().default(null),
+  uptimeSeconds: z.number().nullable().default(null),
+  portMappings: z.array(z.object({ hostPort: z.number(), containerPort: z.number() })).nullable().default([]),
+  customDomains: z.array(z.string()).nullable().default([]),
+  websiteUrl: z.string().nullable().default(null),
+  webOriginPort: z.number().nullable().default(null),
+  appUrl: z.string().nullable().default(null),
+  routes: z.array(siteRouteSchema).nullable().default([]),
+  usage: z
+    .object({
+      cpu: z.number(),
+      ram: z.number(),
+      disk: z.number(),
+      bandwidth: z.number().nullable().default(null),
+    })
+    .nullable()
+    .optional(),
+  installedApp: z
+    .object({
+      slug: z.string(),
+      name: z.string().nullable().default(null),
+      installId: z.string().nullable().default(null),
+      routeLabel: z.string().nullable().default(null),
+      originPort: z.number().nullable().default(null),
+      installedAt: z.string().nullable().default(null),
+    })
+    .nullable()
+    .optional(),
+  quarantine: z
+    .object({
+      active: z.boolean().nullable().default(false),
+      reason: z.string().nullable().default(null),
+      quarantinedAt: z.string().nullable().default(null),
+      appealDeadline: z.string().nullable().default(null),
+      source: z.string().nullable().default(null),
+    })
+    .nullable()
+    .optional(),
   plan: z
     .object({
       id: z.string(),
@@ -434,6 +490,7 @@ export const instanceMetricsQuery = (id: string, range: string) =>
     queryFn: () =>
       apiFetch<MetricsResponse>(`/v1/instances/${id}/metrics?range=${range}`, { schema: metricsResponseSchema }),
     enabled: Boolean(id),
+    refetchInterval: 15_000,
   })
 
 export function useInstanceMetrics(id: string, range: string) {
@@ -490,6 +547,7 @@ export function useRemovePort() {
 
 export const attachDomainSchema = z.object({
   domain: z.string(),
+  routeLabel: z.string().optional(),
 })
 
 export type AttachDomainInput = z.infer<typeof attachDomainSchema>
@@ -506,10 +564,10 @@ export type AttachDomainResponse = z.infer<typeof attachDomainResponseSchema>
 export function useAttachDomain() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, domain }: { id: string; domain: string }) =>
+    mutationFn: ({ id, domain, routeLabel }: { id: string; domain: string; routeLabel?: string }) =>
       apiFetch<AttachDomainResponse>(`/v1/instances/${id}/domains`, {
         method: "POST",
-        json: { domain },
+        json: { domain, ...(routeLabel ? { routeLabel } : {}) },
         schema: attachDomainResponseSchema,
       }),
     onSuccess: (_, { id }) => {
@@ -530,6 +588,57 @@ export function useRemoveDomain() {
       apiFetch<{ ok: boolean; customDomains: string[] }>(`/v1/instances/${id}/domains/${domain}`, {
         method: "DELETE",
         schema: removeDomainResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const routesResponseSchema = z.object({
+  ok: z.boolean(),
+  routes: z.array(siteRouteSchema),
+  webOriginPort: z.number().nullable().optional(),
+  websiteUrl: z.string().nullable().optional(),
+})
+
+export function useCreateRoute() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, label, originPort }: { id: string; label: string; originPort: number }) =>
+      apiFetch<z.infer<typeof routesResponseSchema>>(`/v1/instances/${id}/routes`, {
+        method: "POST",
+        json: { label, originPort },
+        schema: routesResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export function useUpdateRoute() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, label, originPort }: { id: string; label: string; originPort: number }) =>
+      apiFetch<z.infer<typeof routesResponseSchema>>(`/v1/instances/${id}/routes/${encodeURIComponent(label)}`, {
+        method: "PATCH",
+        json: { originPort },
+        schema: routesResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export function useDeleteRoute() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, label }: { id: string; label: string }) =>
+      apiFetch<z.infer<typeof routesResponseSchema>>(`/v1/instances/${id}/routes/${encodeURIComponent(label)}`, {
+        method: "DELETE",
+        schema: routesResponseSchema,
       }),
     onSuccess: (_, { id }) => {
       void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })

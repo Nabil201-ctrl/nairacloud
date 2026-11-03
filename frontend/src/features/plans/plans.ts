@@ -12,6 +12,8 @@ export const planSchema = z.object({
   ramMb: z.number(),
   storageGb: z.number(),
   priceNgn: z.number(),
+  includedActiveUsers: z.number().optional(),
+  includedTrafficGb: z.number().optional(),
   status: z.string(),
   sortOrder: z.number().nullable(),
   createdAt: z.string(),

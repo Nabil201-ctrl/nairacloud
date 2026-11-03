@@ -31,6 +31,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -271,6 +272,7 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.58 0.22 12);
+  --warning: oklch(0.72 0.15 75);
   --border: oklch(0.92 0 0);
   --success: oklch(0.58 0.15 150);
   --input: oklch(0.9 0 0);
@@ -308,6 +310,7 @@
   --accent: oklch(0.22 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.68 0.2 12);
+  --warning: oklch(0.8 0.16 80);
   --border: oklch(1 0 0 / 10%);
   --success: oklch(0.74 0.16 150);
   --input: oklch(1 0 0 / 14%);
@@ -603,4 +606,117 @@ html.dark:has([data-app]) {
   ::selection {
     @apply bg-brand text-brand-foreground;
   }
+}
+
+/* Documentation prose. The docs body is authored as plain JSX in src/lib/docs.tsx, so the
+   long-form type, lists, tables and disclosures live here rather than in a plugin. */
+.docs-body > * + * {
+  margin-top: 1rem;
+}
+.docs-body h2 {
+  margin-top: 2.5rem;
+  margin-bottom: 0.75rem;
+  scroll-margin-top: 7rem;
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+}
+.docs-body h2:first-child {
+  margin-top: 0;
+}
+.docs-body h3 {
+  margin-top: 1.75rem;
+  margin-bottom: 0.5rem;
+  scroll-margin-top: 7rem;
+  font-family: var(--font-heading);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.docs-body p {
+  color: var(--muted-foreground);
+}
+.docs-body p + p {
+  margin-top: 1rem;
+}
+.docs-body a {
+  color: var(--brand-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.docs-body a:hover {
+  color: var(--foreground);
+}
+.docs-body ul,
+.docs-body ol {
+  margin-top: 1rem;
+  padding-left: 1.25rem;
+  color: var(--muted-foreground);
+  list-style: disc;
+}
+.docs-body ol {
+  list-style: decimal;
+}
+.docs-body li {
+  margin-top: 0.4rem;
+}
+.docs-body li::marker {
+  color: var(--brand-ink);
+}
+.docs-body strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.docs-body em {
+  color: var(--foreground);
+}
+.docs-body code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.85em;
+}
+.docs-body pre {
+  margin-top: 1.25rem;
+  overflow-x: auto;
+}
+.docs-body table {
+  display: block;
+  width: 100%;
+  margin-top: 1.25rem;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.docs-body th,
+.docs-body td {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.docs-body th {
+  color: var(--foreground);
+  font-weight: 600;
+  background-color: var(--muted);
+}
+.docs-body td {
+  color: var(--muted-foreground);
+}
+.docs-body details {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.docs-body summary {
+  cursor: pointer;
+  color: var(--foreground);
+}
+.docs-body summary + * {
+  margin-top: 0.75rem;
+}
+.docs-body .nc-code-block {
+  margin-top: 1.25rem;
+  margin-bottom: 1.25rem;
 }

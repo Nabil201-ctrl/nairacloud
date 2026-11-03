@@ -1,3 +1,6 @@
+export const LOGIN_URL = "/login"
+export const SIGNUP_URL = "/signup"
+
 /** Site-wide constants. Swap URLs here, not in components. */
 export const siteConfig = {
   name: "nairacloud",
