@@ -372,8 +372,10 @@ export class AdminController {
   }
 
   @Get('nodes/:id')
-  node(@Param('id') id: string) {
-    return this.nodes.get(id);
+  async node(@Param('id') id: string) {
+    const node = await this.nodes.get(id);
+    if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
+    return node;
   }
 
   @Post('nodes/:id/drain')
