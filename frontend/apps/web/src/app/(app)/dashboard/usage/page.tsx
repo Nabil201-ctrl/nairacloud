@@ -141,21 +141,84 @@ export default function UsagePage() {
         <Stat label="Samples (24h)" value={summary?.last24h.length ?? 0} />
       </StatGroup>
 
-      {/* Health */}
-      {health && (
-        <div className="grid gap-4">
-          <div className="rounded-lg border border-border-subtle bg-card p-5">
-            <h3 className="text-sm font-semibold text-text mb-3">Platform health</h3>
-            <div className="flex items-center gap-3">
-              <TickGauge value={health.summary.instances} label="Instances" />
-              <TickGauge value={health.summary.healthy} label="Healthy" />
+      {/* Health — TickGauge expects 0–1; summary counts are absolute. */}
+      {health && (() => {
+        const total = Math.max(1, health.summary.instances)
+        const healthyShare = health.summary.healthy / total
+        const serviceTotal = health.summary.totalServices
+        const serviceShare =
+          serviceTotal > 0 ? health.summary.runningServices / serviceTotal : healthyShare
+        const fleetColor =
+          healthyShare >= 0.9 ? "chart-1" : healthyShare >= 0.5 ? "chart-3" : "chart-5"
+        const serviceColor =
+          serviceShare >= 0.9 ? "chart-1" : serviceShare >= 0.5 ? "chart-3" : "chart-5"
+        return (
+          <div className="mt-6 grid gap-4">
+            <div className="rounded-lg border border-border bg-card p-5">
+              <h3 className="mb-4 text-sm font-semibold text-foreground">Platform health</h3>
+              <div className="grid gap-6 sm:grid-cols-2">
+                <div className="flex flex-col items-center gap-2">
+                  <TickGauge
+                    value={healthyShare}
+                    size={160}
+                    color={fleetColor}
+                    label="Fleet health"
+                  >
+                    <div className="flex max-w-[7rem] flex-col items-center gap-1 px-2">
+                      <span className="text-sm font-semibold leading-none text-foreground">
+                        {Math.round(healthyShare * 100)}%
+                      </span>
+                      <span className="text-[11px] leading-snug text-muted-foreground">
+                        {health.summary.healthy}/{health.summary.instances} clusters healthy
+                      </span>
+                    </div>
+                  </TickGauge>
+                </div>
+                <div className="flex flex-col items-center gap-2">
+                  <TickGauge
+                    value={serviceShare}
+                    size={160}
+                    color={serviceColor}
+                    label="Services health"
+                  >
+                    <div className="flex max-w-[7rem] flex-col items-center gap-1 px-2">
+                      <span className="text-sm font-semibold leading-none text-foreground">
+                        {serviceTotal > 0
+                          ? `${health.summary.runningServices}/${serviceTotal}`
+                          : health.summary.healthy}
+                      </span>
+                      <span className="text-[11px] leading-snug text-muted-foreground">
+                        {serviceTotal > 0
+                          ? "nested services up"
+                          : "clusters up (no nested services)"}
+                      </span>
+                    </div>
+                  </TickGauge>
+                </div>
+              </div>
+              <p className="mt-3 text-center text-xs text-muted-foreground">
+                {health.summary.healthy} healthy · {health.summary.degraded} degraded ·{" "}
+                {health.summary.down} down
+              </p>
+              {health.instances.length > 0 ? (
+                <ul className="mt-4 grid gap-2 border-t border-border/60 pt-4 sm:grid-cols-2">
+                  {health.instances.map((inst) => (
+                    <li
+                      key={inst.instanceId}
+                      className="flex items-center justify-between gap-3 rounded-md border border-border/50 px-3 py-2 text-xs"
+                    >
+                      <span className="truncate font-mono text-muted-foreground">
+                        {(inst as { hostname?: string }).hostname || inst.instanceId.slice(0, 10)}
+                      </span>
+                      <span className="capitalize text-foreground">{inst.status}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
-            <p className="mt-2 text-xs text-text-muted">
-              {health.summary.healthy} healthy · {health.summary.degraded} degraded · {health.summary.down} down
-            </p>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* Time series graphs */}
       <div className="mt-8 grid gap-4 lg:grid-cols-2">

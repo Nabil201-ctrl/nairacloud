@@ -63,10 +63,15 @@ export const usageHealthSchema = z.object({
     healthy: z.number(),
     degraded: z.number(),
     down: z.number(),
-    runningServices: z.number(),
-    totalServices: z.number(),
+    runningServices: z.number().optional().default(0),
+    totalServices: z.number().optional().default(0),
   }),
-  instances: z.array(instanceHealthSchema),
+  instances: z.array(
+    instanceHealthSchema.extend({
+      hostname: z.string().nullable().optional().default(null),
+      instanceStatus: z.string().nullable().optional().default(null),
+    }),
+  ),
 })
 
 export type UsageHealth = z.infer<typeof usageHealthSchema>
