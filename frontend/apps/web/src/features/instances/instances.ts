@@ -1,0 +1,741 @@
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { z } from "zod"
+
+import { apiFetch } from "@/lib/api-client"
+
+export const siteRouteSchema = z.object({
+  label: z.string(),
+  originPort: z.number(),
+  hostname: z.string().nullable().default(""),
+  url: z.string().nullable().default(""),
+  sslipHostname: z.string().nullable().default(null),
+  sslipUrl: z.string().nullable().default(null),
+  customDomains: z.array(z.string()).nullable().default([]),
+})
+
+export type SiteRoute = z.infer<typeof siteRouteSchema>
+
+/** nairacloud instance shape from GET /v1/instances and GET /v1/instances/:id */
+export const instanceSchema = z.object({
+  id: z.string(),
+  userId: z.string().nullable().default(null),
+  organizationId: z.string().nullable().default(null),
+  nodeId: z.string().nullable().default(null),
+  planId: z.string().nullable().default(null),
+  hostname: z.string().nullable().default(null),
+  ip: z.string().nullable().default(null),
+  sshPort: z.number().nullable().default(null),
+  actualSshPort: z.number().nullable().default(null),
+  image: z.string().nullable().default(null),
+  sshKeyId: z.string().nullable().default(null),
+  status: z.string().nullable().default(null),
+  lifecycleStatus: z.string().nullable().default(null),
+  containerStatus: z.string().nullable().default(null),
+  os: z.string().nullable().default(null),
+  actualImage: z.string().nullable().default(null),
+  authMethod: z.enum(["ssh-key", "password"]).nullable().default(null),
+  rootPassword: z.string().nullable().default(null),
+  providerRef: z.string().nullable().default(null),
+  errorMessage: z.string().nullable().default(null),
+  autoRenew: z.boolean().nullable().default(null),
+  createdAt: z.string().nullable().default(null),
+  updatedAt: z.string().nullable().default(null),
+  deletedAt: z.string().nullable().default(null),
+  expiresAt: z.string().nullable().default(null),
+  uptimeSeconds: z.number().nullable().default(null),
+  portMappings: z.array(z.object({ hostPort: z.number(), containerPort: z.number() })).nullable().default([]),
+  customDomains: z.array(z.string()).nullable().default([]),
+  websiteUrl: z.string().nullable().default(null),
+  webOriginPort: z.number().nullable().default(null),
+  appUrl: z.string().nullable().default(null),
+  routes: z.array(siteRouteSchema).nullable().default([]),
+  usage: z
+    .object({
+      cpu: z.number(),
+      ram: z.number(),
+      disk: z.number(),
+      bandwidth: z.number().nullable().default(null),
+    })
+    .nullable()
+    .optional(),
+  installedApp: z
+    .object({
+      slug: z.string(),
+      name: z.string().nullable().default(null),
+      installId: z.string().nullable().default(null),
+      routeLabel: z.string().nullable().default(null),
+      originPort: z.number().nullable().default(null),
+      installedAt: z.string().nullable().default(null),
+    })
+    .nullable()
+    .optional(),
+  quarantine: z
+    .object({
+      active: z.boolean().nullable().default(false),
+      reason: z.string().nullable().default(null),
+      quarantinedAt: z.string().nullable().default(null),
+      appealDeadline: z.string().nullable().default(null),
+      source: z.string().nullable().default(null),
+    })
+    .nullable()
+    .optional(),
+  plan: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      slug: z.string(),
+      cpu: z.number(),
+      ramMb: z.number(),
+      storageGb: z.number(),
+      priceNgn: z.number(),
+      status: z.string(),
+      sortOrder: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
+  node: z
+    .object({
+      id: z.string().nullable().default(null),
+      name: z.string().nullable().default(null),
+      provider: z.string().nullable().default(null),
+      region: z.string().nullable().default(null),
+      ip: z.string().nullable().default(null),
+      ipv6: z.string().nullable().default(null),
+      agentUrl: z.string().nullable().default(null),
+    })
+    .nullable()
+    .optional(),
+  subscription: z
+    .object({
+      id: z.string(),
+      userId: z.string(),
+      instanceId: z.string(),
+      planId: z.string(),
+      status: z.string(),
+      nextBillingDate: z.string().nullable().default(null),
+      graceEndsAt: z.string().nullable().default(null),
+      cancelledAt: z.string().nullable().default(null),
+      createdAt: z.string(),
+      updatedAt: z.string(),
+    })
+    .nullable()
+    .optional(),
+})
+
+export type Instance = z.infer<typeof instanceSchema>
+
+export const instanceListSchema = z.object({
+  items: z.array(instanceSchema),
+  meta: z.object({
+    page: z.number(),
+    limit: z.number(),
+    total: z.number(),
+    totalPages: z.number(),
+  }),
+})
+
+export type InstanceList = z.infer<typeof instanceListSchema>
+
+export const instanceKeys = {
+  all: ["instances"] as const,
+  list: () => [...instanceKeys.all, "list"] as const,
+  detail: (id: string) => [...instanceKeys.all, "detail", id] as const,
+}
+
+export const instanceListQuery = () =>
+  queryOptions({
+    queryKey: instanceKeys.list(),
+    queryFn: () => apiFetch<InstanceList>("/v1/instances", { schema: instanceListSchema }),
+    staleTime: 30_000,
+  })
+
+export function useInstances() {
+  return useQuery(instanceListQuery())
+}
+
+export const instanceDetailQuery = (id: string) =>
+  queryOptions({
+    queryKey: instanceKeys.detail(id),
+    queryFn: () => apiFetch<Instance>(`/v1/instances/${id}`, { schema: instanceSchema }),
+    enabled: Boolean(id),
+  })
+
+export function useInstance(id: string) {
+  return useQuery(instanceDetailQuery(id))
+}
+
+export const createInstanceSchema = z.object({
+  planId: z.string(),
+  hostname: z.string().min(1),
+  image: z.enum(["ubuntu-22.04", "ubuntu-24.04", "debian-12", "almalinux-9", "wordpress"]).default("ubuntu-24.04"),
+  imageType: z.enum(["os", "app"]).default("os"),
+  region: z.string().min(1),
+  sshKeyId: z.string().nullable().optional(),
+  payWith: z.literal("checkout").default("checkout"),
+})
+
+export type CreateInstanceInput = z.infer<typeof createInstanceSchema>
+
+export const createInstanceResponseSchema = z.object({
+  instance: instanceSchema,
+  next: z.object({
+    action: z.string(),
+    message: z.string(),
+  }),
+})
+
+export type CreateInstanceResponse = z.infer<typeof createInstanceResponseSchema>
+
+export function useCreateInstance() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: CreateInstanceInput) =>
+      apiFetch<CreateInstanceResponse>("/v1/instances", {
+        method: "POST",
+        json: input,
+        schema: createInstanceResponseSchema,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+    },
+  })
+}
+
+export const instanceActionSchema = z.object({
+  action: z.enum(["START", "STOP", "REBOOT", "REBUILD"]),
+  image: z.string().optional(),
+})
+
+export type InstanceActionInput = z.infer<typeof instanceActionSchema>
+
+export const instanceActionResponseSchema = z.object({
+  message: z.string(),
+  id: z.string(),
+})
+
+export type InstanceActionResponse = z.infer<typeof instanceActionResponseSchema>
+
+export function useInstanceAction() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: InstanceActionInput }) =>
+      apiFetch<InstanceActionResponse>(`/v1/instances/${id}/action`, {
+        method: "POST",
+        json: action,
+        schema: instanceActionResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const instanceStartResponseSchema = z.object({
+  message: z.string(),
+  id: z.string(),
+})
+
+export function useInstanceStart() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ message: string; id: string }>(`/v1/instances/${id}/start`, {
+        method: "POST",
+        schema: instanceStartResponseSchema,
+      }),
+    onSuccess: (_, id) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const instanceStopResponseSchema = z.object({
+  message: z.string(),
+  id: z.string(),
+})
+
+export function useInstanceStop() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ message: string; id: string }>(`/v1/instances/${id}/stop`, {
+        method: "POST",
+        schema: instanceStopResponseSchema,
+      }),
+    onSuccess: (_, id) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const instanceRestartResponseSchema = z.object({
+  message: z.string(),
+  id: z.string(),
+})
+
+export function useInstanceRestart() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ message: string; id: string }>(`/v1/instances/${id}/restart`, {
+        method: "POST",
+        schema: instanceRestartResponseSchema,
+      }),
+    onSuccess: (_, id) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const instanceDeleteResponseSchema = z.object({
+  message: z.string(),
+  id: z.string(),
+})
+
+export function useDeleteInstance() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ message: string; id: string }>(`/v1/instances/${id}`, {
+        method: "DELETE",
+        schema: instanceDeleteResponseSchema,
+      }),
+    onSuccess: (_, id) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const instanceUpdateSchema = z.object({
+  hostname: z.string().optional(),
+  autoRenew: z.boolean().optional(),
+})
+
+export type InstanceUpdateInput = z.infer<typeof instanceUpdateSchema>
+
+export const instanceUpdateResponseSchema = z.object({
+  message: z.string(),
+  instance: instanceSchema,
+})
+
+export function useUpdateInstance() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & InstanceUpdateInput) =>
+      apiFetch<{ message: string; instance: Instance }>(`/v1/instances/${id}`, {
+        method: "PATCH",
+        json: input,
+        schema: instanceUpdateResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const consoleTokenSchema = z.object({
+  token: z.string(),
+  expiresIn: z.number(),
+  namespace: z.string(),
+})
+
+export type ConsoleToken = z.infer<typeof consoleTokenSchema>
+
+export function useConsoleToken() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<ConsoleToken>(`/v1/instances/${id}/console-token`, {
+        schema: consoleTokenSchema,
+      }),
+  })
+}
+
+export const paymentStatusSchema = z.object({
+  instanceStatus: z.string(),
+  paymentStatus: z.string(),
+  verified: z.boolean(),
+  provisioned: z.boolean(),
+})
+
+export type PaymentStatus = z.infer<typeof paymentStatusSchema>
+
+export function useInstancePaymentStatus() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<PaymentStatus>(`/v1/instances/${id}/payment-status`, {
+        schema: paymentStatusSchema,
+      }),
+  })
+}
+
+export const verifyPaymentSchema = z.object({
+  status: z.string(),
+  message: z.string().optional(),
+})
+
+export type VerifyPaymentResponse = z.infer<typeof verifyPaymentSchema>
+
+export function useVerifyInstancePayment() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<VerifyPaymentResponse>(`/v1/instances/${id}/verify-payment`, {
+        method: "POST",
+        schema: verifyPaymentSchema,
+      }),
+    onSuccess: (_, id) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const rebuildSchema = z.object({
+  image: z.string(),
+})
+
+export type RebuildInput = z.infer<typeof rebuildSchema>
+
+export const rebuildResponseSchema = z.object({
+  message: z.string(),
+  id: z.string(),
+})
+
+export function useRebuildInstance() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, image }: { id: string; image: string }) =>
+      apiFetch<{ message: string; id: string }>(`/v1/instances/${id}/rebuild`, {
+        method: "POST",
+        json: { image },
+        schema: rebuildResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const instanceHealthSchema = z.object({
+  instanceId: z.string(),
+  status: z.string(),
+  services: z.array(
+    z.object({
+      name: z.string(),
+      status: z.string(),
+    }),
+  ),
+})
+
+export type InstanceHealth = z.infer<typeof instanceHealthSchema>
+
+export const instanceHealthQuery = (id: string) =>
+  queryOptions({
+    queryKey: [...instanceKeys.detail(id), "health"] as const,
+    queryFn: () => apiFetch<InstanceHealth>(`/v1/instances/${id}/health`, { schema: instanceHealthSchema }),
+    enabled: Boolean(id),
+    refetchInterval: 15_000,
+  })
+
+export function useInstanceHealth(id: string) {
+  return useQuery(instanceHealthQuery(id))
+}
+
+export const fleetHealthSchema = z.object({
+  instances: z.array(instanceHealthSchema),
+})
+
+export type FleetHealth = z.infer<typeof fleetHealthSchema>
+
+export const fleetHealthQuery = () =>
+  queryOptions({
+    queryKey: [...instanceKeys.all, "health"] as const,
+    queryFn: () => apiFetch<FleetHealth>("/v1/instances/health", { schema: fleetHealthSchema }),
+    refetchInterval: 30_000,
+  })
+
+export function useFleetHealth() {
+  return useQuery(fleetHealthQuery())
+}
+
+export const metricsPointSchema = z.object({
+  id: z.string().nullable().default(null),
+  instanceId: z.string().nullable().default(null),
+  cpuPct: z.number().nullable().default(0),
+  ramMb: z.number().nullable().default(0),
+  diskGb: z.number().nullable().default(0),
+  networkMb: z.number().nullable().default(0),
+  timestamp: z.string().nullable().default(""),
+})
+
+export type MetricsPoint = z.infer<typeof metricsPointSchema>
+
+export const metricsResponseSchema = z.object({
+  range: z.string(),
+  points: z.array(metricsPointSchema),
+})
+
+export type MetricsResponse = z.infer<typeof metricsResponseSchema>
+
+export const instanceMetricsQuery = (id: string, range: string) =>
+  queryOptions({
+    queryKey: [...instanceKeys.detail(id), "metrics", range] as const,
+    queryFn: () =>
+      apiFetch<MetricsResponse>(`/v1/instances/${id}/metrics?range=${range}`, { schema: metricsResponseSchema }),
+    enabled: Boolean(id),
+    refetchInterval: 15_000,
+  })
+
+export function useInstanceMetrics(id: string, range: string) {
+  return useQuery(instanceMetricsQuery(id, range))
+}
+
+export const portPublishSchema = z.object({
+  containerPort: z.number(),
+  protocol: z.enum(["tcp", "udp"]).default("tcp"),
+})
+
+export type PortPublishInput = z.infer<typeof portPublishSchema>
+
+export const portPublishResponseSchema = z.object({
+  hostPort: z.number(),
+  containerPort: z.number(),
+  publicUrl: z.string().nullable().optional(),
+})
+
+export type PortPublishResponse = z.infer<typeof portPublishResponseSchema>
+
+export function usePublishPort() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & PortPublishInput) =>
+      apiFetch<PortPublishResponse>(`/v1/instances/${id}/ports`, {
+        method: "POST",
+        json: input,
+        schema: portPublishResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const portRemoveResponseSchema = z.object({
+  ok: z.boolean(),
+})
+
+export function useRemovePort() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, hostPort }: { id: string; hostPort: number }) =>
+      apiFetch<{ ok: boolean }>(`/v1/instances/${id}/ports/${hostPort}`, {
+        method: "DELETE",
+        schema: portRemoveResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const attachDomainSchema = z.object({
+  domain: z.string(),
+  routeLabel: z.string().optional(),
+})
+
+export type AttachDomainInput = z.infer<typeof attachDomainSchema>
+
+export const attachDomainResponseSchema = z.object({
+  ok: z.boolean(),
+  domain: z.string(),
+  websiteUrl: z.string().nullable(),
+  routeLabel: z.string().optional(),
+})
+
+export type AttachDomainResponse = z.infer<typeof attachDomainResponseSchema>
+
+export function useAttachDomain() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, domain, routeLabel }: { id: string; domain: string; routeLabel?: string }) =>
+      apiFetch<AttachDomainResponse>(`/v1/instances/${id}/domains`, {
+        method: "POST",
+        json: { domain, ...(routeLabel ? { routeLabel } : {}) },
+        schema: attachDomainResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const removeDomainResponseSchema = z.object({
+  ok: z.boolean(),
+  customDomains: z.array(z.string()),
+})
+
+export function useRemoveDomain() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, domain }: { id: string; domain: string }) =>
+      apiFetch<{ ok: boolean; customDomains: string[] }>(`/v1/instances/${id}/domains/${domain}`, {
+        method: "DELETE",
+        schema: removeDomainResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const routesResponseSchema = z.object({
+  ok: z.boolean(),
+  routes: z.array(siteRouteSchema),
+  webOriginPort: z.number().nullable().optional(),
+  websiteUrl: z.string().nullable().optional(),
+})
+
+export function useCreateRoute() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, label, originPort }: { id: string; label: string; originPort: number }) =>
+      apiFetch<z.infer<typeof routesResponseSchema>>(`/v1/instances/${id}/routes`, {
+        method: "POST",
+        json: { label, originPort },
+        schema: routesResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export function useUpdateRoute() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, label, originPort }: { id: string; label: string; originPort: number }) =>
+      apiFetch<z.infer<typeof routesResponseSchema>>(`/v1/instances/${id}/routes/${encodeURIComponent(label)}`, {
+        method: "PATCH",
+        json: { originPort },
+        schema: routesResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export function useDeleteRoute() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, label }: { id: string; label: string }) =>
+      apiFetch<z.infer<typeof routesResponseSchema>>(`/v1/instances/${id}/routes/${encodeURIComponent(label)}`, {
+        method: "DELETE",
+        schema: routesResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const webOriginSchema = z.object({
+  originPort: z.number(),
+})
+
+export type WebOriginInput = z.infer<typeof webOriginSchema>
+
+export const webOriginResponseSchema = z.object({
+  ok: z.boolean(),
+  webOriginPort: z.number(),
+  websiteUrl: z.string().nullable(),
+})
+
+export type WebOriginResponse = z.infer<typeof webOriginResponseSchema>
+
+export function useSetWebOrigin() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, originPort }: { id: string; originPort: number }) =>
+      apiFetch<WebOriginResponse>(`/v1/instances/${id}/web-origin`, {
+        method: "PATCH",
+        json: { originPort },
+        schema: webOriginResponseSchema,
+      }),
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(id) })
+    },
+  })
+}
+
+export const recoveryStartSchema = z.object({
+  email: z.string().email(),
+  answer: z.string(),
+})
+
+export type RecoveryStartInput = z.infer<typeof recoveryStartSchema>
+
+export const recoveryStartResponseSchema = z.object({
+  ok: z.boolean(),
+})
+
+export function useRecoveryStart() {
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RecoveryStartInput) =>
+      apiFetch<{ ok: boolean }>(`/v1/instances/${id}/recovery/start`, {
+        method: "POST",
+        json: input,
+        schema: recoveryStartResponseSchema,
+      }),
+  })
+}
+
+export const recoveryVerifySchema = z.object({
+  otp: z.string(),
+  answer: z.string(),
+})
+
+export type RecoveryVerifyInput = z.infer<typeof recoveryVerifySchema>
+
+export const recoveryVerifyResponseSchema = z.object({
+  ok: z.boolean(),
+})
+
+export function useRecoveryVerify() {
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & RecoveryVerifyInput) =>
+      apiFetch<{ ok: boolean }>(`/v1/instances/${id}/recovery/verify`, {
+        method: "POST",
+        json: input,
+        schema: recoveryVerifyResponseSchema,
+      }),
+  })
+}
+
+export const passwordResetAllSchema = z.object({
+  ok: z.boolean(),
+  count: z.number(),
+})
+
+export function usePasswordResetAll() {
+  return useMutation({
+    mutationFn: () => apiFetch<z.infer<typeof passwordResetAllSchema>>("/v1/instances/password-reset-all", { method: "POST", schema: passwordResetAllSchema }),
+  })
+}
+
+export const restartAllResponseSchema = z.object({
+  ok: z.boolean(),
+})
+
+export function useRestartAll() {
+  return useMutation({
+    mutationFn: () => apiFetch<{ ok: boolean }>("/v1/instances/restart-all", { method: "POST", schema: restartAllResponseSchema }),
+  })
+}
