@@ -99,15 +99,32 @@ function routesOf(instance: Instance): SiteRoute[] {
   ]
 }
 
+/** SSH / publish host must be the node public IP, never the Docker bridge IP. */
+function isPrivateIp(ip: string): boolean {
+  return (
+    ip.startsWith("10.") ||
+    ip.startsWith("127.") ||
+    ip.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)
+  )
+}
+
+function publicHost(instance: Instance): string {
+  const candidates = [instance.node?.ip, instance.ip].filter(
+    (v): v is string => typeof v === "string" && v.length > 0,
+  )
+  return candidates.find((ip) => !isPrivateIp(ip)) || candidates[0] || ""
+}
+
 function sshCommand(instance: Instance): string {
-  const host = instance.ip || instance.node?.ip
+  const host = publicHost(instance)
   if (!host) return ""
   const port = instance.actualSshPort ?? instance.sshPort
   return `ssh ${port ? `-p ${port} ` : ""}root@${host}`
 }
 
 function ssCopyIdCommand(instance: Instance): string {
-  const host = instance.ip || instance.node?.ip
+  const host = publicHost(instance)
   if (!host) return ""
   const port = instance.actualSshPort ?? instance.sshPort
   return `ssh-copy-id ${port ? `-p ${port} ` : ""}-i ~/.ssh/id_ed25519.pub root@${host}`
@@ -379,7 +396,7 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 
 function PublishedPorts({ instance, onManage }: { instance: Instance; onManage: () => void }) {
   const servicePorts = (instance.portMappings ?? []).filter((mapping) => mapping.containerPort !== 22)
-  const host = instance.ip || instance.node?.ip
+  const host = publicHost(instance)
 
   return (
     <div className="min-w-0 sm:col-span-2">
@@ -414,7 +431,7 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
   const plan = instance.plan
   const healthStatus = health.data?.status?.toLowerCase()
   const healthValue = healthStatus === "healthy" ? 1 : healthStatus === "degraded" ? 0.5 : 0
-  const host = instance.ip || instance.node?.ip
+  const host = publicHost(instance)
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -432,13 +449,6 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
               <CopyField value={connection || "—"} label="SSH command" />
               <p className="mt-1.5 text-[11px] text-muted-foreground">Run this from a terminal to connect to the instance.</p>
             </div>
-            {instance.authMethod === "password" && instance.rootPassword ? (
-              <div className="sm:col-span-2">
-                <FieldLabel>Root password</FieldLabel>
-                <CopyField value={instance.rootPassword} label="Root password" />
-                <p className="mt-1.5 text-[11px] text-muted-foreground">Change this after your first login if anyone else has seen it.</p>
-              </div>
-            ) : null}
             <div>
               <FieldLabel>Address</FieldLabel>
               <CopyField value={host || "—"} label="Address" />
@@ -558,7 +568,7 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
 
 function ConsoleTab({ instance, connection }: { instance: Instance; connection: string }) {
   const running = isRunningStatus(instance.status)
-  const host = instance.ip || instance.node?.ip
+  const host = publicHost(instance)
 
   return (
     <div className="max-w-4xl space-y-4">
@@ -683,7 +693,7 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
   const publishPort = usePublishPort()
   const removePort = useRemovePort()
 
-  const host = instance.ip || instance.node?.ip
+  const host = publicHost(instance)
   const running = isRunningStatus(instance.status)
   const servicePorts = (instance.portMappings ?? []).filter((mapping) => mapping.containerPort !== 22)
   const atCap = (instance.portMappings?.length ?? 1) >= 10

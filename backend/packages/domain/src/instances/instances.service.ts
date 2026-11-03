@@ -421,7 +421,6 @@ export class InstancesService {
       );
       return {
         instance: sanitizeInstance(instance),
-        rootPassword: authMethod === 'password' ? rootPassword : undefined,
         next: {
           action: 'provisioning' as const,
           message: `Partner instance — provisioning started (${Math.round(effectivePrice)} NGN wholesale)`,
@@ -454,7 +453,6 @@ export class InstancesService {
       );
       return {
         instance: sanitizeInstance(instance),
-        rootPassword: authMethod === 'password' ? rootPassword : undefined,
         next: { action: 'provisioning' as const, message: 'Free plan — provisioning started' },
       };
     }
@@ -475,7 +473,6 @@ export class InstancesService {
       });
       return {
         instance: sanitizeInstance(instance),
-        rootPassword: authMethod === 'password' ? rootPassword : undefined,
         next: {
           action: 'checkout' as const,
           message: 'Complete Paystack checkout to provision this instance',
@@ -533,6 +530,8 @@ export class InstancesService {
       const appRoute = appLabel ? routes.find((r) => r.label === appLabel) : undefined;
       return {
         ...row,
+        // Prefer node public IP for SSH; container bridge IPs are not reachable.
+        ip: node?.ip ?? row.ip ?? null,
         os: row.image,
         status: displayStatus,
         lifecycleStatus,
@@ -564,20 +563,10 @@ export class InstancesService {
       latestUsage(instance.id),
     ]);
     const json = instance.toJSON() as any;
-    const isOwner = instance.userId === userId;
-    const revealSecrets = opts?.revealSecrets !== false;
-    let rootPassword: string | undefined;
-    if (revealSecrets && isOwner && json.authMethod === 'password' && json.rootPasswordEnc) {
-      const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-      if (encKey) {
-        try {
-          rootPassword = aes256GcmDecrypt(json.rootPasswordEnc, encKey);
-        } catch {
-          this.logger.warn(`Could not decrypt root password for instance ${instance.id}`);
-        }
-      }
-    }
+    // Root passwords stay encrypted server-side. Owners reset via recovery OTP —
+    // never return plaintext on GET (opts.revealSecrets ignored for passwords).
     delete json.rootPasswordEnc;
+    delete json.rootPassword;
     const lifecycleStatus = instance.status as string;
     const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
     const uptimeSeconds =
@@ -624,13 +613,14 @@ export class InstancesService {
     }
     return {
       ...json,
+      // Prefer node public IP for SSH/connection; container bridge IPs are not reachable.
+      ip: node?.ip ?? json.ip ?? null,
       os: actualImage ?? json.image,
       status: displayStatus,
       lifecycleStatus,
       actualImage,
       actualSshPort: actualSshPort ?? json.sshPort,
       containerStatus,
-      rootPassword,
       uptimeSeconds,
       node: {
         ip: node?.ip ?? null,
