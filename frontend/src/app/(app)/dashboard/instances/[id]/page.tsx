@@ -204,7 +204,7 @@ export default function InstanceDetailPage() {
   const os = instance.actualImage || instance.os || instance.image || "—"
 
   return (
-    <Page width="wide">
+    <Page width="wide" className="px-6 sm:px-8 lg:px-10">
       {instance.quarantine?.active ? (
         <div className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4">
           <Icon name="circle-alert" size="md" className="mt-0.5 shrink-0 text-destructive" />

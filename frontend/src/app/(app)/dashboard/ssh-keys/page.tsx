@@ -78,23 +78,23 @@ export default function SshKeysPage() {
           <table className="w-full table-fixed border-collapse text-left">
             <thead className="bg-surface/50">
               <tr className="border-b border-border-subtle text-xs text-text-muted">
-                <th scope="col" className="w-[20%] px-4 py-3 font-medium">Name</th>
-                <th scope="col" className="w-[44%] px-4 py-3 font-medium">Public key</th>
-                <th scope="col" className="w-[20%] px-4 py-3 font-medium">Fingerprint</th>
-                <th scope="col" className="w-[16%] px-4 py-3 font-medium">Created</th>
+                <th scope="col" className="w-[20%] min-w-0 px-4 py-3 font-medium">Name</th>
+                <th scope="col" className="w-[44%] min-w-0 px-4 py-3 font-medium">Public key</th>
+                <th scope="col" className="w-[20%] min-w-0 px-4 py-3 font-medium">Fingerprint</th>
+                <th scope="col" className="w-[16%] min-w-0 px-4 py-3 font-medium">Created</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-faint">
               {data.map((k) => (
                 <tr key={k.id} className="transition-colors hover:bg-surface/40">
-                  <td className="px-4 py-3">
+                  <td className="min-w-0 px-4 py-3">
                     <span className="font-mono text-sm text-text">{k.name}</span>
                   </td>
-                  <td className="px-4 py-3">
-                    <span className="font-mono text-xs text-text-muted truncate block max-w-[520px]">{k.publicKey}</span>
+                  <td className="min-w-0 px-4 py-3">
+                    <span className="font-mono text-xs text-text-muted truncate block">{k.publicKey}</span>
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs text-text">{k.fingerprint}</td>
-                  <td className="px-4 py-3 text-xs text-text-muted">{new Date(k.createdAt).toLocaleDateString("en-NG")}</td>
+                  <td className="min-w-0 px-4 py-3 font-mono text-xs text-text">{k.fingerprint}</td>
+                  <td className="min-w-0 px-4 py-3 text-xs text-text-muted">{new Date(k.createdAt).toLocaleDateString("en-NG")}</td>
                 </tr>
               ))}
             </tbody>
