@@ -122,11 +122,32 @@ way to pick numbers:
 Keep overage prices transparent. A customer should be able to predict the next
 invoice from the line items the quote returns.
 
+## Pay as you go (opt-in, rates from `.env`)
+
+Customers on a **paid** plan can enable PAYG per instance
+(`POST /v1/instances/:id/pay-as-you-go` `{ enabled: true }`).
+
+| Env | Meaning |
+| --- | --- |
+| `USAGE_RATE_CPU_NGN` | NGN per extra vCPU / month above the plan |
+| `USAGE_RATE_RAM_GB_NGN` | NGN per extra GB RAM / month |
+| `USAGE_RATE_EGRESS_GB_NGN` | NGN per GB egress above the allowance |
+| `USAGE_INCLUDED_EGRESS_GB` | Included egress GB for PAYG |
+| `USAGE_AUTOSCALE_*` | CPU/RAM thresholds, steps, and caps |
+
+- **PAYG off** → renewal = plan base only.
+- **PAYG on** → renewal = base + env rates × peak CPU/RAM/egress above the plan.
+  Allocated headroom from autoscale does not bill by itself; peaks do.
+- Autoscale runs with the metrics rollup: high average CPU/RAM raises
+  `allocated*` and applies `docker update` on the node.
+
+Public rates: `GET /v1/usage/payg-rates`. Estimate: `GET /v1/usage/billing-estimate`.
+
 ## Metered renewals (rank up from the base plan)
 
-Typical path: stay on **STARTER (1 vCPU / 1 GB)**. Renewals charge the
-usage-aware quote; compute ranks up when the instance uses or allocates more
-than the plan includes.
+Typical path: stay on **STARTER (1 vCPU / 1 GB)** with PAYG enabled. Renewals
+charge the usage-aware quote; compute ranks up when period peaks exceed the
+plan includes.
 
 1. **CPU / RAM / disk** — billable size is
    `max(plan, period peak from UsageMetric, instance.allocated*)`.

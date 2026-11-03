@@ -101,12 +101,67 @@ export const usageSeriesSchema = z.object({
 
 export type UsageSeries = z.infer<typeof usageSeriesSchema>
 
+export const paygRatesSchema = z.object({
+  perExtraCpuNgn: z.number(),
+  perExtraRamGbNgn: z.number(),
+  perTrafficGbNgn: z.number(),
+  includedTrafficGb: z.number(),
+  autoscaleCpuThreshold: z.number().optional(),
+  autoscaleRamThreshold: z.number().optional(),
+  autoscaleCpuMax: z.number().optional(),
+  autoscaleRamMbMax: z.number().optional(),
+  autoscaleCpuStep: z.number().optional(),
+  autoscaleRamMbStep: z.number().optional(),
+})
+
+export type PaygRates = z.infer<typeof paygRatesSchema>
+
+export const billingEstimateSchema = z.object({
+  totalNgn: z.number(),
+  rates: paygRatesSchema.optional(),
+  items: z.array(
+    z.object({
+      subscriptionId: z.string(),
+      instanceId: z.string(),
+      hostname: z.string().nullable().optional(),
+      status: z.string(),
+      payAsYouGoEnabled: z.boolean().optional().default(false),
+      nextBillingDate: z.string(),
+      quote: z.object({
+        lines: z.array(
+          z.object({
+            code: z.string(),
+            label: z.string(),
+            quantity: z.number(),
+            unit: z.string(),
+            unitPriceNgn: z.number(),
+            amountNgn: z.number(),
+          }),
+        ),
+        totalNgn: z.number(),
+        overage: z
+          .object({
+            cpu: z.number().optional(),
+            ramGb: z.number().optional(),
+            trafficGb: z.number().optional(),
+          })
+          .passthrough()
+          .optional(),
+      }),
+    }),
+  ),
+})
+
+export type BillingEstimate = z.infer<typeof billingEstimateSchema>
+
 export const usageKeys = {
   all: ["usage"] as const,
   summary: () => [...usageKeys.all, "summary"] as const,
   history: () => [...usageKeys.all, "history"] as const,
   health: () => [...usageKeys.all, "health"] as const,
   series: () => [...usageKeys.all, "series"] as const,
+  billingEstimate: () => [...usageKeys.all, "billing-estimate"] as const,
+  paygRates: () => [...usageKeys.all, "payg-rates"] as const,
 }
 
 export const usageSummaryQuery = () =>
@@ -155,4 +210,27 @@ export const usageSeriesQuery = () =>
 
 export function useUsageSeries() {
   return useQuery(usageSeriesQuery())
+}
+
+export const billingEstimateQuery = () =>
+  queryOptions({
+    queryKey: usageKeys.billingEstimate(),
+    queryFn: () =>
+      apiFetch<BillingEstimate>("/v1/usage/billing-estimate", { schema: billingEstimateSchema }),
+    staleTime: 60_000,
+  })
+
+export function useBillingEstimate() {
+  return useQuery(billingEstimateQuery())
+}
+
+export const paygRatesQuery = () =>
+  queryOptions({
+    queryKey: usageKeys.paygRates(),
+    queryFn: () => apiFetch<PaygRates>("/v1/usage/payg-rates", { schema: paygRatesSchema }),
+    staleTime: 5 * 60_000,
+  })
+
+export function usePaygRates() {
+  return useQuery(paygRatesQuery())
 }

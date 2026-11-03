@@ -54,6 +54,8 @@ export function peaksFromSamples(
 /**
  * Billable size for the period: never below the plan (reserved capacity),
  * ranks up when peak usage or an explicit allocation exceeds the plan.
+ * When `peakOnly` is true (PAYG), allocated caps are ignored so idle
+ * autoscale headroom does not lock in overage — only measured peaks bill.
  */
 export function billableResources(input: {
   planCpu: number;
@@ -63,17 +65,24 @@ export function billableResources(input: {
   allocatedCpu?: number | null;
   allocatedRamMb?: number | null;
   allocatedStorageGb?: number | null;
+  peakOnly?: boolean;
 }): { cpu: number; ramGb: number; storageGb: number } {
   const allocCpu =
-    typeof input.allocatedCpu === 'number' && Number.isFinite(input.allocatedCpu)
+    !input.peakOnly &&
+    typeof input.allocatedCpu === 'number' &&
+    Number.isFinite(input.allocatedCpu)
       ? input.allocatedCpu
       : 0;
   const allocRamGb =
-    typeof input.allocatedRamMb === 'number' && Number.isFinite(input.allocatedRamMb)
+    !input.peakOnly &&
+    typeof input.allocatedRamMb === 'number' &&
+    Number.isFinite(input.allocatedRamMb)
       ? input.allocatedRamMb / 1024
       : 0;
   const allocStorage =
-    typeof input.allocatedStorageGb === 'number' && Number.isFinite(input.allocatedStorageGb)
+    !input.peakOnly &&
+    typeof input.allocatedStorageGb === 'number' &&
+    Number.isFinite(input.allocatedStorageGb)
       ? input.allocatedStorageGb
       : 0;
 

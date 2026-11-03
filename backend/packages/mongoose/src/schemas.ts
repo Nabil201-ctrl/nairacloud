@@ -349,14 +349,21 @@ const instanceSchema = new Schema(
     },
     autoRenew: { type: Boolean, default: true },
     /**
+     * Opt-in pay-as-you-go: platform autoscales CPU/RAM and renewals charge
+     * plan base + .env overage rates for peak CPU/RAM/egress above the plan.
+     * Requires a paid (non-zero) plan. Off = flat plan price only.
+     */
+    payAsYouGoEnabled: { type: Boolean, default: false },
+    /**
      * Monthly active users reported by the customer (dashboard or API).
      * Used for usage-aware renewal quotes; 0 when never reported.
      */
     activeUsersCount: { type: Number, default: 0 },
     activeUsersUpdatedAt: { type: Date },
     /**
-     * Rank-up allocation above the plan (autoscaler / manual scale).
-     * Renewal bills max(plan, peak usage, these allocated values).
+     * Live allocation above the plan (autoscaler / manual scale).
+     * With PAYG, renewal bills max(plan, peak usage) — allocated is the docker cap.
+     * Without PAYG, allocated rank-up can still bill when plan meter rates are set.
      */
     allocatedCpu: { type: Number },
     allocatedRamMb: { type: Number },

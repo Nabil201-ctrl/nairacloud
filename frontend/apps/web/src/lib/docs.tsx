@@ -660,12 +660,13 @@ export const DOCS: DocSection[] = [
           <li>Renewals are pay-as-you-use: the plan base (for example STARTER at 1 vCPU / 1 GB) plus any resource rank-up, traffic, and active-user overage for that period.</li>
           <li>Move to a bigger or smaller plan any time. The change applies right away and your next invoice uses the new price -- there's no mid-cycle proration.</li>
         </ul>
-        <h2>Pay as you use (rank up)</h2>
+        <h2>Pay as you go</h2>
         <p>
-          Stay on a small plan and grow only what you need. On the instance Overview tab, set higher vCPU, RAM, or disk
-          without changing plan. The next renewal charges the base plus per-extra unit rates for anything above the plan.
-          Usage - Billing estimate shows the upcoming total with line items. Traffic is measured automatically; active users
-          can be reported from the same Overview tab or via API.
+          On a paid plan (Starter or higher), open the instance Overview and enable <strong>Pay as you go</strong>.
+          You keep paying the plan base. If the cluster needs more CPU or RAM, we autoscale it. Renewal then adds
+          naira overage for peak CPU, RAM, and egress above the plan, at platform rates. If nothing peaks above the
+          plan, you only pay the plan price. Disable PAYG any time to return to a flat plan bill. Rates and the
+          upcoming estimate are on Dashboard → Usage.
         </p>
         <h2>Subscriptions</h2>
         <p>Billing - Subscriptions lists one subscription per server. Change plans there; cancelling switches billing off at the end of the paid period.</p>

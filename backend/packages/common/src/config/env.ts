@@ -117,6 +117,21 @@ export const envSchema = z.object({
     .transform((v) => v === true || v === 'true')
     .default(false),
 
+  /**
+   * Pay-as-you-go platform rates (NGN). Used when a customer enables PAYG on a
+   * paid plan instance. Overage is charged on renewal above the plan floor.
+   */
+  USAGE_RATE_CPU_NGN: z.coerce.number().min(0).default(2000),
+  USAGE_RATE_RAM_GB_NGN: z.coerce.number().min(0).default(1500),
+  USAGE_RATE_EGRESS_GB_NGN: z.coerce.number().min(0).default(20),
+  USAGE_INCLUDED_EGRESS_GB: z.coerce.number().min(0).default(100),
+  USAGE_AUTOSCALE_CPU_THRESHOLD: z.coerce.number().min(1).max(100).default(80),
+  USAGE_AUTOSCALE_RAM_THRESHOLD: z.coerce.number().min(1).max(100).default(85),
+  USAGE_AUTOSCALE_CPU_MAX: z.coerce.number().min(1).default(8),
+  USAGE_AUTOSCALE_RAM_MB_MAX: z.coerce.number().min(256).default(16384),
+  USAGE_AUTOSCALE_CPU_STEP: z.coerce.number().min(0.25).default(1),
+  USAGE_AUTOSCALE_RAM_MB_STEP: z.coerce.number().min(256).default(1024),
+
   /** When false, log amount mismatches but still credit (ops kill-switch). Default reject. */
   WALLET_REQUIRE_AMOUNT_MATCH: z
     .union([z.boolean(), z.string()])

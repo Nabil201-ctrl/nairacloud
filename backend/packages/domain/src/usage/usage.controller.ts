@@ -53,4 +53,12 @@ export class UsageController {
   billingEstimate(@CurrentUser() user: AuthenticatedUser) {
     return this.usage.billingEstimate(user.id);
   }
+
+  @Get('payg-rates')
+  @ApiOperation({
+    summary: 'Platform pay-as-you-go rates in NGN (from control-plane .env)',
+  })
+  paygRates() {
+    return this.usage.paygRates();
+  }
 }

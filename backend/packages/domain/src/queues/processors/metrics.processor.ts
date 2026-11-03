@@ -14,5 +14,13 @@ export class MetricsRollupProcessor extends WorkerHost {
   async process(): Promise<void> {
     const n = await this.usage.rollupHourly();
     this.logger.log(`rolled up ${n} buckets`);
+    try {
+      const scaled = await this.usage.autoscalePayAsYouGo();
+      if (scaled > 0) this.logger.log(`payg autoscaled ${scaled} instance(s)`);
+    } catch (err) {
+      this.logger.warn(
+        `payg autoscale sweep failed: ${err instanceof Error ? err.message : err}`,
+      );
+    }
   }
 }

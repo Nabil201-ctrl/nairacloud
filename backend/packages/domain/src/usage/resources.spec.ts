@@ -38,4 +38,18 @@ describe('resource peaks', () => {
     });
     expect(billable).toEqual({ cpu: 1, ramGb: 1, storageGb: 20 });
   });
+
+  it('PAYG peakOnly ignores allocated headroom for billing', () => {
+    const billable = billableResources({
+      planCpu: 1,
+      planRamGb: 1,
+      planStorageGb: 20,
+      peak: { cpu: 1.4, ramGb: 1.2, storageGb: 10, samples: 10 },
+      allocatedCpu: 4,
+      allocatedRamMb: 8192,
+      allocatedStorageGb: 100,
+      peakOnly: true,
+    });
+    expect(billable).toEqual({ cpu: 1.4, ramGb: 1.2, storageGb: 20 });
+  });
 });

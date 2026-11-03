@@ -13,6 +13,8 @@ import {
   TickGauge,
 } from "@/components/charts"
 import {
+  useBillingEstimate,
+  usePaygRates,
   useUsageHistory,
   useUsageHealth,
   useUsageSeries,
@@ -100,6 +102,8 @@ export default function UsagePage() {
   const { data: history } = useUsageHistory(6)
   const { data: series } = useUsageSeries()
   const { data: health } = useUsageHealth()
+  const { data: estimate } = useBillingEstimate()
+  const { data: rates } = usePaygRates()
 
   const points = series?.points ?? []
 
@@ -140,6 +144,68 @@ export default function UsagePage() {
         <Stat label="RAM" value={latestRam.toFixed(0)} unit="%" />
         <Stat label="Samples (24h)" value={summary?.last24h.length ?? 0} />
       </StatGroup>
+
+      {(estimate || rates) && (
+        <div className="mt-8 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+          <div className="rounded-lg border border-border-subtle bg-card p-5">
+            <p className="text-xs font-medium text-text-muted">Upcoming renewal estimate</p>
+            <p className="mt-1 text-2xl font-semibold tracking-tight text-text">
+              ₦{(estimate?.totalNgn ?? 0).toLocaleString("en-NG")}
+            </p>
+            <ul className="mt-4 space-y-3 border-t border-border/60 pt-4">
+              {(estimate?.items ?? []).length === 0 ? (
+                <li className="text-xs text-text-muted">No active subscriptions yet.</li>
+              ) : (
+                (estimate?.items ?? []).map((item) => (
+                  <li key={item.subscriptionId} className="text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="truncate font-medium text-text">
+                        {item.hostname || item.instanceId.slice(0, 10)}
+                        {item.payAsYouGoEnabled ? (
+                          <span className="ml-2 rounded-full bg-brand/15 px-2 py-0.5 text-[10px] text-brand">
+                            PAYG
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="font-mono text-text">
+                        ₦{item.quote.totalNgn.toLocaleString("en-NG")}
+                      </span>
+                    </div>
+                    <ul className="mt-1 space-y-0.5 text-text-muted">
+                      {item.quote.lines.map((line) => (
+                        <li key={`${item.subscriptionId}-${line.code}`} className="flex justify-between gap-2">
+                          <span className="truncate">{line.label}</span>
+                          <span className="font-mono">₦{line.amountNgn.toLocaleString("en-NG")}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+          <div className="rounded-lg border border-border-subtle bg-card p-5">
+            <p className="text-xs font-medium text-text-muted">Pay-as-you-go rates (NGN)</p>
+            <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              Applied when PAYG is enabled on an instance Overview. Rates come from the control plane.
+            </p>
+            <dl className="mt-4 space-y-2 border-t border-border/60 pt-4 text-xs">
+              <div className="flex justify-between gap-3">
+                <dt className="text-text-muted">Extra vCPU / month</dt>
+                <dd className="font-mono text-text">₦{(rates?.perExtraCpuNgn ?? estimate?.rates?.perExtraCpuNgn ?? 0).toLocaleString("en-NG")}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-text-muted">Extra GB RAM / month</dt>
+                <dd className="font-mono text-text">₦{(rates?.perExtraRamGbNgn ?? estimate?.rates?.perExtraRamGbNgn ?? 0).toLocaleString("en-NG")}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-text-muted">Egress / GB over {(rates?.includedTrafficGb ?? estimate?.rates?.includedTrafficGb ?? 0)} GB</dt>
+                <dd className="font-mono text-text">₦{(rates?.perTrafficGbNgn ?? estimate?.rates?.perTrafficGbNgn ?? 0).toLocaleString("en-NG")}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      )}
 
       {/* Health — TickGauge expects 0–1; summary counts are absolute. */}
       {health && (() => {

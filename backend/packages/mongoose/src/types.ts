@@ -171,10 +171,12 @@ export interface Instance {
   providerRef?: string | null;
   errorMessage?: string | null;
   autoRenew: boolean;
+  /** Opt-in pay-as-you-go (autoscaling + .env overage rates). */
+  payAsYouGoEnabled?: boolean;
   /** Monthly active users reported for metered billing. */
   activeUsersCount?: number;
   activeUsersUpdatedAt?: Date | null;
-  /** Rank-up size above the plan (optional). */
+  /** Rank-up / autoscale size above the plan (optional). */
   allocatedCpu?: number | null;
   allocatedRamMb?: number | null;
   allocatedStorageGb?: number | null;

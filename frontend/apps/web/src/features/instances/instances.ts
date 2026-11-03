@@ -38,6 +38,10 @@ export const instanceSchema = z.object({
   providerRef: z.string().nullable().default(null),
   errorMessage: z.string().nullable().default(null),
   autoRenew: z.boolean().nullable().default(null),
+  payAsYouGoEnabled: z.boolean().nullable().default(false),
+  allocatedCpu: z.number().nullable().optional(),
+  allocatedRamMb: z.number().nullable().optional(),
+  allocatedStorageGb: z.number().nullable().optional(),
   createdAt: z.string().nullable().default(null),
   updatedAt: z.string().nullable().default(null),
   deletedAt: z.string().nullable().default(null),
@@ -848,6 +852,48 @@ export function useRestoreBackup() {
       void queryClient.invalidateQueries({ queryKey: ["instances", instanceId, "backups"] })
       void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(instanceId) })
       void queryClient.invalidateQueries({ queryKey: instanceKeys.list() })
+    },
+  })
+}
+
+export const payAsYouGoResponseSchema = z.object({
+  instanceId: z.string(),
+  payAsYouGoEnabled: z.boolean(),
+  allocatedCpu: z.number().nullable().optional(),
+  allocatedRamMb: z.number().nullable().optional(),
+  rates: z
+    .object({
+      perExtraCpuNgn: z.number(),
+      perExtraRamGbNgn: z.number(),
+      perTrafficGbNgn: z.number(),
+      includedTrafficGb: z.number(),
+    })
+    .optional(),
+  updatedAt: z.string().nullable().optional(),
+})
+
+export function useSetPayAsYouGo() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ instanceId, enabled }: { instanceId: string; enabled: boolean }) =>
+      apiFetch(`/v1/instances/${instanceId}/pay-as-you-go`, {
+        method: "POST",
+        json: { enabled },
+        schema: payAsYouGoResponseSchema,
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData<Instance>(instanceKeys.detail(data.instanceId), (prev) =>
+        prev
+          ? {
+              ...prev,
+              payAsYouGoEnabled: data.payAsYouGoEnabled,
+              allocatedCpu: data.allocatedCpu ?? prev.allocatedCpu,
+              allocatedRamMb: data.allocatedRamMb ?? prev.allocatedRamMb,
+            }
+          : prev,
+      )
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(data.instanceId) })
+      void queryClient.invalidateQueries({ queryKey: ["usage"] })
     },
   })
 }

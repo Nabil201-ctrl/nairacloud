@@ -227,6 +227,22 @@ export class InstancesController {
     return this.usage.rankUpResources(user.id, id, dto);
   }
 
+  @Post(':id/pay-as-you-go')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.pay_as_you_go', resource: 'Instance' })
+  @ApiOperation({
+    summary: 'Enable or disable pay-as-you-go on a paid plan instance',
+    description:
+      'When enabled, the platform may autoscale CPU/RAM and renewals charge plan base plus .env NGN rates for peak CPU, RAM, and egress above the plan. Disabled = flat plan price only.',
+  })
+  setPayAsYouGo(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: { enabled?: boolean },
+  ) {
+    return this.usage.setPayAsYouGo(user.id, id, Boolean(body?.enabled));
+  }
+
   @Post(':id/action')
   @Audit({ action: 'instance.action', resource: 'Instance' })
   @ApiOperation({ summary: 'Execute a power action: START | STOP | REBOOT | REBUILD' })

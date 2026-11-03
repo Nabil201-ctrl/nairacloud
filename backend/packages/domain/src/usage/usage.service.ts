@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
-import { AppError } from '@nairacloud/common';
+import { ConfigService } from '@nestjs/config';
+import { spawn } from 'child_process';
+import { aes256GcmDecrypt, AppError } from '@nairacloud/common';
 import {
   InstanceModel,
   InstanceStatus,
@@ -14,6 +16,7 @@ import { InstancesService } from '../instances/instances.service';
 import { subMonth } from '../billing/billing-dates';
 import { quotePlan, roundMoney } from '../pricing/pricing.calculator';
 import { billableResources, peaksFromSamples } from './resources';
+import { paygRatesFromEnv } from './payg-rates';
 import { trafficGbFromCumulativeMb } from './traffic';
 import { injectRedis } from '../redis/redis.module';
 import { Redis } from 'ioredis';
@@ -28,10 +31,16 @@ export class UsageService {
 
   constructor(
     private readonly notifications: NotificationsService,
+    private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
     @Inject(forwardRef(() => InstancesService))
     private readonly instances: InstancesService,
   ) {}
+
+  /** Public platform PAYG rates (NGN) from .env for the dashboard. */
+  paygRates() {
+    return paygRatesFromEnv(this.config);
+  }
 
   /** Fleet + nested service health for the usage dashboard panel. */
   health(userId: string) {
@@ -750,6 +759,7 @@ export class UsageService {
         instanceId: instance.id,
         hostname: instance.hostname,
         status: sub.status,
+        payAsYouGoEnabled: Boolean(instance.payAsYouGoEnabled),
         nextBillingDate: periodEnd.toISOString(),
         periodStart: periodStart.toISOString(),
         periodEnd: periodEnd.toISOString(),
@@ -779,13 +789,80 @@ export class UsageService {
     }
 
     const totalNgn = roundMoney(items.reduce((sum, item) => sum + item.quote.totalNgn, 0));
-    return { items, totalNgn };
+    return { items, totalNgn, rates: paygRatesFromEnv(this.config) };
+  }
+
+  /**
+   * Opt in/out of pay-as-you-go on a paid-plan instance.
+   * When on: platform may autoscale CPU/RAM; renewals use .env overage rates.
+   * When off: flat plan price only (no peak overage).
+   */
+  async setPayAsYouGo(userId: string, instanceId: string, enabled: boolean) {
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      userId,
+      deletedAt: null,
+    });
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    const plan = await PlanModel.findOne({ _id: instance.planId });
+    if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
+    if (enabled && !(plan.priceNgn > 0)) {
+      throw new AppError(
+        'BAD_STATE',
+        'Pay as you go requires a paid plan (Starter or higher)',
+        409,
+      );
+    }
+
+    const updatedAt = new Date();
+    const $set: Record<string, unknown> = {
+      payAsYouGoEnabled: enabled,
+      updatedAt,
+    };
+    if (!enabled) {
+      // Drop live headroom back to the plan floor when leaving PAYG.
+      $set.allocatedCpu = plan.cpu;
+      $set.allocatedRamMb = plan.ramMb;
+      $set.allocatedStorageGb = plan.storageGb;
+    } else if (instance.allocatedCpu == null) {
+      $set.allocatedCpu = plan.cpu;
+      $set.allocatedRamMb = plan.ramMb;
+      $set.allocatedStorageGb = plan.storageGb;
+    }
+
+    await InstanceModel.updateOne({ _id: instanceId }, { $set });
+
+    if (!enabled) {
+      try {
+        await this.applyDockerLimits(instanceId, plan.cpu, plan.ramMb);
+      } catch (err) {
+        this.logger.warn(
+          `payg off: docker resize failed for ${instanceId}: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+
+    const rates = paygRatesFromEnv(this.config);
+    return {
+      instanceId,
+      payAsYouGoEnabled: enabled,
+      allocatedCpu: ($set.allocatedCpu as number | undefined) ?? instance.allocatedCpu ?? plan.cpu,
+      allocatedRamMb:
+        ($set.allocatedRamMb as number | undefined) ?? instance.allocatedRamMb ?? plan.ramMb,
+      rates: {
+        perExtraCpuNgn: rates.perExtraCpuNgn,
+        perExtraRamGbNgn: rates.perExtraRamGbNgn,
+        perTrafficGbNgn: rates.perTrafficGbNgn,
+        includedTrafficGb: rates.includedTrafficGb,
+      },
+      updatedAt: updatedAt.toISOString(),
+    };
   }
 
   /**
    * Renewal quote for one subscription.
-   * Billable compute = max(plan, period peak usage, instance allocated*).
-   * Staying on STARTER (1 vCPU / 1 GB) ranks up via per-extra unit rates.
+   * PAYG off → plan base only.
+   * PAYG on → base + .env rates × peak CPU/RAM/egress above the plan floor.
    */
   async quoteSubscriptionRenewal(
     sub: {
@@ -806,33 +883,87 @@ export class UsageService {
       ? new Date(Math.min(opts.asOf.getTime(), periodEnd.getTime()))
       : periodEnd;
 
+    const payg = Boolean(instance.payAsYouGoEnabled);
     const planCpu = plan.cpu > 0 ? plan.cpu : 1;
+    const allocForPeak =
+      typeof instance.allocatedCpu === 'number' && instance.allocatedCpu > 0
+        ? instance.allocatedCpu
+        : planCpu;
+
     const [trafficGb, peak] = await Promise.all([
       this.periodTrafficGb(instance.id, periodStart, windowEnd),
-      this.periodResourcePeaks(instance.id, periodStart, windowEnd, planCpu),
+      this.periodResourcePeaks(instance.id, periodStart, windowEnd, allocForPeak),
     ]);
     const activeUsers =
       typeof instance.activeUsersCount === 'number' && Number.isFinite(instance.activeUsersCount)
         ? instance.activeUsersCount
         : 0;
 
+    if (!payg) {
+      // Flat plan: ignore peaks and plan meter fields for this renewal path.
+      const quote = quotePlan(
+        {
+          ...(plan.toJSON() as Record<string, unknown>),
+          perExtraCpuNgn: 0,
+          perExtraRamGbNgn: 0,
+          perExtraStorageGbNgn: 0,
+          perTrafficGbNgn: 0,
+          perActiveUserNgn: 0,
+        } as Parameters<typeof quotePlan>[0],
+        {
+          cpu: plan.cpu,
+          ramGb: plan.ramMb / 1024,
+          storageGb: plan.storageGb,
+          trafficGb: 0,
+          activeUsers: 0,
+        },
+      );
+      const billable = {
+        cpu: plan.cpu,
+        ramGb: roundMoney(plan.ramMb / 1024),
+        storageGb: plan.storageGb,
+      };
+      return {
+        plan,
+        instance,
+        quote,
+        trafficGb,
+        activeUsers,
+        periodStart,
+        periodEnd,
+        peak,
+        billable,
+        payAsYouGoEnabled: false,
+      };
+    }
+
+    const rates = paygRatesFromEnv(this.config);
     const billable = billableResources({
       planCpu,
       planRamGb: plan.ramMb / 1024,
       planStorageGb: plan.storageGb,
       peak,
-      allocatedCpu: instance.allocatedCpu,
-      allocatedRamMb: instance.allocatedRamMb,
-      allocatedStorageGb: instance.allocatedStorageGb,
+      peakOnly: true,
     });
 
-    const quote = quotePlan(plan.toJSON() as Parameters<typeof quotePlan>[0], {
-      activeUsers,
-      trafficGb,
-      cpu: billable.cpu,
-      ramGb: billable.ramGb,
-      storageGb: billable.storageGb,
-    });
+    const quote = quotePlan(
+      {
+        ...(plan.toJSON() as Record<string, unknown>),
+        perExtraCpuNgn: rates.perExtraCpuNgn,
+        perExtraRamGbNgn: rates.perExtraRamGbNgn,
+        perExtraStorageGbNgn: 0,
+        perTrafficGbNgn: rates.perTrafficGbNgn,
+        includedTrafficGb: rates.includedTrafficGb,
+        perActiveUserNgn: 0,
+      } as Parameters<typeof quotePlan>[0],
+      {
+        activeUsers: 0,
+        trafficGb,
+        cpu: billable.cpu,
+        ramGb: billable.ramGb,
+        storageGb: plan.storageGb,
+      },
+    );
 
     return {
       plan,
@@ -844,7 +975,145 @@ export class UsageService {
       periodEnd,
       peak,
       billable,
+      payAsYouGoEnabled: true,
+      rates,
     };
+  }
+
+  /**
+   * For PAYG instances under pressure, raise allocated CPU/RAM and apply
+   * `docker update` on the node. Billing still uses measured peaks.
+   */
+  async autoscalePayAsYouGo(): Promise<number> {
+    const rates = paygRatesFromEnv(this.config);
+    const rows = await InstanceModel.find({
+      payAsYouGoEnabled: true,
+      deletedAt: null,
+      status: InstanceStatus.RUNNING,
+    });
+    if (rows.length === 0) return 0;
+
+    const since = new Date(Date.now() - 15 * 60 * 1000);
+    let scaled = 0;
+
+    for (const instance of rows) {
+      const plan = await PlanModel.findOne({ _id: instance.planId });
+      if (!plan || !(plan.priceNgn > 0)) continue;
+
+      const samples = await UsageMetricModel.find({
+        instanceId: instance.id,
+        timestamp: { $gte: since },
+      })
+        .select({ cpuPct: 1, ramMb: 1 })
+        .lean();
+      if (samples.length < 3) continue;
+
+      const avgCpu =
+        samples.reduce((s, r) => s + (typeof r.cpuPct === 'number' ? r.cpuPct : 0), 0) /
+        samples.length;
+      const avgRam =
+        samples.reduce((s, r) => s + (typeof r.ramMb === 'number' ? r.ramMb : 0), 0) /
+        samples.length;
+
+      let nextCpu =
+        typeof instance.allocatedCpu === 'number' && instance.allocatedCpu > 0
+          ? instance.allocatedCpu
+          : plan.cpu;
+      let nextRam =
+        typeof instance.allocatedRamMb === 'number' && instance.allocatedRamMb > 0
+          ? instance.allocatedRamMb
+          : plan.ramMb;
+
+      let changed = false;
+      if (avgCpu >= rates.autoscaleCpuThreshold && nextCpu < rates.autoscaleCpuMax) {
+        nextCpu = Math.min(rates.autoscaleCpuMax, roundMoney(nextCpu + rates.autoscaleCpuStep));
+        changed = true;
+      }
+      const ramHeadroomPct = nextRam > 0 ? (avgRam / nextRam) * 100 : 0;
+      if (ramHeadroomPct >= rates.autoscaleRamThreshold && nextRam < rates.autoscaleRamMbMax) {
+        nextRam = Math.min(rates.autoscaleRamMbMax, nextRam + rates.autoscaleRamMbStep);
+        changed = true;
+      }
+      if (!changed) continue;
+      if (nextCpu < plan.cpu) nextCpu = plan.cpu;
+      if (nextRam < plan.ramMb) nextRam = plan.ramMb;
+
+      await InstanceModel.updateOne(
+        { _id: instance.id },
+        {
+          $set: {
+            allocatedCpu: nextCpu,
+            allocatedRamMb: nextRam,
+            updatedAt: new Date(),
+          },
+        },
+      );
+      try {
+        await this.applyDockerLimits(instance.id, nextCpu, nextRam);
+        scaled += 1;
+        this.logger.log(
+          `payg autoscale ${instance.id} → ${nextCpu} vCPU / ${nextRam} MB (avgCpu=${avgCpu.toFixed(1)} avgRam=${Math.round(avgRam)})`,
+        );
+      } catch (err) {
+        this.logger.warn(
+          `payg autoscale docker failed ${instance.id}: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+    return scaled;
+  }
+
+  /** Best-effort live resize via SSH `docker update`. */
+  private async applyDockerLimits(instanceId: string, cpu: number, ramMb: number): Promise<void> {
+    const instance = (await InstanceModel.findOne({ _id: instanceId }).lean()) as unknown as {
+      nodeId?: string;
+    } | null;
+    if (!instance?.nodeId) return;
+    const node = (await NodeModel.findOne({ _id: instance.nodeId }).lean()) as unknown as {
+      ip?: string;
+      sshPasswordEnc?: string;
+    } | null;
+    if (!node?.ip || !node.sshPasswordEnc) return;
+    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
+    if (!encKey) return;
+    const password = aes256GcmDecrypt(node.sshPasswordEnc, encKey);
+    const container = `nc-${instanceId}`;
+    const swapMb = ramMb + 512;
+    const script = `docker update --cpus ${cpu.toFixed(2)} --memory ${ramMb}m --memory-swap ${swapMb}m ${container}`;
+    await this.sshOnNode(String(node.ip), password, script);
+  }
+
+  private sshOnNode(ip: string, password: string, script: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const escaped = script.replace(/'/g, `'\\''`);
+      const child = spawn(
+        '/usr/bin/sshpass',
+        [
+          '-e',
+          'ssh',
+          '-o',
+          'StrictHostKeyChecking=no',
+          '-o',
+          'ConnectTimeout=15',
+          `root@${ip}`,
+          `bash -c '${escaped}'`,
+        ],
+        { env: { ...process.env, SSHPASS: password }, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      let stdout = '';
+      let stderr = '';
+      child.stdout?.on('data', (c: Buffer) => {
+        stdout += c.toString('utf8');
+      });
+      child.stderr?.on('data', (c: Buffer) => {
+        if (stderr.length < 2000) stderr += c.toString('utf8');
+      });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (code === 0) resolve(stdout);
+        else reject(new Error((stderr || stdout || `ssh exit ${code}`).slice(0, 500)));
+      });
+    });
   }
 
   async rollupHourly(): Promise<number> {

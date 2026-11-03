@@ -38,6 +38,7 @@ import {
   useCreateBackup,
   useDeleteBackup,
   useRestoreBackup,
+  useSetPayAsYouGo,
   type Instance,
   type SiteRoute,
 } from "@/features/instances/instances"
@@ -402,6 +403,60 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
   return <h2 className="mb-3 text-xs font-medium text-muted-foreground">{children}</h2>
 }
 
+function PayAsYouGoPanel({ instance }: { instance: Instance }) {
+  const setPayg = useSetPayAsYouGo()
+  const enabled = Boolean(instance.payAsYouGoEnabled)
+  const paidPlan = (instance.plan?.priceNgn ?? 0) > 0
+
+  const toggle = async (next: boolean) => {
+    try {
+      await setPayg.mutateAsync({ instanceId: instance.id, enabled: next })
+      toast.success(next ? "Pay as you go enabled" : "Pay as you go disabled — flat plan price only")
+    } catch (error) {
+      notifyError(error, "We couldn't update pay as you go.")
+    }
+  }
+
+  return (
+    <section>
+      <SectionHeading>Pay as you go</SectionHeading>
+      <Panel className="space-y-3 p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium text-foreground">
+              {enabled ? "Enabled" : "Off — flat plan price"}
+            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Stay on your plan. When usage needs more CPU or RAM we autoscale the cluster.
+              Extra peak CPU, RAM, and egress above the plan bill in naira at platform rates.
+              Idle months with no extra peak stay at the plan price.
+            </p>
+            {!paidPlan ? (
+              <p className="text-xs text-warning">Requires a paid plan (Starter or higher).</p>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={enabled ? "outline" : "default"}
+            disabled={!paidPlan || setPayg.isPending}
+            onClick={() => void toggle(!enabled)}
+          >
+            {setPayg.isPending ? "Saving…" : enabled ? "Disable" : "Enable"}
+          </Button>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          See upcoming charges on{" "}
+          <Link href="/dashboard/usage" className="text-brand-ink hover:underline">
+            Usage
+          </Link>
+          .
+        </p>
+      </Panel>
+    </section>
+  )
+}
+
 function SpecRow({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-muted/30 sm:flex-row sm:items-center sm:gap-4">
@@ -548,9 +603,24 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
               <SpecRow k="OS image" v={instance.actualImage || instance.os || instance.image || "—"} mono />
               <SpecRow k="Compute" v={plan ? `${plan.cpu} vCPU, ${plan.ramMb / 1024} GB RAM` : "—"} mono />
               <SpecRow k="Storage" v={plan ? `${plan.storageGb} GB NVMe SSD` : "—"} mono />
+              {instance.payAsYouGoEnabled ? (
+                <SpecRow
+                  k="Live allocation"
+                  v={`${instance.allocatedCpu ?? plan?.cpu ?? "—"} vCPU, ${
+                    instance.allocatedRamMb
+                      ? `${Math.round(instance.allocatedRamMb / 1024)} GB`
+                      : plan
+                        ? `${plan.ramMb / 1024} GB`
+                        : "—"
+                  } RAM`}
+                  mono
+                />
+              ) : null}
             </dl>
           </Panel>
         </section>
+
+        <PayAsYouGoPanel instance={instance} />
       </div>
 
       <div className="space-y-6">
