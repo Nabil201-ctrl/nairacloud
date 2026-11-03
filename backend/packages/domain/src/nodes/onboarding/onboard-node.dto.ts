@@ -78,6 +78,15 @@ export class OnboardNodeDto {
   @IsIn(['public', 'partner', 'private', 'dedicated'])
   purpose?: 'public' | 'partner' | 'private' | 'dedicated';
 
+  /**
+   * When true, this node is a Docker/DinD pool (only docker/full clusters).
+   * When false, no-Docker pool (only minimal clusters). Docker and no-Docker
+   * never share a node. Incus nodes are always forced to false.
+   */
+  @IsOptional()
+  @IsBoolean()
+  allowsContainerization?: boolean;
+
   /** Probe transcript (cmd/out/code) captured before onboarding, persisted
    *  on the node so the admin can audit exactly what ran. */
   @IsOptional()

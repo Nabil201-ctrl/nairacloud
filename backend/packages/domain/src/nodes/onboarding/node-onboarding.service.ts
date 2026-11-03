@@ -145,6 +145,13 @@ export class NodeOnboardingService {
       agentHmacSecret: aes256GcmEncrypt(agentHmac, encKey),
       sellPlan: dto.sellPlan ?? null,
       purpose: dto.purpose ?? 'public',
+      // Incus never hosts DinD. Explicit flag wins; otherwise legacy dedicated → true.
+      allowsContainerization:
+        dto.runtime === 'incus'
+          ? false
+          : typeof dto.allowsContainerization === 'boolean'
+            ? dto.allowsContainerization
+            : (dto.purpose ?? 'public') === 'dedicated',
       runtime: dto.runtime === 'incus' ? 'incus' : 'docker',
       totalCpu: dto.cpu ?? DEFAULT_CAPACITY.totalCpu,
       totalRamMb: dto.ramMb ?? DEFAULT_CAPACITY.totalRamMb,

@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsIn, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -171,6 +171,16 @@ class SetNodePurposeDto {
   /** Administrative purpose label for the node. */
   @IsIn(['public', 'partner', 'private', 'dedicated'])
   purpose!: 'public' | 'partner' | 'private' | 'dedicated';
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+class SetNodeContainerizationDto {
+  /** true = Docker/DinD pool only; false = no-Docker pool only. */
+  @IsBoolean()
+  allowsContainerization!: boolean;
 
   @IsOptional()
   @IsString()
@@ -800,6 +810,65 @@ export class AdminController {
     }
 
     return { id, name: node.name, purpose: dto.purpose, isPrivate, agentResync };
+  }
+
+  @Patch('nodes/:id/containerization')
+  @Audit({ action: 'node.set_containerization', resource: 'Node' })
+  @ApiOperation({
+    summary:
+      'Set whether this node is a Docker/DinD pool (true) or no-Docker pool (false). Docker and no-Docker clusters never share a node. Re-syncs the agent when the flag changes.',
+  })
+  async setNodeContainerization(
+    @Param('id') id: string,
+    @Body() dto: SetNodeContainerizationDto,
+  ) {
+    const node = await NodeModel.findOne({ _id: id });
+    if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
+
+    const runtime = ((node as { runtime?: string }).runtime || 'docker').toLowerCase();
+    if (runtime === 'incus' && dto.allowsContainerization) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'Incus nodes cannot join the Docker/DinD pool',
+        400,
+      );
+    }
+
+    const prev =
+      typeof (node as { allowsContainerization?: boolean }).allowsContainerization === 'boolean'
+        ? (node as { allowsContainerization?: boolean }).allowsContainerization === true
+        : node.purpose === 'dedicated';
+    const next = dto.allowsContainerization === true;
+
+    await NodeModel.updateOne(
+      { _id: id },
+      { $set: { allowsContainerization: next, updatedAt: new Date() } },
+    );
+    this.logger.warn(
+      `Node ${node.name} (${id}) allowsContainerization → ${next}${dto.notes ? `: ${dto.notes}` : ''}`,
+    );
+
+    let agentResync: 'queued' | 'skipped' | 'failed' = 'skipped';
+    if (prev !== next) {
+      try {
+        await this.nodeOnboarding.retryOnboard(id);
+        agentResync = 'queued';
+      } catch (err) {
+        agentResync = 'failed';
+        this.logger.warn(
+          `Node ${node.name} (${id}) containerization changed but agent re-sync failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+
+    return {
+      id,
+      name: node.name,
+      allowsContainerization: next,
+      agentResync,
+    };
   }
 
   @Get('instances')

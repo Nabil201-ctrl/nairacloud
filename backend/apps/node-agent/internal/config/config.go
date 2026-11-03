@@ -48,6 +48,9 @@ type Config struct {
 	// profiles; on a shared node those are clamped to "minimal" so a tenant is
 	// never handed kernel-level capabilities alongside other tenants.
 	Dedicated bool
+	// AllowsContainerization marks a Docker/DinD pool node. When true (or when
+	// Dedicated is true), docker/full profiles are not clamped to minimal.
+	AllowsContainerization bool
 	// Runtime selects the compute backend: "docker" (default) or "incus"
 	// (secure controlled system containers on Ubuntu LTS hosts).
 	Runtime string
@@ -98,6 +101,7 @@ func Load() Config {
 		AlertWebhookURL: env("NAIRACLOUD_ALERT_WEBHOOK_URL", cpURL+"/internal/nodes/"+nodeID+"/breakouts"),
 		NodePublicIP:    env("NODE_PUBLIC_IP", ""),
 	}
+	cfg.AllowsContainerization = envBool("NAIRACLOUD_ALLOWS_CONTAINERIZATION", false) || cfg.Dedicated
 	cfg.EgressDeny = egressDenyList(cfg.ControlPlaneURL)
 	return cfg
 }

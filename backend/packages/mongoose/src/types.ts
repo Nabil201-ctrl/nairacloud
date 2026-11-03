@@ -140,6 +140,11 @@ export interface Node {
   privateAllowUserIds?: string[];
   /** Administrative purpose label for the node. */
   purpose?: 'public' | 'partner' | 'private' | 'dedicated';
+  /**
+   * When true, only docker/full clusters land here.
+   * When false, only minimal (no nested Docker) clusters.
+   */
+  allowsContainerization?: boolean;
   lastHeartbeatAt?: Date | null;
   lastHeartbeatMeta?: any;
   createdAt: Date;

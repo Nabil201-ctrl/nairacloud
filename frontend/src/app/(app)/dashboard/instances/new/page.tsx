@@ -73,11 +73,15 @@ export default function NewInstancePage() {
                     <SelectValue placeholder="Select a plan" />
                   </SelectTrigger>
                   <SelectContent>
-                    {plans.map((p: Plan) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name} — ₦{p.priceNgn}
-                      </SelectItem>
-                    ))}
+                    {plans.map((p: Plan) => {
+                      const docker = p.capSet === "docker" || p.capSet === "full"
+                      return (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name} — ₦{p.priceNgn}
+                          {docker ? " · Docker" : " · No Docker"}
+                        </SelectItem>
+                      )
+                    })}
                   </SelectContent>
                 </Select>
               )}
@@ -85,6 +89,18 @@ export default function NewInstancePage() {
             {form.formState.errors.planId && (
               <span className="text-xs text-destructive">{form.formState.errors.planId.message}</span>
             )}
+            {(() => {
+              const selected = plans.find((p) => p.id === form.watch("planId"))
+              if (!selected) return null
+              const docker = selected.capSet === "docker" || selected.capSet === "full"
+              return (
+                <span className="text-xs text-text-muted">
+                  {docker
+                    ? "Docker-enabled plan — scheduled onto a Docker-pool node."
+                    : "No nested Docker — scheduled onto a no-Docker node."}
+                </span>
+              )
+            })()}
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">

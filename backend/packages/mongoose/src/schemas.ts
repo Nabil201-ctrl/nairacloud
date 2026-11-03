@@ -266,6 +266,12 @@ const nodeSchema = new Schema(
       enum: ['public', 'partner', 'private', 'dedicated'],
       default: 'public',
     },
+    /**
+     * Docker/DinD pool flag. When true, only docker/full (DinD) clusters
+     * schedule here. When false, only minimal (no nested Docker) clusters.
+     * Docker and no-Docker workloads never share a node.
+     */
+    allowsContainerization: { type: Boolean, default: false },
     lastHeartbeatAt: { type: Date },
     lastHeartbeatMeta: mixed,
     createdAt: { type: Date, default: Date.now },

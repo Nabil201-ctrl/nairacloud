@@ -13,7 +13,11 @@ export type ScheduleOpts = {
 };
 
 /** Why one ONLINE node was passed over during selection. */
-export type NodeSkipReason = 'not-allowlisted' | 'runtime-incompatible' | 'not-dedicated';
+export type NodeSkipReason =
+  | 'not-allowlisted'
+  | 'runtime-incompatible'
+  | 'not-dedicated'
+  | 'pool-mismatch';
 
 export type NodeSkip = { nodeId: string; name: string; reason: NodeSkipReason };
 
@@ -70,8 +74,8 @@ export class SchedulerService {
         skipped.push({ nodeId: n.id, name: n.name, reason: 'runtime-incompatible' });
         continue;
       }
-      if (!this.tenancyCompatible(n, opts)) {
-        skipped.push({ nodeId: n.id, name: n.name, reason: 'not-dedicated' });
+      if (!this.containerizationCompatible(n, opts)) {
+        skipped.push({ nodeId: n.id, name: n.name, reason: 'pool-mismatch' });
         continue;
       }
       eligible.push(n);
@@ -284,16 +288,20 @@ export class SchedulerService {
   }
 
   /**
-   * SYS_ADMIN/NET_ADMIN (the "docker" DinD profile) and --privileged ("full")
-   * are escape and spoofing surfaces that are only acceptable on single-tenant
-   * nodes. On a shared node, tenants sharing a kernel must never be handed
-   * those capabilities, so docker/full plans are pinned to dedicated nodes.
+   * Hard pool split: Docker/DinD clusters only on allowsContainerization
+   * nodes; minimal (no nested Docker) clusters only on the other pool.
+   * Legacy nodes with the flag unset treat purpose=dedicated as Docker pool.
    */
-  private tenancyCompatible(n: Node, opts?: ScheduleOpts): boolean {
+  private containerizationCompatible(n: Node, opts?: ScheduleOpts): boolean {
     const capSet = (opts?.capSet || 'minimal').toLowerCase();
-    if (capSet !== 'docker' && capSet !== 'full') return true;
-    return ((n as { purpose?: string }).purpose || 'public') === 'dedicated';
+    const needsDocker = capSet === 'docker' || capSet === 'full';
+    return needsDocker === this.nodeAllowsContainerization(n);
   }
+
+  private nodeAllowsContainerization(n: Node): boolean {
+    const raw = (n as { allowsContainerization?: boolean }).allowsContainerization;
+    if (typeof raw === 'boolean') return raw;
+    return ((n as { purpose?: string }).purpose || 'public') === 'dedicated';  }
 
   private fits(n: Node, ask: ResourceAsk): boolean {
     // A node with no capacity record (e.g. a manually-created node, or one

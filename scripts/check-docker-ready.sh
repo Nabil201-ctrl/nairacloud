@@ -1,10 +1,13 @@
 #!/bin/bash
 #
 # check-docker-ready.sh
-# Verify if a VPS instance can run Docker properly (like a normal VPS).
+# Verify if a guest can run nested Docker (DinD).
 #
-# Run this on each provisioned VPS before users try to deploy services.
-# Exit codes: 0 = Docker-ready, 1 = needs fixes at cluster level.
+# Only guests on a Docker-pool node (allowsContainerization=true) with a
+# docker/full plan get the caps this script expects. No-Docker pool guests
+# will fail — that is intentional.
+#
+# Exit codes: 0 = Docker-ready, 1 = needs a Docker-pool plan/node.
 #
 set -uo pipefail
 

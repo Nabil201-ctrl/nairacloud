@@ -361,6 +361,7 @@ off. Changing either file requires rebuilding + re-releasing the agent (§8.2).
 | Go private | `POST /admin/nodes/:id/toggle-private` | flips `isPrivate` | excluded from automatic provisioning |
 | Set allowlist | `POST /admin/nodes/:id/private-allowlist` | `{ emails: [...] }` — which users may be scheduled onto a private node | also forces `isPrivate = true`; unknown emails → 404 |
 | Set purpose | `PATCH /admin/nodes/:id/purpose` | `{ purpose: "public"\|"partner"\|"private"\|"dedicated" }` | anything but `public` also forces `isPrivate = true` |
+| Set Docker pool | `PATCH /admin/nodes/:id/containerization` | `{ allowsContainerization: true\|false }` | `true` = Docker/DinD plans only; `false` = no-Docker plans only; re-syncs agent when flipped |
 | **Unboard** | `DELETE /admin/nodes/:id` | **permanently remove** the node; refuses if it has active instances; exports a backup snapshot first | node gone from the control plane |
 
 **Key rule:** provisioning has **no manual-assign path**. An instance lands on a node only through the
@@ -380,9 +381,12 @@ curl -s -b "$JAR" -H "x-csrf-token: $CSRF" -X POST "$API/admin/nodes/<nodeId>/ma
 
 - `isPrivate = true` and **empty** allowlist ⇒ `deadCapacity: true`: nobody can ever be scheduled onto it.
   This is intentional ("reserved" is a lie; it's dead) and the UI surfaces it in red.
-- `purpose` is a **label only** — the scheduler keys off `isPrivate`, never `purpose`. Setting purpose
-  `partner` on a node and expecting partner traffic to land there does nothing on its own; set the
-  allowlist.
+- `purpose` is a **label only** for tenancy/allowlist UX — the scheduler keys off `isPrivate` for
+  private placement, never `purpose` alone. Setting purpose `partner` on a node and expecting partner
+  traffic to land there does nothing on its own; set the allowlist.
+- `allowsContainerization` is the **Docker vs no-Docker pool** switch. Docker (`capSet=docker|full`)
+  and no-Docker (`capSet=minimal`) clusters **never share a node**. Set it at onboard or via
+  `PATCH /admin/nodes/:id/containerization`. Incus nodes stay no-Docker.
 
 ### 5.4 Per-instance fate from the Instances page
 
@@ -582,10 +586,11 @@ Verified against the code at the time of writing. Rows 1–3 were fixed on `main
 > `NairaCloud Sensitive Mount Detected` already is — the genuinely escape-only signals
 > (kernel module load, `/dev/mem`, KVM/GPU devices, raw I/O) keep enforcing quarantine.
 
-> **Docker-in-Docker is now opt-in per node.** Because `docker`/`full` are clamped on shared nodes, instances
-> on a multi-tenant node get `minimal` caps and **cannot run nested Docker after they are recreated**. A node
-> that must host DinD has to be marked `purpose=dedicated` (single-tenant) via
-> `PATCH /admin/nodes/:id/purpose`. Existing *running* instances keep their current caps until recreated.
+> **Docker-in-Docker is opt-in per node pool.** Mark a host with `allowsContainerization: true`
+> (`PATCH /admin/nodes/:id/containerization` or the onboard checkbox). That node then accepts **only**
+> `docker`/`full` plans. Nodes with the flag off accept **only** `minimal` (no nested Docker) plans.
+> The two pools never mix. Legacy: if the flag is unset, `purpose=dedicated` still counts as Docker pool.
+> Existing *running* instances keep their current caps until recreated.
 
 ---
 
@@ -605,6 +610,7 @@ where noted.
 | POST | `/admin/nodes/:id/reconcile-containers` |
 | POST | `/admin/nodes/:id/toggle-private` · `/admin/nodes/:id/private-allowlist` |
 | PATCH | `/admin/nodes/:id/purpose` |
+| PATCH | `/admin/nodes/:id/containerization` |
 | DELETE | `/admin/nodes/:id` |
 
 ### Agent releases

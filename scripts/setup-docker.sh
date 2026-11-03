@@ -1,10 +1,12 @@
 #!/bin/bash
 #
 # setup-docker.sh
-# Bootstrap Docker on a Docker-ready VPS (like a normal VPS).
+# Bootstrap Docker inside a guest that landed on a Docker-pool node
+# (allowsContainerization=true, plan capSet=docker|full).
 #
 # Prerequisites: the instance MUST have CAP_NET_ADMIN + CAP_SYS_ADMIN
-# (run check-docker-ready.sh first). Then:
+# (run check-docker-ready.sh first). No-Docker pool guests will fail that
+# check — pick a Docker-enabled plan instead. Then:
 #   ./setup-docker.sh
 #
 

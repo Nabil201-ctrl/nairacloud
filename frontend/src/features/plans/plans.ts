@@ -15,6 +15,9 @@ export const planSchema = z.object({
   includedActiveUsers: z.number().optional(),
   includedTrafficGb: z.number().optional(),
   status: z.string(),
+  /** minimal = no nested Docker; docker/full = DinD pool */
+  capSet: z.enum(["minimal", "docker", "full"]).optional().default("minimal"),
+  dedicated: z.boolean().optional(),
   sortOrder: z.number().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),

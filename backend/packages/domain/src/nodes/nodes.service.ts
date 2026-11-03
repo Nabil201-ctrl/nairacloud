@@ -555,6 +555,8 @@ export class NodesService {
     'isPrivate',
     'privateAllowUserIds',
     'purpose',
+    'allowsContainerization',
+    'runtime',
     'lastHeartbeatAt',
     'lastHeartbeatMeta',
     'commandLog',
@@ -645,15 +647,21 @@ export class NodesService {
     // Derived here so the admin UI can never disagree with the scheduler. The
     // scheduler keys off `isPrivate`, and a private node with an EMPTY
     // allowlist is unreachable by every caller: dead capacity, not reserved
-    // capacity. `purpose` is surfaced to admins and gates privileged/DinD
-    // scheduling (docker/full plans only land on `dedicated` nodes).
+    // capacity. `allowsContainerization` splits Docker vs no-Docker pools
+    // (legacy: unset + purpose=dedicated counts as Docker pool).
     const isPrivate = node.isPrivate === true;
     const allowlist = Array.isArray(node.privateAllowUserIds)
       ? (node.privateAllowUserIds as unknown[])
       : [];
+    const allowsRaw = node.allowsContainerization;
+    const allowsContainerization =
+      typeof allowsRaw === 'boolean'
+        ? allowsRaw
+        : node.purpose === 'dedicated';
     out.isPrivate = isPrivate;
     out.allowlistSize = allowlist.length;
     out.deadCapacity = isPrivate && allowlist.length === 0;
+    out.allowsContainerization = allowsContainerization;
     return out;
   }
 

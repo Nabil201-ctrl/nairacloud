@@ -2,9 +2,15 @@
   "name": "deplogram-web",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev": "next dev",
+    "dev:admin": "npm run dev --workspace=@nairacloud/admin",
     "build": "next build",
+    "build:admin": "npm run build --workspace=@nairacloud/admin",
     "start": "next start"
   },
   "dependencies": {

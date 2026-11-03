@@ -14,6 +14,11 @@ For the **Incus secure controlled** path (`runtime: "incus"`), see
 
 ```
 POST /v1/admin/nodes/onboard
+  body includes optional `allowsContainerization` (bool):
+    true  → Docker/DinD pool (only docker/full plans schedule here)
+    false → no-Docker pool (only minimal plans). Default false;
+            omitted + purpose=dedicated still treats as Docker pool (legacy).
+            Incus runtime forces false.
   └─ NodeOnboardingService.onboard()   persists the Node row (status PROVISIONING),
                                        queues JOBS.NODE_ONBOARD
   └─ NodeOnboardingProcessor           (worker) SSHes in and runs:
