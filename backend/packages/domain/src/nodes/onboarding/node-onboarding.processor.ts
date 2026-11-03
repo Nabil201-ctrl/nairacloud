@@ -702,8 +702,15 @@ export class NodeOnboardingProcessor extends WorkerHost {
         SSH_PORT_START: '22000',
         HEARTBEAT_SECONDS: '15',
         NAIRACLOUD_RUNTIME: runtime,
-        // Incus secure nodes default to minimal; DinD stays on Docker nodes.
-        NAIRACLOUD_INSTANCE_CAP_SET: runtime === 'incus' ? 'minimal' : 'minimal',
+        // Docker-pool nodes default to DinD; Incus / no-Docker stay minimal.
+        NAIRACLOUD_INSTANCE_CAP_SET:
+          runtime === 'incus'
+            ? 'minimal'
+            : (node as { allowsContainerization?: boolean }).allowsContainerization === true ||
+                ((node as { allowsContainerization?: boolean }).allowsContainerization == null &&
+                  node.purpose === 'dedicated')
+              ? 'docker'
+              : 'minimal',
         // Docker-pool nodes may grant SYS_ADMIN/NET_ADMIN ("docker") or
         // --privileged ("full"); the agent clamps to minimal otherwise.
         // Legacy: purpose=dedicated without the new flag still unlocks DinD.

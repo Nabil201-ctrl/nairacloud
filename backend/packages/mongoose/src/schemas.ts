@@ -3,6 +3,7 @@ import { genCuid } from './cuid';
 import {
   AbuseStatus,
   AgentJobStatus,
+  BackupStatus,
   ClusterStatus,
   InstanceStatus,
   InvoiceStatus,
@@ -1377,6 +1378,42 @@ const clusterSchema = new Schema(
 const AppModel = getModel('App', appSchema);
 const ClusterModel = getModel('Cluster', clusterSchema);
 
+/** Customer instance filesystem backup stored on the control-plane host. */
+const backupSchema = new Schema(
+  {
+    _id: stringId,
+    instanceId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    organizationId: { type: String },
+    /** Node the guest lived on when the archive was taken (audit only). */
+    nodeIdAtBackup: { type: String },
+    hostname: { type: String },
+    image: { type: String },
+    status: {
+      type: String,
+      enum: Object.values(BackupStatus),
+      default: BackupStatus.PENDING,
+      index: true,
+    },
+    trigger: { type: String, enum: ['manual'], default: 'manual' },
+    bytes: { type: Number },
+    sha256: { type: String },
+    /** Path relative to BACKUP_ROOT, e.g. `{instanceId}/{backupId}.tar.gz`. */
+    relPath: { type: String },
+    absPathHint: { type: String },
+    errorMessage: { type: String },
+    startedAt: { type: Date },
+    completedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+backupSchema.index({ instanceId: 1, createdAt: -1 });
+backupSchema.index({ userId: 1, createdAt: -1 });
+
+const BackupModel = getModel('Backup', backupSchema);
+
 export {
   AbuseCaseModel,
   AgentJobModel,
@@ -1384,6 +1421,7 @@ export {
   AlertEmailCooldownModel,
   ApiKeyModel,
   AppModel,
+  BackupModel,
   ClusterModel,
   ServiceAgentKeyModel,
   AuditLogModel,

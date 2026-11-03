@@ -39,6 +39,19 @@ function sshEnabledFor(image: string): boolean {
   return !isMarketplaceAppImage(String(image));
 }
 
+/** Guest capability profile. Docker-pool nodes always get docker|full so
+ * leftovers on allowsContainerization hosts pick up DinD on rebuild/create. */
+function resolveCapSet(
+  planCap: string | undefined,
+  node: { allowsContainerization?: boolean },
+): NonNullable<InstanceSpec['capSet']> {
+  const plan = (planCap || 'minimal').toLowerCase();
+  if (node.allowsContainerization === true) {
+    return plan === 'full' ? 'full' : 'docker';
+  }
+  return 'minimal';
+}
+
 /** Parse a URL, or null when it is missing or malformed. */
 function safeUrl(value?: string): URL | null {
   if (!value) return null;
@@ -183,9 +196,9 @@ export class ProvisioningService {
         // the container's docker0 address (172.17.x.x).
         nodePublicIp: (selected.node as any).ip ?? undefined,
         nodeName: (selected.node as any).name ?? undefined,
-        // Pass the plan's capability profile (minimal/docker/full) so the
-        // node agent grants --privileged only for dedicated plans.
-        capSet: (plan as any).capSet ?? undefined,
+        // Docker-pool nodes get docker|full even when the plan row is still
+        // "minimal" (legacy leftovers / single-pool fleets).
+        capSet: resolveCapSet((plan as any).capSet, selected.node as { allowsContainerization?: boolean }),
         // Pass explicit port mappings from the plan for services-only
         // deployments (e.g. hosting API backends on ports 80, 443, 3000).
         portMappings: (plan as any).portMappings ?? undefined,
@@ -617,7 +630,10 @@ export class ProvisioningService {
         containerPort: pm.containerPort,
       }),
     );
-    const capSet = (plan as { capSet?: InstanceSpec['capSet'] } | null)?.capSet;
+    const capSet = resolveCapSet(
+      (plan as { capSet?: string } | null)?.capSet,
+      node as { allowsContainerization?: boolean },
+    );
     const nodePublicIp = (node as { ip?: string }).ip;
     const nodeName = (node as { name?: string }).name;
 
@@ -637,7 +653,7 @@ export class ProvisioningService {
         : '',
       nodeId: node.id,
       ...(sshEnabled && rootPasswordDecrypted !== undefined ? { rootPassword: rootPasswordDecrypted } : {}),
-      ...(capSet ? { capSet } : {}),
+      capSet,
       ...(nodePublicIp ? { nodePublicIp } : {}),
       ...(nodeName ? { nodeName } : {}),
       ...(portMappings.length ? { portMappings } : {}),
@@ -648,7 +664,7 @@ export class ProvisioningService {
     } catch (err) {
       await InstanceModel.updateOne(
         { _id: instance.id },
-        { $set: { status: InstanceStatus.ERROR, errorMessage: err instanceof Error ? err.message : String(err) } },
+        { $set: { status: InstanceStatus.ERROR, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: new Date() } },
       );
       throw err;
     }
@@ -662,6 +678,7 @@ export class ProvisioningService {
           ip: ref.ip ?? instance.ip,
           sshPort: ref.sshPort ?? instance.sshPort,
           portMappings: ref.portMappings ?? instance.portMappings ?? [],
+          updatedAt: new Date(),
         },
       },
     );

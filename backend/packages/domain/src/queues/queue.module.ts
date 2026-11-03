@@ -16,6 +16,7 @@ export const ALL_QUEUES = [
   QUEUES.SUPPORT,
   QUEUES.BUILDS,
   QUEUES.CLUSTERS,
+  QUEUES.BACKUPS,
 ];
 
 @Global()

@@ -745,3 +745,100 @@ export function useRestartAll() {
     mutationFn: () => apiFetch<{ ok: boolean }>("/v1/instances/restart-all", { method: "POST", schema: restartAllResponseSchema }),
   })
 }
+
+export const backupSchema = z.object({
+  id: z.string(),
+  instanceId: z.string(),
+  hostname: z.string().nullable().optional(),
+  image: z.string().nullable().optional(),
+  status: z.string(),
+  trigger: z.string().nullable().optional(),
+  bytes: z.number().nullable().optional(),
+  sha256: z.string().nullable().optional(),
+  nodeIdAtBackup: z.string().nullable().optional(),
+  errorMessage: z.string().nullable().optional(),
+  createdAt: z.string().nullable().optional(),
+  startedAt: z.string().nullable().optional(),
+  completedAt: z.string().nullable().optional(),
+  downloadName: z.string().nullable().optional(),
+})
+
+export type Backup = z.infer<typeof backupSchema>
+
+export const backupListSchema = z.array(backupSchema)
+
+export function useInstanceBackups(instanceId: string) {
+  return useQuery({
+    queryKey: ["instances", instanceId, "backups"],
+    queryFn: () =>
+      apiFetch(`/v1/instances/${instanceId}/backups`, { schema: backupListSchema }),
+    enabled: Boolean(instanceId),
+    refetchInterval: (q) => {
+      const rows = q.state.data
+      if (rows?.some((b) => ["PENDING", "RUNNING", "UPLOADING"].includes(b.status))) return 3000
+      return false
+    },
+  })
+}
+
+export function useCreateBackup() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (instanceId: string) =>
+      apiFetch(`/v1/instances/${instanceId}/backups`, {
+        method: "POST",
+        schema: backupSchema,
+      }),
+    onSuccess: (row) => {
+      void queryClient.invalidateQueries({ queryKey: ["instances", row.instanceId, "backups"] })
+    },
+  })
+}
+
+export function useDeleteBackup() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ instanceId, backupId }: { instanceId: string; backupId: string }) =>
+      apiFetch(`/v1/instances/${instanceId}/backups/${backupId}`, {
+        method: "DELETE",
+        schema: z.object({ ok: z.boolean() }),
+      }),
+    onSuccess: (_data, { instanceId }) => {
+      void queryClient.invalidateQueries({ queryKey: ["instances", instanceId, "backups"] })
+    },
+  })
+}
+
+/** Download a READY backup as a file (raw gzip stream, not JSON envelope). */
+export async function downloadBackupFile(
+  instanceId: string,
+  backupId: string,
+  filename: string,
+): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_API_URL ?? ""
+  const csrf =
+    typeof document !== "undefined"
+      ? document.cookie.match(/(?:^|;\s*)nc_csrf=([^;]*)/)?.[1]
+      : null
+  const res = await fetch(`${base}/v1/instances/${instanceId}/backups/${backupId}/download`, {
+    method: "GET",
+    credentials: "include",
+    headers: {
+      Accept: "application/gzip, application/octet-stream, */*",
+      ...(csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
+    },
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new Error(body?.error?.message || `Download failed (${res.status})`)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}

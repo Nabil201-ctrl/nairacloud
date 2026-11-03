@@ -124,6 +124,15 @@ export const ClusterStatus = {
 } as const;
 export type ClusterStatus = (typeof ClusterStatus)[keyof typeof ClusterStatus];
 
+export const BackupStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  UPLOADING: 'UPLOADING',
+  READY: 'READY',
+  FAILED: 'FAILED',
+} as const;
+export type BackupStatus = (typeof BackupStatus)[keyof typeof BackupStatus];
+
 export const LegalDocumentType = {
   TERMS: 'terms',
   PRIVACY: 'privacy',

@@ -34,6 +34,10 @@ import {
   useRemovePort,
   useUpdateInstance,
   useUpdateRoute,
+  useInstanceBackups,
+  useCreateBackup,
+  useDeleteBackup,
+  downloadBackupFile,
   type Instance,
   type SiteRoute,
 } from "@/features/instances/instances"
@@ -339,7 +343,7 @@ export default function InstanceDetailPage() {
         {tab === "Console" ? <ConsoleTab instance={instance} connection={connection} /> : null}
         {tab === "Metrics" ? <MetricsTab id={id} instance={instance} /> : null}
         {tab === "Networking" ? <NetworkingTab instance={instance} onRefresh={() => void detail.refetch()} /> : null}
-        {tab === "Backups" ? <BackupsTab planName={plan?.name ?? ""} /> : null}
+        {tab === "Backups" ? <BackupsTab instanceId={id} /> : null}
         {tab === "Settings" ? <SettingsTab instance={instance} onRequestRebuild={() => setConfirm("rebuild")} onRequestDestroy={() => setConfirm("destroy")} /> : null}
       </div>
 
@@ -544,8 +548,6 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
               <SpecRow k="OS image" v={instance.actualImage || instance.os || instance.image || "—"} mono />
               <SpecRow k="Compute" v={plan ? `${plan.cpu} vCPU, ${plan.ramMb / 1024} GB RAM` : "—"} mono />
               <SpecRow k="Storage" v={plan ? `${plan.storageGb} GB NVMe SSD` : "—"} mono />
-              <SpecRow k="Region" v={instance.node?.region ?? "—"} />
-              <SpecRow k="Provider" v={instance.node?.provider ?? "—"} />
             </dl>
           </Panel>
         </section>
@@ -1076,17 +1078,145 @@ function FirewallRow({ protocol, port, rule, note, block }: { protocol: string; 
   )
 }
 
-function BackupsTab({ planName }: { planName: string }) {
+function formatBytes(n: number | null | undefined) {
+  if (n == null || !Number.isFinite(n)) return "—"
+  if (n < 1024) return `${n} B`
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`
+  return `${(n / 1024 ** 3).toFixed(2)} GB`
+}
+
+function BackupsTab({ instanceId }: { instanceId: string }) {
+  const list = useInstanceBackups(instanceId)
+  const createBackup = useCreateBackup()
+  const deleteBackup = useDeleteBackup()
+  const [downloading, setDownloading] = useState<string | null>(null)
+
+  const create = async () => {
+    try {
+      await createBackup.mutateAsync(instanceId)
+      toast.success("Backup started — archive lands on the control plane when ready")
+    } catch (error) {
+      notifyError(error, "We couldn't start a backup.")
+    }
+  }
+
+  const remove = async (backupId: string) => {
+    try {
+      await deleteBackup.mutateAsync({ instanceId, backupId })
+      toast.success("Backup deleted")
+    } catch (error) {
+      notifyError(error, "We couldn't delete that backup.")
+    }
+  }
+
+  const download = async (backupId: string, name: string) => {
+    setDownloading(backupId)
+    try {
+      await downloadBackupFile(instanceId, backupId, name)
+      toast.success("Download started")
+    } catch (error) {
+      notifyError(error, "We couldn't download that backup.")
+    } finally {
+      setDownloading(null)
+    }
+  }
+
+  const rows = list.data ?? []
+
   return (
-    <Panel className="max-w-xl py-8 text-center">
-      <div className="mx-auto mb-4 flex size-10 items-center justify-center rounded-lg border border-border/70 bg-muted text-muted-foreground">
-        <Icon name="archive" size="md" />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-medium text-foreground">Backups</h2>
+          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+            Included on every plan. Full filesystem archives are zipped to the master host and tracked in the catalog so they survive rebuilds and moves. Manual only — restore comes later.
+          </p>
+        </div>
+        <Button
+          type="button"
+          onClick={() => void create()}
+          disabled={createBackup.isPending || rows.some((b) => ["PENDING", "RUNNING", "UPLOADING"].includes(b.status))}
+        >
+          {createBackup.isPending ? "Starting…" : "Create backup"}
+        </Button>
       </div>
-      <h2 className="text-sm font-medium text-foreground">Backups unavailable</h2>
-      <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-        Backups are not available yet{planName ? ` on the ${planName} plan` : " on this plan"}. Snapshot scheduling and restore will appear here when the backups API ships.
-      </p>
-    </Panel>
+
+      {list.isPending ? (
+        <Skeleton className="h-32 w-full" />
+      ) : rows.length === 0 ? (
+        <Panel className="max-w-xl py-8 text-center">
+          <div className="mx-auto mb-4 flex size-10 items-center justify-center rounded-lg border border-border/70 bg-muted text-muted-foreground">
+            <Icon name="archive" size="md" />
+          </div>
+          <h3 className="text-sm font-medium text-foreground">No backups yet</h3>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+            Create a backup to snapshot this cluster&apos;s disk onto the control plane.
+          </p>
+        </Panel>
+      ) : (
+        <Panel className="overflow-hidden p-0">
+          <table className="w-full min-w-0 text-left text-sm">
+            <thead className="border-b border-border/60 bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="px-4 py-2.5 font-medium">Created</th>
+                <th className="px-4 py-2.5 font-medium">Status</th>
+                <th className="px-4 py-2.5 font-medium">Size</th>
+                <th className="px-4 py-2.5 font-medium">Checksum</th>
+                <th className="px-4 py-2.5 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
+              {rows.map((b) => (
+                <tr key={b.id} className="align-middle">
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
+                    {b.createdAt ? new Date(b.createdAt).toLocaleString() : "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="text-xs font-medium uppercase tracking-wide">{b.status}</span>
+                    {b.errorMessage ? (
+                      <p className="mt-1 max-w-xs truncate text-xs text-destructive" title={b.errorMessage}>
+                        {b.errorMessage}
+                      </p>
+                    ) : null}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs">{formatBytes(b.bytes)}</td>
+                  <td className="max-w-[10rem] truncate px-4 py-3 font-mono text-xs text-muted-foreground" title={b.sha256 ?? undefined}>
+                    {b.sha256 ? b.sha256.slice(0, 12) : "—"}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="inline-flex gap-2">
+                      {b.status === "READY" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={downloading === b.id}
+                          onClick={() => void download(b.id, b.downloadName || `${b.hostname || instanceId}-${b.id}.tar.gz`)}
+                        >
+                          {downloading === b.id ? "…" : "Download"}
+                        </Button>
+                      ) : null}
+                      {b.status === "READY" || b.status === "FAILED" ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={deleteBackup.isPending}
+                          onClick={() => void remove(b.id)}
+                        >
+                          Delete
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      )}
+    </div>
   )
 }
 

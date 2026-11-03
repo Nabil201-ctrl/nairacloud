@@ -771,7 +771,7 @@ export class InstancesService {
         updateFields.rootPasswordEnc = encKey ? aes256GcmEncrypt(rootPassword, encKey) : undefined;
       }
     }
-    await InstanceModel.updateOne({ _id: id }, { $set: updateFields });
+    await InstanceModel.updateOne({ _id: id }, { $set: { ...updateFields, updatedAt: new Date() } });
 
     // Notify the user that rebuild has started (status REBUILDING).
     try {

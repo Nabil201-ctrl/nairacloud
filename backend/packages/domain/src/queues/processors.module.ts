@@ -17,6 +17,8 @@ import { ProvisioningProcessor } from './processors/provisioning.processor';
 import { SubscriptionCronProcessor } from './processors/subscription.processor';
 import { SupportProcessor } from './processors/support.processor';
 import { ClusterProcessor } from './processors/cluster.processor';
+import { BackupProcessor } from './processors/backup.processor';
+import { BackupsModule } from '../backups/backups.module';
 
 @Module({
   imports: [
@@ -29,6 +31,7 @@ import { ClusterProcessor } from './processors/cluster.processor';
     NodeOnboardingModule,
     AbuseModule,
     SupportModule,
+    BackupsModule,
   ],
   providers: [
     ProvisioningProcessor,
@@ -41,6 +44,7 @@ import { ClusterProcessor } from './processors/cluster.processor';
     AbuseProcessor,
     SupportProcessor,
     ClusterProcessor,
+    BackupProcessor,
   ],
 })
 export class ProcessorsModule {}

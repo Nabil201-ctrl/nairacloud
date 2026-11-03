@@ -1674,6 +1674,10 @@ func (s Spec) ValidateCaps() error {
 // Disk is enforced separately by enforceDiskQuota (a host-side project quota),
 // because Docker's containerd image store accepts --storage-opt size and does
 // not enforce it.
+//
+// Docker-profile guests use --cgroupns=host so /sys/fs/cgroup/memory.max is
+// not visible inside the container (probe sees the host root). Fall back to
+// the host-side docker-*.scope cgroup when the in-guest probe is empty.
 func (d *DockerRuntime) verifyCaps(name string, spec Spec) error {
 	const probe = `m=""; ` +
 		`if [ -f /sys/fs/cgroup/memory.max ]; then m="2 $(cat /sys/fs/cgroup/memory.max) $(cat /sys/fs/cgroup/memory.swap.max 2>/dev/null || echo -)"; ` +
@@ -1697,35 +1701,72 @@ func (d *DockerRuntime) verifyCaps(name string, spec Spec) error {
 			lastErr = fmt.Errorf("no memory cgroup visible inside the container (%q)", strings.TrimSpace(string(out)))
 			continue
 		}
-		memMax, err := strconv.ParseInt(fields[1], 10, 64)
-		if err != nil {
-			lastErr = fmt.Errorf("unreadable memory limit %q: %w", fields[1], err)
-			continue
-		}
-		if memMax != wantMem {
-			return fmt.Errorf("RAM cap not applied: memory limit=%d bytes, plan=%d bytes", memMax, wantMem)
-		}
-		if fields[2] != "-" && fields[2] != "max" {
-			swap, err := strconv.ParseInt(fields[2], 10, 64)
-			if err != nil {
-				return fmt.Errorf("unreadable swap limit %q: %w", fields[2], err)
-			}
-			// cgroup v2: memory.swap.max is the swap budget alone.
-			// cgroup v1: memsw is memory+swap.
-			budget := swap
-			if fields[0] == "1" {
-				budget = swap - memMax
-			}
-			wantSwap := swapBudgetBytes()
-			if budget < wantSwap {
-				return fmt.Errorf("swap not applied: %d bytes of swap on top of a %d byte plan, want %d", budget, wantMem, wantSwap)
-			}
-		} else if fields[2] == "0" {
-			return fmt.Errorf("swap not applied: memory.swap.max=0 (plan ram=%d bytes)", wantMem)
+		if err := assertMemoryCaps(fields, wantMem); err != nil {
+			return err
 		}
 		return nil
 	}
-	return lastErr
+	// In-guest probe empty under --cgroupns=host (docker capSet): read the
+	// host cgroup that actually holds this container's limit.
+	if err := verifyCapsFromHostCgroup(name, wantMem); err != nil {
+		if lastErr != nil {
+			return fmt.Errorf("%v; host cgroup: %w", lastErr, err)
+		}
+		return err
+	}
+	return nil
+}
+
+func assertMemoryCaps(fields []string, wantMem int64) error {
+	memMax, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil {
+		return fmt.Errorf("unreadable memory limit %q: %w", fields[1], err)
+	}
+	if memMax != wantMem {
+		return fmt.Errorf("RAM cap not applied: memory limit=%d bytes, plan=%d bytes", memMax, wantMem)
+	}
+	if fields[2] != "-" && fields[2] != "max" {
+		swap, err := strconv.ParseInt(fields[2], 10, 64)
+		if err != nil {
+			return fmt.Errorf("unreadable swap limit %q: %w", fields[2], err)
+		}
+		// cgroup v2: memory.swap.max is the swap budget alone.
+		// cgroup v1: memsw is memory+swap.
+		budget := swap
+		if fields[0] == "1" {
+			budget = swap - memMax
+		}
+		wantSwap := swapBudgetBytes()
+		if budget < wantSwap {
+			return fmt.Errorf("swap not applied: %d bytes of swap on top of a %d byte plan, want %d", budget, wantMem, wantSwap)
+		}
+	} else if fields[2] == "0" {
+		return fmt.Errorf("swap not applied: memory.swap.max=0 (plan ram=%d bytes)", wantMem)
+	}
+	return nil
+}
+
+func verifyCapsFromHostCgroup(name string, wantMem int64) error {
+	idOut, err := exec.Command("docker", "inspect", "-f", "{{.Id}}", name).Output()
+	if err != nil {
+		return fmt.Errorf("inspect id: %w", err)
+	}
+	id := strings.TrimSpace(string(idOut))
+	if id == "" {
+		return fmt.Errorf("empty container id")
+	}
+	base := filepath.Join("/sys/fs/cgroup/system.slice", "docker-"+id+".scope")
+	memRaw, err := os.ReadFile(filepath.Join(base, "memory.max"))
+	if err != nil {
+		return fmt.Errorf("read host memory.max: %w", err)
+	}
+	memStr := strings.TrimSpace(string(memRaw))
+	swapRaw, err := os.ReadFile(filepath.Join(base, "memory.swap.max"))
+	swapStr := "-"
+	if err == nil {
+		swapStr = strings.TrimSpace(string(swapRaw))
+	}
+	return assertMemoryCaps([]string{"2", memStr, swapStr}, wantMem)
 }
 
 // diskQuotaProjectID derives the XFS project ID that caps an instance's

@@ -42,7 +42,7 @@ const STEPS = [
 const OPS = [
   { icon: Key, title: "Switch to SSH keys", body: "Keys beat passwords. Paste your public key under SSH Keys — after that, even the dashboard uses it." },
   { icon: ShieldCheck, title: "Lock the firewall", body: "Allow only the ports your app actually needs. Websites are served through the platform edge, so you do not need to open 80/443 inside the instance." },
-  { icon: HardDrives, title: "Back up yourself", body: "Automated snapshots aren't here yet, so schedule your own: a cron script that tars your data and copies it elsewhere (object storage, another server, your laptop)." },
+  { icon: HardDrives, title: "Use the Backups tab", body: "Manual full-disk backups are included on every plan. Open your instance → Backups → Create backup; the archive is kept on our control plane so rebuilds do not erase it. Keep an offsite copy too if the data is critical." },
   { icon: ChartLineUp, title: "Watch the metrics", body: "CPU and memory charts on the dashboard catch problems before your users do." },
 ];
 
