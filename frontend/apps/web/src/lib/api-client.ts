@@ -75,6 +75,16 @@ async function doRefresh(base: string): Promise<void> {
   await refreshing
 }
 
+/** Credential endpoints return 401 for bad input — do not treat that as an
+ *  expired session or the login form shows "Session expired" instead of
+ *  "Invalid email or password". */
+function shouldAttemptRefresh(path: string): boolean {
+  if (path.includes("/auth/refresh")) return false
+  return !/\/auth\/(login|logout|signup|forgot-password|reset-password|resend-verification|verify-email|mfa\/challenge|google)/.test(
+    path,
+  )
+}
+
 /** Rotate the access JWT once. Call before dashboard data fetches when the
  *  access cookie may be past JWT_ACCESS_TTL while nc_refresh is still valid. */
 export async function ensureFreshSession(): Promise<boolean> {
@@ -150,8 +160,8 @@ export async function apiFetch<T>(path: string, { schema, json, headers, ...init
       }
     }
 
-    // 401: retry once with token refresh.
-    if (res.status === 401 && !retried && !path.includes("/auth/refresh")) {
+    // 401: retry once with token refresh (skip login/signup — those 401s are credentials).
+    if (res.status === 401 && !retried && shouldAttemptRefresh(path)) {
       try {
         await doRefresh(API_URL)
       } catch {

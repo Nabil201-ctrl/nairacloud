@@ -25,7 +25,9 @@ export function LoginForm() {
     const password = String(form.get("password"));
     try {
       await signIn.mutateAsync({ email, password });
-      router.push(searchParams.get("next") ?? searchParams.get("callbackUrl") ?? "/dashboard");
+      // Hard nav so middleware/layout see the new httpOnly cookies.
+      const next = searchParams.get("next") ?? searchParams.get("callbackUrl") ?? "/dashboard";
+      window.location.assign(next.startsWith("/") ? next : "/dashboard");
     } catch (err) {
       setError(errorMessage(err, "Invalid email or password."));
     } finally {

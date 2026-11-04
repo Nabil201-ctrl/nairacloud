@@ -126,8 +126,14 @@ export function createClient(base: string, opts?: { headers?: Record<string, str
       const parsed = await parseEnvelope<T>(res);
       if (parsed && parsed.success) return parsed.data;
 
-      // Retry 401 with token refresh before failing.
-      if (res.status === 401 && !retried && !path.includes("/auth/refresh")) {
+      // Retry 401 with token refresh before failing. Skip credential endpoints —
+      // their 401s are bad input, not an expired session.
+      const skipRefresh =
+        path.includes("/auth/refresh") ||
+        /\/auth\/(login|logout|signup|forgot-password|reset-password|resend-verification|verify-email|mfa\/challenge|google)/.test(
+          path,
+        );
+      if (res.status === 401 && !retried && !skipRefresh) {
         try {
           await doRefresh(base);
         } catch {
