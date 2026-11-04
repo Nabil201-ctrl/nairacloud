@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { ResendVerificationForm } from "@/components/auth/resend-verification-form";
 
-export const metadata: Metadata = { title: "Resend verification · nairacloud" };
+export const metadata: Metadata = { title: "Resend verification · NairaCloud" };
 
 export default function ResendVerificationPage() {
   return (

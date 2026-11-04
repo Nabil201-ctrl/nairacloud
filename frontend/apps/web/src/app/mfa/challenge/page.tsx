@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { MfaChallengeForm } from "@/components/auth/mfa-challenge-form";
 
-export const metadata: Metadata = { title: "MFA challenge · nairacloud" };
+export const metadata: Metadata = { title: "MFA challenge · NairaCloud" };
 
 export default function MfaChallengePage() {
   return (

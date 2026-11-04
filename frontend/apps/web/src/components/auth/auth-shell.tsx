@@ -1,17 +1,20 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 export function Logo() {
   return (
-    <Link href="/" className="inline-flex items-center gap-2.5">
-      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden>
-        <circle cx="7" cy="7" r="3.5" stroke="white" strokeWidth="1.6" />
-        <circle cx="14.5" cy="4.5" r="2.2" stroke="white" strokeWidth="1.4" />
-        <circle cx="10.5" cy="14" r="2.6" stroke="white" strokeWidth="1.4" />
-        <circle cx="20" cy="12" r="3.6" fill="#86efac" />
-      </svg>
+    <Link href="/" className="inline-flex items-center gap-2.5" aria-label="NairaCloud home">
+      <Image
+        src="/logo.png"
+        alt=""
+        width={28}
+        height={28}
+        priority
+        className="size-7 object-contain"
+      />
       <span className="text-xl font-semibold tracking-tight text-white">
-        nairacloud
+        NairaCloud
       </span>
     </Link>
   );
@@ -143,7 +146,7 @@ export function AuthShell({
         </div>
 
         <p className="relative text-center text-xs text-white/30">
-          © 2026 nairacloud. All rights reserved.
+          © 2026 NairaCloud. All rights reserved.
         </p>
       </section>
 

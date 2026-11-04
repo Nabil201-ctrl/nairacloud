@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
  * A brushed-metal ring turns slowly; a highlight sweeps through the message. For anything with a
  * known shape (pages, lists, cards), use skeletons instead.
  */
-export function AppLoader({ message = "Connecting to Your Galley", className }: { message?: string; className?: string }) {
+export function AppLoader({ message = "Connecting to NairaCloud", className }: { message?: string; className?: string }) {
   return (
     <div role="status" aria-live="polite" className={cn("flex min-h-svh flex-col items-center justify-center gap-6 bg-app-frame", className)}>
       <span aria-hidden className="relative size-20">

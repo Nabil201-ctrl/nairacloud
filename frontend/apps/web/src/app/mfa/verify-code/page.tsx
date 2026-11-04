@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { MfaVerifyCodeForm } from "@/components/auth/mfa-verify-code-form";
 
-export const metadata: Metadata = { title: "Verify MFA code · nairacloud" };
+export const metadata: Metadata = { title: "Verify MFA code · NairaCloud" };
 
 export default function MfaVerifyCodePage() {
   return (

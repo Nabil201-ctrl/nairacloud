@@ -4,10 +4,10 @@ import { AppShell } from "@/components/app-shell/app-shell"
 import { SessionWarmup } from "@/components/app-shell/session-warmup"
 
 export const metadata: Metadata = {
-  title: { default: "Your Galley", template: "%s — Your Galley" },
+  title: { default: "Dashboard", template: "%s — NairaCloud" },
 }
 
-export default function GalleyLayout({ children }: LayoutProps<"/dashboard">) {
+export default function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   return (
     <AppShell>
       <SessionWarmup>{children}</SessionWarmup>

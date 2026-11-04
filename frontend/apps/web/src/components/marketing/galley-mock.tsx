@@ -79,7 +79,7 @@ export function GalleyMock({ className }: { className?: string }) {
           <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5 py-3.5">
             <span className="flex size-7 items-center justify-center rounded-lg bg-brand text-xs font-semibold text-white">A</span>
             <span className="grid min-w-0 flex-1 leading-tight">
-              <span className="truncate text-sm font-medium">Your Galley</span>
+              <span className="truncate text-sm font-medium">NairaCloud</span>
               <span className="text-[0.6875rem] text-muted-foreground">ada · personal</span>
             </span>
             <Icon name="arrow-up-down" size="xs" className="text-muted-foreground" />

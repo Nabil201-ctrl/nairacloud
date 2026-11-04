@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 
-export const metadata: Metadata = { title: "Forgot password · nairacloud" };
+export const metadata: Metadata = { title: "Forgot password · NairaCloud" };
 
 export default function ForgotPasswordPage() {
   return (

@@ -6,7 +6,7 @@
 export const homeCopy = {
   hero: {
     announcement: {
-      label: "nairacloud — cloud compute in Nigeria, priced in Naira.",
+      label: "NairaCloud — cloud compute in Nigeria, priced in Naira.",
       cta: "Create an instance",
       href: "/dashboard/instances/new",
     },

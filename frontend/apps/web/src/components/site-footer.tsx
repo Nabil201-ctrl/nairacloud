@@ -116,7 +116,7 @@ export function SiteFooter() {
               "linear-gradient(to bottom, rgba(255,255,255,0.10), transparent)",
           }}
         >
-          nairacloud
+          NairaCloud
         </p>
       </div>
     </footer>

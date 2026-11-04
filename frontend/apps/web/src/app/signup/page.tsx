@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { SignupForm } from "@/components/auth/signup-form";
 
-export const metadata: Metadata = { title: "Sign up · nairacloud" };
+export const metadata: Metadata = { title: "Sign up · NairaCloud" };
 
 export default function SignupPage() {
   return (

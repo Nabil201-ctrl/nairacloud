@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { MfaSetupForm } from "@/components/auth/mfa-setup-form";
 
-export const metadata: Metadata = { title: "Set up MFA · nairacloud" };
+export const metadata: Metadata = { title: "Set up MFA · NairaCloud" };
 
 export default function MfaSetupPage() {
   return (

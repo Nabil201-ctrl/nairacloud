@@ -1,14 +1,24 @@
 import { ImageResponse } from "next/og"
 
-import { OgCard, loadHeadingFont } from "@/lib/brand-image"
+import { OgCard, loadHeadingFont, loadLogoDataUrl } from "@/lib/brand-image"
 
-export const alt = "nairacloud — cloud compute in Nigeria, priced in Naira."
+export const alt = "NairaCloud — cloud compute in Nigeria, priced in Naira."
 export const size = { width: 1200, height: 630 }
 export const contentType = "image/png"
 
 export default async function OpenGraphImage() {
-  return new ImageResponse(<OgCard eyebrow="The lightweight developer cloud · early access" title="Build, deploy and run your apps on one developer cloud." />, {
-    ...size,
-    fonts: [{ name: "Host Grotesk", data: await loadHeadingFont(), style: "normal", weight: 600 }],
-  })
+  const logoSrc = await loadLogoDataUrl()
+  return new ImageResponse(
+    (
+      <OgCard
+        logoSrc={logoSrc}
+        eyebrow="Cloud compute · priced in Naira"
+        title="Virtual private servers for developers and businesses."
+      />
+    ),
+    {
+      ...size,
+      fonts: [{ name: "Host Grotesk", data: await loadHeadingFont(), style: "normal", weight: 600 }],
+    },
+  )
 }

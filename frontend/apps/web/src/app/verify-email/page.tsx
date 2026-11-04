@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { VerifyEmailForm } from "@/components/auth/verify-email-form";
 
-export const metadata: Metadata = { title: "Verify email · nairacloud" };
+export const metadata: Metadata = { title: "Verify email · NairaCloud" };
 
 export default function VerifyEmailPage() {
   return (

@@ -1,55 +1,38 @@
+import Image from "next/image"
 import Link from "next/link"
 
 import { cn } from "@/lib/utils"
-import { NodeGraph } from "@/components/shared/node-graph"
 
 type LogoProps = {
   className?: string
   /** Render the wordmark next to the mark. */
   wordmark?: boolean
-  /** "text" = the typeset wordmark (navbar, app); "signature" = the hand-signed one (footer). */
+  /** Kept for callers; signature variant falls back to the typeset wordmark. */
   variant?: "text" | "signature"
 }
 
-/** The brand lockup: the NodeGraph mark + the "nairacloud" wordmark (typeset or hand-signed). */
-export function Logo({ className, wordmark = true, variant = "text" }: LogoProps) {
+/** The brand lockup: NairaCloud mark + wordmark. */
+export function Logo({ className, wordmark = true }: LogoProps) {
   return (
     <Link
       href="/"
-      aria-label="nairacloud home"
+      aria-label="NairaCloud home"
       className={cn(
         "inline-flex items-center gap-2 rounded-md text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-        className
+        className,
       )}
     >
-      <NodeGraph layout="mark" size="mark" state="live" className="size-6" />
-      {wordmark &&
-        (variant === "signature" ? (
-          <SignatureWordmark className="h-14" />
-        ) : (
-          <span className="font-heading text-lg font-medium tracking-tight">nairacloud</span>
-        ))}
+      <Image src="/logo.png" alt="" width={24} height={24} className="size-6 object-contain" priority />
+      {wordmark && <span className="font-heading text-lg font-medium tracking-tight">NairaCloud</span>}
     </Link>
   )
 }
 
-/**
- * The signature, traced from public/brand/nairacloud-signature.png into an alpha mask
- * (public/brand/nairacloud-wordmark.png) and painted with currentColor, so it follows the theme.
- */
+/** Typeset wordmark for footers that previously used a hand-signed mask. */
 export function SignatureWordmark({ className }: { className?: string }) {
   return (
-    <span
-      aria-hidden
-      className={cn("inline-block aspect-652/233 shrink-0 bg-current", className)}
-      style={{
-        maskImage: "url(/brand/nairacloud-wordmark.png)",
-        WebkitMaskImage: "url(/brand/nairacloud-wordmark.png)",
-        maskSize: "contain",
-        WebkitMaskSize: "contain",
-        maskRepeat: "no-repeat",
-        WebkitMaskRepeat: "no-repeat",
-      }}
-    />
+    <span aria-hidden className={cn("font-heading text-2xl font-semibold tracking-tight", className)}>
+      NairaCloud
+    </span>
   )
 }
