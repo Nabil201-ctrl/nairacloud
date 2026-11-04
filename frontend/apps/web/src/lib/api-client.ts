@@ -46,7 +46,19 @@ function redirectToLogin(): void {
   if (typeof window === "undefined") return
   const path = window.location.pathname + window.location.search
   if (path.startsWith("/login")) return
+  // Clear client-readable auth cookies so the Next middleware doesn't
+  // immediately bounce us back to /dashboard on an expired/invalid session.
+  clearAuthCookiesClient()
   window.location.assign(`/login?next=${encodeURIComponent(path)}`)
+}
+
+function clearAuthCookiesClient(): void {
+  if (typeof document === "undefined") return
+  const domain = `domain=${window.location.hostname.includes('.') ? window.location.hostname.split('.').slice(-2).join('.') : window.location.hostname}; `
+  for (const name of ["nc_access", "nc_refresh", "nc_csrf"]) {
+    document.cookie = `${name}=; Max-Age=0; path=/; ${domain}secure; samesite=lax`
+    document.cookie = `${name}=; Max-Age=0; path=/; ${domain}`
+  }
 }
 
 async function doRefresh(base: string): Promise<void> {
@@ -61,6 +73,17 @@ async function doRefresh(base: string): Promise<void> {
       })
   }
   await refreshing
+}
+
+/** Rotate the access JWT once. Call before dashboard data fetches when the
+ *  access cookie may be past JWT_ACCESS_TTL while nc_refresh is still valid. */
+export async function ensureFreshSession(): Promise<boolean> {
+  try {
+    await doRefresh(API_URL)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function parseEnvelope(body: unknown): { success: boolean; data?: unknown; error?: { code: string; message: string; details?: unknown }; requestId?: string } | null {
@@ -133,6 +156,7 @@ export async function apiFetch<T>(path: string, { schema, json, headers, ...init
         await doRefresh(API_URL)
       } catch {
         redirectToLogin()
+        throw new ApiError(401, raw, "Session expired")
       }
       return attempt(true)
     }

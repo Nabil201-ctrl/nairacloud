@@ -198,13 +198,25 @@ export class AuthController {
   @ApiOperation({ summary: 'Rotate access token using the refresh cookie' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const refreshName = this.config.get<string>('COOKIE_REFRESH', 'nc_refresh');
-    const tokens = await this.auth.refresh(
-      req.cookies?.[refreshName],
-      clientIp(req),
-      req.headers['user-agent'],
-    );
-    setAuthCookies(res, this.config, tokens);
-    return { message: 'Token refreshed' };
+    try {
+      const tokens = await this.auth.refresh(
+        req.cookies?.[refreshName],
+        clientIp(req),
+        req.headers['user-agent'],
+      );
+      setAuthCookies(res, this.config, tokens);
+      return { message: 'Token refreshed' };
+    } catch {
+      // Do not rethrow: Nest's exception filter would send the body without the
+      // Clear-Cookie headers, leaving a dead nc_access that middleware treats as
+      // signed-in (login↔dashboard loop, /v1/instances 401 forever).
+      clearAuthCookies(res, this.config);
+      res.status(401);
+      return {
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Session expired' },
+      };
+    }
   }
 
   @Public()

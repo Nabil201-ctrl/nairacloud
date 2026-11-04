@@ -68,11 +68,12 @@ export function setAuthCookies(
 
 export function clearAuthCookies(res: Response, config: ConfigService): void {
   const base = cookieBase(config);
-  for (const name of [
-    config.get<string>('COOKIE_ACCESS', 'nc_access'),
-    config.get<string>('COOKIE_REFRESH', 'nc_refresh'),
-    config.get<string>('COOKIE_CSRF', 'nc_csrf'),
-  ]) {
-    res.clearCookie(name, { ...base, maxAge: 0 });
-  }
+  const accessName = config.get<string>('COOKIE_ACCESS', 'nc_access');
+  const refreshName = config.get<string>('COOKIE_REFRESH', 'nc_refresh');
+  const csrfName = config.get<string>('COOKIE_CSRF', 'nc_csrf');
+  // Match the flags used when the cookie was set — browsers ignore Clear-Cookie
+  // when httpOnly/secure/domain disagree with the stored cookie.
+  res.clearCookie(accessName, { ...base, maxAge: 0 });
+  res.clearCookie(refreshName, { ...base, maxAge: 0 });
+  res.clearCookie(csrfName, { ...base, httpOnly: false, maxAge: 0 });
 }
