@@ -21,33 +21,31 @@ export function Logo() {
 }
 
 const STEPS = [
-  { label: "Cloned galley/orders-api", meta: "0.8s", done: true },
-  { label: "Detected runtime · Node 22", meta: "0.1s", done: true },
-  { label: "Installed dependencies", meta: "6.2s", done: true },
-  { label: "Building production bundle", meta: "running", done: false },
+  { label: "Plan · Starter · ₦4,000/mo", meta: "paid", done: true },
+  { label: "Image · Ubuntu 24.04 LTS", meta: "ok", done: true },
+  { label: "SSH key authorized", meta: "ok", done: true },
+  { label: "Provisioning cluster…", meta: "live", done: false },
 ];
 
 function Showcase() {
   return (
     <div className="relative hidden overflow-hidden rounded-[28px] bg-[radial-gradient(120%_90%_at_15%_0%,#d1fae5_0%,#86efac_32%,#4ade80_66%,#22c55e_100%)] lg:flex lg:flex-col">
-      {/* soft light + grain-like depth */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_40%_at_80%_100%,rgba(0,0,0,0.18),transparent)]" />
 
       <div className="relative z-10 px-12 pt-14">
         <span className="inline-flex items-center gap-2 rounded-full bg-black/10 px-3 py-1 text-xs font-medium text-neutral-900 backdrop-blur">
           <span className="h-1.5 w-1.5 rounded-full bg-neutral-900" />
-          Early access
+          Priced in naira
         </span>
         <h2 className="mt-6 max-w-md text-4xl font-semibold leading-[1.08] tracking-tight text-neutral-950 xl:text-5xl">
-          From GitHub repo to live URL in minutes.
+          Your own Linux server, online in minutes.
         </h2>
         <p className="mt-4 max-w-sm text-base leading-relaxed text-neutral-800">
-          Eight runtimes, one workspace, code editor, storage and APIs — all on
-          one lightweight developer cloud.
+          Pick a plan, pay with Paystack, SSH in. Full root access, public IPv4,
+          and a website URL — billed in NGN with no FX markup.
         </p>
       </div>
 
-      {/* deployment window, bleeds off the bottom-right like the landing hero */}
       <div className="relative z-10 mt-auto pl-12 pt-12">
         <div className="rounded-tl-2xl border border-b-0 border-r-0 border-white/10 bg-[#0a0a0a] shadow-2xl shadow-black/50">
           <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
@@ -58,18 +56,18 @@ function Showcase() {
                 <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
               </div>
               <span className="font-mono text-[11px] text-white/60">
-                galley / orders-api / deployments / #42
+                nairacloud / my-site / provision
               </span>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#86efac]/50 px-2.5 py-0.5 font-mono text-[10px] tracking-widest text-[#86efac]">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#86efac]" />
-              BUILDING
+              BOOTING
             </span>
           </div>
 
           <div className="space-y-1 px-5 py-5">
             <p className="mb-3 text-sm font-medium text-white">
-              feat: add order filters
+              https://my-site.nairacloud.xyz
             </p>
             {STEPS.map((s) => (
               <div
@@ -97,7 +95,10 @@ function Showcase() {
                 </span>
               </div>
             ))}
-            <div className="h-24" />
+            <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5 font-mono text-[12px] text-white/55">
+              <span className="text-[#86efac]">$</span> ssh root@62.171.x.x -p 22004
+            </div>
+            <div className="h-16" />
           </div>
         </div>
       </div>
