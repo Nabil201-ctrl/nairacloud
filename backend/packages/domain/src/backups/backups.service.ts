@@ -612,12 +612,41 @@ export class BackupsService {
         throw new Error(`restore did not return container id: ${out.slice(0, 200)}`);
       }
 
+      // Merge this instance's SSH pin into ports.json — never replace the whole
+      // file or other clusters lose their host ports after a restore.
+      const mergeScript = [
+        'set -euo pipefail',
+        'mkdir -p /var/lib/nairacloud',
+        'python3 - <<\'PY\'',
+        'import json, os',
+        'path = "/var/lib/nairacloud/ports.json"',
+        'doc = {"version": 2, "ssh": {}, "extras": {}}',
+        'if os.path.exists(path):',
+        '    try:',
+        '        raw = json.load(open(path))',
+        '        if isinstance(raw, dict):',
+        '            if raw.get("version") == 2:',
+        '                doc["ssh"] = dict(raw.get("ssh") or {})',
+        '                doc["extras"] = dict(raw.get("extras") or {})',
+        '            else:',
+        '                # legacy map[instanceId] -> sshPort',
+        '                doc["ssh"] = {k: int(v) for k, v in raw.items() if isinstance(v, int)}',
+        '    except Exception:',
+        '        pass',
+        `doc["ssh"][${JSON.stringify(instanceId)}] = ${sshPort}`,
+        'open(path, "w").write(json.dumps(doc))',
+        'PY',
+      ].join('\n');
+      await this.sshOnNode(ip, password, mergeScript);
+
       await InstanceModel.updateOne(
         { _id: instanceId },
         {
           $set: {
             status: InstanceStatus.RUNNING,
             providerRef: externalId,
+            sshPort,
+            portMappings: [{ hostPort: sshPort, containerPort: 22 }],
             errorMessage: null,
             updatedAt: new Date(),
           },

@@ -630,6 +630,15 @@ export class ProvisioningService {
         containerPort: pm.containerPort,
       }),
     );
+    // Always pin SSH to the stored host port so rebuilds do not drift after
+    // ports.json was lost or the agent allocated a new one.
+    if (
+      typeof instance.sshPort === 'number' &&
+      instance.sshPort > 0 &&
+      !portMappings.some((pm: { hostPort: number; containerPort: number }) => pm.containerPort === 22)
+    ) {
+      portMappings.unshift({ hostPort: instance.sshPort, containerPort: 22 });
+    }
     const capSet = resolveCapSet(
       (plan as { capSet?: string } | null)?.capSet,
       node as { allowsContainerization?: boolean },

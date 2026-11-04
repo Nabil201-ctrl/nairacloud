@@ -303,8 +303,20 @@ func (d *DockerRuntime) reserveExtraPorts(instanceID string, mappings []PortMapp
 	var extras []PortMapping
 	for _, m := range mappings {
 		if m.ContainerPort == 22 {
-			sshPort := d.reservePortLocked(instanceID)
-			result = append(result, PortMapping{HostPort: sshPort, ContainerPort: 22})
+			// Prefer ports.json, then the caller's requested host port (rebuild/
+			// restore), else allocate. Keeps SSH bookmarks stable across re-onboard.
+			if p, ok := d.ports[instanceID]; ok {
+				result = append(result, PortMapping{HostPort: p, ContainerPort: 22})
+			} else if m.HostPort > 0 && !d.portTakenHost(m.HostPort) && !d.hostPortReservedLocked(m.HostPort) {
+				d.ports[instanceID] = m.HostPort
+				if m.HostPort >= d.next {
+					d.next = m.HostPort + 1
+				}
+				result = append(result, PortMapping{HostPort: m.HostPort, ContainerPort: 22})
+			} else {
+				sshPort := d.reservePortLocked(instanceID)
+				result = append(result, PortMapping{HostPort: sshPort, ContainerPort: 22})
+			}
 			continue
 		}
 		hostPort := m.HostPort

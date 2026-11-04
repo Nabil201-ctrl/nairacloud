@@ -626,9 +626,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
       // Ensure internet connectivity before attempting downloads.
       // Newly provisioned VPS sometimes have no DNS or stale routes.
       await this.configureNetwork(exec);
-      // Wipe prior NairaCloud leftovers (stale agent, guests, edge state) so a
-      // re-onboard always starts clean — otherwise health probes hit a dead
-      // :8443 while an old unit/pid claims the port or systemd lies "active".
+      // Stop stale agent / free :8443–:8492 so health probes are not lied to.
+      // Guests + ports.json/domains.json stay — Docker↔no-Docker re-onboard
+      // must not delete clusters or move their SSH ports.
       await this.cleanHostBeforeAgent(exec, mustExec);
       const online = await this.ensureInternet(exec, 5);
       if (!online) {
@@ -1549,15 +1549,16 @@ WantedBy=multi-user.target`;
   }
 
   /**
-   * Wipe prior NairaCloud state on the host before installing a fresh agent.
-   * Stops the old unit, frees listen ports, removes guest containers, and
-   * clears /var/lib/nairacloud runtime files so re-onboard is deterministic.
+   * Prepare the host for a fresh agent binary/unit.
+   * Stops the old agent and frees :8443–:8492 only.
+   * Does NOT remove guest containers or ports/domains maps — re-onboard must
+   * keep cluster SSH ports and disks intact (flip Docker↔no-Docker, agent upgrade).
    */
   private async cleanHostBeforeAgent(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
   ): Promise<void> {
-    this.logger.log('cleaning prior NairaCloud state on host before agent install');
+    this.logger.log('cleaning prior agent process on host before agent install (guests preserved)');
     const script = `#!/bin/bash
 set -u
 systemctl stop nairacloud-agent 2>/dev/null || true
@@ -1580,24 +1581,11 @@ for p in $(seq 8443 8492); do
 done
 pkill -9 -f '/usr/local/bin/nairacloud-node-agent' 2>/dev/null || true
 pkill -9 -f '/opt/nairacloud/node-agent' 2>/dev/null || true
-if command -v docker >/dev/null 2>&1; then
-  ids="$(docker ps -aq --filter 'name=nc-' 2>/dev/null || true)"
-  labeled="$(docker ps -aq --filter 'label=nairacloud.instance' 2>/dev/null || true)"
-  all="$(printf '%s\\n%s\\n' "$ids" "$labeled" | sed '/^$/d' | sort -u)"
-  if [[ -n "$all" ]]; then
-    # shellcheck disable=SC2086
-    docker rm -f $all >/dev/null 2>&1 || true
-  fi
-  docker network prune -f >/dev/null 2>&1 || true
-fi
 mkdir -p /opt/nairacloud /var/lib/nairacloud
-# Drop guest state dirs / leftover instance id folders; keep scripts we reinstall.
-find /var/lib/nairacloud -mindepth 1 -maxdepth 1 \\
-  ! -name 'scripts' ! -name 'falco' ! -name 'bootstrap' \\
-  -exec rm -rf {} + 2>/dev/null || true
-rm -f /opt/nairacloud/agent.pid
+# Keep guests + port/domain maps. Only drop transient agent scratch.
+rm -f /opt/nairacloud/agent.pid /opt/nairacloud/clean-host.sh
 : > /opt/nairacloud/agent.log
-echo "host cleaned"
+echo "host cleaned (guests preserved)"
 `;
     await mustExec('mkdir -p /opt/nairacloud', 15_000);
     const b64 = Buffer.from(script, 'utf8').toString('base64');
