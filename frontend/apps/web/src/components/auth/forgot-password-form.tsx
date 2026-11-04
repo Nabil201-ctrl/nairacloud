@@ -35,22 +35,14 @@ export function ForgotPasswordForm() {
       <div className="text-center space-y-6">
         <h2 className="text-lg font-semibold text-white">Reset email sent</h2>
         <p className="text-sm text-white/60 max-w-xs mx-auto">
-          Check your inbox for a 6-digit code to reset your password.
+          Check your inbox for a password reset link. The link expires in 30 minutes.
         </p>
-        <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Link
-            href="/verify-email"
-            className="flex h-12 w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-white text-[15px] font-semibold text-black transition hover:bg-white/90"
-          >
-            Enter code
-          </Link>
-          <Link
-            href="/login"
-            className="flex h-12 w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-white/10 bg-[#161616] text-[15px] font-medium text-white transition hover:border-white/20"
-          >
-            Log in instead
-          </Link>
-        </div>
+        <Link
+          href="/login"
+          className="flex h-12 w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-white/10 bg-[#161616] text-[15px] font-medium text-white transition hover:border-white/20"
+        >
+          Log in instead
+        </Link>
       </div>
     );
   }
