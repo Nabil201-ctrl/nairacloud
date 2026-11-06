@@ -11,9 +11,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useCreateInstance } from "@/features/instances/instances"
 import { usePlans, type Plan } from "@/features/plans/plans"
-import { useSshKeys, type SshKey } from "@/features/ssh-keys/ssh-keys"
+import { useSshKeys, type SshKey, useCreateSshKey } from "@/features/ssh-keys/ssh-keys"
 import { Icon } from "@/components/shared/icon"
 import { cn } from "@/lib/utils"
 
@@ -24,6 +25,11 @@ const IMAGES = [
   { value: "almalinux-9", label: "AlmaLinux 9", icon: "server", desc: "RHEL-compatible" },
   { value: "wordpress", label: "WordPress", icon: "database", desc: "Pre-installed app image" },
 ] as const
+
+const addSshKeySchema = z.object({
+  name: z.string().min(1, "Enter a name"),
+  publicKey: z.string().min(1, "Paste your public key"),
+})
 
 const createInstanceSchema = z.object({
   planId: z.string().min(1, "Select a plan"),
@@ -40,6 +46,7 @@ const createInstanceSchema = z.object({
 export default function NewInstancePage() {
   const router = useRouter()
   const createInstance = useCreateInstance()
+  const addSshKey = useCreateSshKey()
   const { data: plans = [] } = usePlans()
   const { data: sshKeys = [] } = useSshKeys()
 
@@ -47,6 +54,12 @@ export default function NewInstancePage() {
   const [selectedImage, setSelectedImage] = useState("ubuntu-24.04")
   const [selectedSshKeyId, setSelectedSshKeyId] = useState<string | null>(null)
   const [authMethod, setAuthMethod] = useState<"ssh-key" | "password">("ssh-key")
+  const [addKeyOpen, setAddKeyOpen] = useState(false)
+
+  const addKeyForm = useForm<z.infer<typeof addSshKeySchema>>({
+    resolver: zodResolver(addSshKeySchema),
+    defaultValues: { name: "", publicKey: "" },
+  })
 
   const form = useForm<z.infer<typeof createInstanceSchema>>({
     resolver: zodResolver(createInstanceSchema),
@@ -76,6 +89,18 @@ export default function NewInstancePage() {
       router.push("/dashboard/instances")
     } catch {
       // error toast handled by mutation
+    }
+  }
+
+  const onAddKeySubmit = async (values: z.infer<typeof addSshKeySchema>) => {
+    try {
+      const key = await addSshKey.mutateAsync(values)
+      setAddKeyOpen(false)
+      addKeyForm.reset()
+      setSelectedSshKeyId(key.id)
+      toast.success("SSH key added")
+    } catch {
+      // error toast handled by sonner toast in mutation or fallback
     }
   }
 
@@ -266,10 +291,23 @@ export default function NewInstancePage() {
                   </Card>
                 )
               })}
+              {!sshKeys.length && (
+                <Card className="cursor-pointer transition-colors hover:border-border/60 hover:bg-surface/50"
+                  onClick={() => setAddKeyOpen(true)}
+                >
+                  <CardContent className="flex flex-col items-center gap-2 p-5">
+                    <Icon name="plus" size="md" className="text-text-muted" />
+                    <span className="text-sm font-medium text-text">Add SSH key</span>
+                    <span className="text-xs text-text-muted">
+                      Create a key to use with ssh-key auth
+                    </span>
+                  </CardContent>
+                </Card>
+              )}
             </div>
-            {!sshKeys.length && (
+            {!sshKeys.length && !addKeyOpen && (
               <span className="text-xs text-destructive mt-2">
-                No SSH keys found. Add one in SSH Keys, or switch to root password auth.
+                No SSH keys found. Click “Add SSH key” to create one, or switch to root password auth.
               </span>
             )}
             {sshKeys.length && !sshKeySelected && (
@@ -321,6 +359,39 @@ export default function NewInstancePage() {
           {createInstance.isPending ? "Creating…" : "Create instance"}
         </Button>
       </form>
+
+      <Dialog open={addKeyOpen} onOpenChange={setAddKeyOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add SSH key</DialogTitle>
+            <DialogDescription>Paste your public SSH key to connect to instances.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={addKeyForm.handleSubmit(onAddKeySubmit)} className="grid gap-4 pt-4">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <label className="text-sm font-medium text-text">Name</label>
+                <Input {...addKeyForm.register("name")} placeholder="My laptop key" />
+                {addKeyForm.formState.errors.name && (
+                  <span className="text-xs text-destructive">{addKeyForm.formState.errors.name.message}</span>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-sm font-medium text-text">Public key</label>
+              <Input
+                {...addKeyForm.register("publicKey")}
+                placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5..."
+              />
+              {addKeyForm.formState.errors.publicKey && (
+                <span className="text-xs text-destructive">{addKeyForm.formState.errors.publicKey.message}</span>
+              )}
+            </div>
+            <Button type="submit" disabled={addSshKey.isPending} className="w-full">
+              {addSshKey.isPending ? "Adding…" : "Add key"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Page>
   )
 }
