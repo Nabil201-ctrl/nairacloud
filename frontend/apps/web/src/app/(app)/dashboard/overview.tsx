@@ -96,7 +96,7 @@ export function Overview() {
       <PageHeader title="Overview" description="Your fleet at a glance." />
 
       {/* ── Stat strip ───────────────────────────────────────── */}
-      <StatGroup>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Instances" value={total} unit="total">
           <Sparkline values={[running, running, running, running, running]} color="brand" />
         </Stat>
@@ -133,7 +133,7 @@ export function Overview() {
         >
           <TickMeter value={0.6} color="chart-4" showLabel={false} height={20} />
         </Stat>
-      </StatGroup>
+      </div>
 
       {/* ── Charts ───────────────────────────────────────────── */}
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
