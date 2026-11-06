@@ -82,10 +82,6 @@ export default function BillingPage() {
           <p className="text-xs font-medium text-text-muted">Currency</p>
           <p className="mt-2 text-sm text-text">NGN (Naira)</p>
         </div>
-        <div className="rounded-lg border border-border-subtle bg-card p-5">
-          <p className="text-xs font-medium text-text-muted">Payment provider</p>
-          <p className="mt-2 text-sm text-text">Paystack</p>
-        </div>
       </div>
       <div className="mt-8 rounded-lg border border-border-subtle bg-card p-5">
         <div className="flex items-center justify-between mb-4">
