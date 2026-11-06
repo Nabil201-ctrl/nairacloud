@@ -31,6 +31,8 @@ const createInstanceSchema = z.object({
   image: z.enum(["ubuntu-22.04", "ubuntu-24.04", "debian-12", "almalinux-9", "wordpress"]),
   imageType: z.enum(["os", "app"]),
   region: z.string().default("Nigeria"),
+  authMethod: z.enum(["ssh-key", "password"]),
+  rootPassword: z.string().optional(),
   sshKeyId: z.string().nullable().optional(),
   payWith: z.literal("checkout"),
 })
@@ -44,6 +46,7 @@ export default function NewInstancePage() {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
   const [selectedImage, setSelectedImage] = useState("ubuntu-24.04")
   const [selectedSshKeyId, setSelectedSshKeyId] = useState<string | null>(null)
+  const [authMethod, setAuthMethod] = useState<"ssh-key" | "password">("ssh-key")
 
   const form = useForm<z.infer<typeof createInstanceSchema>>({
     resolver: zodResolver(createInstanceSchema),
@@ -52,6 +55,9 @@ export default function NewInstancePage() {
       hostname: "",
       image: "ubuntu-24.04",
       imageType: "os",
+      region: "Nigeria",
+      authMethod: "ssh-key",
+      rootPassword: undefined,
       sshKeyId: null,
       payWith: "checkout",
     },
@@ -59,6 +65,9 @@ export default function NewInstancePage() {
 
   const selectedPlan = plans.find((p: Plan) => p.id === selectedPlanId)
   const imageType = selectedImage === "wordpress" ? "app" : "os"
+
+  const isSshKey = authMethod === "ssh-key"
+  const sshKeySelected = selectedSshKeyId !== null
 
   const onSubmit = async (values: z.infer<typeof createInstanceSchema>) => {
     try {
@@ -81,6 +90,47 @@ export default function NewInstancePage() {
           {form.formState.errors.hostname && (
             <span className="text-xs text-destructive">{form.formState.errors.hostname.message}</span>
           )}
+        </div>
+
+        {/* ── Auth method ────────────────────────────────────── */}
+        <div className="flex flex-col gap-4">
+          <label className="text-sm font-medium text-text">Authentication</label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Card
+              onClick={() => setAuthMethod("ssh-key")}
+              className={cn(
+                "cursor-pointer transition-colors",
+                isSshKey
+                  ? "ring-2 ring-brand border-brand bg-card/50"
+                  : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
+              )}
+            >
+              <CardContent className="flex items-center gap-3 p-5">
+                <Icon name="key-round" size="md" className="text-text-muted" />
+                <div>
+                  <span className="text-sm font-medium text-text">SSH key</span>
+                  <span className="text-xs text-text-muted">Connect with your SSH key</span>
+                </div>
+              </CardContent>
+            </Card>
+            <Card
+              onClick={() => setAuthMethod("password")}
+              className={cn(
+                "cursor-pointer transition-colors",
+                !isSshKey
+                  ? "ring-2 ring-brand border-brand bg-card/50"
+                  : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
+              )}
+            >
+              <CardContent className="flex items-center gap-3 p-5">
+                <Icon name="shield" size="md" className="text-text-muted" />
+                <div>
+                  <span className="text-sm font-medium text-text">Root password</span>
+                  <span className="text-xs text-text-muted">Set or generate a root password</span>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         </div>
 
         {/* ── Plan cards ─────────────────────────────────────── */}
@@ -171,55 +221,78 @@ export default function NewInstancePage() {
           </div>
         </div>
 
-        {/* ── SSH Key cards ──────────────────────────────────── */}
-        <div className="flex flex-col gap-4">
-          <div className="flex items-baseline gap-2">
+        {/* ── SSH key or password ────────────────────────────── */}
+        {isSshKey ? (
+          <div className="flex flex-col gap-4">
             <label className="text-sm font-medium text-text">SSH key</label>
-            <span className="text-xs text-text-muted">Optional</span>
+            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <Card
+                onClick={() => setSelectedSshKeyId(null)}
+                className={cn(
+                  "cursor-pointer transition-colors",
+                  selectedSshKeyId === null
+                    ? "ring-2 ring-brand border-brand bg-card/50"
+                    : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
+                )}
+              >
+                <CardContent className="flex items-center gap-3 p-5">
+                  <Icon name="key-round" size="md" className="text-text-muted" />
+                  <div>
+                    <span className="text-sm font-medium text-text">No SSH key</span>
+                    <span className="text-xs text-text-muted">Not available for ssh-key auth</span>
+                  </div>
+                </CardContent>
+              </Card>
+              {sshKeys.map((key: SshKey) => {
+                const selected = selectedSshKeyId === key.id
+                return (
+                  <Card
+                    key={key.id}
+                    onClick={() => setSelectedSshKeyId(key.id)}
+                    className={cn(
+                      "cursor-pointer transition-colors",
+                      selected
+                        ? "ring-2 ring-brand border-brand bg-card/50"
+                        : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
+                    )}
+                  >
+                    <CardContent className="flex flex-col gap-2 p-5">
+                      <Icon name="key-round" size="md" className="text-text-muted" />
+                      <span className="text-sm font-medium text-text truncate">{key.name}</span>
+                      <span className="text-xs text-text-muted truncate" title={key.fingerprint}>
+                        {key.fingerprint}
+                      </span>
+                    </CardContent>
+                  </Card>
+                )
+              })}
+            </div>
+            {!sshKeys.length && (
+              <span className="text-xs text-destructive mt-2">
+                No SSH keys found. Add one in SSH Keys, or switch to root password auth.
+              </span>
+            )}
+            {sshKeys.length && !sshKeySelected && (
+              <span className="text-xs text-destructive mt-2">Select an SSH key</span>
+            )}
           </div>
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            <Card
-              onClick={() => setSelectedSshKeyId(null)}
-              className={cn(
-                "cursor-pointer transition-colors",
-                selectedSshKeyId === null
-                  ? "ring-2 ring-brand border-brand bg-card/50"
-                  : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
-              )}
-            >
-              <CardContent className="flex items-center gap-3 p-5">
-                <Icon name="key-round" size="md" className="text-text-muted" />
-                <div>
-                  <span className="text-sm font-medium text-text">No SSH key</span>
-                  <span className="text-xs text-text-muted">Password login not available</span>
-                </div>
-              </CardContent>
-            </Card>
-            {sshKeys.map((key: SshKey) => {
-              const selected = selectedSshKeyId === key.id
-              return (
-                <Card
-                  key={key.id}
-                  onClick={() => setSelectedSshKeyId(key.id)}
-                  className={cn(
-                    "cursor-pointer transition-colors",
-                    selected
-                      ? "ring-2 ring-brand border-brand bg-card/50"
-                      : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
-                  )}
-                >
-                  <CardContent className="flex flex-col gap-2 p-5">
-                    <Icon name="key-round" size="md" className="text-text-muted" />
-                    <span className="text-sm font-medium text-text truncate">{key.name}</span>
-                    <span className="text-xs text-text-muted truncate" title={key.fingerprint}>
-                      {key.fingerprint}
-                    </span>
-                  </CardContent>
-                </Card>
-              )
-            })}
+        ) : (
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium text-text">Root password</label>
+            <Input
+              {...form.register("rootPassword")}
+              type="password"
+              placeholder="Leave blank to generate a strong password"
+              className="w-full"
+            />
+            <span className="text-xs text-text-muted">
+              Leave blank and we’ll generate a strong root password for you. It will be emailed after provisioning.
+            </span>
+            {form.formState.errors.rootPassword && (
+              <span className="text-xs text-destructive">{form.formState.errors.rootPassword.message}</span>
+            )}
           </div>
-        </div>
+        )}
 
         {/* ── Pay with ───────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
@@ -236,7 +309,15 @@ export default function NewInstancePage() {
           </Card>
         </div>
 
-        <Button type="submit" disabled={createInstance.isPending || !selectedPlanId} className="w-full">
+        <Button
+          type="submit"
+          disabled={
+            createInstance.isPending ||
+            !selectedPlanId ||
+            (isSshKey && !sshKeySelected)
+          }
+          className="w-full"
+        >
           {createInstance.isPending ? "Creating…" : "Create instance"}
         </Button>
       </form>
