@@ -43,6 +43,8 @@ export function PricingGrid({ plans }: { plans: Plan[] }) {
             <header className="border-b border-border p-6">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-lg font-medium text-text">{p.name.charAt(0) + p.name.slice(1).toLowerCase()}</h3>
+                {p.dedicated && <span className="rounded-md bg-main/20 px-2 py-0.5 text-[12px] text-main">Dedicated</span>}
+                {!p.dedicated && <span className="rounded-md bg-surface px-2 py-0.5 text-[12px] text-text-muted">Shared</span>}
                 {featured && <span className="rounded-md bg-accent/10 px-2 py-0.5 text-[12px] text-accent">Most popular</span>}
                 {limited && <span className="rounded-md bg-warning/10 px-2 py-0.5 text-[12px] text-warning">Limited</span>}
               </div>

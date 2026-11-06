@@ -58,7 +58,7 @@ export default async function PricingPage() {
         </FadeIn>
       </FrameSection>
 
-      <FrameSection label={<SectionLabel n={1} total={2}>Every plan</SectionLabel>}>
+      <FrameSection label={<SectionLabel n={1} total={3}>Every plan</SectionLabel>}>
         <FadeIn>
           <SectionHeading title="Included in every plan" description="No add-ons to unlock the basics." />
         </FadeIn>
@@ -72,7 +72,59 @@ export default async function PricingPage() {
         </Stagger>
       </FrameSection>
 
-      <FrameSection label={<SectionLabel n={2} total={2}>FAQ</SectionLabel>}>
+      <FrameSection label={<SectionLabel n={2} total={3}>Shared vs dedicated</SectionLabel>}>
+        <FadeIn>
+          <SectionHeading title="Shared vs dedicated" description="Every tier ships two ways: a shared cluster plan and a dedicated node plan." />
+        </FadeIn>
+        <div className="mt-12 overflow-hidden rounded-xl border border-border bg-border">
+          <table className="w-full text-left text-sm text-text-secondary">
+            <thead>
+              <tr className="bg-surface">
+                <th className="p-4 font-medium text-text">Tier</th>
+                <th className="p-4 font-medium text-text">Shared cluster</th>
+                <th className="p-4 font-medium text-text">Dedicated node</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-subtle">
+              <tr className="bg-card">
+                <td className="p-4">FREE · 512 MB · 0.5 vCPU · 10 GB</td>
+                <td className="p-4">₦0 / month</td>
+                <td className="p-4">₦0 / month</td>
+              </tr>
+              <tr className="bg-surface">
+                <td className="p-4">STARTER · 1 GB · 1 vCPU · 20 GB</td>
+                <td className="p-4">₦4,000 / month</td>
+                <td className="p-4">₦5,000 / month</td>
+              </tr>
+              <tr className="bg-card">
+                <td className="p-4">BASIC · 2 GB · 2 vCPU · 40 GB</td>
+                <td className="p-4">₦6,000 / month</td>
+                <td className="p-4">₦7,000 / month</td>
+              </tr>
+              <tr className="bg-surface">
+                <td className="p-4">STANDARD · 4 GB · 4 vCPU · 80 GB</td>
+                <td className="p-4">₦9,000 / month</td>
+                <td className="p-4">₦10,000 / month</td>
+              </tr>
+              <tr className="bg-card">
+                <td className="p-4">PRO · 8 GB · 4 vCPU · 100 GB</td>
+                <td className="p-4">₦12,000 / month</td>
+                <td className="p-4">₦13,000 / month</td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="mt-6 p-4 rounded-lg bg-surface border border-border-subtle">
+            <p className="mb-2 text-xs font-medium text-text">What differs between shared and dedicated</p>
+            <ul className="text-xs text-text-secondary space-y-1 list-disc pl-5">
+              <li><strong>RAM, vCPU and disk</strong> are identical within a tier.</li>
+              <li><strong>Shared cluster:</strong> node&rsquo;s public IPv4 shared with other instances, SSH on a unique host port, websites hostname-routed via the node edge, read-only rootfs, no clusters, multi-tenant.</li>
+              <li><strong>Dedicated node:</strong> your own routed public IPv4, SSH on port 22, websites direct on your IP (80/443), privileged (clusters, KVM, GPU), single-tenant.</li>
+            </ul>
+          </div>
+        </div>
+      </FrameSection>
+
+      <FrameSection label={<SectionLabel n={3} total={3}>FAQ</SectionLabel>}>
         <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20">
           <FadeIn className="lg:sticky lg:top-28 lg:self-start">
             <SectionHeading title="Questions, answered" />

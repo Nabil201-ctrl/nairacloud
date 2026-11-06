@@ -52,7 +52,7 @@ export const DOCS: DocSection[] = [
           <li>Every instance shares its node&apos;s public IPv4 and gets a unique SSH port, so root access works immediately.</li>
           <li>Every instance gets HTTPS sites routed by hostname. One instance can host several apps (up to 10 sites); many instances share one node without fighting for ports 80/443.</li>
           <li>Every site gets a NairaCloud address. The default <code className="font-mono">web</code> site uses the bare instance name, for example <code className="font-mono">https://my-site.nairacloud.xyz</code>; other sites get a label, for example <code className="font-mono">https://api-my-site.nairacloud.xyz</code>. If the NairaCloud address is not resolving in your network yet, use the sslip alias shown on the same site card.</li>
-          <li><strong>Capability profiles:</strong> <code className="font-mono">minimal</code> (max isolation, read-only rootfs), <code className="font-mono">docker</code> (Docker-in-Docker, default for apps), <code className="font-mono">full</code> (privileged, dedicated plans only).</li>
+          <li><strong>Capability profiles:</strong> <code className="font-mono">minimal</code> (max isolation, read-only rootfs), <code className="font-mono">docker</code> (clusters, default for apps), <code className="font-mono">full</code> (privileged, dedicated plans only).</li>
           <li>You pay per server, per month, in naira. A plan change takes effect immediately; your next invoice uses the new price.</li>
         </ul>
         <h2>Create your account</h2>
@@ -142,11 +142,11 @@ export const DOCS: DocSection[] = [
         <h2>Capability profiles (<code className="font-mono">capSet</code>)</h2>
         <table>
           <thead>
-            <tr><th>Profile</th><th>Rootfs</th><th>Docker-in-Docker</th><th>Best for</th></tr>
+            <tr><th>Profile</th><th>Rootfs</th><th>Clusters</th><th>Best for</th></tr>
           </thead>
           <tbody>
             <tr><td><code className="font-mono">minimal</code></td><td>Read-only</td><td>No</td><td>Untrusted workloads, CI, shared hosting</td></tr>
-            <tr><td><code className="font-mono">docker</code></td><td>Writable</td><td><strong>Yes</strong></td><td>Apps, Docker Compose, DinD (default)</td></tr>
+            <tr><td><code className="font-mono">docker</code></td><td>Writable</td><td><strong>Yes</strong></td><td>Apps, Docker Compose, clusters (default)</td></tr>
             <tr><td><code className="font-mono">full</code></td><td>Writable</td><td>Yes</td><td>KVM, GPU, dedicated plans only</td></tr>
           </tbody>
         </table>
@@ -165,6 +165,30 @@ export const DOCS: DocSection[] = [
             <tr><td>Website</td><td><code className="font-mono">https://&lt;hostname&gt;.nairacloud.xyz</code> for the default site; <code className="font-mono">https://&lt;label&gt;-&lt;hostname&gt;.nairacloud.xyz</code> for additional sites</td><td>The default label is <code className="font-mono">web</code>, so it uses the bare instance name. The sslip alias on the same site card works if the NairaCloud address is not resolving yet</td></tr>
             <tr><td>Raw TCP</td><td><code className="font-mono">tcp://&lt;node-ip&gt;:&lt;host-port&gt;</code></td><td>Publish a port for databases, games, MQTT, or other non-HTTP services. The platform allocates the public port, starting at 23000</td></tr>
             <tr><td>Custom domain</td><td><code className="font-mono">https://your-domain.com</code></td><td>Point an A record at the node IP and attach it to a site in Networking</td></tr>
+          </tbody>
+        </table>
+        <h2>Shared vs dedicated (1 GB tier)</h2>
+        <p>
+          The 1 GB STARTER tier ships two ways. <strong>Shared</strong> is the default, cheapest option:
+          your instance shares the node&rsquo;s public IPv4, SSH lands on a unique allocated host port, and
+          websites are routed by hostname through the node edge.           <strong>Dedicated</strong> upgrades the
+          same 1 GB of RAM to single-tenant isolation: you get your own routed public IPv4, SSH on port 22,
+          and the privileged capability profile (writable rootfs, clusters, KVM/GPU). Disk and RAM
+          caps are identical on both; only the network identity and isolation differ.
+        </p>
+        <table>
+          <thead>
+            <tr><th></th><th>Shared (STARTER)</th><th>Dedicated (STARTER DEDICATED)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>RAM</td><td>1 GB</td><td>1 GB</td></tr>
+            <tr><td>vCPU</td><td>1 core</td><td>1 core</td></tr>
+            <tr><td>Storage</td><td>20 GB NVMe</td><td>20 GB NVMe</td></tr>
+            <tr><td>Public IP</td><td>Node&rsquo;s IPv4, shared with other instances</td><td>Your own routed public IPv4</td></tr>
+            <tr><td>SSH</td><td>Unique host port on the node IP</td><td>Port 22 directly on your IP</td></tr>
+            <tr><td>Websites</td><td>Hostname-routed via the node edge</td><td>Direct on your IP (80/443)</td></tr>
+            <tr><td>Capability</td><td><code className="font-mono">minimal</code> (read-only rootfs, no clusters)</td><td><code className="font-mono">full</code> (privileged, clusters, KVM/GPU)</td></tr>
+            <tr><td>Isolation</td><td>Multi-tenant host</td><td>Single-tenant, privileged allowed</td></tr>
           </tbody>
         </table>
         <h2>What provisioning means</h2>
@@ -690,17 +714,17 @@ export const DOCS: DocSection[] = [
   {
     slug: "capability-profiles",
     title: "Capability profiles & security",
-    description: "minimal, docker, full -- isolation levels, read-only rootfs, Docker-in-Docker, and when to use each.",
+    description: "minimal, docker, full -- isolation levels, read-only rootfs, clusters, and when to use each.",
     related: ["creating-an-instance", "networking-firewall", "deploy-web-app", "deploy-api", "deploy-backend", "quarantine-appeals"],
     illustration: "/illustrations/networking-firewall.webp",
     body: (
       <>
         <Illustration src="/illustrations/networking-firewall.webp" alt="Capability profiles - isolation levels and security boundaries" />
         <h2>Every plan has a capability profile (<code className="font-mono">capSet</code>)</h2>
-        <p>The <code className="font-mono">capSet</code> determines your instance's isolation level, what capabilities it has, and whether it can run Docker-in-Docker.</p>
+        <p>The <code className="font-mono">capSet</code> determines your instance's isolation level, what capabilities it has, and whether it can run clusters.</p>
         <table>
           <thead>
-            <tr><th>Profile</th><th>Rootfs</th><th>AppArmor</th><th>no-new-privileges</th><th>Docker-in-Docker</th><th>Best for</th></tr>
+            <tr><th>Profile</th><th>Rootfs</th><th>AppArmor</th><th>no-new-privileges</th><th>Clusters</th><th>Best for</th></tr>
           </thead>
           <tbody>
             <tr>
@@ -717,7 +741,7 @@ export const DOCS: DocSection[] = [
               <td>unconfined (seccomp)</td>
               <td>No</td>
               <td><strong>Yes</strong></td>
-              <td>Apps, Docker Compose, DinD, build pipelines</td>
+              <td>Apps, Docker Compose, clusters, build pipelines</td>
             </tr>
             <tr>
               <td><code className="font-mono">full</code></td>
@@ -740,9 +764,9 @@ export const DOCS: DocSection[] = [
           <li>No Docker daemon access</li>
         </ul>
         <p><strong>Best for:</strong> Untrusted customer code, CI/CD runners, shared multi-tenant workloads.</p>
-        <h3><code className="font-mono">docker</code> — Docker-in-Docker (default for app plans)</h3>
+        <h3><code className="font-mono">docker</code> — clusters (default for app plans)</h3>
         <ul>
-          <li>Full Docker daemon inside the instance (DinD)</li>
+          <li>Full Docker daemon inside the instance (clusters)</li>
           <li><code className="font-mono">CAP_SYS_ADMIN</code> for nested mount/clone</li>
           <li><code className="font-mono">CAP_NET_ADMIN</code> for bridge/network management</li>
           <li><code className="font-mono">systempaths=unconfined</code> for session keyring access</li>
@@ -1215,7 +1239,7 @@ export const DOCS: DocSection[] = [
       <>
         <Illustration src="/illustrations/instant-boot.webp" alt="Backend worker deployment - background service with cron and Redis" />
         <h2>What you'll run</h2>
-        <p>A long-running background service (worker, queue consumer, or scheduled job) that does not need a public port. Docker-in-Docker is available on the instance for isolation.</p>
+        <p>A long-running background service (worker, queue consumer, or scheduled job) that does not need a public port. Clusters are available on the instance for isolation.</p>
         <h2>Option A -- background worker</h2>
         <TerminalPreview showLineNumbers lines={[
           "$ docker run -d \\",

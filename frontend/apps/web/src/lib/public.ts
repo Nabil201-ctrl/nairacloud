@@ -10,6 +10,10 @@ export type Plan = {
   priceNgn: number;
   status: "ACTIVE" | "LIMITED" | "DISABLED";
   sortOrder: number;
+  /** `shared` (basic, host port on the node's public IPv4) or `routed` (dedicated public IPv4). */
+  networkMode?: "shared" | "routed";
+  /** Whether instances on this plan are dedicated (single-tenant, privileged allowed). */
+  dedicated?: boolean;
   /** Usage-aware pricing. 0 means the dimension is not metered. */
   includedActiveUsers?: number;
   perActiveUserNgn?: number;

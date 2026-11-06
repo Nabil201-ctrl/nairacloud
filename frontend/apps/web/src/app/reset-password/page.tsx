@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 
 export const metadata: Metadata = { title: "Reset password · NairaCloud" };
+export const dynamic = "force-dynamic";
 
 export default function ResetPasswordPage() {
   return (
@@ -19,7 +21,9 @@ export default function ResetPasswordPage() {
         </>
       }
     >
-      <ResetPasswordForm />
+      <Suspense fallback={<div className="animate-pulse">Loading…</div>}>
+        <ResetPasswordForm />
+      </Suspense>
     </AuthShell>
   );
 }

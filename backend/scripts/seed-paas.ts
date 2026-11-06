@@ -272,57 +272,136 @@
 //   },
 // ];
 // 
-// // Prices are USD/month for the open-source hosting product. They are stored in
-// // `priceNgn` only because that is the field name the Plan schema exposes; the
-// // UI formats this value with formatUsd. Keep these in sync with the live
-// // catalog (free/starter/basic/standard/pro) — this list used to hold a
-// // different 3-tier ladder (starter/pro/scale) that overwrote `pro`'s 8 GB
-// // allocation with 2 GB when SEED_PLANS=1 was run.
+// // Prices are naira/month for the open-source hosting product (naira is the
+// // anchor per PRD v2 §4; USD is derived at the documented rate). The plan
+// // schema stores the value in `priceNgn`. The UI formats with formatUsd / naira
+// // as appropriate. Keep these in sync with the live catalog
+// // (free/starter/basic/standard/pro).
+// // Every tier ships two ways: a shared cluster plan (node's public IPv4,
+// // host-port networking, minimal caps) and a dedicated node plan (routed
+// // public IPv4, port 22, privileged/full caps, single-tenant). RAM, vCPU and
+// // disk are identical within a tier; only network identity, isolation and
+// // capability differ.
 // const PLANS = [
 //   {
 //     name: "FREE",
 //     slug: "free",
-//     description: "512 MB RAM · 0.5 vCPU · 10 GB disk",
+//     description: "512 MB RAM · 0.5 vCPU · 10 GB disk · shared cluster",
 //     cpu: 0.5,
 //     ramMb: 512,
 //     storageGb: 10,
-//     priceNgn: 0, // USD/month
+//     priceNgn: 0, // ₦/month
+//     networkMode: "shared",
+//     dedicated: false,
+//     capSet: "minimal",
+//   },
+//   {
+//     name: "FREE DEDICATED",
+//     slug: "free-dedicated",
+//     description: "512 MB RAM · 0.5 vCPU · 10 GB disk · dedicated node",
+//     cpu: 0.5,
+//     ramMb: 512,
+//     storageGb: 10,
+//     priceNgn: 0, // ₦/month
+//     networkMode: "routed",
+//     dedicated: true,
+//     capSet: "full",
 //   },
 //   {
 //     name: "STARTER",
 //     slug: "starter",
-//     description: "1 GB RAM · 1 vCPU · 20 GB disk",
+//     description: "1 GB RAM · 1 vCPU · 20 GB disk · shared cluster",
 //     cpu: 1,
 //     ramMb: 1024,
 //     storageGb: 20,
-//     priceNgn: 5, // USD/month
+//     priceNgn: 4000, // ₦/month — shared cluster
+//     networkMode: "shared",
+//     dedicated: false,
+//     capSet: "minimal",
+//   },
+//   {
+//     name: "STARTER DEDICATED",
+//     slug: "starter-dedicated",
+//     description: "1 GB RAM · 1 vCPU · 20 GB disk · dedicated node",
+//     cpu: 1,
+//     ramMb: 1024,
+//     storageGb: 20,
+//     priceNgn: 5000, // ₦/month — dedicated node premium
+//     networkMode: "routed",
+//     dedicated: true,
+//     capSet: "full",
 //   },
 //   {
 //     name: "BASIC",
 //     slug: "basic",
-//     description: "2 GB RAM · 2 vCPU · 40 GB disk",
+//     description: "2 GB RAM · 2 vCPU · 40 GB disk · shared cluster",
 //     cpu: 2,
 //     ramMb: 2048,
 //     storageGb: 40,
-//     priceNgn: 10, // USD/month
+//     priceNgn: 6000, // ₦/month — shared cluster
+//     networkMode: "shared",
+//     dedicated: false,
+//     capSet: "minimal",
+//   },
+//   {
+//     name: "BASIC DEDICATED",
+//     slug: "basic-dedicated",
+//     description: "2 GB RAM · 2 vCPU · 40 GB disk · dedicated node",
+//     cpu: 2,
+//     ramMb: 2048,
+//     storageGb: 40,
+//     priceNgn: 7000, // ₦/month — dedicated node premium
+//     networkMode: "routed",
+//     dedicated: true,
+//     capSet: "full",
 //   },
 //   {
 //     name: "STANDARD",
 //     slug: "standard",
-//     description: "4 GB RAM · 4 vCPU · 80 GB disk",
+//     description: "4 GB RAM · 4 vCPU · 80 GB disk · shared cluster",
 //     cpu: 4,
 //     ramMb: 4096,
 //     storageGb: 80,
-//     priceNgn: 20, // USD/month
+//     priceNgn: 9000, // ₦/month — shared cluster
+//     networkMode: "shared",
+//     dedicated: false,
+//     capSet: "minimal",
+//   },
+//   {
+//     name: "STANDARD DEDICATED",
+//     slug: "standard-dedicated",
+//     description: "4 GB RAM · 4 vCPU · 80 GB disk · dedicated node",
+//     cpu: 4,
+//     ramMb: 4096,
+//     storageGb: 80,
+//     priceNgn: 10000, // ₦/month — dedicated node premium
+//     networkMode: "routed",
+//     dedicated: true,
+//     capSet: "full",
 //   },
 //   {
 //     name: "PRO",
 //     slug: "pro",
-//     description: "8 GB RAM · 4 vCPU · 100 GB disk",
+//     description: "8 GB RAM · 4 vCPU · 100 GB disk · shared cluster",
 //     cpu: 4,
 //     ramMb: 8192,
 //     storageGb: 100,
-//     priceNgn: 40, // USD/month
+//     priceNgn: 12000, // ₦/month — shared cluster
+//     networkMode: "shared",
+//     dedicated: false,
+//     capSet: "minimal",
+//   },
+//   {
+//     name: "PRO DEDICATED",
+//     slug: "pro-dedicated",
+//     description: "8 GB RAM · 4 vCPU · 100 GB disk · dedicated node",
+//     cpu: 4,
+//     ramMb: 8192,
+//     storageGb: 100,
+//     priceNgn: 13000, // ₦/month — dedicated node premium
+//     networkMode: "routed",
+//     dedicated: true,
+//     capSet: "full",
 //   },
 // ];
 // 
