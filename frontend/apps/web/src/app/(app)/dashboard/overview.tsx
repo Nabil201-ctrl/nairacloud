@@ -1,9 +1,9 @@
 "use client"
 
 import { Page, PageHeader } from "@/components/app-shell/page"
-import { Stat, StatGroup, Delta } from "@/components/charts/stat"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Delta } from "@/components/charts/stat"
 import { ChartCard } from "@/components/charts/chart-card"
-import { Sparkline } from "@/components/charts/sparkline"
 import { AreaTimeSeries } from "@/components/charts/time-series"
 import { TickMeter } from "@/components/charts/meters"
 import { SegmentedMeter } from "@/components/charts/meters"
@@ -95,44 +95,108 @@ export function Overview() {
     <Page width="wide">
       <PageHeader title="Overview" description="Your fleet at a glance." />
 
-      {/* ── Stat strip ───────────────────────────────────────── */}
+      {/* ── Stat cards ───────────────────────────────────────── */}
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Instances" value={total} unit="total">
-          <Sparkline values={[running, running, running, running, running]} color="brand" />
-        </Stat>
-        <Stat label="Running" value={running} unit="of total">
-          <TickMeter value={total > 0 ? running / total : 0} color="success" showLabel={false} height={20} />
-        </Stat>
-        <Stat label="Avg CPU" value={Math.round(avgCpu)} unit="%">
-          <UsageMeter used={avgCpu} limit={100} label="CPU utilisation" />
-        </Stat>
-        <Stat label="Avg RAM" value={Math.round(avgRam)} unit="MB">
-          <UsageMeter used={avgRam} limit={1024} label="Of 1 GB plan" />
-        </Stat>
-        <Stat
-          label="Storage"
-          value={formatCompact(instances.reduce((s: number, i: Instance) => s + (i.allocatedStorageGb ?? 0), 0))}
-          unit="GB"
-        >
-          <TickMeter value={0.4} color="chart-2" showLabel={false} height={20} />
-        </Stat>
-        <Stat
-          label="Network"
-          value={formatCompact(instances.reduce((s: number, i: Instance) => s + ((i.usage?.bandwidth ?? 0) / 1024), 0))}
-          unit="GB"
-        >
-          <Sparkline values={[12, 18, 14, 22, 19]} color="chart-3" />
-        </Stat>
-        <Stat label="Uptime" value="99.9" unit="%">
-          <TickGauge value={0.999} size={110} color="success" />
-        </Stat>
-        <Stat
-          label="Monthly"
-          value={`₦${formatCompact(instances.reduce((s: number, i: Instance) => s + (i.plan?.priceNgn ?? 0), 0))}`}
-          unit="NGN"
-        >
-          <TickMeter value={0.6} color="chart-4" showLabel={false} height={20} />
-        </Stat>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Icon name="layers" size="sm" /> Instances
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-medium tracking-tight tabular-nums">{total}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">total</span>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Icon name="activity" size="sm" /> Running
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-medium tracking-tight tabular-nums">{running}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">of total</span>
+            </div>
+            <TickMeter value={total > 0 ? running / total : 0} color="success" showLabel={false} height={20} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Icon name="cpu" size="sm" /> Avg CPU
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-medium tracking-tight tabular-nums">{Math.round(avgCpu)}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">%</span>
+            </div>
+            <UsageMeter used={avgCpu} limit={100} label="CPU utilisation" />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Icon name="database" size="sm" /> Avg RAM
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-medium tracking-tight tabular-nums">{Math.round(avgRam)}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">MB</span>
+            </div>
+            <UsageMeter used={avgRam} limit={1024} label="Of 1 GB plan" />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Icon name="database" size="sm" /> Storage
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-medium tracking-tight tabular-nums">
+                {formatCompact(instances.reduce((s: number, i: Instance) => s + (i.allocatedStorageGb ?? 0), 0))}
+              </span>
+              <span className="text-sm text-muted-foreground tabular-nums">GB</span>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Icon name="network" size="sm" /> Network
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-medium tracking-tight tabular-nums">
+                {formatCompact(instances.reduce((s: number, i: Instance) => s + ((i.usage?.bandwidth ?? 0) / 1024), 0))}
+              </span>
+              <span className="text-sm text-muted-foreground tabular-nums">GB</span>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Icon name="gauge" size="sm" /> Monthly
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-medium tracking-tight tabular-nums">
+                ₦{formatCompact(instances.reduce((s: number, i: Instance) => s + (i.plan?.priceNgn ?? 0), 0))}
+              </span>
+              <span className="text-sm text-muted-foreground tabular-nums">NGN</span>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {/* ── Charts ───────────────────────────────────────────── */}
