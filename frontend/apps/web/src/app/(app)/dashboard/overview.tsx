@@ -96,7 +96,7 @@ export function Overview() {
       <PageHeader title="Overview" description="Your fleet at a glance." />
 
       {/* ── Stat strip ───────────────────────────────────────── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Instances" value={total} unit="total">
           <Sparkline values={[running, running, running, running, running]} color="brand" />
         </Stat>
@@ -136,28 +136,30 @@ export function Overview() {
       </div>
 
       {/* ── Charts ───────────────────────────────────────────── */}
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        <ChartCard title="CPU usage" icon="cpu" loading={seriesPending} skeletonHeight={260}>
+      <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-2">
+        <ChartCard title="CPU usage" icon="cpu" loading={seriesPending} skeletonHeight={340}>
           {series ? (
             <AreaTimeSeries
               data={cpuPoints.length ? cpuPoints : [{ date: "–", cpu: 0 }]}
               series={[{ key: "cpu", label: "CPU %", color: "brand" }]}
               xKey="date"
+              height={340}
               format={(v) => `${v}%`}
             />
           ) : null}
         </ChartCard>
-        <ChartCard title="RAM usage" icon="database" loading={seriesPending} skeletonHeight={260}>
+        <ChartCard title="RAM usage" icon="database" loading={seriesPending} skeletonHeight={340}>
           {series ? (
             <AreaTimeSeries
               data={ramPoints.length ? ramPoints : [{ date: "–", ram: 0 }]}
               series={[{ key: "ram", label: "RAM MB", color: "chart-2" }]}
               xKey="date"
+              height={340}
               format={(v) => `${Math.round(v)} MB`}
             />
           ) : null}
         </ChartCard>
-        <ChartCard title="Instance status" icon="layers" loading={instancesPending} skeletonHeight={200}>
+        <ChartCard title="Instance status" icon="layers" loading={instancesPending} skeletonHeight={280}>
           <SegmentedMeter
             segments={[
               { key: "running", label: "Running", value: counts["RUNNING"] ?? 0, color: "success" },
@@ -171,7 +173,7 @@ export function Overview() {
       </div>
 
       {/* ── Fleet health ─────────────────────────────────────── */}
-      <div className="mt-6 grid gap-6 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="mt-10 grid gap-8 sm:grid-cols-3 lg:grid-cols-4">
         {health?.instances.map((inst: { instanceId: string; hostname: string | null; status: string | null; running: boolean | null; runningServices: number | null; totalServices: number | null }) => {
           const healthy = (inst.status ?? "").toUpperCase() === "RUNNING" && inst.running
           return (
@@ -180,38 +182,38 @@ export function Overview() {
               title={inst.hostname || inst.instanceId}
               loading={healthPending}
               error={health ? null : "Health unavailable"}
-              skeletonHeight={140}
+              skeletonHeight={180}
             >
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <div className="col-span-2 flex items-center justify-between p-3 rounded-lg border border-border-subtle bg-surface">
+              <div className="grid grid-cols-2 gap-4 pt-3">
+                <div className="col-span-2 flex items-center justify-between p-4 rounded-lg border border-border-subtle bg-surface">
                   <span className="text-xs text-muted-foreground">Status</span>
                   <span className={cn(healthy ? "text-success" : "text-muted-foreground", "text-xs font-medium")}>
                     {inst.status || "—"}
                   </span>
                 </div>
-                <div className="col-span-1 flex items-center justify-end p-3 rounded-lg border border-border-subtle bg-surface">
+                <div className="col-span-1 flex items-center justify-end p-4 rounded-lg border border-border-subtle bg-surface">
                   <span className="text-xs text-muted-foreground">Services</span>
                   <span className="text-xs font-medium text-foreground tabular-nums">
                     {inst.runningServices ?? 0}/{inst.totalServices ?? 0}
                   </span>
                 </div>
-                <div className="col-span-2 flex items-center justify-between p-3 rounded-lg border border-border-subtle bg-surface">
+                <div className="col-span-2 flex items-center justify-between p-4 rounded-lg border border-border-subtle bg-surface">
                   <span className="text-xs text-muted-foreground">Health</span>
-                  <TickGauge value={healthy ? 1 : 0.4} size={90} color={healthy ? "success" : "destructive"} />
+                  <TickGauge value={healthy ? 1 : 0.4} size={110} color={healthy ? "success" : "destructive"} />
                 </div>
               </div>
             </ChartCard>
           )
         })}
         {health?.instances.length === 0 && (
-          <div className="col-span-full rounded-lg border border-border-subtle bg-card p-10 text-center">
+          <div className="col-span-full rounded-lg border border-border-subtle bg-card p-12 text-center">
             <p className="text-sm text-text-muted">No instances yet. Deploy your first server to see fleet health.</p>
           </div>
         )}
       </div>
 
       {/* ── Usage by instance ────────────────────────────────── */}
-      <ChartCard title="Usage by instance (last 24h)" icon="analytics" loading={summaryPending} skeletonHeight={260}>
+      <ChartCard title="Usage by instance (last 24h)" icon="analytics" loading={summaryPending} skeletonHeight={340}>
         {summary ? (
           <DotProgressList
             items={summary.last24h.map((r: { instanceId: string; _avg: { cpuPct: number } }) => ({
@@ -228,7 +230,7 @@ export function Overview() {
       </ChartCard>
 
       {/* ── Refresh ──────────────────────────────────────────── */}
-      <div className="mt-6 flex items-center justify-between">
+      <div className="mt-10 flex items-center justify-between">
         <button
           onClick={() => refetchSummary()}
           className="text-xs text-muted-foreground hover:text-accent underline underline-offset-4"
