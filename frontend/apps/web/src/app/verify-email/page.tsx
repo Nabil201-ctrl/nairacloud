@@ -1,3 +1,5 @@
+"use client";
+
 import type { Metadata } from "next";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
