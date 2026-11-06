@@ -1,16 +1,12 @@
-"use client";
-
 import type { Metadata } from "next";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { VerifyEmailForm } from "@/components/auth/verify-email-form";
 
 export const metadata: Metadata = { title: "Verify email · NairaCloud" };
 
-export default function VerifyEmailPage() {
-  const searchParams = useSearchParams()
-  const initialToken = searchParams.get("token") ?? undefined
+export default function VerifyEmailPage({ searchParams }: { searchParams: { token?: string } }) {
+  const initialToken = searchParams.token ?? undefined
 
   return (
     <AuthShell
