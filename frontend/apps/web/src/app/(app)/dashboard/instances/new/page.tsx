@@ -25,18 +25,12 @@ const IMAGES = [
   { value: "wordpress", label: "WordPress", icon: "database", desc: "Pre-installed app image" },
 ] as const
 
-const REGIONS = [
-  { value: "Nigeria", label: "Nigeria", desc: "Lagos — closest to you" },
-  { value: "us-east-1", label: "US East (N. Virginia)", desc: "North America" },
-  { value: "eu-west-1", label: "EU West (Ireland)", desc: "Europe" },
-] as const
-
 const createInstanceSchema = z.object({
   planId: z.string().min(1, "Select a plan"),
   hostname: z.string().min(1, "Enter a hostname"),
   image: z.enum(["ubuntu-22.04", "ubuntu-24.04", "debian-12", "almalinux-9", "wordpress"]),
   imageType: z.enum(["os", "app"]),
-  region: z.string().min(1, "Select a region"),
+  region: z.string().default("Nigeria"),
   sshKeyId: z.string().nullable().optional(),
   payWith: z.literal("checkout"),
 })
@@ -49,7 +43,6 @@ export default function NewInstancePage() {
 
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
   const [selectedImage, setSelectedImage] = useState("ubuntu-24.04")
-  const [selectedRegion, setSelectedRegion] = useState<string | null>(null)
   const [selectedSshKeyId, setSelectedSshKeyId] = useState<string | null>(null)
 
   const form = useForm<z.infer<typeof createInstanceSchema>>({
@@ -59,7 +52,6 @@ export default function NewInstancePage() {
       hostname: "",
       image: "ubuntu-24.04",
       imageType: "os",
-      region: "",
       sshKeyId: null,
       payWith: "checkout",
     },
@@ -179,36 +171,6 @@ export default function NewInstancePage() {
           </div>
         </div>
 
-        {/* ── Region cards ───────────────────────────────────── */}
-        <div className="flex flex-col gap-4">
-          <label className="text-sm font-medium text-text">Region</label>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {REGIONS.map((r) => {
-              const selected = selectedRegion === r.value
-              return (
-                <Card
-                  key={r.value}
-                  onClick={() => setSelectedRegion(r.value)}
-                  className={cn(
-                    "cursor-pointer transition-colors",
-                    selected
-                      ? "ring-2 ring-brand border-brand bg-card/50"
-                      : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
-                  )}
-                >
-                  <CardContent className="flex flex-col items-center gap-2 p-5">
-                    <span className="text-sm font-medium text-text">{r.label}</span>
-                    <span className="text-xs text-text-muted">{r.desc}</span>
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
-          {!selectedRegion && (
-            <span className="text-xs text-destructive mt-2">Select a region</span>
-          )}
-        </div>
-
         {/* ── SSH Key cards ──────────────────────────────────── */}
         <div className="flex flex-col gap-4">
           <div className="flex items-baseline gap-2">
@@ -274,7 +236,7 @@ export default function NewInstancePage() {
           </Card>
         </div>
 
-        <Button type="submit" disabled={createInstance.isPending || !selectedPlanId || !selectedRegion} className="w-full">
+        <Button type="submit" disabled={createInstance.isPending || !selectedPlanId} className="w-full">
           {createInstance.isPending ? "Creating…" : "Create instance"}
         </Button>
       </form>
