@@ -303,6 +303,7 @@ export class AuthService {
     }
 
     const isNew = !user;
+    let needsVerification = false;
     if (isNew) {
       const email = info.email.toLowerCase().trim();
       const orgName = `${info.name ?? email.split('@')[0]}'s workspace`;
@@ -316,8 +317,8 @@ export class AuthService {
               avatarUrl: info.picture,
               googleId: info.sub,
               role: Role.CUSTOMER,
-              status: info.emailVerified ? UserStatus.ACTIVE : UserStatus.PENDING_VERIFICATION,
-              emailVerifiedAt: info.emailVerified ? new Date() : undefined,
+              status: UserStatus.PENDING_VERIFICATION,
+              emailVerifiedAt: undefined,
               passwordHash: undefined,
             },
           ],
@@ -335,8 +336,10 @@ export class AuthService {
         );
       });
       user = await UserModel.findOne({ _id: userId });
+      needsVerification = true;
     } else {
       // Update Google profile fields on existing account.
+      const wasUnverified = user.status === UserStatus.PENDING_VERIFICATION;
       await UserModel.updateOne(
         { _id: user.id },
         {
@@ -344,12 +347,19 @@ export class AuthService {
             googleId: info.sub,
             avatarUrl: info.picture ?? user.avatarUrl,
             name: info.name ?? user.name,
-            ...(info.emailVerified ? { emailVerifiedAt: new Date() } : {}),
-            ...(info.emailVerified ? { status: UserStatus.ACTIVE } : {}),
+            // Never auto-activate from Google's claim; verification link is required.
+            ...(!wasUnverified ? {} : { status: UserStatus.PENDING_VERIFICATION }),
+            emailVerifiedAt: undefined,
           },
         },
       );
       user = await UserModel.findOne({ _id: user.id });
+      needsVerification = user.status === UserStatus.PENDING_VERIFICATION;
+    }
+
+    // Google sign-ups and unverified Google links get the same verification-link flow.
+    if (needsVerification) {
+      await this.issueAndSendVerificationToken(user.email, user.name, { waitForMail: false });
     }
 
     const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
@@ -370,6 +380,7 @@ export class AuthService {
       mfaRequired: false,
       onboardingComplete,
       isNew,
+      needsVerification,
       ...tokens,
     };
   }

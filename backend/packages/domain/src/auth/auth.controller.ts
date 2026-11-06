@@ -164,9 +164,11 @@ export class AuthController {
       const result = await this.auth.googleLogin(info, clientIp, req.headers['user-agent']);
 
       const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
-      const redirectUrl = result.isNew
-        ? `${frontendBase}/onboarding`
-        : `${frontendBase}/dashboard`;
+      const redirectUrl = result.needsVerification
+        ? `${frontendBase}/verify-email`
+        : result.isNew
+          ? `${frontendBase}/onboarding`
+          : `${frontendBase}/dashboard`;
 
       // Set auth cookies then redirect to the frontend.
       setAuthCookies(res, this.config, {
