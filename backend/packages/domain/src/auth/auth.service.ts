@@ -32,7 +32,7 @@ import {
 } from '@nairacloud/mongoose';
 import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
-import { otpEmail, passwordResetEmail } from '../mail/templates';
+import { verifyEmailUrl, newSignupEmail, passwordResetEmail } from '../mail/templates';
 import { ReferralService } from '../referrals/referrals.service';
 import { LegalAcceptanceService } from '../legal-acceptance/legal-acceptance.service';
 import { CookieConsentService } from '../cookie-consent/cookie-consent.service';
@@ -81,7 +81,7 @@ export class AuthService {
     const existing = await UserModel.findOne({ email });
     if (existing) {
       this.logger.warn(`signup collision for ${email}`);
-      return { message: 'Check your email for a verification code.' };
+    return { message: 'Check your email for a verification link.' };
     }
 
     if (!legalAcceptances || legalAcceptances.length === 0) {
@@ -134,8 +134,27 @@ export class AuthService {
 
     await this.legalAcceptance.acceptMultiple(userId, legalAcceptances as any, 'signup', ip);
 
-    // Store OTP then send mail in the background so signup returns quickly.
-    await this.issueAndSendOtp(user.email, user.name, { waitForMail: false });
+    // Store verification token then send mail in the background so signup returns quickly.
+    await this.issueAndSendVerificationToken(user.email, user.name, { waitForMail: false });
+
+    // Notify admin of new signup (fire and forget — never blocks the customer flow).
+    const adminEmail = this.config.get<string>('ADMIN_EMAIL');
+    if (adminEmail) {
+      void this.mail
+        .send({
+          to: adminEmail,
+          ...newSignupEmail({
+            name: user.name,
+            email: user.email,
+            createdAt: user.createdAt,
+            orgName: `${dto.name ?? email.split('@')[0]}'s workspace`,
+          }),
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`admin signup notification failed for ${email}: ${msg}`);
+        });
+    }
 
     if (dto.referralCode) {
       void this.referrals.processReferralSignup(user.id, dto.referralCode).catch((err) => {
@@ -147,23 +166,14 @@ export class AuthService {
     return { message: 'Check your email for a verification code.' };
   }
 
-  async verifyEmail(emailRaw: string, otp: string, ip: string, userAgent?: string) {
-    const email = emailRaw.toLowerCase().trim();
-    const key = REDIS_KEYS.emailOtp(email);
-    const attemptsKey = REDIS_KEYS.emailOtpAttempts(email);
+  async verifyEmail(token: string, ip: string, userAgent?: string) {
+    const key = REDIS_KEYS.emailVerify(token);
     const stored = await this.redis.get(key);
     if (!stored) {
-      throw new AppError('OTP_EXPIRED', 'Verification code expired. Request a new one.', 400);
-    }
-    const attempts = await this.redis.incr(attemptsKey);
-    if (attempts === 1) await this.redis.expire(attemptsKey, OTP_TTL_SECONDS);
-    if (attempts > OTP_MAX_ATTEMPTS) {
-      throw new AppError('OTP_LOCKED', 'Too many attempts. Request a new code.', 429);
-    }
-    if (stored !== otp) {
-      throw new AppError('OTP_INVALID', 'Invalid verification code', 400);
+      throw new AppError('OTP_EXPIRED', 'Verification link expired or invalid. Request a new one.', 400);
     }
 
+    const email = stored;
     const user = await UserModel.findOne({ email });
     if (!user) throw new AppError('NOT_FOUND', 'Account not found', 404);
     if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.TERMINATED) {
@@ -182,7 +192,7 @@ export class AuthService {
       },
     );
     const updated = await UserModel.findOne({ _id: user.id });
-    await this.redis.del(key, attemptsKey);
+    await this.redis.del(key);
 
     await this.cookieConsent.mergeSessionToUser(email, updated.id);
 
@@ -217,10 +227,10 @@ export class AuthService {
     const email = emailRaw.toLowerCase().trim();
     const user = await UserModel.findOne({ email });
     if (!user || user.emailVerifiedAt) {
-      return { message: 'If the account exists and is unverified, a code was sent.' };
+      return { message: 'If the account exists and is unverified, a verification link was sent.' };
     }
-    await this.issueAndSendOtp(user.email, user.name, { waitForMail: false });
-    return { message: 'If the account exists and is unverified, a code was sent.' };
+    await this.issueAndSendVerificationToken(user.email, user.name, { waitForMail: false });
+    return { message: 'If the account exists and is unverified, a verification link was sent.' };
   }
 
   async login(emailRaw: string, password: string, ip: string, userAgent?: string) {
@@ -680,20 +690,22 @@ export class AuthService {
     };
   }
 
-  private async issueAndSendOtp(
+  private async issueAndSendVerificationToken(
     email: string,
     name: string | null,
     opts: { waitForMail?: boolean } = {},
   ) {
-    const otp = randomOtp(6);
-    await this.redis.set(REDIS_KEYS.emailOtp(email), otp, 'EX', OTP_TTL_SECONDS);
-    await this.redis.del(REDIS_KEYS.emailOtpAttempts(email));
-    const tpl = otpEmail(name, otp);
+    const token = randomToken(32);
+    await this.redis.set(REDIS_KEYS.emailVerify(token), email, 'EX', OTP_TTL_SECONDS);
+    await this.redis.del(REDIS_KEYS.emailVerifyAttempts(email));
+    const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
+    const verifyUrl = `${frontendBase}/verify-email?token=${token}`;
+    const tpl = verifyEmailUrl(name, token, verifyUrl);
     const send = this.mail.send({ to: email, ...tpl });
     if (opts.waitForMail === false) {
       void send.catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(`OTP email failed for ${email}: ${msg}`);
+        this.logger.error(`Verification email failed for ${email}: ${msg}`);
       });
       return;
     }

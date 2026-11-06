@@ -68,15 +68,10 @@ export class LoginDto {
 }
 
 export class VerifyEmailDto {
-  @ApiProperty()
-  @IsEmail()
-  email!: string;
-
-  @ApiProperty({ example: '123456' })
+  @ApiProperty({ example: 'verification_token_hex' })
   @IsString()
-  @MinLength(6)
-  @MaxLength(6)
-  otp!: string;
+  @MinLength(1)
+  token!: string;
 }
 
 export class ResendVerificationDto {

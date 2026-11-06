@@ -21,7 +21,7 @@ export function ResendVerificationForm() {
       await resendVerification.mutateAsync({ email });
       setSent(true);
     } catch (err) {
-      setError(errorMessage(err, "Couldn't resend code. Please try again."));
+      setError(errorMessage(err, "Couldn't resend link. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -30,15 +30,15 @@ export function ResendVerificationForm() {
   if (sent) {
     return (
       <div className="text-center space-y-6">
-        <h2 className="text-lg font-semibold text-white">Verification code sent</h2>
+        <h2 className="text-lg font-semibold text-white">Verification link sent</h2>
         <p className="text-sm text-white/60 max-w-xs mx-auto">
-          Check your inbox for a new 6-digit code.
+          Check your inbox for a new verification link.
         </p>
         <Link
           href="/verify-email"
           className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[15px] font-semibold text-black transition hover:bg-white/90"
         >
-          Enter code
+          Verify email
         </Link>
       </div>
     );
@@ -62,10 +62,10 @@ export function ResendVerificationForm() {
         </p>
       )}
       <div className="pt-2">
-        <SubmitButton loading={loading || resendVerification.isPending}>Resend code</SubmitButton>
+        <SubmitButton loading={loading || resendVerification.isPending}>Resend link</SubmitButton>
       </div>
       <p className="text-center text-xs leading-relaxed text-white/40">
-        Already have a code?{" "}
+        Already have a link?{" "}
         <Link href="/verify-email" className="text-white/70 underline-offset-2 hover:underline">
           Verify email
         </Link>

@@ -94,7 +94,7 @@ export const DOCS: DocSection[] = [
         <h2>What your account is</h2>
         <p>Your account is your identity on NairaCloud. One account lets you provision instances on our cluster, manage them, view invoices, and pay in naira. Everything in the dashboard belongs to a single account, and you can invite team members under it later.</p>
         <h2>Signing up</h2>
-        <p>On the Sign up page, enter your email and a password. A six-digit verification code arrives in your inbox. Enter that code and the account is ready -- email verification protects your account from unauthorized use.</p>
+        <p>On the Sign up page, enter your email and a password. A verification link arrives in your inbox. Click it and the account is ready -- email verification protects your account from unauthorized use.</p>
         <h2>Logging in</h2>
         <p>On the login page, enter the same email and password. You stay signed in with a secure session cookie shared across the site: the dashboard, docs, and marketing pages all see the same login. Open docs while you are in the dashboard and the header shows your account instead of Login.</p>
         <h2>Your session</h2>

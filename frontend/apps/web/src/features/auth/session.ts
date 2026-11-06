@@ -180,10 +180,9 @@ export function useResendVerification() {
   })
 }
 
-/** POST /v1/auth/verify-email — verify email with 6-digit OTP and start a session */
+/** POST /v1/auth/verify-email — verify email with a verification token and start a session */
 export const verifyEmailSchema = z.object({
-  email: z.string().email(),
-  otp: z.string().min(1),
+  token: z.string().min(1),
 })
 
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>

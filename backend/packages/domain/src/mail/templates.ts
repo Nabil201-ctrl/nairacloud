@@ -84,6 +84,68 @@ export function otpEmail(
   };
 }
 
+export function verifyEmailUrl(
+  name: string | null,
+  token: string,
+  verifyUrl: string,
+): { subject: string; html: string; text: string } {
+  const greeting = name ?? 'there';
+  const safeUrl = verifyUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeToken = token.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return {
+    subject: 'Verify your NairaCloud email',
+    text: `Hi ${greeting},\n\nWelcome to NairaCloud. Click the link below to verify your email address and complete your account setup.\n\n${safeUrl}\n\nOr paste this token: ${safeToken}\n\nThis link expires in 10 minutes. If you did not request this, you can safely ignore this email.\n\nNairaCloud — https://${domain}`,
+    html: wrap(
+      'Verify your email',
+      `<p>Hi ${greeting},</p>
+       <p>Welcome to NairaCloud. Click the button below to verify your email address and complete your account setup.</p>
+       <p style="text-align:center;padding:8px 0;">
+         <a href="${safeUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:10px;font-size:15px;">Verify email</a>
+       </p>
+       <p style="font-size:13px;">Or paste this verification link into your browser:<br><a href="${safeUrl}" style="color:#F4F4F6;text-decoration:underline;word-break:break-all;">${safeUrl}</a></p>
+       <p style="font-size:13px;color:#71717A;">This link expires in 10 minutes. If you did not request this, you can safely ignore this email.</p>`,
+      `Hi ${greeting}, verify your NairaCloud email. Click the link below to complete your account setup.`,
+    ),
+  };
+}
+
+export function newSignupEmail(input: {
+  name: string | null;
+  email: string;
+  createdAt: Date;
+  orgName: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = input.name ?? 'there';
+  const safeEmail = input.email.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeOrg = input.orgName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const created = input.createdAt.toLocaleString('en-NG', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return {
+    subject: `New signup: ${safeEmail}`,
+    text: `A new NairaCloud account signed up.\n\nName: ${greeting}\nEmail: ${safeEmail}\nWorkspace: ${safeOrg}\nSigned up at: ${created}\n\nNairaCloud — https://${domain}`,
+    html: wrap(
+      'New account signup',
+      `<p>A new NairaCloud account signed up.</p>
+       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:14px 16px;margin:14px 0;">
+         <tr><td style="font-size:13px;color:#71717A;">Name</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${greeting}</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Email</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safeEmail}</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Workspace</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safeOrg}</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Signed up at</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${created}</td></tr>
+       </table>
+       <p style="text-align:center;padding:8px 0;">
+         <a href="https://${domain}/dashboard" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:10px;font-size:15px;">Open admin dashboard</a>
+       </p>`,
+      `New signup: ${greeting} (${safeEmail}) — ${safeOrg} — ${created}`,
+    ),
+  };
+}
+
 export function identityVerificationEmail(
   name: string | null,
   otp: string,
