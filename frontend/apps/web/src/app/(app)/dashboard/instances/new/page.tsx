@@ -171,6 +171,7 @@ export default function NewInstancePage() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {plans.map((p: Plan) => {
               const docker = p.capSet === "docker" || p.capSet === "full"
+              const dockerLabel = !p.capSet || p.capSet === "minimal" ? "No Docker" : p.capSet === "docker" ? "Docker" : "Docker (Full)"
               const selected = selectedPlanId === p.id
               return (
                 <Card
@@ -204,8 +205,8 @@ export default function NewInstancePage() {
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-text-muted">Docker</span>
-                      <span className={cn("text-[10px] font-medium rounded-full px-2 py-0.5", docker ? "bg-success/10 text-success" : "bg-surface text-text-muted")}>
-                        {docker ? "Yes" : "No"}
+                      <span className={cn("text-[10px] font-medium rounded-full px-2 py-0.5", docker ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>
+                        {dockerLabel}
                       </span>
                     </div>
                   </CardContent>
