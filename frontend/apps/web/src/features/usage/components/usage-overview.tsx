@@ -20,7 +20,7 @@ export function UsageOverview() {
     )
   }
 
-  const running = data.instances.filter((i) => i.status.toUpperCase() === "RUNNING").length
+  const running = data.instances.filter((i: { status: string }) => i.status.toUpperCase() === "RUNNING").length
 
   return (
     <div className="grid gap-4 sm:grid-cols-3">
