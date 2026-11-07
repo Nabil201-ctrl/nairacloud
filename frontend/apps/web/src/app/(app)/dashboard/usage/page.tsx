@@ -130,8 +130,22 @@ export default function UsagePage() {
 
   const instanceCount = summary?.instanceCount ?? 0
   const running = (summary?.instances ?? []).filter((i: { status: string }) => i.status.toUpperCase() === "RUNNING").length
-  const latestCpu = cpuData[cpuData.length - 1]?.value ?? 0
-  const latestRam = ramData[ramData.length - 1]?.value ?? 0
+
+  // Fleet-wide averages from summary's per-instance 24h averages (/v1/usage/summary)
+  const fleetCpuPct = useMemo(() => {
+    const rows = summary?.last24h ?? []
+    if (!rows.length) return null
+    return rows.reduce((sum: number, r: { _avg?: { cpuPct?: number } }) => sum + (r._avg?.cpuPct ?? 0), 0) / rows.length
+  }, [summary])
+
+  const fleetRamMb = useMemo(() => {
+    const rows = summary?.last24h ?? []
+    if (!rows.length) return null
+    return rows.reduce((sum: number, r: { _avg?: { ramMb?: number } }) => sum + (r._avg?.ramMb ?? 0), 0) / rows.length
+  }, [summary])
+
+  const latestCpu = fleetCpuPct ?? cpuData[cpuData.length - 1]?.value ?? 0
+  const latestRamGb = ((fleetRamMb ?? ramData[ramData.length - 1]?.value ?? 0) / 1024)
 
   return (
     <Page width="wide">
@@ -141,7 +155,7 @@ export default function UsagePage() {
       <StatGroup>
         <Stat label="Instances" value={instanceCount} unit={running + " running"} />
         <Stat label="CPU" value={latestCpu.toFixed(0)} unit="%" />
-        <Stat label="RAM" value={latestRam.toFixed(0)} unit="%" />
+        <Stat label="RAM" value={latestRamGb.toFixed(1)} unit="GB" />
         <Stat label="Samples (24h)" value={summary?.last24h.length ?? 0} />
       </StatGroup>
 
@@ -331,9 +345,9 @@ export default function UsagePage() {
         <div className="rounded-lg border border-border-subtle bg-card p-5">
           <p className="text-xs font-medium text-text-muted">RAM</p>
           <div className="mt-2 h-4 w-full rounded-full bg-border/50 overflow-hidden">
-            <span className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, latestRam)}%` }} />
+            <span className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, latestRamGb * 100)}%` }} />
           </div>
-          <p className="mt-1 text-xs text-text">{latestRam.toFixed(1)}%</p>
+          <p className="mt-1 text-xs text-text">{latestRamGb.toFixed(1)} GB</p>
         </div>
         <div className="rounded-lg border border-border-subtle bg-card p-5">
           <p className="text-xs font-medium text-text-muted">Instances</p>

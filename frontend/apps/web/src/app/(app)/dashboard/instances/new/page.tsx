@@ -9,6 +9,13 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -53,6 +60,7 @@ export default function NewInstancePage() {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
   const [selectedImage, setSelectedImage] = useState("ubuntu-24.04")
   const [selectedSshKeyId, setSelectedSshKeyId] = useState<string | null>(null)
+  const [dockerFilter, setDockerFilter] = useState<"all" | "docker" | "no-docker">("all")
   const [authMethod, setAuthMethod] = useState<"ssh-key" | "password">("ssh-key")
   const [addKeyOpen, setAddKeyOpen] = useState(false)
 
@@ -78,6 +86,17 @@ export default function NewInstancePage() {
 
   const selectedPlan = plans.find((p: Plan) => p.id === selectedPlanId)
   const imageType = selectedImage === "wordpress" ? "app" : "os"
+
+  const supportsDocker = (p: Plan) => p.capSet === "docker" || p.capSet === "full"
+  const filteredPlans = plans.filter((p: Plan) => {
+    if (dockerFilter === "docker") return supportsDocker(p)
+    if (dockerFilter === "no-docker") return !supportsDocker(p)
+    return true
+  })
+
+  if (selectedPlanId && !filteredPlans.some((p) => p.id === selectedPlanId)) {
+    setSelectedPlanId(null)
+  }
 
   const isSshKey = authMethod === "ssh-key"
   const sshKeySelected = selectedSshKeyId !== null
@@ -168,8 +187,24 @@ export default function NewInstancePage() {
               </span>
             )}
           </div>
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium text-text">Docker support</label>
+            <Select
+              value={dockerFilter}
+              onValueChange={(value: string | null) => setDockerFilter(value as "all" | "docker" | "no-docker")}
+            >
+              <SelectTrigger className="w-full md:w-48">
+                <SelectValue placeholder="All plans" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All plans</SelectItem>
+                <SelectItem value="docker">Docker</SelectItem>
+                <SelectItem value="no-docker">No Docker</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {plans.map((p: Plan) => {
+            {filteredPlans.map((p: Plan) => {
               const docker = p.capSet === "docker" || p.capSet === "full"
               const dockerLabel = !p.capSet || p.capSet === "minimal" ? "No Docker" : p.capSet === "docker" ? "Docker" : "Docker (Full)"
               const selected = selectedPlanId === p.id

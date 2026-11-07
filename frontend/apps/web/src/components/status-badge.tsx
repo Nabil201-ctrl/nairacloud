@@ -36,6 +36,8 @@ export function StatusBadge() {
     status === "operational" ? "bg-accent" : status === "degraded" ? "bg-warning animation-pulse" : "bg-text-muted/50";
   const label = status === "operational" ? "All systems operational" : status === "degraded" ? "Systems degraded" : "Status unknown";
 
+  if (status === "unknown") return null;
+
   return (
     <a
       href="/status"

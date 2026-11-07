@@ -29,7 +29,7 @@ import { NairaCompare } from "@/components/marketing/naira-compare";
 import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketing/primitives";
 import { PricingGrid } from "@/components/marketing/pricing-grid";
 import { DISTROS } from "@/lib/catalog";
-import { getPlans, type Plan } from "@/lib/public";
+import { getPlans, getPublicStats, type Plan } from "@/lib/public";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -46,7 +46,7 @@ const FEATURES: Feature[] = [
   { icon: RocketLaunch, tag: "Provisioning", title: "Online in minutes", body: "Pick a platform, pay, and get a URL. Provisioning runs itself.", visual: <ProvisionVisual />, link: { href: "/first-vps", label: "Your first VPS" } },
   { icon: TerminalWindow, tag: "Developer tools", title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control.", visual: <TerminalVisual />, link: { href: "/docs", label: "Read the docs" } },
   { icon: Receipt, tag: "Billing", title: "Transparent billing", body: "Every cent itemized. Grace warnings before anything is suspended.", visual: <GraceVisual /> },
-  { icon: Lifebuoy, tag: "Support", title: "Real support", body: "Engineers in your timezone. Tickets answered by people who run the servers.", visual: <SupportVisual /> },
+  { icon: Lifebuoy, tag: "Support", title: "Support", body: "Tickets answered by the people who run the servers.", visual: <SupportVisual /> },
 ];
 
 const DASHBOARD_POINTS = [
@@ -72,6 +72,7 @@ const PAD = "px-5 sm:px-10 lg:px-14";
 
 export default async function Home() {
   const plans = await getPlans();
+  const stats = await getPublicStats();
   const from = plans ? cheapestPaid(plans) : null;
   const hasFree = Boolean(plans?.some((p) => p.status === "ACTIVE" && p.priceNgn === 0));
   const showPricing = Boolean(plans && plans.length > 0);
@@ -102,15 +103,24 @@ export default async function Home() {
 
           <FadeIn delay={0.08}>
             <h1 className="mt-8 text-5xl font-semibold leading-[1] tracking-[-0.03em] text-text sm:text-7xl lg:text-[5.25rem]">
-              Serious cloud.
-              <br />
-              <span className="text-accent">Cheap by design.</span>
+              Naira-priced servers for your APIs, bots and backends
             </h1>
           </FadeIn>
 
           <FadeIn delay={0.16}>
             <p className="mx-auto mt-7 max-w-[38rem] text-lg leading-relaxed text-text-secondary">
-              Linux servers with root SSH, priced in naira. Choose a plan, pay, and SSH in minutes later — no dollar card, no conversion fees.
+              Linux servers with root SSH, priced in naira. Choose a plan, pay, and SSH in minutes — no dollar card, no conversion fees.
+            </p>
+          </FadeIn>
+
+          <FadeIn delay={0.22}>
+            <p className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm text-text-secondary">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
+                <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> NestJS, Node, Python and Go APIs
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
+                Postgres · Redis · bots
+              </span>
             </p>
           </FadeIn>
 
@@ -263,6 +273,9 @@ export default async function Home() {
         <div className="mt-14">
           <NairaCompare />
         </div>
+        <p className="mt-10 text-center text-sm text-text-secondary">
+          1 GB server: ₦4,000/month here vs about $6 (~₦8,000) elsewhere — before FX fees.
+        </p>
       </FrameSection>
 
       {/* ── 05 Pricing ─────────────────────────────────────────────────── */}
@@ -282,7 +295,7 @@ export default async function Home() {
             />
           </FadeIn>
           <FadeIn delay={0.1} className="mt-14">
-            <PricingGrid plans={plans.slice(0, 4)} />
+            <PricingGrid plans={plans} />
           </FadeIn>
         </FrameSection>
       )}
@@ -307,6 +320,19 @@ export default async function Home() {
         </FadeIn>
       </FrameSection>
 
+      {/* ── Social proof ─────────────────────────────────────────────── */}
+      {stats?.customers && (
+        <FrameSection innerClassName="py-10 md:py-14">
+          <FadeIn>
+            <div className="max-w-3xl mx-auto rounded-xl border border-border bg-card p-10 sm:p-14 text-center">
+              <p className="text-lg leading-relaxed text-text-secondary">
+                {stats.customers.toLocaleString("en-NG")} developers hosting here — APIs, bots and backends on naira-priced servers.
+              </p>
+            </div>
+          </FadeIn>
+        </FrameSection>
+      )}
+
       {/* ── 08 FAQ ─────────────────────────────────────────────────────── */}
       <FrameSection label={label("faq", "FAQ")}>
         <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20">
@@ -314,7 +340,7 @@ export default async function Home() {
             <SectionHeading title="Questions, answered" description="The short version of how NairaCloud works today." />
           </FadeIn>
           <FadeIn delay={0.1}>
-            <Faq items={FAQ_ITEMS.slice(0, 4)} />
+            <Faq items={FAQ_ITEMS} />
           </FadeIn>
         </div>
       </FrameSection>
@@ -326,9 +352,9 @@ export default async function Home() {
           <h2 className="mx-auto max-w-3xl text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] sm:text-5xl md:text-6xl">
             Your next server is one checkout away.
           </h2>
-          <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
-            Create your account and deploy your first server in minutes. Cheap naira billing, fast servers, and an infrastructure team in your timezone.
-          </p>
+            <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
+              Create your account and deploy your first server in minutes. Cheap naira billing, fast servers, backed by the team that runs them.
+            </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
               <a href={SIGNUP_URL}>

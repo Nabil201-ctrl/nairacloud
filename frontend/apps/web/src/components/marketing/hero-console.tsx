@@ -9,7 +9,7 @@ import { EASE } from "./motion";
 
 const COMMAND = "nairacloud deploy --plan starter";
 const STEPS = [
-  "Slapping instance together...",
+  "Provisioning your instance",
   "Instance booting · Ubuntu 24.04",
 ];
 // phase 0 = typing, 1..2 = step N running, 3 = ready (held), then loop.

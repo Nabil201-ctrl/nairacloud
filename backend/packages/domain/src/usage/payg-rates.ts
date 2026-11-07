@@ -22,10 +22,10 @@ function num(config: ConfigService, key: string, fallback: number): number {
 
 export function paygRatesFromEnv(config: ConfigService): PaygRates {
   return {
-    perExtraCpuNgn: num(config, 'USAGE_RATE_CPU_NGN', 2000),
-    perExtraRamGbNgn: num(config, 'USAGE_RATE_RAM_GB_NGN', 1500),
-    perTrafficGbNgn: num(config, 'USAGE_RATE_EGRESS_GB_NGN', 20),
-    includedTrafficGb: num(config, 'USAGE_INCLUDED_EGRESS_GB', 100),
+    perExtraCpuNgn: num(config, 'USAGE_RATE_CPU_NGN', 700),
+    perExtraRamGbNgn: num(config, 'USAGE_RATE_RAM_GB_NGN', 700),
+    perTrafficGbNgn: num(config, 'USAGE_RATE_EGRESS_GB_NGN', 400),
+    includedTrafficGb: num(config, 'USAGE_INCLUDED_EGRESS_GB', 2),
     autoscaleCpuThreshold: num(config, 'USAGE_AUTOSCALE_CPU_THRESHOLD', 80),
     autoscaleRamThreshold: num(config, 'USAGE_AUTOSCALE_RAM_THRESHOLD', 85),
     autoscaleCpuMax: num(config, 'USAGE_AUTOSCALE_CPU_MAX', 8),

@@ -11,10 +11,10 @@
  */
 export const PLAN_NAIRA = {
   free: 0,
-  starter: 3_500,
-  basic: 7_000,
-  standard: 14_000,
-  pro: 28_000,
+  starter: 4_000,
+  basic: 6_000,
+  standard: 9_000,
+  pro: 12_000,
 } as const;
 
 /**

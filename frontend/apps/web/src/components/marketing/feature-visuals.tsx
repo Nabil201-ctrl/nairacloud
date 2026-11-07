@@ -224,8 +224,8 @@ export function ProvisionVisual() {
 const TERM = [
   { t: "$ ssh root@197.210.29.4 -p 2201", c: "text-text" },
   { t: "Welcome to Ubuntu 24.04 LTS", c: "text-text-muted" },
-  { t: "root@api-prod:~# docker compose up -d", c: "text-text" },
-  { t: "✔ Container api  Started", c: "text-accent" },
+  { t: "root@api-prod:~# node index.js", c: "text-text" },
+  { t: "✔ API listening on :3000", c: "text-accent" },
 ];
 export function TerminalVisual() {
   const { ref, step } = useLoopStep(2, 5200);
