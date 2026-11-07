@@ -56,7 +56,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.auth.verifyEmail(
-      dto.token,
+      dto,
       clientIp(req),
       req.headers['user-agent'],
     );

@@ -17,18 +17,23 @@ export function VerifyEmailForm({
   const router = useRouter();
   const [email, setEmail] = useState(initialEmail ?? "");
   const [token, setToken] = useState(initialToken ?? "");
+  const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
   const verifyEmail = useVerifyEmail()
   const resendVerification = useResendVerification()
   const autoVerified = useRef(false)
 
-  async function verify(tokenValue: string) {
+  function complete(result: { onboardingComplete?: boolean }) {
+    router.push(result.onboardingComplete ? "/dashboard" : "/onboarding")
+  }
+
+  async function verifyToken(tokenValue: string) {
     setError("");
     setLoading(true);
     try {
-      const result = await verifyEmail.mutateAsync({ token: tokenValue })
-      router.push(result.onboardingComplete ? "/dashboard" : "/onboarding")
+      complete(await verifyEmail.mutateAsync({ token: tokenValue }))
     } catch (err) {
       setError(errorMessage(err, "Invalid or expired verification link. Please request a new one."));
     } finally {
@@ -36,9 +41,25 @@ export function VerifyEmailForm({
     }
   }
 
+  async function verifyCode() {
+    setError("");
+    setLoading(true);
+    try {
+      complete(await verifyEmail.mutateAsync({ email: email.trim(), otp: otp.trim() }))
+    } catch (err) {
+      setError(errorMessage(err, "Invalid or expired verification code. Please request a new one."));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    await verify(token);
+    if (token) {
+      await verifyToken(token);
+    } else {
+      await verifyCode();
+    }
   }
 
   // A token in the URL means the user clicked the email link — verify it
@@ -46,18 +67,19 @@ export function VerifyEmailForm({
   useEffect(() => {
     if (!initialToken || autoVerified.current) return
     autoVerified.current = true
-    void verify(initialToken)
+    void verifyToken(initialToken)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialToken])
 
-  async function handleResend(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function handleResend() {
     setError("");
+    setSent(false);
     setLoading(true);
     try {
-      await resendVerification.mutateAsync({ email })
+      await resendVerification.mutateAsync({ email: email.trim() });
+      setSent(true);
     } catch (err) {
-      setError(errorMessage(err, "Couldn't resend link. Please try again."));
+      setError(errorMessage(err, "Couldn't resend. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -68,29 +90,13 @@ export function VerifyEmailForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {hasToken ? (
-        <>
-          <Field
-            label="Verification token"
-            name="token"
-            value={token}
-            readOnly
-            required
-          />
-          {error && (
-            <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {error}
-            </p>
-          )}
-          <div className="pt-2">
-            <SubmitButton loading={loading || verifyEmail.isPending}>Verify email</SubmitButton>
-          </div>
-          <p className="text-center text-xs text-white/50">
-            Didn't receive a link?{" "}
-            <Link href="/resend-verification" className="text-white underline-offset-2 hover:underline">
-              Resend link
-            </Link>
-          </p>
-        </>
+        <Field
+          label="Verification token"
+          name="token"
+          value={token}
+          readOnly
+          required
+        />
       ) : (
         <>
           <Field
@@ -103,15 +109,52 @@ export function VerifyEmailForm({
             onChange={(e) => setEmail(e.target.value)}
             required
           />
-          {error && (
-            <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {error}
-            </p>
-          )}
-          <div className="pt-2">
-            <SubmitButton loading={loading || resendVerification.isPending}>Send verification link</SubmitButton>
-          </div>
+          <Field
+            label="Verification code"
+            name="otp"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="123456"
+            maxLength={6}
+            value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            required
+          />
         </>
+      )}
+      {error && (
+        <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+      {sent && (
+        <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+          A new verification email was sent.
+        </p>
+      )}
+      <div className="pt-2">
+        <SubmitButton loading={loading || verifyEmail.isPending}>Verify email</SubmitButton>
+      </div>
+      {!hasToken && (
+        <p className="text-center text-xs text-white/50">
+          Didn't receive it?{" "}
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={loading || resendVerification.isPending}
+            className="font-medium text-white underline-offset-2 hover:underline disabled:opacity-60"
+          >
+            Resend code
+          </button>
+        </p>
+      )}
+      {hasToken && (
+        <p className="text-center text-xs text-white/50">
+          Didn't receive a link?{" "}
+          <Link href="/resend-verification" className="text-white underline-offset-2 hover:underline">
+            Resend link
+          </Link>
+        </p>
       )}
       <p className="text-center text-xs leading-relaxed text-white/40">
         Already verified?{" "}

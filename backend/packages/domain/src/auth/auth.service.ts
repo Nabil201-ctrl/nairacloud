@@ -160,14 +160,51 @@ export class AuthService {
     return { message: 'Check your email for a verification code.' };
   }
 
-  async verifyEmail(token: string, ip: string, userAgent?: string) {
-    const key = REDIS_KEYS.emailVerify(token);
-    const stored = await this.redis.get(key);
-    if (!stored) {
-      throw new AppError('OTP_EXPIRED', 'Verification link expired or invalid. Request a new one.', 400);
+  async verifyEmail(
+    input: { token?: string; email?: string; otp?: string },
+    ip: string,
+    userAgent?: string,
+  ) {
+    let email: string;
+    const keysToDelete: string[] = [];
+
+    if (input.token) {
+      // Link flow: the token maps back to the address it was issued for.
+      const key = REDIS_KEYS.emailVerify(input.token);
+      const stored = await this.redis.get(key);
+      if (!stored) {
+        throw new AppError(
+          'OTP_EXPIRED',
+          'Verification link expired or invalid. Request a new one.',
+          400,
+        );
+      }
+      email = stored;
+      keysToDelete.push(key);
+    } else {
+      // Code flow (older deployments email a 6-digit OTP).
+      email = (input.email ?? '').toLowerCase().trim();
+      const otp = input.otp ?? '';
+      if (!email || !otp) {
+        throw new AppError('OTP_INVALID', 'Email and verification code are required', 400);
+      }
+      const key = REDIS_KEYS.emailOtp(email);
+      const attemptsKey = REDIS_KEYS.emailOtpAttempts(email);
+      const stored = await this.redis.get(key);
+      if (!stored) {
+        throw new AppError('OTP_EXPIRED', 'Verification code expired. Request a new one.', 400);
+      }
+      const attempts = await this.redis.incr(attemptsKey);
+      if (attempts === 1) await this.redis.expire(attemptsKey, OTP_TTL_SECONDS);
+      if (attempts > OTP_MAX_ATTEMPTS) {
+        throw new AppError('OTP_LOCKED', 'Too many attempts. Request a new code.', 429);
+      }
+      if (stored !== otp) {
+        throw new AppError('OTP_INVALID', 'Invalid verification code', 400);
+      }
+      keysToDelete.push(key, attemptsKey);
     }
 
-    const email = stored;
     const user = await UserModel.findOne({ email });
     if (!user) throw new AppError('NOT_FOUND', 'Account not found', 404);
     if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.TERMINATED) {
@@ -186,7 +223,7 @@ export class AuthService {
       },
     );
     const updated = await UserModel.findOne({ _id: user.id });
-    await this.redis.del(key);
+    await this.redis.del(...keysToDelete);
 
     await this.cookieConsent.mergeSessionToUser(email, updated.id);
 

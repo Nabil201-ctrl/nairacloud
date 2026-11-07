@@ -17,7 +17,7 @@ export default async function VerifyEmailPage({
   return (
     <AuthShell
       title="Verify your email"
-      subtitle="Click the verification link in your email, or paste the token below."
+      subtitle="Click the verification link in your email, or enter the 6-digit code below."
       footer={
         <>
           Didn't receive a link?{" "}

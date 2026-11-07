@@ -7,6 +7,7 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -67,11 +68,28 @@ export class LoginDto {
   password!: string;
 }
 
+/**
+ * Accepts either the emailed link token (`{ token }`) or the 6-digit code
+ * (`{ email, otp }`). Older deployments send codes; current ones send links.
+ */
 export class VerifyEmailDto {
-  @ApiProperty({ example: 'verification_token_hex' })
+  @ApiPropertyOptional({ example: 'verification_token_hex' })
+  @ValidateIf((o: VerifyEmailDto) => !o.email && !o.otp)
   @IsString()
   @MinLength(1)
-  token!: string;
+  token?: string;
+
+  @ApiPropertyOptional({ example: 'ada@example.com' })
+  @ValidateIf((o: VerifyEmailDto) => !o.token)
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional({ example: '123456' })
+  @ValidateIf((o: VerifyEmailDto) => !o.token)
+  @IsString()
+  @MinLength(6)
+  @MaxLength(6)
+  otp?: string;
 }
 
 export class ResendVerificationDto {
