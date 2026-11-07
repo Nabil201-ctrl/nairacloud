@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect } from "react"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 
@@ -12,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { useViewer } from "@/features/auth/session"
 
 const PURPOSES = [
   { value: "website", label: "Website" },
@@ -25,8 +27,15 @@ type Step = "purpose" | "keys"
 
 export default function OnboardingPage() {
   const router = useRouter()
+  const { data: viewer } = useViewer()
   const [step, setStep] = useState<Step>("purpose")
   const [purpose, setPurpose] = useState<string | null>("")
+
+  useEffect(() => {
+    if (viewer && !(viewer as { emailVerifiedAt?: Date | null }).emailVerifiedAt) {
+      router.replace("/verify-email")
+    }
+  }, [viewer, router])
 
   const addSshKey = () => {
     router.push("/dashboard/ssh-keys")
