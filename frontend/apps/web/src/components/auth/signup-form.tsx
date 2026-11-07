@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
@@ -29,11 +29,10 @@ export function SignupForm({
   prefillName?: string;
 } = {}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [showPopup, setShowPopup] = useState(googleSignup || searchParams.get("google") === "1");
+  const [showPopup, setShowPopup] = useState(googleSignup);
   const score = strength(password);
   const signUp = useSignUp();
 
