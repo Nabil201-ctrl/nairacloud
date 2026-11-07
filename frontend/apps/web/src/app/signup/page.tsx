@@ -5,7 +5,13 @@ import { SignupForm } from "@/components/auth/signup-form";
 
 export const metadata: Metadata = { title: "Sign up · NairaCloud" };
 
-export default function SignupPage({ searchParams }: { searchParams: { google?: string; email?: string; name?: string } }) {
+export default async function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string; email?: string; name?: string }>;
+}) {
+  const params = await searchParams;
+
   return (
     <AuthShell
       title="Create your account"
@@ -19,7 +25,7 @@ export default function SignupPage({ searchParams }: { searchParams: { google?: 
         </>
       }
     >
-      <SignupForm googleSignup={searchParams.google === "1"} prefillEmail={searchParams.email ?? ""} prefillName={searchParams.name ?? ""} />
+      <SignupForm googleSignup={params.google === "1"} prefillEmail={params.email ?? ""} prefillName={params.name ?? ""} />
     </AuthShell>
   );
 }

@@ -4,6 +4,8 @@ export type JwtPayload = {
   role: 'CUSTOMER' | 'ADMIN' | 'SUPPORT' | 'PARTNER';
   orgId: string;
   typ: 'access' | 'refresh';
+  /** Account status at issuance. Only ACTIVE accounts may hold a session. */
+  status?: string;
   /** Whether the session has completed an MFA challenge. Only meaningful for interactive JWT sessions. */
   mfa?: boolean;
 };

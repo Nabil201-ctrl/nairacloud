@@ -2,12 +2,14 @@ import type { Metadata } from "next"
 
 import { AppShell } from "@/components/app-shell/app-shell"
 import { SessionWarmup } from "@/components/app-shell/session-warmup"
+import { requireActiveSession } from "@/lib/session-server"
 
 export const metadata: Metadata = {
   title: { default: "Dashboard", template: "%s — NairaCloud" },
 }
 
-export default function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
+export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
+  await requireActiveSession()
   return (
     <AppShell>
       <SessionWarmup>{children}</SessionWarmup>

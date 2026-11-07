@@ -170,15 +170,6 @@ export class AuthController {
 
       const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
 
-      // New Google users without an account: redirect to signup with a message.
-      if (result.needsSignup) {
-        const signupUrl = new URL(`${frontendBase}/signup`);
-        signupUrl.searchParams.set('google', '1');
-        signupUrl.searchParams.set('email', result.user.email);
-        signupUrl.searchParams.set('name', result.user.name ?? '');
-        return res.redirect(signupUrl.toString());
-      }
-
       // Unverified accounts get no session: send them to the verification page
       // instead of setting cookies and letting them walk into the app.
       if (result.needsVerification) {
