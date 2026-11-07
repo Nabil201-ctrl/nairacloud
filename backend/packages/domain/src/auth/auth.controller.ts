@@ -65,7 +65,12 @@ export class AuthController {
       refresh: result.refresh,
       csrf: result.csrf,
     });
-    return { message: result.message, user: result.user, mfaRequired: result.mfaRequired };
+    return {
+      message: result.message,
+      user: result.user,
+      mfaRequired: result.mfaRequired,
+      onboardingComplete: result.onboardingComplete === true,
+    };
   }
 
   @Public()
@@ -164,11 +169,14 @@ export class AuthController {
       const result = await this.auth.googleLogin(info, clientIp, req.headers['user-agent']);
 
       const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
-      const redirectUrl = result.needsVerification
-        ? `${frontendBase}/verify-email`
-        : result.isNew
-          ? `${frontendBase}/onboarding`
-          : `${frontendBase}/dashboard`;
+
+      // Unverified accounts get no session: send them to the verification page
+      // instead of setting cookies and letting them walk into the app.
+      if (result.needsVerification) {
+        const verifyUrl = new URL(`${frontendBase}/verify-email`);
+        verifyUrl.searchParams.set('email', result.user.email);
+        return res.redirect(verifyUrl.toString());
+      }
 
       // Set auth cookies then redirect to the frontend.
       setAuthCookies(res, this.config, {
@@ -176,6 +184,9 @@ export class AuthController {
         refresh: result.refresh,
         csrf: result.csrf,
       });
+      const redirectUrl = result.isNew
+        ? `${frontendBase}/onboarding`
+        : `${frontendBase}/dashboard`;
       return res.redirect(redirectUrl);
     } catch (err) {
       this.logger?.error?.(`Google OAuth callback failed: ${err instanceof Error ? err.message : String(err)}`);

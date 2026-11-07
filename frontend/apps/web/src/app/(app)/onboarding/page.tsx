@@ -32,9 +32,7 @@ export default function OnboardingPage() {
   const [purpose, setPurpose] = useState<string | null>("")
 
   useEffect(() => {
-    if (viewer && !(viewer as { emailVerifiedAt?: Date | null }).emailVerifiedAt) {
-      router.replace("/verify-email")
-    }
+    if (viewer?.status === "PENDING_VERIFICATION") router.replace("/verify-email")
   }, [viewer, router])
 
   const addSshKey = () => {

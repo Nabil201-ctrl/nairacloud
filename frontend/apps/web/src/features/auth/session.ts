@@ -13,6 +13,9 @@ export const viewerSchema = z
     name: z.string().nullable(),
     email: z.string(),
     image: z.string().nullable().optional(),
+    status: z.string().optional(),
+    emailVerifiedAt: z.string().nullable().optional(),
+    onboardingComplete: z.boolean().optional(),
   })
   .passthrough()
 
@@ -190,6 +193,7 @@ export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>
 export const verifyEmailResponseSchema = z.object({
   message: z.string(),
   user: viewerSchema,
+  onboardingComplete: z.boolean().optional(),
 })
 
 export type VerifyEmailResponse = z.infer<typeof verifyEmailResponseSchema>

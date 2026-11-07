@@ -14,13 +14,15 @@ export function middleware(request: NextRequest) {
   const accessToken = request.cookies.get("nc_access")?.value
   const refreshToken = request.cookies.get("nc_refresh")?.value
   const hasSession = Boolean(accessToken && refreshToken)
-  const isDashboard = request.nextUrl.pathname.startsWith("/dashboard")
+  const isProtected =
+    request.nextUrl.pathname.startsWith("/dashboard") ||
+    request.nextUrl.pathname.startsWith("/onboarding")
   const isAuthPage =
     request.nextUrl.pathname === "/login" ||
     request.nextUrl.pathname === "/signup" ||
     request.nextUrl.pathname === "/signin"
 
-  if (!hasSession && isDashboard) {
+  if (!hasSession && isProtected) {
     const login = new URL("/login", request.url)
     login.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search)
     return NextResponse.redirect(login)
@@ -34,5 +36,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/login", "/signup", "/signin"],
+  matcher: ["/dashboard/:path*", "/onboarding/:path*", "/login", "/signup", "/signin"],
 }

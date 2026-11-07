@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
 import { useSignIn } from "@/features/auth/session";
+import { ApiError } from "@/lib/api-client";
 import { errorMessage } from "@/lib/errors";
 
 export function LoginForm() {
@@ -27,6 +28,10 @@ export function LoginForm() {
       const next = searchParams.get("next") ?? searchParams.get("callbackUrl") ?? "/dashboard";
       window.location.assign(next.startsWith("/") ? next : "/dashboard");
     } catch (err) {
+      if (err instanceof ApiError && err.code === "EMAIL_UNVERIFIED") {
+        window.location.assign(`/verify-email?email=${encodeURIComponent(email)}`);
+        return;
+      }
       setError(errorMessage(err, "Invalid email or password."));
     } finally {
       setLoading(false);

@@ -5,8 +5,14 @@ import { VerifyEmailForm } from "@/components/auth/verify-email-form";
 
 export const metadata: Metadata = { title: "Verify email · NairaCloud" };
 
-export default function VerifyEmailPage({ searchParams }: { searchParams: { token?: string } }) {
-  const initialToken = searchParams.token ?? undefined
+export default async function VerifyEmailPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ token?: string; email?: string }>;
+}) {
+  const params = await searchParams;
+  const initialToken = params.token ?? undefined;
+  const initialEmail = params.email ?? undefined;
 
   return (
     <AuthShell
@@ -21,7 +27,7 @@ export default function VerifyEmailPage({ searchParams }: { searchParams: { toke
         </>
       }
     >
-      <VerifyEmailForm initialToken={initialToken} />
+      <VerifyEmailForm initialToken={initialToken} initialEmail={initialEmail} />
     </AuthShell>
   );
 }

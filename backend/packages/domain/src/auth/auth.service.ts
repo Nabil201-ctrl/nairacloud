@@ -193,14 +193,19 @@ export class AuthService {
     const pendingLegal = await this.legalAcceptance.getPendingAcceptances(updated.id);
     const hasPendingLegal = pendingLegal.length > 0;
 
-    const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
+    const [org, sshKeyCount] = await Promise.all([
+      OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 }),
+      SshKeyModel.countDocuments({ userId: user.id }),
+    ]);
+    const orgId = org?.organizationId ?? '';
+    const onboardingComplete = updated.role !== Role.CUSTOMER || sshKeyCount > 0;
     const requiresMfa = updated.twoFactorEnabled === true;
     const tokens = await this.issueTokens(
       {
         id: updated.id,
         email: updated.email,
         role: updated.role,
-        orgId: org?.organizationId ?? '',
+        orgId,
       },
       ip,
       userAgent,
@@ -209,10 +214,11 @@ export class AuthService {
 
     return {
       message: 'Email verified. You can continue.',
-      user: this.safeUser(updated, org?.organizationId ?? ''),
+      user: { ...this.safeUser(updated, orgId), onboardingComplete },
       pendingLegalAcceptances: pendingLegal,
       hasPendingLegal,
       mfaRequired: requiresMfa,
+      onboardingComplete,
       ...tokens,
     };
   }
@@ -297,6 +303,14 @@ export class AuthService {
     }
 
     const isNew = !user;
+    if (
+      user &&
+      (user.status === UserStatus.SUSPENDED ||
+        user.status === UserStatus.DELETED ||
+        user.status === UserStatus.TERMINATED)
+    ) {
+      throw new AppError('ACCOUNT_SUSPENDED', 'Account is not active', 403);
+    }
     let needsVerification = false;
     if (isNew) {
       const email = info.email.toLowerCase().trim();
@@ -332,7 +346,8 @@ export class AuthService {
       user = await UserModel.findOne({ _id: userId });
       needsVerification = true;
     } else {
-      // Update Google profile fields on existing account.
+      // Update Google profile fields on existing account. Never auto-activate
+      // from Google's claim, and never wipe verification from an ACTIVE account.
       const wasUnverified = user.status === UserStatus.PENDING_VERIFICATION;
       await UserModel.updateOne(
         { _id: user.id },
@@ -341,24 +356,34 @@ export class AuthService {
             googleId: info.sub,
             avatarUrl: info.picture ?? user.avatarUrl,
             name: info.name ?? user.name,
-            // Never auto-activate from Google's claim; verification link is required.
-            ...(!wasUnverified ? {} : { status: UserStatus.PENDING_VERIFICATION }),
-            emailVerifiedAt: undefined,
+            ...(wasUnverified ? { status: UserStatus.PENDING_VERIFICATION } : {}),
           },
         },
       );
       user = await UserModel.findOne({ _id: user.id });
-      needsVerification = user.status === UserStatus.PENDING_VERIFICATION;
-    }
-
-    // Google sign-ups and unverified Google links get the same verification-link flow.
-    if (needsVerification) {
-      await this.issueAndSendVerificationToken(user.email, user.name, { waitForMail: false });
+      needsVerification = wasUnverified;
     }
 
     const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
+    const orgId = org?.organizationId ?? '';
+
+    // Unverified accounts get the verification link and NO session. Issuing
+    // tokens/cookies here would let them bypass verification entirely.
+    if (needsVerification) {
+      await this.issueAndSendVerificationToken(user.email, user.name, { waitForMail: false });
+      return {
+        user: this.safeUser(user, orgId),
+        pendingLegalAcceptances: [],
+        hasPendingLegal: false,
+        mfaRequired: false,
+        onboardingComplete: false,
+        isNew,
+        needsVerification: true as const,
+      };
+    }
+
     const tokens = await this.issueTokens(
-      { id: user.id, email: user.email, role: user.role, orgId: org?.organizationId ?? '' },
+      { id: user.id, email: user.email, role: user.role, orgId },
       ip,
       userAgent,
       { mfa: false },
@@ -368,13 +393,13 @@ export class AuthService {
     const onboardingComplete = user.role !== Role.CUSTOMER || sshKeyCount > 0;
 
     return {
-      user: { ...this.safeUser(user, org?.organizationId ?? ''), onboardingComplete },
+      user: { ...this.safeUser(user, orgId), onboardingComplete },
       pendingLegalAcceptances: [],
       hasPendingLegal: false,
       mfaRequired: false,
       onboardingComplete,
       isNew,
-      needsVerification,
+      needsVerification: false as const,
       ...tokens,
     };
   }

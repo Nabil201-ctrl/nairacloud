@@ -50,7 +50,7 @@ export function SignupForm() {
           { documentType: "dpa", version: "1.0.0" },
         ],
       });
-      router.push("/verify-email");
+      router.push(`/verify-email?email=${encodeURIComponent(email)}`);
     } catch (err) {
       setError(errorMessage(err, "Something went wrong. Please try again."));
     } finally {

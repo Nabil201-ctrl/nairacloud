@@ -2,33 +2,53 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Field, SubmitButton } from "./field";
 import { useVerifyEmail, useResendVerification } from "@/features/auth/session";
 import { errorMessage } from "@/lib/errors";
 
-export function VerifyEmailForm({ initialToken }: { initialToken?: string }) {
+export function VerifyEmailForm({
+  initialToken,
+  initialEmail,
+}: {
+  initialToken?: string;
+  initialEmail?: string;
+}) {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail ?? "");
   const [token, setToken] = useState(initialToken ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const verifyEmail = useVerifyEmail()
   const resendVerification = useResendVerification()
+  const autoVerified = useRef(false)
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function verify(tokenValue: string) {
     setError("");
     setLoading(true);
     try {
-      await verifyEmail.mutateAsync({ token })
-      router.push("/dashboard")
+      const result = await verifyEmail.mutateAsync({ token: tokenValue })
+      router.push(result.onboardingComplete ? "/dashboard" : "/onboarding")
     } catch (err) {
       setError(errorMessage(err, "Invalid or expired verification link. Please request a new one."));
     } finally {
       setLoading(false);
     }
   }
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    await verify(token);
+  }
+
+  // A token in the URL means the user clicked the email link — verify it
+  // automatically instead of making them press a button.
+  useEffect(() => {
+    if (!initialToken || autoVerified.current) return
+    autoVerified.current = true
+    void verify(initialToken)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialToken])
 
   async function handleResend(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
