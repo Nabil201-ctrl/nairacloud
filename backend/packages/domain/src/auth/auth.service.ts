@@ -311,58 +311,37 @@ export class AuthService {
     ) {
       throw new AppError('ACCOUNT_SUSPENDED', 'Account is not active', 403);
     }
-    let needsVerification = false;
+
+    // New Google users are NOT auto-created. They must signup first.
     if (isNew) {
-      const email = info.email.toLowerCase().trim();
-      const orgName = `${info.name ?? email.split('@')[0]}'s workspace`;
-      let userId = '';
-      await this.db.withTransaction(async (session) => {
-        const [created] = await UserModel.create(
-          [
-            {
-              email,
-              name: info.name,
-              avatarUrl: info.picture,
-              googleId: info.sub,
-              role: Role.CUSTOMER,
-              status: UserStatus.PENDING_VERIFICATION,
-              emailVerifiedAt: undefined,
-              passwordHash: undefined,
-            },
-          ],
-          { session },
-        );
-        userId = created.id;
-        await NotificationSettingsModel.create([{ userId: created.id }], { session });
-        const [org] = await OrganizationModel.create(
-          [{ name: orgName, ownerId: created.id }],
-          { session },
-        );
-        await OrganizationMemberModel.create(
-          [{ organizationId: org.id, userId: created.id, role: 'owner' }],
-          { session },
-        );
-      });
-      user = await UserModel.findOne({ _id: userId });
-      needsVerification = true;
-    } else {
-      // Update Google profile fields on existing account. Never auto-activate
-      // from Google's claim, and never wipe verification from an ACTIVE account.
-      const wasUnverified = user.status === UserStatus.PENDING_VERIFICATION;
-      await UserModel.updateOne(
-        { _id: user.id },
-        {
-          $set: {
-            googleId: info.sub,
-            avatarUrl: info.picture ?? user.avatarUrl,
-            name: info.name ?? user.name,
-            ...(wasUnverified ? { status: UserStatus.PENDING_VERIFICATION } : {}),
-          },
-        },
-      );
-      user = await UserModel.findOne({ _id: user.id });
-      needsVerification = wasUnverified;
+      return {
+        user: this.safeUser({ email: info.email.toLowerCase().trim(), name: info.name } as any, ''),
+        pendingLegalAcceptances: [],
+        hasPendingLegal: false,
+        mfaRequired: false,
+        onboardingComplete: false,
+        isNew: true,
+        needsSignup: true as const,
+      };
     }
+
+    // Update Google profile fields on existing account. Never auto-activate
+    // from Google's claim, and never wipe verification from an ACTIVE account.
+    let needsVerification = false;
+    const wasUnverified = user.status === UserStatus.PENDING_VERIFICATION;
+    await UserModel.updateOne(
+      { _id: user.id },
+      {
+        $set: {
+          googleId: info.sub,
+          avatarUrl: info.picture ?? user.avatarUrl,
+          name: info.name ?? user.name,
+          ...(wasUnverified ? { status: UserStatus.PENDING_VERIFICATION } : {}),
+        },
+      },
+    );
+    user = await UserModel.findOne({ _id: user.id });
+    needsVerification = wasUnverified;
 
     const org = await OrganizationMemberModel.findOne({ userId: user.id }).sort({ createdAt: 1 });
     const orgId = org?.organizationId ?? '';

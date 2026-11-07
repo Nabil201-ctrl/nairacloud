@@ -5,7 +5,7 @@ import { SignupForm } from "@/components/auth/signup-form";
 
 export const metadata: Metadata = { title: "Sign up · NairaCloud" };
 
-export default function SignupPage() {
+export default function SignupPage({ searchParams }: { searchParams: { google?: string; email?: string; name?: string } }) {
   return (
     <AuthShell
       title="Create your account"
@@ -19,7 +19,7 @@ export default function SignupPage() {
         </>
       }
     >
-      <SignupForm />
+      <SignupForm googleSignup={searchParams.google === "1"} prefillEmail={searchParams.email ?? ""} prefillName={searchParams.name ?? ""} />
     </AuthShell>
   );
 }

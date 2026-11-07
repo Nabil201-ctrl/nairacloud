@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Field, PasswordField, SubmitButton } from "./field";
 import { GoogleButton, OrDivider } from "./google-button";
@@ -19,11 +19,21 @@ function strength(pw: string) {
 
 const LABELS = ["Too short", "Weak", "Okay", "Good", "Strong"];
 
-export function SignupForm() {
+export function SignupForm({
+  googleSignup = false,
+  prefillEmail = "",
+  prefillName = "",
+}: {
+  googleSignup?: boolean;
+  prefillEmail?: string;
+  prefillName?: string;
+} = {}) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showPopup, setShowPopup] = useState(googleSignup || searchParams.get("google") === "1");
   const score = strength(password);
   const signUp = useSignUp();
 
@@ -70,6 +80,7 @@ export function SignupForm() {
           autoComplete="name"
           placeholder="Ada Lovelace"
           required
+          defaultValue={prefillName}
         />
         <Field
           label="Work email"
@@ -78,6 +89,7 @@ export function SignupForm() {
           autoComplete="email"
           placeholder="you@company.com"
           required
+          defaultValue={prefillEmail}
         />
         <div>
           <PasswordField
@@ -107,6 +119,12 @@ export function SignupForm() {
             </div>
           )}
         </div>
+
+        {showPopup && (
+          <div role="alert" className="rounded-lg border border-[#86efac]/30 bg-[#86efac]/10 px-4 py-3 mb-4 text-sm text-[#86efac]">
+            You do not have an account yet. Please sign up to continue with Google.
+          </div>
+        )}
 
         {error && (
           <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
