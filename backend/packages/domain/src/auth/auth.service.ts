@@ -78,12 +78,6 @@ export class AuthService {
       throw new AppError('RATE_LIMITED', 'Too many signups from this IP', 429);
     }
 
-    const existing = await UserModel.findOne({ email });
-    if (existing) {
-      this.logger.warn(`signup collision for ${email}`);
-    return { message: 'Check your email for a verification link.' };
-    }
-
     if (!legalAcceptances || legalAcceptances.length === 0) {
       throw new AppError(
         'LEGAL_ACCEPTANCE_REQUIRED',
