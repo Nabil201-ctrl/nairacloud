@@ -126,8 +126,9 @@ export default function NewInstancePage() {
   return (
     <Page width="wide">
       <PageHeader title="Create instance" description="Launch a new virtual private server." />
-      <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-6 max-w-4xl">
-        {/* ── Hostname ───────────────────────────────────────── */}
+      <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-6 max-w-4xl lg:grid-cols-2 lg:gap-8">
+        <div className="lg:col-span-1 flex flex-col gap-6">
+          {/* ── Hostname ───────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-text">Hostname</label>
           <Input {...form.register("hostname")} placeholder="web-01" />
@@ -383,9 +384,23 @@ export default function NewInstancePage() {
           </Card>
         </div>
 
+        <Button
+          type="submit"
+          disabled={
+            createInstance.isPending ||
+            !selectedPlanId ||
+            (isSshKey && !sshKeySelected)
+          }
+          className="w-full"
+        >
+          {createInstance.isPending ? "Creating…" : "Create instance"}
+        </Button>
+      </div>
+
+      <div className="lg:col-span-1 flex flex-col items-center justify-center gap-6">
         {/* ── Order summary ────────────────────────────────────── */}
         {selectedPlan && (
-          <Card className="border-brand/20">
+          <Card className="border-brand/20 w-full max-w-md">
             <CardHeader className="pb-1">
               <CardTitle className="text-sm font-medium flex items-center gap-2">
                 <Icon name="list" size="sm" /> Order summary
@@ -423,18 +438,7 @@ export default function NewInstancePage() {
             </CardContent>
           </Card>
         )}
-
-        <Button
-          type="submit"
-          disabled={
-            createInstance.isPending ||
-            !selectedPlanId ||
-            (isSshKey && !sshKeySelected)
-          }
-          className="w-full"
-        >
-          {createInstance.isPending ? "Creating…" : "Create instance"}
-        </Button>
+      </div>
       </form>
 
       <Dialog open={addKeyOpen} onOpenChange={setAddKeyOpen}>
