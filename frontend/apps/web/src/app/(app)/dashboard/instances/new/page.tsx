@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useCreateInstance } from "@/features/instances/instances"
 import { usePlans, type Plan } from "@/features/plans/plans"
 import { useSshKeys, type SshKey, useCreateSshKey } from "@/features/ssh-keys/ssh-keys"
+import { PLAN_NAIRA, ngn } from "@/lib/plans"
 import { Icon } from "@/components/shared/icon"
 import { cn } from "@/lib/utils"
 
@@ -30,7 +31,6 @@ const IMAGES = [
   { value: "ubuntu-22.04", label: "Ubuntu 22.04", icon: "server", desc: "Stable LTS" },
   { value: "debian-12", label: "Debian 12", icon: "server", desc: "Rock solid" },
   { value: "almalinux-9", label: "AlmaLinux 9", icon: "server", desc: "RHEL-compatible" },
-  { value: "wordpress", label: "WordPress", icon: "database", desc: "Pre-installed app image" },
 ] as const
 
 const addSshKeySchema = z.object({
@@ -382,6 +382,47 @@ export default function NewInstancePage() {
             </CardContent>
           </Card>
         </div>
+
+        {/* ── Order summary ────────────────────────────────────── */}
+        {selectedPlan && (
+          <Card className="border-brand/20">
+            <CardHeader className="pb-1">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <Icon name="list" size="sm" /> Order summary
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0">
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between text-text-muted">
+                  <span>Plan</span>
+                  <span>{selectedPlan.name}</span>
+                </div>
+                <div className="flex justify-between text-text-muted">
+                  <span>Image</span>
+                  <span>{IMAGES.find((i) => i.value === selectedImage)?.label ?? selectedImage}</span>
+                </div>
+                <div className="flex justify-between text-text-muted">
+                  <span>Hostname</span>
+                  <span>{form.getValues("hostname")}</span>
+                </div>
+                <div className="flex justify-between text-text-muted">
+                  <span>Authentication</span>
+                  <span>{isSshKey ? sshKeySelected ? "SSH key" : "No SSH key" : "Root password"}</span>
+                </div>
+                <div className="flex justify-between border-t border-border pt-1 mt-1">
+                  <span className="font-medium">Monthly</span>
+                  <span className="font-medium tabular-nums">{ngn(selectedPlan.priceNgn)}/mo</span>
+                </div>
+                {selectedPlan.priceNgn === 0 && (
+                  <div className="flex justify-between text-xs text-success">
+                    <span>Free plan</span>
+                    <span>No checkout required</span>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Button
           type="submit"

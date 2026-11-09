@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { z } from "zod"
 
 import { apiFetch } from "@/lib/api-client"
+import { notifyError } from "@/lib/notify-error"
 
 export const siteRouteSchema = z.object({
   label: z.string(),
@@ -221,6 +222,9 @@ export function useCreateInstance() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
+    },
+    onError: (error) => {
+      notifyError(error, "We couldn't create your instance.")
     },
   })
 }

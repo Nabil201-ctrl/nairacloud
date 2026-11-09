@@ -278,10 +278,10 @@
 // // as appropriate. Keep these in sync with the live catalog
 // // (free/starter/basic/standard/pro).
 // // Every tier ships two ways: a shared cluster plan (node's public IPv4,
-// // host-port networking, minimal caps) and a dedicated node plan (routed
-// // public IPv4, port 22, privileged/full caps, single-tenant). RAM, vCPU and
-// // disk are identical within a tier; only network identity, isolation and
-// // capability differ.
+// // host-port networking, minimal caps — no nested Docker) and a dedicated node
+// // plan (routed public IPv4, port 22, privileged/full caps, single-tenant).
+// // RAM, vCPU and disk are identical within a tier; only network identity,
+// // isolation and capability differ.
 // const PLANS = [
 //   {
 //     name: "FREE",
@@ -314,7 +314,7 @@
 //     cpu: 1,
 //     ramMb: 1024,
 //     storageGb: 20,
-//     priceNgn: 4000, // ₦/month — shared cluster
+//     priceNgn: 3500, // ₦/month — shared cluster
 //     networkMode: "shared",
 //     dedicated: false,
 //     capSet: "minimal",
@@ -326,7 +326,7 @@
 //     cpu: 1,
 //     ramMb: 1024,
 //     storageGb: 20,
-//     priceNgn: 5000, // ₦/month — dedicated node premium
+//     priceNgn: 4500, // ₦/month — dedicated node premium
 //     networkMode: "routed",
 //     dedicated: true,
 //     capSet: "full",
@@ -338,7 +338,7 @@
 //     cpu: 2,
 //     ramMb: 2048,
 //     storageGb: 40,
-//     priceNgn: 6000, // ₦/month — shared cluster
+//     priceNgn: 7000, // ₦/month — shared cluster
 //     networkMode: "shared",
 //     dedicated: false,
 //     capSet: "minimal",
@@ -350,7 +350,7 @@
 //     cpu: 2,
 //     ramMb: 2048,
 //     storageGb: 40,
-//     priceNgn: 7000, // ₦/month — dedicated node premium
+//     priceNgn: 8000, // ₦/month — dedicated node premium
 //     networkMode: "routed",
 //     dedicated: true,
 //     capSet: "full",
@@ -362,7 +362,7 @@
 //     cpu: 4,
 //     ramMb: 4096,
 //     storageGb: 80,
-//     priceNgn: 9000, // ₦/month — shared cluster
+//     priceNgn: 14000, // ₦/month — shared cluster
 //     networkMode: "shared",
 //     dedicated: false,
 //     capSet: "minimal",
@@ -374,7 +374,7 @@
 //     cpu: 4,
 //     ramMb: 4096,
 //     storageGb: 80,
-//     priceNgn: 10000, // ₦/month — dedicated node premium
+//     priceNgn: 15000, // ₦/month — dedicated node premium
 //     networkMode: "routed",
 //     dedicated: true,
 //     capSet: "full",
@@ -386,7 +386,7 @@
 //     cpu: 4,
 //     ramMb: 8192,
 //     storageGb: 100,
-//     priceNgn: 12000, // ₦/month — shared cluster
+//     priceNgn: 28000, // ₦/month — shared cluster
 //     networkMode: "shared",
 //     dedicated: false,
 //     capSet: "minimal",
@@ -398,7 +398,7 @@
 //     cpu: 4,
 //     ramMb: 8192,
 //     storageGb: 100,
-//     priceNgn: 13000, // ₦/month — dedicated node premium
+//     priceNgn: 29000, // ₦/month — dedicated node premium
 //     networkMode: "routed",
 //     dedicated: true,
 //     capSet: "full",
