@@ -67,9 +67,7 @@ describe('PaystackClient.initialize', () => {
   it('surfaces a 4xx provider validation message to the payer', async () => {
     const client = makeClient('sk_test_valid');
     const http = (client as unknown as { http: { post: jest.Mock } }).http;
-    jest
-      .spyOn(http, 'post')
-      .mockRejectedValue(paystackError(400, 'Invalid amount passed'));
+    jest.spyOn(http, 'post').mockRejectedValue(paystackError(400, 'Invalid amount passed'));
 
     await expect(client.initialize(params)).rejects.toMatchObject({
       code: 'PAYMENT_REJECTED',
@@ -96,7 +94,11 @@ describe('PaystackClient.initialize', () => {
     const post = jest.spyOn(http, 'post').mockResolvedValue({
       data: {
         status: true,
-        data: { authorization_url: 'https://checkout.paystack.com/x', access_code: 'ac', reference: 'ref' },
+        data: {
+          authorization_url: 'https://checkout.paystack.com/x',
+          access_code: 'ac',
+          reference: 'ref',
+        },
       },
     });
 

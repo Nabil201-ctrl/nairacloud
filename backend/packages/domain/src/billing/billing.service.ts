@@ -25,14 +25,15 @@ import {
   SubscriptionModel,
   UserModel,
   UsageMetricModel,
-  WalletTransactionModel,
+  type ClientSession,
 } from '@nairacloud/mongoose';
 import { injectRedis } from '../redis/redis.module';
 import { PaystackClient } from './paystack.client';
-import { WalletService, type Tx } from './wallet.service';
 import { addMonth } from './billing-dates';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ReferralService } from '../referrals/referrals.service';
+
+export type Tx = ClientSession;
 
 @Injectable()
 export class BillingService {
@@ -41,7 +42,6 @@ export class BillingService {
   constructor(
     private readonly db: MongooseService,
     private readonly paystack: PaystackClient,
-    private readonly wallet: WalletService,
     private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
     @InjectQueue(QUEUES.BILLING_WEBHOOKS) private readonly webhooks: Queue,
@@ -168,18 +168,8 @@ export class BillingService {
     }
     try {
       if (payload.event === 'charge.success') {
-        const walletTx = await WalletTransactionModel.findOne({ reference });
-        if (walletTx) {
-          await this.wallet.processWalletWebhook(reference);
-          return;
-        }
         await this.onChargeSuccess(reference, payload.data);
       } else if (payload.event === 'charge.failed' || payload.data?.status === 'failed') {
-        const walletTx = await WalletTransactionModel.findOne({ reference });
-        if (walletTx) {
-          await this.wallet.failFunding(reference);
-          return;
-        }
         await this.onChargeFailed(reference, payload.data);
       }
     } finally {
@@ -451,11 +441,7 @@ export class BillingService {
     ]);
     const items = rows.map((p) => {
       const raw = (p.rawPayload ?? {}) as Record<string, any>;
-      const channel =
-        raw?.channel ??
-        raw?.data?.channel ??
-        raw?.authorization?.channel ??
-        (p.reference.startsWith('wallet_') ? 'wallet' : '—');
+      const channel = raw?.channel ?? raw?.data?.channel ?? raw?.authorization?.channel ?? '—';
       const statusMap: Record<string, string> = {
         SUCCESS: 'Success',
         FAILED: 'Failed',

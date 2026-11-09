@@ -1,12 +1,4 @@
-import {
-  Controller,
-  Delete,
-  Get,
-  Header,
-  Param,
-  Post,
-  StreamableFile,
-} from '@nestjs/common';
+import { Controller, Delete, Get, Header, Param, Post, StreamableFile } from '@nestjs/common';
 import { Audit, CurrentUser, rawResponse, type AuthenticatedUser } from '@nairacloud/common';
 import { BackupsService } from './backups.service';
 
@@ -16,19 +8,13 @@ export class BackupsController {
 
   @Post()
   @Audit({ action: 'instance.backup.create', resource: 'Backup' })
-  create(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('instanceId') instanceId: string,
-  ) {
+  create(@CurrentUser() user: AuthenticatedUser, @Param('instanceId') instanceId: string) {
     return this.backups.create(user.id, instanceId, user.role);
   }
 
   @Get()
   @Audit({ action: 'instance.backup.list', resource: 'Backup' })
-  list(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('instanceId') instanceId: string,
-  ) {
+  list(@CurrentUser() user: AuthenticatedUser, @Param('instanceId') instanceId: string) {
     return this.backups.list(user.id, instanceId, user.role);
   }
 
@@ -50,12 +36,7 @@ export class BackupsController {
     @Param('instanceId') instanceId: string,
     @Param('backupId') backupId: string,
   ): Promise<StreamableFile> {
-    const { file } = await this.backups.download(
-      user.id,
-      instanceId,
-      backupId,
-      user.role,
-    );
+    const { file } = await this.backups.download(user.id, instanceId, backupId, user.role);
     return rawResponse(file);
   }
 

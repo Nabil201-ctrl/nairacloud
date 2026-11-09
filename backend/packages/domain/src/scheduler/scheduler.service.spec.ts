@@ -144,7 +144,11 @@ describe('SchedulerService', () => {
   });
 
   it('places docker plans on allowsContainerization nodes even when public', async () => {
-    const dockerPool = { ...node({ id: 'dind-1' }), purpose: 'public', allowsContainerization: true };
+    const dockerPool = {
+      ...node({ id: 'dind-1' }),
+      purpose: 'public',
+      allowsContainerization: true,
+    };
     const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dockerPool] as any);
     const svc = new SchedulerService(fakeDb as any);
     const result = await svc.selectNode(ask, { capSet: 'docker' });

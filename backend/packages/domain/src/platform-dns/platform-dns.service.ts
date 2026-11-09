@@ -106,7 +106,10 @@ export class PlatformDnsService {
             }
             if (!goodA) {
               await this.createRecord(name, ip, 'A');
-              byName.set(name, [...(byName.get(name) ?? []), { id: '', name, type: 'A', value: ip }]);
+              byName.set(name, [
+                ...(byName.get(name) ?? []),
+                { id: '', name, type: 'A', value: ip },
+              ]);
             }
           }
         }

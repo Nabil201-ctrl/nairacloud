@@ -12,9 +12,7 @@ export class BackupProcessor extends WorkerHost {
     super();
   }
 
-  async process(
-    job: Job<{ backupId: string; instanceId?: string }>,
-  ): Promise<void> {
+  async process(job: Job<{ backupId: string; instanceId?: string }>): Promise<void> {
     this.logger.log(`job=${job.name} backup=${job.data.backupId}`);
     if (job.name === JOBS.BACKUP_INSTANCE) {
       await this.backups.runBackupJob(job.data.backupId);

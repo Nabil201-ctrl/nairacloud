@@ -12,7 +12,17 @@ export class ProvisioningProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ instanceId: string; image?: string; authMethod?: string; rootPassword?: string; sshKeyId?: string; env?: Record<string, string>; managedServices?: string[] }>): Promise<void> {
+  async process(
+    job: Job<{
+      instanceId: string;
+      image?: string;
+      authMethod?: string;
+      rootPassword?: string;
+      sshKeyId?: string;
+      env?: Record<string, string>;
+      managedServices?: string[];
+    }>,
+  ): Promise<void> {
     this.logger.log(`job=${job.name} instance=${job.data.instanceId}`);
     switch (job.name) {
       case JOBS.DELETE_INSTANCE:

@@ -7,13 +7,7 @@ import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
-import {
-  AppError,
-  JOBS,
-  MAX_INSTANCE_BACKUPS,
-  QUEUES,
-  aes256GcmDecrypt,
-} from '@nairacloud/common';
+import { AppError, JOBS, MAX_INSTANCE_BACKUPS, QUEUES, aes256GcmDecrypt } from '@nairacloud/common';
 import {
   BackupModel,
   BackupStatus,
@@ -127,14 +121,8 @@ export class BackupsService {
 
   async create(userId: string, instanceId: string, role?: string) {
     const instance = await this.requireInstance(userId, instanceId, role);
-    if (
-      ![InstanceStatus.RUNNING, InstanceStatus.STOPPED].includes(instance.status)
-    ) {
-      throw new AppError(
-        'BAD_STATE',
-        `Cannot backup while instance is ${instance.status}`,
-        409,
-      );
+    if (![InstanceStatus.RUNNING, InstanceStatus.STOPPED].includes(instance.status)) {
+      throw new AppError('BAD_STATE', `Cannot backup while instance is ${instance.status}`, 409);
     }
     if (!instance.nodeId) {
       throw new AppError('NOT_PROVISIONED', 'Instance has no node', 409);
@@ -145,11 +133,7 @@ export class BackupsService {
       status: { $in: [...IN_FLIGHT] },
     }).lean()) as unknown as BackupRow | null;
     if (inflight) {
-      throw new AppError(
-        'BACKUP_IN_FLIGHT',
-        'A backup is already running for this instance',
-        409,
-      );
+      throw new AppError('BACKUP_IN_FLIGHT', 'A backup is already running for this instance', 409);
     }
 
     await this.pruneToMaxBackups(String(instance._id ?? instance.id));
@@ -189,8 +173,7 @@ export class BackupsService {
       { attempts: 2, backoff: { type: 'exponential', delay: 5000 } },
     );
 
-    const lean =
-      typeof doc.toObject === 'function' ? doc.toObject() : (doc as BackupRow);
+    const lean = typeof doc.toObject === 'function' ? doc.toObject() : (doc as BackupRow);
     return this.toPublic({ ...lean, _id: backupId });
   }
 
@@ -264,11 +247,7 @@ export class BackupsService {
         instance.status,
       )
     ) {
-      throw new AppError(
-        'BAD_STATE',
-        `Cannot restore while instance is ${instance.status}`,
-        409,
-      );
+      throw new AppError('BAD_STATE', `Cannot restore while instance is ${instance.status}`, 409);
     }
     const row = (await BackupModel.findOne({
       _id: backupId,
@@ -296,11 +275,7 @@ export class BackupsService {
       InstanceStatus.REBUILDING,
     );
 
-    await this.queue.add(
-      JOBS.RESTORE_BACKUP,
-      { backupId, instanceId },
-      { attempts: 1 },
-    );
+    await this.queue.add(JOBS.RESTORE_BACKUP, { backupId, instanceId }, { attempts: 1 });
     return { message: 'Restore queued', id: backupId, instanceId };
   }
 
@@ -320,11 +295,7 @@ export class BackupsService {
       this.logger.log(`pruned old backup ${id} for ${instanceId} (max ${MAX_INSTANCE_BACKUPS})`);
     }
     if (count >= MAX_INSTANCE_BACKUPS) {
-      throw new AppError(
-        'BACKUP_LIMIT',
-        `Maximum of ${MAX_INSTANCE_BACKUPS} backups reached`,
-        409,
-      );
+      throw new AppError('BACKUP_LIMIT', `Maximum of ${MAX_INSTANCE_BACKUPS} backups reached`, 409);
     }
   }
 
@@ -617,7 +588,7 @@ export class BackupsService {
       const mergeScript = [
         'set -euo pipefail',
         'mkdir -p /var/lib/nairacloud',
-        'python3 - <<\'PY\'',
+        "python3 - <<'PY'",
         'import json, os',
         'path = "/var/lib/nairacloud/ports.json"',
         'doc = {"version": 2, "ssh": {}, "extras": {}}',
@@ -655,7 +626,9 @@ export class BackupsService {
       if (userId) {
         await this.realtime.instanceStatus(instanceId, userId, InstanceStatus.RUNNING);
       }
-      this.logger.log(`restore ready backup=${backupId} instance=${instanceId} ref=${externalId.slice(0, 12)}`);
+      this.logger.log(
+        `restore ready backup=${backupId} instance=${instanceId} ref=${externalId.slice(0, 12)}`,
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(`restore failed ${backupId}: ${message}`);
@@ -747,9 +720,7 @@ export class BackupsService {
       startedAt: row.startedAt ?? null,
       completedAt: row.completedAt ?? null,
       downloadName:
-        row.status === BackupStatus.READY
-          ? `${row.hostname || row.instanceId}-${id}.tar.gz`
-          : null,
+        row.status === BackupStatus.READY ? `${row.hostname || row.instanceId}-${id}.tar.gz` : null,
     };
   }
 }

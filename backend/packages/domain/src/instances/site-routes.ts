@@ -119,10 +119,7 @@ export function platformRouteHostnames(label: string, instanceHostname: string):
   ].filter((host): host is string => Boolean(host));
 }
 
-export function platformHostsForRoute(
-  routes: SiteRoute[],
-  instanceHostname: string,
-): Set<string> {
+export function platformHostsForRoute(routes: SiteRoute[], instanceHostname: string): Set<string> {
   const hosts = new Set<string>();
   for (const route of routes) {
     for (const host of platformRouteHostnames(route.label, instanceHostname)) {
@@ -246,8 +243,7 @@ export function normalizeRoutes(
     }
   }
   if (out.length > 0) return out;
-  const port =
-    fallback?.webOriginPort && fallback.webOriginPort > 0 ? fallback.webOriginPort : 80;
+  const port = fallback?.webOriginPort && fallback.webOriginPort > 0 ? fallback.webOriginPort : 80;
   return [
     {
       label: 'web',

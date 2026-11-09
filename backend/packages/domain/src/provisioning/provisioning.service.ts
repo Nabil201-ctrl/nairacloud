@@ -17,7 +17,11 @@ import {
   UserModel,
   WaitlistEntryModel,
 } from '@nairacloud/mongoose';
-import { AdapterRegistry, type InstanceSpec, type ProviderInstanceRef } from '@nairacloud/provider-adapter';
+import {
+  AdapterRegistry,
+  type InstanceSpec,
+  type ProviderInstanceRef,
+} from '@nairacloud/provider-adapter';
 import {
   envFileWriteCommand,
   installMarketplaceAppInGuest,
@@ -27,11 +31,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
-import {
-  hostsForRoute,
-  normalizeRoutes,
-  platformRouteHostname,
-} from '../instances/site-routes';
+import { hostsForRoute, normalizeRoutes, platformRouteHostname } from '../instances/site-routes';
 
 /** Marketplace app containers run Docker-based apps; deny direct SSH access.
  * SSH is only granted when the user rebuilds back to an empty OS image. */
@@ -186,9 +186,10 @@ export class ProvisioningService {
         // Marketplace app containers run Docker-based apps; deny direct SSH
         // access. SSH is only granted when the user rebuilds back to an empty
         // OS image.
-        sshPublicKey: sshEnabledFor(instance.image) && instance.authMethod !== 'password'
-          ? (sshKey?.publicKey ?? '')
-          : '',
+        sshPublicKey:
+          sshEnabledFor(instance.image) && instance.authMethod !== 'password'
+            ? (sshKey?.publicKey ?? '')
+            : '',
         rootPassword: sshEnabledFor(instance.image) ? rootPassword : undefined,
         nodeId: selected.node.id,
         // Surface the host node's public IPv4 and friendly name in the
@@ -198,7 +199,10 @@ export class ProvisioningService {
         nodeName: (selected.node as any).name ?? undefined,
         // Docker-pool nodes get docker|full even when the plan row is still
         // "minimal" (legacy leftovers / single-pool fleets).
-        capSet: resolveCapSet((plan as any).capSet, selected.node as { allowsContainerization?: boolean }),
+        capSet: resolveCapSet(
+          (plan as any).capSet,
+          selected.node as { allowsContainerization?: boolean },
+        ),
         // Pass explicit port mappings from the plan for services-only
         // deployments (e.g. hosting API backends on ports 80, 443, 3000).
         portMappings: (plan as any).portMappings ?? undefined,
@@ -248,13 +252,23 @@ export class ProvisioningService {
           }
           if (dep === 'redis' && !envMap.REDIS_URL) {
             const rp = randomToken(8);
-            await this.runSharedContainer(fullNode, String(instance.id), 'redis', `docker run -d --name nc-${instance.id}-redis --network container:nc-${instance.id} -v nc-${instance.id}-redis-data:/data --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
+            await this.runSharedContainer(
+              fullNode,
+              String(instance.id),
+              'redis',
+              `docker run -d --name nc-${instance.id}-redis --network container:nc-${instance.id} -v nc-${instance.id}-redis-data:/data --restart unless-stopped redis:7 redis-server --requirepass ${rp}`,
+            );
             envMap.REDIS_URL = `redis://:${rp}@127.0.0.1:6379`;
           }
           if (dep === 'mysql' && !envMap.DATABASE_URL) {
             const dbName = `nc_${String(instance.id).slice(-8)}`;
             const dbPass = randomToken(8);
-            await this.runSharedContainer(fullNode, String(instance.id), 'mysql', `docker run -d --name nc-${instance.id}-mysql --network container:nc-${instance.id} -v nc-${instance.id}-mysql-data:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} --restart unless-stopped mysql:8`);
+            await this.runSharedContainer(
+              fullNode,
+              String(instance.id),
+              'mysql',
+              `docker run -d --name nc-${instance.id}-mysql --network container:nc-${instance.id} -v nc-${instance.id}-mysql-data:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} --restart unless-stopped mysql:8`,
+            );
             envMap.DATABASE_URL = `mysql://root:${dbPass}@127.0.0.1:3306/${dbName}`;
           }
         }
@@ -635,7 +649,9 @@ export class ProvisioningService {
     if (
       typeof instance.sshPort === 'number' &&
       instance.sshPort > 0 &&
-      !portMappings.some((pm: { hostPort: number; containerPort: number }) => pm.containerPort === 22)
+      !portMappings.some(
+        (pm: { hostPort: number; containerPort: number }) => pm.containerPort === 22,
+      )
     ) {
       portMappings.unshift({ hostPort: instance.sshPort, containerPort: 22 });
     }
@@ -657,11 +673,12 @@ export class ProvisioningService {
       // Marketplace app containers run Docker-based apps; deny direct SSH
       // access. SSH is only granted when the user rebuilds back to an empty
       // OS image.
-      sshPublicKey: sshEnabled && effectiveAuthMethod !== 'password'
-        ? (sshKey?.publicKey ?? '')
-        : '',
+      sshPublicKey:
+        sshEnabled && effectiveAuthMethod !== 'password' ? (sshKey?.publicKey ?? '') : '',
       nodeId: node.id,
-      ...(sshEnabled && rootPasswordDecrypted !== undefined ? { rootPassword: rootPasswordDecrypted } : {}),
+      ...(sshEnabled && rootPasswordDecrypted !== undefined
+        ? { rootPassword: rootPasswordDecrypted }
+        : {}),
       capSet,
       ...(nodePublicIp ? { nodePublicIp } : {}),
       ...(nodeName ? { nodeName } : {}),
@@ -673,7 +690,13 @@ export class ProvisioningService {
     } catch (err) {
       await InstanceModel.updateOne(
         { _id: instance.id },
-        { $set: { status: InstanceStatus.ERROR, errorMessage: err instanceof Error ? err.message : String(err), updatedAt: new Date() } },
+        {
+          $set: {
+            status: InstanceStatus.ERROR,
+            errorMessage: err instanceof Error ? err.message : String(err),
+            updatedAt: new Date(),
+          },
+        },
       );
       throw err;
     }
@@ -691,7 +714,12 @@ export class ProvisioningService {
         },
       },
     );
-    await this.pushSiteRoutes(instance as any, node as any, adapter, ref.externalId || instance.providerRef);
+    await this.pushSiteRoutes(
+      instance as any,
+      node as any,
+      adapter,
+      ref.externalId || instance.providerRef,
+    );
 
     try {
       const fullNode = node as any;
@@ -699,7 +727,9 @@ export class ProvisioningService {
       const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
       if (encKey && (instance as any).envEnc) {
         for (const [k, v] of Object.entries((instance as any).envEnc as Record<string, string>)) {
-          try { envMap[k] = aes256GcmDecrypt(v, encKey); } catch {}
+          try {
+            envMap[k] = aes256GcmDecrypt(v, encKey);
+          } catch {}
         }
       }
       const managed = ((instance as any).managedServices ?? []) as string[];
@@ -711,18 +741,33 @@ export class ProvisioningService {
           const dbName = prevDb?.pathname.slice(1) || `nc_${String(instance.id).slice(-8)}`;
           const dbUser = prevDb ? decodeURIComponent(prevDb.username) : 'nc';
           const dbPass = prevDb ? decodeURIComponent(prevDb.password) : randomToken(8);
-          await this.runSharedContainer(fullNode, String(instance.id), 'postgres', `docker run -d --name nc-${instance.id}-postgres --network container:nc-${instance.id} -v nc-${instance.id}-postgres-data:/var/lib/postgresql/data -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} --restart unless-stopped postgres:16`);
+          await this.runSharedContainer(
+            fullNode,
+            String(instance.id),
+            'postgres',
+            `docker run -d --name nc-${instance.id}-postgres --network container:nc-${instance.id} -v nc-${instance.id}-postgres-data:/var/lib/postgresql/data -e POSTGRES_USER=${dbUser} -e POSTGRES_PASSWORD=${dbPass} -e POSTGRES_DB=${dbName} --restart unless-stopped postgres:16`,
+          );
           envMap.DATABASE_URL = `postgres://${dbUser}:${dbPass}@127.0.0.1:5432/${dbName}`;
         }
         if (dep === 'redis' && !envMap.REDIS_URL) {
           const rp = prevRedis ? decodeURIComponent(prevRedis.password) : randomToken(8);
-          await this.runSharedContainer(fullNode, String(instance.id), 'redis', `docker run -d --name nc-${instance.id}-redis --network container:nc-${instance.id} -v nc-${instance.id}-redis-data:/data --restart unless-stopped redis:7 redis-server --requirepass ${rp}`);
+          await this.runSharedContainer(
+            fullNode,
+            String(instance.id),
+            'redis',
+            `docker run -d --name nc-${instance.id}-redis --network container:nc-${instance.id} -v nc-${instance.id}-redis-data:/data --restart unless-stopped redis:7 redis-server --requirepass ${rp}`,
+          );
           envMap.REDIS_URL = `redis://:${rp}@127.0.0.1:6379`;
         }
         if (dep === 'mysql' && !envMap.DATABASE_URL) {
           const dbName = prevDb?.pathname.slice(1) || `nc_${String(instance.id).slice(-8)}`;
           const dbPass = prevDb ? decodeURIComponent(prevDb.password) : randomToken(8);
-          await this.runSharedContainer(fullNode, String(instance.id), 'mysql', `docker run -d --name nc-${instance.id}-mysql --network container:nc-${instance.id} -v nc-${instance.id}-mysql-data:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} --restart unless-stopped mysql:8`);
+          await this.runSharedContainer(
+            fullNode,
+            String(instance.id),
+            'mysql',
+            `docker run -d --name nc-${instance.id}-mysql --network container:nc-${instance.id} -v nc-${instance.id}-mysql-data:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=${dbPass} -e MYSQL_DATABASE=${dbName} --restart unless-stopped mysql:8`,
+          );
           envMap.DATABASE_URL = `mysql://root:${dbPass}@127.0.0.1:3306/${dbName}`;
         }
       }
@@ -801,7 +846,9 @@ export class ProvisioningService {
         }
       }
     } catch (err) {
-      this.logger.warn(`rebuild env/app ${instance.id}: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(
+        `rebuild env/app ${instance.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
       await InstanceModel.updateOne(
         { _id: instance.id },
         {
@@ -1029,7 +1076,16 @@ export class ProvisioningService {
     const escapedRm = rmCmd.replace(/'/g, "'\\''");
     spawnSync(
       '/usr/bin/sshpass',
-      ['-e', 'ssh', '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=20', `root@${ip}`, `bash -c '${escapedRm}'`],
+      [
+        '-e',
+        'ssh',
+        '-o',
+        'StrictHostKeyChecking=no',
+        '-o',
+        'ConnectTimeout=20',
+        `root@${ip}`,
+        `bash -c '${escapedRm}'`,
+      ],
       { env: { ...process.env, SSHPASS: password }, encoding: 'utf8', timeout: 60_000 },
     );
   }

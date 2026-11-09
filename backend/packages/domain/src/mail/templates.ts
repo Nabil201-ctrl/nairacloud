@@ -351,7 +351,9 @@ export function quarantineSuspensionEmail(
   return {
     subject: `Instance ${hostname} suspended — quarantine`,
     text:
-      `Your instance ${hostname} has been suspended because ${safeReason}.\n\n` + appealCopy + `NairaCloud — https://${domain}`,
+      `Your instance ${hostname} has been suspended because ${safeReason}.\n\n` +
+      appealCopy +
+      `NairaCloud — https://${domain}`,
     html: wrap(
       'Instance suspended — quarantine',
       `<p>Your instance <strong style="color:#F4F4F6;">${safeHost}</strong> has been <strong style="color:#FCA5A5;">suspended</strong> because ${safeReason}.</p>
@@ -849,11 +851,11 @@ export function clusterFullEmail(input: {
   const atCapacity = input.atCapacity !== false;
   const headline = atCapacity ? 'Your cluster is at capacity' : 'Your instance is queued';
   const lead = atCapacity
-    ? "Your NairaCloud cluster is currently at capacity, so your instance cannot be provisioned just yet."
+    ? 'Your NairaCloud cluster is currently at capacity, so your instance cannot be provisioned just yet.'
     : 'Your instance is queued and will be created as soon as we can place it.';
   const whatsHappening = atCapacity
     ? "Our servers are fully booked at the moment. We can't place your new instance until some capacity frees up."
-    : "We could not place your instance automatically yet. Your request is saved and we are on it.";
+    : 'We could not place your instance automatically yet. Your request is saved and we are on it.';
   const steps = atCapacity
     ? [
         "We'll email you the moment an instance slot opens up",
@@ -869,7 +871,9 @@ export function clusterFullEmail(input: {
     subject: atCapacity ? 'Your cluster is at capacity right now' : 'Your instance is queued',
     text: `Hi ${greeting},\n\n${lead}\n\nWhat this means: ${whatsHappening}\n\nWhat you can do:\n${steps
       .map((s) => `- ${s}`)
-      .join('\n')}\n\nNo action is required on your part; we'll notify you as soon as your instance can be created.\n\nThank you for your patience,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
+      .join(
+        '\n',
+      )}\n\nNo action is required on your part; we'll notify you as soon as your instance can be created.\n\nThank you for your patience,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,
     html: wrap(
       headline,
       `<p>Hi ${greeting},</p>
@@ -1037,15 +1041,24 @@ export function expiryReminderEmail(input: {
   dashboardUrl: string;
 }): { subject: string; html: string; text: string } {
   const greeting = input.name ?? 'there';
-  const safeHost = input.hostname.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safePlan = input.planName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeHost = input.hostname
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safePlan = input.planName
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   const expires = input.expiresAt.toLocaleString('en-NG', {
     weekday: 'short',
     year: 'numeric',
     month: 'short',
     day: 'numeric',
   });
-  const safeUrl = input.dashboardUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeUrl = input.dashboardUrl
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return {
     subject: `Your plan for ${input.hostname} expires in 5 days`,
     text: `Hi ${greeting},\n\nYour plan for ${safeHost} (${safePlan}) expires on ${expires}.\n\nTo keep your instance running, make sure your payment method is up to date or your wallet has sufficient funds before the expiry date.\n\nUpdate your billing details:\n${safeUrl}\n\nThank you,\nYour NairaCloud Team\n\nNairaCloud — https://${domain}\n${supportEmail}`,

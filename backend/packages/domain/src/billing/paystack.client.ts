@@ -97,11 +97,7 @@ export class PaystackClient {
   }): Promise<PaystackInitializeResponse> {
     const email = params.email?.trim();
     if (!email) {
-      throw new AppError(
-        'EMAIL_REQUIRED',
-        'An email address is required to start a payment',
-        400,
-      );
+      throw new AppError('EMAIL_REQUIRED', 'An email address is required to start a payment', 400);
     }
     if (!Number.isInteger(params.amountKobo) || params.amountKobo <= 0) {
       throw new AppError(
@@ -140,7 +136,11 @@ export class PaystackClient {
       this.http.get(`/transaction/verify/${encodeURIComponent(reference)}`),
     );
     if (!response.status || !response.data) {
-      throw new AppError('PAYMENT_NOT_FOUND', response.message ?? 'Payment reference not found', 404);
+      throw new AppError(
+        'PAYMENT_NOT_FOUND',
+        response.message ?? 'Payment reference not found',
+        404,
+      );
     }
     return response.data;
   }
@@ -186,10 +186,7 @@ export class PaystackClient {
     }
   }
 
-  private async call<T>(
-    operation: string,
-    request: () => Promise<{ data: T }>,
-  ): Promise<T> {
+  private async call<T>(operation: string, request: () => Promise<{ data: T }>): Promise<T> {
     this.ensureConfigured();
     try {
       const { data } = await request();

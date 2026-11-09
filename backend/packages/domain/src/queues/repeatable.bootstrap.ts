@@ -37,7 +37,7 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
       {},
       { repeat: { every: 30_000 }, jobId: 'waitlist-sweep' },
     );
-await this.provisioning.add(
+    await this.provisioning.add(
       JOBS.CREATING_SWEEP,
       {},
       { repeat: { every: 2 * 60 * 1000 }, jobId: 'creating-sweep' },

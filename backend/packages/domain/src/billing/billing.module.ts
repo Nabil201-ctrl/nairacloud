@@ -5,11 +5,11 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { ReferralsModule } from '../referrals/referrals.module';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
-import { WalletModule } from './wallet.module';
+import { PaystackModule } from './paystack.module';
 
 @Module({
   imports: [
-    WalletModule,
+    PaystackModule,
     SubscriptionsModule,
     InvoicesModule,
     NotificationsModule,
@@ -17,6 +17,6 @@ import { WalletModule } from './wallet.module';
   ],
   controllers: [BillingController],
   providers: [BillingService],
-  exports: [BillingService, WalletModule],
+  exports: [BillingService, PaystackModule],
 })
 export class BillingModule {}

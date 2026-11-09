@@ -191,9 +191,7 @@ export class LegalService {
       .replace(/>/g, '&gt;')
       .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, href: string) => {
         const url = this.normalizeUrl(href.trim());
-        const attrs = /^https?:\/\//i.test(url)
-          ? ' target="_blank" rel="noopener noreferrer"'
-          : '';
+        const attrs = /^https?:\/\//i.test(url) ? ' target="_blank" rel="noopener noreferrer"' : '';
         return `<a href="${url}"${attrs}>${label}</a>`;
       })
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')

@@ -30,7 +30,9 @@ export class GoogleAuthService {
   /** Build the Google authorization URL to redirect the user to. */
   getAuthorizationUrl(state: string): string {
     if (!this.clientId || !this.callbackUrl) {
-      throw new Error('Google OAuth is not configured (missing GOOGLE_CLIENT_ID or GOOGLE_CALLBACK_URL)');
+      throw new Error(
+        'Google OAuth is not configured (missing GOOGLE_CLIENT_ID or GOOGLE_CALLBACK_URL)',
+      );
     }
     const params = new URLSearchParams({
       client_id: this.clientId,
@@ -68,10 +70,9 @@ export class GoogleAuthService {
     }
 
     // Verify the ID token via Google's tokeninfo endpoint.
-    const infoRes = await axios.get<GoogleTokenInfo>(
-      'https://oauth2.googleapis.com/tokeninfo',
-      { params: { id_token: idToken } },
-    );
+    const infoRes = await axios.get<GoogleTokenInfo>('https://oauth2.googleapis.com/tokeninfo', {
+      params: { id_token: idToken },
+    });
 
     const info = infoRes.data;
     if (info.aud !== this.clientId) {

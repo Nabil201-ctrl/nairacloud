@@ -17,7 +17,6 @@ import {
   UserModel,
 } from '@nairacloud/mongoose';
 import { PaystackClient } from '../billing/paystack.client';
-import { WalletService } from '../billing/wallet.service';
 import { addMonth } from '../billing/billing-dates';
 import { nextInvoiceNumber } from '../billing/billing.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -45,7 +44,6 @@ export class SubscriptionsService {
   constructor(
     private readonly db: MongooseService,
     private readonly paystack: PaystackClient,
-    private readonly wallet: WalletService,
     private readonly config: ConfigService,
     private readonly notifications: NotificationsService,
     private readonly adapters: AdapterRegistry,
@@ -110,21 +108,16 @@ export class SubscriptionsService {
 
   async dailySweep(): Promise<{
     charged: number;
-    walletCharged: number;
     graced: number;
     suspended: number;
     deleted: number;
-    expiredFunding: number;
   }> {
-    const expiredFunding = await this.wallet.expirePendingFunding();
-    const walletFirst = Boolean(this.config.get('WALLET_FIRST_RENEWAL'));
     const now = new Date();
     const due = await SubscriptionModel.find({
       status: 'ACTIVE',
       nextBillingDate: { $lte: now },
     });
     let charged = 0;
-    let walletCharged = 0;
     let graced = 0;
 
     for (const sub of due) {
@@ -137,113 +130,6 @@ export class SubscriptionsService {
       if (amountNgn <= 0) continue;
 
       const user = await UserModel.findOne({ _id: sub.userId });
-
-      const period = periodKey(sub.nextBillingDate);
-      const walletPaymentRef = `wallet_renew_${sub.id}_${period}`;
-      const walletDebitRef = `wallet_debit_renew_${sub.id}_${period}`;
-
-      const already = await PaymentModel.findOne({ reference: walletPaymentRef });
-      if (already?.status === PaymentStatus.SUCCESS) {
-        continue;
-      }
-
-      if (walletFirst) {
-        try {
-          const ok = await this.db.withTransaction(async (tx) => {
-            const existingPay = await PaymentModel.findOne({ reference: walletPaymentRef }).session(
-              tx,
-            );
-            if (existingPay?.status === PaymentStatus.SUCCESS) return true;
-
-            const debited = await this.wallet.deductInTx(tx, {
-              userId: sub.userId,
-              amountNgn,
-              reference: walletDebitRef,
-              description: `Renewal ${instance.hostname} (${plan.name})`,
-            });
-            if (!debited) return false;
-
-            if (!existingPay) {
-              await PaymentModel.create(
-                [
-                  {
-                    userId: sub.userId,
-                    subscriptionId: sub.id,
-                    instanceId: sub.instanceId,
-                    reference: walletPaymentRef,
-                    amountNgn,
-                    status: PaymentStatus.SUCCESS,
-                  },
-                ],
-                { session: tx },
-              );
-            } else {
-              await PaymentModel.updateOne(
-                { _id: existingPay.id },
-                { $set: { status: PaymentStatus.SUCCESS, amountNgn } },
-              ).session(tx);
-            }
-
-            const invoiceNumber = await nextInvoiceNumber(tx);
-            const paymentRow = await PaymentModel.findOne({ reference: walletPaymentRef }).session(
-              tx,
-            );
-            if (!paymentRow) return false;
-            await InvoiceModel.create(
-              [
-                {
-                  userId: sub.userId,
-                  subscriptionId: sub.id,
-                  paymentId: paymentRow.id,
-                  amountNgn,
-                  status: 'PAID',
-                  dueDate: new Date(),
-                  paidAt: new Date(),
-                  number: invoiceNumber,
-                  lineItems,
-                },
-              ],
-              { session: tx },
-            );
-
-            await SubscriptionModel.updateOne(
-              { _id: sub.id },
-              {
-                $set: {
-                  nextBillingDate: addMonth(sub.nextBillingDate),
-                  status: 'ACTIVE',
-                  graceEndsAt: null,
-                },
-              },
-            ).session(tx);
-            return true;
-          });
-
-          if (ok) {
-            walletCharged++;
-            charged++;
-            const pay = await PaymentModel.findOne({
-              reference: walletPaymentRef,
-            }).select({ id: 1 });
-            const inv = pay?.id
-              ? await InvoiceModel.findOne({ paymentId: pay.id }).select({ number: 1 })
-              : null;
-            await this.notifications.invoicePaid({
-              userId: sub.userId,
-              number:
-                inv?.number ?? `NC-${String(await InvoiceModel.countDocuments()).padStart(6, '0')}`,
-              amountNgn,
-              planName: plan.name,
-              hostname: instance.hostname,
-              paidAt: new Date(),
-              dashboardUrl: `${this.config.get('FRONTEND_URL')}/dashboard/billing/invoices`,
-            });
-            continue;
-          }
-        } catch (err) {
-          this.logger.error(`wallet renewal failed for ${sub.id}: ${err}`);
-        }
-      }
 
       const pm = await PaymentMethodModel.findOne({
         userId: sub.userId,
@@ -378,11 +264,9 @@ export class SubscriptionsService {
     }
     return {
       charged,
-      walletCharged,
       graced,
       suspended,
       deleted: stale.length,
-      expiredFunding,
     };
   }
 
@@ -446,10 +330,4 @@ export class SubscriptionsService {
     await SubscriptionModel.updateOne({ _id: sub.id }, { $set: { status: 'GRACE', graceEndsAt } });
     await this.notifications.paymentFailed(sub.userId, instance.hostname, graceEndsAt);
   }
-}
-
-function periodKey(d: Date): string {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  return `${y}${m}`;
 }

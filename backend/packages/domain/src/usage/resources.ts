@@ -32,12 +32,9 @@ export function peaksFromSamples(
   let peakDiskGb = 0;
 
   for (const row of samples) {
-    const cpuPct =
-      typeof row.cpuPct === 'number' && Number.isFinite(row.cpuPct) ? row.cpuPct : 0;
-    const ramMb =
-      typeof row.ramMb === 'number' && Number.isFinite(row.ramMb) ? row.ramMb : 0;
-    const diskGb =
-      typeof row.diskGb === 'number' && Number.isFinite(row.diskGb) ? row.diskGb : 0;
+    const cpuPct = typeof row.cpuPct === 'number' && Number.isFinite(row.cpuPct) ? row.cpuPct : 0;
+    const ramMb = typeof row.ramMb === 'number' && Number.isFinite(row.ramMb) ? row.ramMb : 0;
+    const diskGb = typeof row.diskGb === 'number' && Number.isFinite(row.diskGb) ? row.diskGb : 0;
     if (cpuPct > peakCpuPct) peakCpuPct = cpuPct;
     if (ramMb > peakRamMb) peakRamMb = ramMb;
     if (diskGb > peakDiskGb) peakDiskGb = diskGb;
@@ -68,9 +65,7 @@ export function billableResources(input: {
   peakOnly?: boolean;
 }): { cpu: number; ramGb: number; storageGb: number } {
   const allocCpu =
-    !input.peakOnly &&
-    typeof input.allocatedCpu === 'number' &&
-    Number.isFinite(input.allocatedCpu)
+    !input.peakOnly && typeof input.allocatedCpu === 'number' && Number.isFinite(input.allocatedCpu)
       ? input.allocatedCpu
       : 0;
   const allocRamGb =

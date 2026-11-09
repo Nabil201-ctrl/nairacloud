@@ -15,8 +15,6 @@ import {
   Role,
   SubStatus,
   UserStatus,
-  WalletTxnStatus,
-  WalletTxnType,
 } from './enums';
 
 const mixed = Schema.Types.Mixed;
@@ -708,39 +706,6 @@ const paymentMethodSchema = new Schema(
   baseOpts,
 );
 
-// ── Wallet ───────────────────────────────────────────────────────────────────
-
-const walletSchema = new Schema(
-  {
-    _id: stringId,
-    userId: { type: String },
-    balance: { type: Number, default: 0 },
-    createdAt: { type: Date, default: Date.now },
-    updatedAt: { type: Date, default: Date.now },
-  },
-  baseOpts,
-);
-
-const walletTransactionSchema = new Schema(
-  {
-    _id: stringId,
-    walletId: { type: String },
-    amount: { type: Number },
-    type: { type: String, enum: Object.values(WalletTxnType) },
-    status: {
-      type: String,
-      enum: Object.values(WalletTxnStatus),
-      default: WalletTxnStatus.PENDING,
-    },
-    reference: { type: String },
-    description: { type: String },
-    metadata: mixed,
-    createdAt: { type: Date, default: Date.now },
-    updatedAt: { type: Date, default: Date.now },
-  },
-  baseOpts,
-);
-
 const referralSchema = new Schema(
   {
     _id: stringId,
@@ -1279,8 +1244,6 @@ const SubscriptionModel = getModel('Subscription', subscriptionSchema);
 const PaymentModel = getModel('Payment', paymentSchema);
 const InvoiceModel = getModel('Invoice', invoiceSchema);
 const PaymentMethodModel = getModel('PaymentMethod', paymentMethodSchema);
-const WalletModel = getModel('Wallet', walletSchema);
-const WalletTransactionModel = getModel('WalletTransaction', walletTransactionSchema);
 const ReferralModel = getModel('Referral', referralSchema);
 const ReferralHistoryModel = getModel('ReferralHistory', referralHistorySchema);
 const UsageMetricModel = getModel('UsageMetric', usageMetricSchema);
@@ -1474,8 +1437,6 @@ export {
   UsageRollupModel,
   UserModel,
   WaitlistEntryModel,
-  WalletModel,
-  WalletTransactionModel,
 };
 
 export type UserDocument = typeof UserModel extends Model<infer D> ? D : never;

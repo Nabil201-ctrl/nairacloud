@@ -18,9 +18,7 @@ export class MetricsRollupProcessor extends WorkerHost {
       const scaled = await this.usage.autoscalePayAsYouGo();
       if (scaled > 0) this.logger.log(`payg autoscaled ${scaled} instance(s)`);
     } catch (err) {
-      this.logger.warn(
-        `payg autoscale sweep failed: ${err instanceof Error ? err.message : err}`,
-      );
+      this.logger.warn(`payg autoscale sweep failed: ${err instanceof Error ? err.message : err}`);
     }
   }
 }

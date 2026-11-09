@@ -112,7 +112,11 @@ export class AgentClient {
     ref: ProviderInstanceRef,
     body: { containerPort: number; protocol?: string },
   ): Promise<{ hostPort: number; containerPort: number }> {
-    const { data } = await this.request('POST', `/agent/v1/instances/${ref.instanceId}/ports`, body);
+    const { data } = await this.request(
+      'POST',
+      `/agent/v1/instances/${ref.instanceId}/ports`,
+      body,
+    );
     return data as { hostPort: number; containerPort: number };
   }
 

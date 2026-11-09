@@ -6,7 +6,6 @@ import {
   ReferralStatus,
   UserModel,
 } from '@nairacloud/mongoose';
-import { WalletService } from '../billing/wallet.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { randomBytes } from 'crypto';
 
@@ -14,10 +13,7 @@ import { randomBytes } from 'crypto';
 export class ReferralService {
   private readonly logger = new Logger(ReferralService.name);
 
-  constructor(
-    private readonly wallet: WalletService,
-    private readonly notifications: NotificationsService,
-  ) {}
+  constructor(private readonly notifications: NotificationsService) {}
 
   async getReferralStats(userId: string) {
     const user = await UserModel.findOne({ _id: userId });
@@ -128,12 +124,11 @@ export class ReferralService {
 
   /**
    * Releases the referrer's reward after the referred customer has actually
-   * bought from us — their first paid instance purchase (wallet debit or a
-   * confirmed Paystack charge). Signing up alone pays nothing.
+   * bought from us — their first paid instance purchase (a confirmed Paystack
+   * charge). Signing up alone pays nothing.
    *
    * The PENDING -> PAID_OUT flip is the idempotency gate: two purchases racing
-   * (or a replayed webhook) can only claim the row once. `creditToUser` is also
-   * keyed on `referral_credit_<historyId>`, so a retry cannot double-credit.
+   * (or a replayed webhook) can only claim the row once.
    *
    * Total by design: a referral-side failure is logged and swallowed so it can
    * never fail the buyer's purchase, which has already been paid for.
@@ -171,23 +166,6 @@ export class ReferralService {
       return;
     }
 
-    try {
-      await this.wallet.creditToUser(
-        referral.userId,
-        REFERRAL_BONUS_NGN,
-        `referral_credit_${entry.id}`,
-        `Referral reward — ${
-          entry.email ? maskEmail(entry.email) : 'your referral'
-        } deployed their first instance`,
-      );
-    } catch (err) {
-      // Nothing was credited — release the claim so a later purchase retries.
-      await this.releaseClaim(entry.id);
-      throw err;
-    }
-
-    // The money is in the wallet; a counter/notification hiccup from here must
-    // not hand the reward back for a second payout.
     await ReferralModel.updateOne(
       { _id: referral.id },
       { $inc: { totalEarned: REFERRAL_BONUS_NGN } },
@@ -196,10 +174,10 @@ export class ReferralService {
     await this.notifications.enqueueInApp(
       referral.userId,
       'referral.reward',
-      `Referral reward: ₦${REFERRAL_BONUS_NGN.toLocaleString('en-NG')} credited`,
+      `Referral reward: ₦${REFERRAL_BONUS_NGN.toLocaleString('en-NG')}`,
       `${
         entry.email ? maskEmail(entry.email) : 'Your referral'
-      } deployed their first instance. The reward is in your wallet.`,
+      } deployed their first instance. Your referral reward is confirmed.`,
       { referralCode: referral.code },
     );
   }

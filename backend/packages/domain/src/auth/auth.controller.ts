@@ -55,11 +55,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.auth.verifyEmail(
-      dto,
-      clientIp(req),
-      req.headers['user-agent'],
-    );
+    const result = await this.auth.verifyEmail(dto, clientIp(req), req.headers['user-agent']);
     setAuthCookies(res, this.config, {
       access: result.access,
       refresh: result.refresh,
@@ -138,10 +134,7 @@ export class AuthController {
   @SkipCsrf()
   @Get('google/callback')
   @ApiOperation({ summary: 'Google OAuth callback — exchanges code and starts a session' })
-  async googleCallback(
-    @Req() req: Request,
-    @Res() res: Response,
-  ) {
+  async googleCallback(@Req() req: Request, @Res() res: Response) {
     const code = req.query.code as string | undefined;
     const error = req.query.error as string | undefined;
     const state = req.query.state as string | undefined;
@@ -151,10 +144,10 @@ export class AuthController {
       const reason = error
         ? `google_error=${error}`
         : !code
-          ? "missing_code"
+          ? 'missing_code'
           : !state
-            ? "missing_state"
-            : `state_mismatch(query=${state}, cookie=${cookieState ?? "none"})`;
+            ? 'missing_state'
+            : `state_mismatch(query=${state}, cookie=${cookieState ?? 'none'})`;
       this.logger?.error?.(`Google OAuth callback failed: ${reason}`);
       return res.redirect(`${this.config.get('FRONTEND_URL')}/login?error=oauth_failed`);
     }
@@ -163,9 +156,10 @@ export class AuthController {
 
     try {
       const info = await this.googleAuth.verifyCode(code);
-      const clientIp = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim()
-        ?? req.ip
-        ?? '0.0.0.0';
+      const clientIp =
+        (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ??
+        req.ip ??
+        '0.0.0.0';
       const result = await this.auth.googleLogin(info, clientIp, req.headers['user-agent']);
 
       const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
@@ -184,12 +178,12 @@ export class AuthController {
         refresh: result.refresh,
         csrf: result.csrf,
       });
-      const redirectUrl = result.isNew
-        ? `${frontendBase}/onboarding`
-        : `${frontendBase}/dashboard`;
+      const redirectUrl = result.isNew ? `${frontendBase}/onboarding` : `${frontendBase}/dashboard`;
       return res.redirect(redirectUrl);
     } catch (err) {
-      this.logger?.error?.(`Google OAuth callback failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger?.error?.(
+        `Google OAuth callback failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
       return res.redirect(`${this.config.get('FRONTEND_URL')}/login?error=oauth_failed`);
     }
   }

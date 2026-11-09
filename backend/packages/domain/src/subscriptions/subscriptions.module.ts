@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
 import { NotificationsModule } from '../notifications/notifications.module';
-import { WalletModule } from '../billing/wallet.module';
+import { PaystackModule } from '../billing/paystack.module';
 import { UsageModule } from '../usage/usage.module';
 import { SubscriptionsService } from './subscriptions.service';
 
 @Module({
-  imports: [NotificationsModule, WalletModule, UsageModule],
+  imports: [NotificationsModule, PaystackModule, UsageModule],
   providers: [SubscriptionsService],
   exports: [SubscriptionsService],
 })

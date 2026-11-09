@@ -11,7 +11,6 @@ export { JwtStrategy } from './auth/jwt.strategy';
 export { CombinedAuthGuard } from './auth/combined-auth.guard';
 export { ApiKeyService } from './api-keys/api-keys.service';
 export { ApiKeysModule } from './api-keys/api-keys.module';
-export { WalletService } from './billing/wallet.service';
 export { ReferralService } from './referrals/referrals.service';
 export { ReferralsModule } from './referrals/referrals.module';
 export { NotificationsModule } from './notifications/notifications.module';

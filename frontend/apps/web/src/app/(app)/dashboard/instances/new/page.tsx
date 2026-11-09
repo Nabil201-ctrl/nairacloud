@@ -86,6 +86,7 @@ export default function NewInstancePage() {
 
   const selectedPlan = plans.find((p: Plan) => p.id === selectedPlanId)
   const imageType = selectedImage === "wordpress" ? "app" : "os"
+  const hostname = form.watch("hostname")
 
   const supportsDocker = (p: Plan) => p.capSet === "docker" || p.capSet === "full"
   const filteredPlans = plans.filter((p: Plan) => {
@@ -126,8 +127,11 @@ export default function NewInstancePage() {
   return (
     <Page width="wide">
       <PageHeader title="Create instance" description="Launch a new virtual private server." />
-      <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-6 max-w-4xl lg:grid-cols-2 lg:gap-8">
-        <div className="lg:col-span-1 flex flex-col gap-6">
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-12 xl:gap-20"
+      >
+        <div className="flex min-w-0 flex-col gap-6">
           {/* ── Hostname ───────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-text">Hostname</label>
@@ -397,10 +401,10 @@ export default function NewInstancePage() {
         </Button>
       </div>
 
-      <div className="lg:col-span-1 flex flex-col items-center justify-center gap-6">
+      <aside className="w-full lg:sticky lg:top-1/2 lg:-translate-y-1/2">
         {/* ── Order summary ────────────────────────────────────── */}
         {selectedPlan && (
-          <Card className="border-brand/20 w-full max-w-md">
+          <Card className="border-brand/20 w-full">
             <CardHeader className="pb-1">
               <CardTitle className="text-sm font-medium flex items-center gap-2">
                 <Icon name="list" size="sm" /> Order summary
@@ -418,7 +422,7 @@ export default function NewInstancePage() {
                 </div>
                 <div className="flex justify-between text-text-muted">
                   <span>Hostname</span>
-                  <span>{form.getValues("hostname")}</span>
+                  <span className="truncate">{hostname || "—"}</span>
                 </div>
                 <div className="flex justify-between text-text-muted">
                   <span>Authentication</span>
@@ -438,7 +442,7 @@ export default function NewInstancePage() {
             </CardContent>
           </Card>
         )}
-      </div>
+      </aside>
       </form>
 
       <Dialog open={addKeyOpen} onOpenChange={setAddKeyOpen}>

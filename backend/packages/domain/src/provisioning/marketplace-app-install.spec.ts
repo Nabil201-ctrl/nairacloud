@@ -157,9 +157,9 @@ describe('installMarketplaceAppInGuest', () => {
   it('rejects docker installers without an instance id', async () => {
     mockedLean.mockResolvedValue({});
 
-    await expect(
-      installMarketplaceAppInGuest({ image: 'n8n', exec }),
-    ).rejects.toThrow('needs an instance id');
+    await expect(installMarketplaceAppInGuest({ image: 'n8n', exec })).rejects.toThrow(
+      'needs an instance id',
+    );
     expect(exec).not.toHaveBeenCalled();
   });
 

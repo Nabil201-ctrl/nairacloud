@@ -42,6 +42,14 @@ import { PartnerAuthService } from './partner-auth.service';
     CombinedAuthGuard,
     PartnerAuthService,
   ],
-  exports: [AuthService, JwtAuthGuard, CsrfGuard, CombinedAuthGuard, JwtModule, PartnerAuthService, GoogleAuthService],
+  exports: [
+    AuthService,
+    JwtAuthGuard,
+    CsrfGuard,
+    CombinedAuthGuard,
+    JwtModule,
+    PartnerAuthService,
+    GoogleAuthService,
+  ],
 })
 export class AuthModule {}

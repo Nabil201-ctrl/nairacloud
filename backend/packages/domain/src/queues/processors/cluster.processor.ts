@@ -9,17 +9,16 @@ export class ClusterProcessor extends WorkerHost {
   private readonly logger = new Logger(ClusterProcessor.name);
 
   async process(job: Job): Promise<void> {
-    const { clusterId, appId, planId, userId, incusName, domain, action, image } =
-      job.data as {
-        clusterId: string;
-        appId: string;
-        planId: string;
-        userId: string;
-        incusName: string;
-        domain: string;
-        action?: string;
-        image?: string;
-      };
+    const { clusterId, appId, planId, userId, incusName, domain, action, image } = job.data as {
+      clusterId: string;
+      appId: string;
+      planId: string;
+      userId: string;
+      incusName: string;
+      domain: string;
+      action?: string;
+      image?: string;
+    };
 
     this.logger.log(
       `cluster job started: cluster=${clusterId} app=${appId} action=${action ?? 'provision'} image=${image ?? 'none'}`,
@@ -79,9 +78,7 @@ export class ClusterProcessor extends WorkerHost {
     this.logger.warn(
       `cluster ${clusterId} app=${appId}: use /dashboard/instances/new?imageType=app (domain was ${domain})`,
     );
-    throw new Error(
-      'Cluster provision retired: deploy marketplace apps from Instances',
-    );
+    throw new Error('Cluster provision retired: deploy marketplace apps from Instances');
   }
 
   private async startCluster(clusterId: string): Promise<void> {
@@ -96,7 +93,13 @@ export class ClusterProcessor extends WorkerHost {
   private async rebuildCluster(clusterId: string, image?: string): Promise<void> {
     await ClusterModel.updateOne(
       { _id: clusterId },
-      { $set: { status: ClusterStatus.PROVISIONING, image: image ?? undefined, updatedAt: new Date() } },
+      {
+        $set: {
+          status: ClusterStatus.PROVISIONING,
+          image: image ?? undefined,
+          updatedAt: new Date(),
+        },
+      },
     );
     this.logger.log(`cluster rebuild started: cluster=${clusterId} image=${image ?? 'unchanged'}`);
     await ClusterModel.updateOne(

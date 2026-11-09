@@ -620,10 +620,7 @@ export class NodesService {
   }
 
   /** Fan out a status event to every customer with a live guest on this node. */
-  private async notifyNodeInstanceOwners(
-    nodeId: string,
-    status: string,
-  ): Promise<void> {
+  private async notifyNodeInstanceOwners(nodeId: string, status: string): Promise<void> {
     const rows = await InstanceModel.find({
       nodeId,
       deletedAt: null,
@@ -655,9 +652,7 @@ export class NodesService {
       : [];
     const allowsRaw = node.allowsContainerization;
     const allowsContainerization =
-      typeof allowsRaw === 'boolean'
-        ? allowsRaw
-        : node.purpose === 'dedicated';
+      typeof allowsRaw === 'boolean' ? allowsRaw : node.purpose === 'dedicated';
     out.isPrivate = isPrivate;
     out.allowlistSize = allowlist.length;
     out.deadCapacity = isPrivate && allowlist.length === 0;
@@ -733,7 +728,10 @@ export class NodesService {
         if (!inst) return;
         if (typeof s.sshPort === 'number' && s.sshPort > 0) {
           const mappings = Array.isArray((inst as any).portMappings)
-            ? ([...(inst as any).portMappings] as Array<{ hostPort: number; containerPort: number }>)
+            ? ([...(inst as any).portMappings] as Array<{
+                hostPort: number;
+                containerPort: number;
+              }>)
             : [];
           const sshIdx = mappings.findIndex((m) => m.containerPort === 22);
           if (sshIdx >= 0) mappings[sshIdx] = { hostPort: s.sshPort, containerPort: 22 };

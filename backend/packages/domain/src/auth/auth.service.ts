@@ -296,10 +296,7 @@ export class AuthService {
 
     const requiresMfa = user.twoFactorEnabled === true;
     const [, , pendingLegal, org, sshKeyCount] = await Promise.all([
-      UserModel.updateOne(
-        { _id: user.id },
-        { $set: { lastLoginAt: new Date(), lastLoginIp: ip } },
-      ),
+      UserModel.updateOne({ _id: user.id }, { $set: { lastLoginAt: new Date(), lastLoginIp: ip } }),
       this.cookieConsent.mergeSessionToUser(email, user.id).catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.warn(`cookie consent merge failed: ${msg}`);
@@ -374,10 +371,9 @@ export class AuthService {
         );
         userId = created.id;
         await NotificationSettingsModel.create([{ userId: created.id }], { session });
-        const [org] = await OrganizationModel.create(
-          [{ name: orgName, ownerId: created.id }],
-          { session },
-        );
+        const [org] = await OrganizationModel.create([{ name: orgName, ownerId: created.id }], {
+          session,
+        });
         await OrganizationMemberModel.create(
           [{ organizationId: org.id, userId: created.id, role: 'owner' }],
           { session },

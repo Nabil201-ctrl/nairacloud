@@ -12,8 +12,6 @@ import {
   Role,
   SubStatus,
   UserStatus,
-  WalletTxnStatus,
-  WalletTxnType,
 } from './enums';
 
 export interface User {
@@ -286,27 +284,6 @@ export interface PaymentMethod {
   reusable: boolean;
   isDefault: boolean;
   createdAt: Date;
-}
-
-export interface Wallet {
-  id: string;
-  userId: string;
-  balance: number;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface WalletTransaction {
-  id: string;
-  walletId: string;
-  amount: number;
-  type: WalletTxnType;
-  status: WalletTxnStatus;
-  reference: string;
-  description?: string | null;
-  metadata?: any;
-  createdAt: Date;
-  updatedAt: Date;
 }
 
 export interface Referral {

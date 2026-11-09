@@ -7,9 +7,26 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Audit, CurrentUser, PaginationQueryDto, Roles, type AuthenticatedUser } from '@nairacloud/common';
+import {
+  Audit,
+  CurrentUser,
+  PaginationQueryDto,
+  Roles,
+  type AuthenticatedUser,
+} from '@nairacloud/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsIn,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import {
   AttachDomainDto,
   CreateInstanceDto,
@@ -33,7 +50,11 @@ class ReportActiveUsersDto {
 }
 
 class RankUpResourcesDto {
-  @ApiProperty({ description: 'Total vCPU to bill/allocate (ranks up above plan)', minimum: 0.25, example: 2 })
+  @ApiProperty({
+    description: 'Total vCPU to bill/allocate (ranks up above plan)',
+    minimum: 0.25,
+    example: 2,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
@@ -69,7 +90,10 @@ class InstanceActionDto {
   @IsString()
   image?: string;
 
-  @ApiPropertyOptional({ enum: ['ssh-key', 'password'], description: 'Authentication method for rebuild.' })
+  @ApiPropertyOptional({
+    enum: ['ssh-key', 'password'],
+    description: 'Authentication method for rebuild.',
+  })
   @IsOptional()
   @IsIn(['ssh-key', 'password'])
   authMethod?: 'ssh-key' | 'password';
@@ -150,7 +174,9 @@ export class InstancesController {
   }
 
   @Get('hostname/:hostname/available')
-  @ApiOperation({ summary: 'Check whether an instance hostname is free (deploy wizard live check)' })
+  @ApiOperation({
+    summary: 'Check whether an instance hostname is free (deploy wizard live check)',
+  })
   hostnameAvailable(@Param('hostname') hostname: string) {
     return this.instances.checkHostnameAvailable(hostname);
   }
@@ -168,17 +194,17 @@ export class InstancesController {
     return this.instances.health(user.id, id, user.role);
   }
 
-//   @Delete(':id/app')
-//   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-//   @Audit({ action: 'instance.uninstall_app', resource: 'Instance' })
-//   @ApiOperation({
-//     summary: 'Remove the marketplace app and return an empty cluster on the same plan',
-//     description:
-//       'Keeps the cluster (compute + main site hostname.nairacloud.xyz). Removes the short-id app URL. Upgrade the plan separately if you need a larger box.',
-//   })
-//   uninstallApp(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-//     return this.instances.uninstallApp(user.id, id, user.role);
-//   }
+  //   @Delete(':id/app')
+  //   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  //   @Audit({ action: 'instance.uninstall_app', resource: 'Instance' })
+  //   @ApiOperation({
+  //     summary: 'Remove the marketplace app and return an empty cluster on the same plan',
+  //     description:
+  //       'Keeps the cluster (compute + main site hostname.nairacloud.xyz). Removes the short-id app URL. Upgrade the plan separately if you need a larger box.',
+  //   })
+  //   uninstallApp(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+  //     return this.instances.uninstallApp(user.id, id, user.role);
+  //   }
 
   @Post(':id/upgrade-plan')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -299,8 +325,7 @@ export class InstancesController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.port.publish', resource: 'Instance' })
   @ApiOperation({
-    summary:
-      'Publish a container port on the node public IP (platform allocates a high host port)',
+    summary: 'Publish a container port on the node public IP (platform allocates a high host port)',
   })
   publishPort(
     @CurrentUser() user: AuthenticatedUser,
@@ -389,7 +414,9 @@ export class InstancesController {
   @Patch(':id/web-origin')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.web.origin', resource: 'Instance' })
-  @ApiOperation({ summary: 'Set origin port for the default web site (alias of PATCH .../routes/web)' })
+  @ApiOperation({
+    summary: 'Set origin port for the default web site (alias of PATCH .../routes/web)',
+  })
   setWebOrigin(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

@@ -1,9 +1,4 @@
-import {
-  backupAbsPath,
-  backupManifestPath,
-  backupRelPath,
-  backupRoot,
-} from './backup-storage';
+import { backupAbsPath, backupManifestPath, backupRelPath, backupRoot } from './backup-storage';
 
 describe('backup-storage paths', () => {
   it('keeps relative paths stable for catalog traceability', () => {

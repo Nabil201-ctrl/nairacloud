@@ -103,12 +103,17 @@ export class RebuildInstanceDto {
   @IsIn([...ALL_IMAGES])
   image!: string;
 
-  @ApiPropertyOptional({ enum: ['ssh-key', 'password'], description: 'Authentication method for the rebuilt instance.' })
+  @ApiPropertyOptional({
+    enum: ['ssh-key', 'password'],
+    description: 'Authentication method for the rebuilt instance.',
+  })
   @IsOptional()
   @IsIn(['ssh-key', 'password'])
   authMethod?: 'ssh-key' | 'password';
 
-  @ApiPropertyOptional({ description: 'Root password (required when authMethod is password). Omit to generate one.' })
+  @ApiPropertyOptional({
+    description: 'Root password (required when authMethod is password). Omit to generate one.',
+  })
   @IsOptional()
   @IsString()
   @MinLength(8)
@@ -191,9 +196,12 @@ export class AttachDomainDto {
   @IsString()
   @MinLength(4)
   @MaxLength(253)
-  @Matches(/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i, {
-    message: 'domain must be a DNS hostname (not an IP)',
-  })
+  @Matches(
+    /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i,
+    {
+      message: 'domain must be a DNS hostname (not an IP)',
+    },
+  )
   domain!: string;
 
   @ApiPropertyOptional({

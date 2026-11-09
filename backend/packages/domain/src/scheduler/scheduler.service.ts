@@ -14,10 +14,7 @@ export type ScheduleOpts = {
 
 /** Why one ONLINE node was passed over during selection. */
 export type NodeSkipReason =
-  | 'not-allowlisted'
-  | 'runtime-incompatible'
-  | 'not-dedicated'
-  | 'pool-mismatch';
+  'not-allowlisted' | 'runtime-incompatible' | 'not-dedicated' | 'pool-mismatch';
 
 export type NodeSkip = { nodeId: string; name: string; reason: NodeSkipReason };
 
@@ -143,9 +140,9 @@ export class SchedulerService {
           `capSet=${opts?.capSet || '-'} (${skippedNames})`
         );
       case 'NO_ELIGIBLE_NODES':
-        return `no ONLINE node is usable here (${ctx.skipped
-          .map((s) => `${s.name}: ${s.reason}`)
-          .join(', ') || 'none'})`;
+        return `no ONLINE node is usable here (${
+          ctx.skipped.map((s) => `${s.name}: ${s.reason}`).join(', ') || 'none'
+        })`;
       case 'NO_CAPACITY': {
         const best = ctx.eligible
           .map((n) => ({
@@ -301,7 +298,8 @@ export class SchedulerService {
   private nodeAllowsContainerization(n: Node): boolean {
     const raw = (n as { allowsContainerization?: boolean }).allowsContainerization;
     if (typeof raw === 'boolean') return raw;
-    return ((n as { purpose?: string }).purpose || 'public') === 'dedicated';  }
+    return ((n as { purpose?: string }).purpose || 'public') === 'dedicated';
+  }
 
   private fits(n: Node, ask: ResourceAsk): boolean {
     // A node with no capacity record (e.g. a manually-created node, or one

@@ -18,7 +18,11 @@ function slugify(name: string): string {
  */
 function assertBillableResources(input: { cpu: number; ramMb: number; storageGb: number }): void {
   if (!Number.isFinite(input.cpu) || input.cpu <= 0) {
-    throw new AppError('VALIDATION_ERROR', 'cpu must be greater than 0 (a zero limit means unlimited)', 400);
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'cpu must be greater than 0 (a zero limit means unlimited)',
+      400,
+    );
   }
   if (!Number.isFinite(input.ramMb) || input.ramMb < 256) {
     throw new AppError('VALIDATION_ERROR', 'ramMb must be at least 256', 400);
@@ -41,7 +45,11 @@ function assertPricingFields(input: {
   for (const [field, value] of Object.entries(input)) {
     if (value === undefined || value === null) continue;
     if (!Number.isFinite(value) || value < 0) {
-      throw new AppError('VALIDATION_ERROR', `${field} must be a number greater than or equal to 0`, 400);
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `${field} must be a number greater than or equal to 0`,
+        400,
+      );
     }
   }
 }
@@ -74,8 +82,7 @@ export class PlansService {
   ) {
     const base = typeof plan.priceNgn === 'number' ? plan.priceNgn : 0;
     const regionPrices = this.normalizeRegionPrices(plan.regionPrices);
-    const resolved =
-      region && regionPrices[region] !== undefined ? regionPrices[region] : base;
+    const resolved = region && regionPrices[region] !== undefined ? regionPrices[region] : base;
     return {
       ...plan,
       // Old plan documents predate metering. Normalise them so the public
@@ -115,9 +122,7 @@ export class PlansService {
       PlanModel.find({ status: { $ne: PlanStatus.DISABLED } }).sort({ sortOrder: 1 }),
       this.catalogExtras(),
     ]);
-    return plans.map((p) =>
-      this.enrichPlan(p.toJSON() as Record<string, unknown>, extras, region),
-    );
+    return plans.map((p) => this.enrichPlan(p.toJSON() as Record<string, unknown>, extras, region));
   }
 
   adminList() {

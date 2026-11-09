@@ -108,9 +108,7 @@ export class ClustersService {
 
   /** Customer marketplace: ACTIVE apps only. */
   async listApps() {
-    const apps = await AppModel.find({ status: 'ACTIVE' })
-      .sort({ createdAt: 1 })
-      .lean();
+    const apps = await AppModel.find({ status: 'ACTIVE' }).sort({ createdAt: 1 }).lean();
     return (apps as any[]).map((a) => this.mapApp(a));
   }
 
@@ -262,7 +260,9 @@ export class ClustersService {
       AppModel.findOne({ $or: [{ _id: appId }, { slug: appId }] })
         .lean()
         .then((a) => a as any),
-      PlanModel.findById(planId).lean().then((p) => p as any),
+      PlanModel.findById(planId)
+        .lean()
+        .then((p) => p as any),
     ]);
     if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
     if (!plan || plan.status !== 'ACTIVE') {
@@ -359,7 +359,9 @@ export class ClustersService {
       AppModel.findOne({ $or: [{ _id: dto.appId }, { slug: dto.appId }] })
         .lean()
         .then((a) => a as any),
-      PlanModel.findById(dto.planId).lean().then((p) => p as any),
+      PlanModel.findById(dto.planId)
+        .lean()
+        .then((p) => p as any),
     ]);
     if (!app) throw new AppError('NOT_FOUND', 'App not found', 404);
     if (app.status === 'DISABLED') {
@@ -375,12 +377,9 @@ export class ClustersService {
 
     const rec = await this.check(dto.appId, dto.planId);
     if (!rec.ok) {
-      throw new AppError(
-        'PLAN_TOO_SMALL',
-        rec.reason || 'Plan too small for this app',
-        400,
-        { recommendedPlanId: rec.recommendedPlanId },
-      );
+      throw new AppError('PLAN_TOO_SMALL', rec.reason || 'Plan too small for this app', 400, {
+        recommendedPlanId: rec.recommendedPlanId,
+      });
     }
 
     const user = await UserModel.findById(userId);
@@ -389,10 +388,7 @@ export class ClustersService {
     // The app may need services beyond its own containers (a database, a
     // cache). The customer either brings their own connection string or asks
     // us to host it for a monthly fee — resolve that before we queue anything.
-    const deps = this.resolveDependencies(
-      (app.dependencies ?? []) as AppDependency[],
-      dto,
-    );
+    const deps = this.resolveDependencies((app.dependencies ?? []) as AppDependency[], dto);
 
     const incusName = `cluster-${userId.slice(0, 8)}-${app.slug}`;
     const domain = `${app.slug}-${userId.slice(0, 8)}.nairacloud.app`;
@@ -497,9 +493,7 @@ export class ClustersService {
 
   /** List clusters for a user. */
   async listClusters(userId: string) {
-    const clusters = await ClusterModel.find({ userId })
-      .sort({ createdAt: -1 })
-      .lean();
+    const clusters = await ClusterModel.find({ userId }).sort({ createdAt: -1 }).lean();
     return (clusters as any[]).map((c) => ({ ...c, id: String(c._id) }));
   }
 
@@ -574,4 +568,3 @@ export class ClustersService {
     return { deleted: true, id };
   }
 }
-

@@ -13,13 +13,12 @@ import {
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { ApiCookieAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 import { Request } from 'express';
 import {
   AppError,
   CurrentUser,
   JOBS,
-  MIN_WALLET_FUND_NGN,
   PaginationQueryDto,
   Public,
   QUEUES,
@@ -27,7 +26,6 @@ import {
   type AuthenticatedUser,
 } from '@nairacloud/common';
 import { BillingService } from './billing.service';
-import { WalletService } from './wallet.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { InvoicesService } from '../invoices/invoices.service';
 
@@ -37,17 +35,6 @@ class CheckoutDto {
 }
 
 class VerifyCheckoutDto {
-  @IsString()
-  reference!: string;
-}
-
-class FundWalletDto {
-  @IsInt()
-  @Min(MIN_WALLET_FUND_NGN)
-  amount!: number;
-}
-
-class VerifyWalletDto {
   @IsString()
   reference!: string;
 }
@@ -66,33 +53,10 @@ class UpdateSubDto {
 export class BillingController {
   constructor(
     private readonly billing: BillingService,
-    private readonly walletService: WalletService,
     private readonly subscriptions: SubscriptionsService,
     private readonly invoices: InvoicesService,
     @InjectQueue(QUEUES.BILLING) private readonly billingQueue: Queue,
   ) {}
-
-  @Get('wallet')
-  @ApiCookieAuth('access-cookie')
-  @ApiOperation({ summary: 'Get wallet balance and recent transactions' })
-  getWallet(@CurrentUser() user: AuthenticatedUser) {
-    return this.walletService.getWallet(user.id);
-  }
-
-  @Post('wallet/fund')
-  @ApiCookieAuth('access-cookie')
-  @ApiOperation({ summary: 'Initialize Paystack transaction to fund the wallet' })
-  fundWallet(@CurrentUser() user: AuthenticatedUser, @Body() dto: FundWalletDto) {
-    return this.walletService.fundWallet(user.id, dto.amount);
-  }
-
-  @Post('wallet/verify')
-  @ApiCookieAuth('access-cookie')
-  @SkipCsrf()
-  @ApiOperation({ summary: 'Manually verify a wallet funding transaction' })
-  verifyWallet(@CurrentUser() user: AuthenticatedUser, @Body() dto: VerifyWalletDto) {
-    return this.walletService.verifyFunding(user.id, dto.reference);
-  }
 
   @Post('checkout')
   @ApiCookieAuth('access-cookie')
@@ -113,8 +77,7 @@ export class BillingController {
   @ApiCookieAuth('access-cookie')
   @SkipCsrf()
   @ApiOperation({
-    summary:
-      'Immediately verify a Paystack checkout reference and provision on success.',
+    summary: 'Immediately verify a Paystack checkout reference and provision on success.',
   })
   async verifyCheckout(@Body() dto: VerifyCheckoutDto) {
     if (!dto.reference) {
@@ -123,7 +86,11 @@ export class BillingController {
     await this.billingQueue.add(
       JOBS.VERIFY_PAYMENT,
       { reference: dto.reference },
-      { attempts: 5, backoff: { type: 'exponential', delay: 2000 }, jobId: `verify:${dto.reference}` },
+      {
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 2000 },
+        jobId: `verify:${dto.reference}`,
+      },
     );
     return { queued: true, reference: dto.reference };
   }

@@ -16,7 +16,16 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  MinLength,
+} from 'class-validator';
 import {
   AppError,
   Audit,
@@ -40,8 +49,6 @@ import {
   UsageMetricModel,
   UserModel,
   UserStatus,
-  WalletModel,
-  WalletTransactionModel,
 } from '@nairacloud/mongoose';
 import { REDIS_KEYS, STATUS_CACHE_TTL_SECONDS } from '@nairacloud/common';
 import { NodesService } from '../nodes/nodes.service';
@@ -53,7 +60,6 @@ import { publicizeRoutes, normalizeRoutes } from '../instances/site-routes';
 import { PlansService } from '../plans/plans.service';
 import { ClustersService } from '../clusters/clusters.service';
 import { BillingService } from '../billing/billing.service';
-import { WalletService } from '../billing/wallet.service';
 import { StatusPageService } from '../status-page/status-page.service';
 import { AbuseService } from '../abuse/abuse.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -224,7 +230,8 @@ class PlanCreateDto {
 class AppCreateDto {
   @IsString() name!: string;
   @IsOptional() @IsString() slug?: string;
-  @IsIn(['support', 'dev-tool', 'ai', 'website']) category!: 'support' | 'dev-tool' | 'ai' | 'website';
+  @IsIn(['support', 'dev-tool', 'ai', 'website']) category!:
+    'support' | 'dev-tool' | 'ai' | 'website';
   @IsOptional() @IsString() icon?: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsString() dockerCompose?: string;
@@ -239,7 +246,8 @@ class AppCreateDto {
 
 class AppPatchDto {
   @IsOptional() @IsString() name?: string;
-  @IsOptional() @IsIn(['support', 'dev-tool', 'ai', 'website']) category?: 'support' | 'dev-tool' | 'ai' | 'website';
+  @IsOptional() @IsIn(['support', 'dev-tool', 'ai', 'website']) category?:
+    'support' | 'dev-tool' | 'ai' | 'website';
   @IsOptional() @IsString() icon?: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsString() dockerCompose?: string;
@@ -273,7 +281,6 @@ export class AdminController {
     private readonly plans: PlansService,
     private readonly clusters: ClustersService,
     private readonly billing: BillingService,
-    private readonly wallet: WalletService,
     private readonly status: StatusPageService,
     private readonly abuse: AbuseService,
     private readonly audit: AuditLogService,
@@ -434,12 +441,7 @@ export class AdminController {
       provider: node.provider,
       from: node.agentVersion ?? null,
       to: release.version,
-      httpError:
-        httpErr instanceof Error
-          ? httpErr.message
-          : httpErr
-            ? String(httpErr)
-            : undefined,
+      httpError: httpErr instanceof Error ? httpErr.message : httpErr ? String(httpErr) : undefined,
       ...result,
     };
   }
@@ -469,7 +471,9 @@ export class AdminController {
     if (!full || !data?.length) {
       throw new AppError('NOT_FOUND', 'Agent release binary missing', 404);
     }
-    const password = node.sshPasswordEnc ? aes256GcmDecrypt(node.sshPasswordEnc, encKey) : undefined;
+    const password = node.sshPasswordEnc
+      ? aes256GcmDecrypt(node.sshPasswordEnc, encKey)
+      : undefined;
     const privateKey = node.sshKeyPrivateEnc
       ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey)
       : undefined;
@@ -820,20 +824,13 @@ export class AdminController {
     summary:
       'Set whether this node is a Docker/DinD pool (true) or no-Docker pool (false). Docker and no-Docker clusters never share a node. Re-syncs the agent when the flag changes.',
   })
-  async setNodeContainerization(
-    @Param('id') id: string,
-    @Body() dto: SetNodeContainerizationDto,
-  ) {
+  async setNodeContainerization(@Param('id') id: string, @Body() dto: SetNodeContainerizationDto) {
     const node = await NodeModel.findOne({ _id: id });
     if (!node) throw new AppError('NOT_FOUND', 'Node not found', 404);
 
     const runtime = ((node as { runtime?: string }).runtime || 'docker').toLowerCase();
     if (runtime === 'incus' && dto.allowsContainerization) {
-      throw new AppError(
-        'VALIDATION_ERROR',
-        'Incus nodes cannot join the Docker/DinD pool',
-        400,
-      );
+      throw new AppError('VALIDATION_ERROR', 'Incus nodes cannot join the Docker/DinD pool', 400);
     }
 
     const prev =
@@ -1003,7 +1000,8 @@ export class AdminController {
   @Post('instances/:id/quarantine')
   @Audit({ action: 'instance.quarantine', resource: 'Instance' })
   @ApiOperation({
-    summary: 'Quarantine an instance: stop its container, suspend it, and notify the owner with the reason.',
+    summary:
+      'Quarantine an instance: stop its container, suspend it, and notify the owner with the reason.',
   })
   async quarantine(@Param('id') id: string, @Body() dto: QuarantineInstanceDto) {
     const days = dto.durationDays ?? 2;
@@ -1013,7 +1011,9 @@ export class AdminController {
 
   @Post('instances/:id/unquarantine')
   @Audit({ action: 'instance.unquarantine', resource: 'Instance' })
-  @ApiOperation({ summary: 'Lift a quarantine: clear the block and return the instance to STOPPED.' })
+  @ApiOperation({
+    summary: 'Lift a quarantine: clear the block and return the instance to STOPPED.',
+  })
   unquarantine(@Param('id') id: string) {
     return this.instances.unquarantine(id);
   }
@@ -1125,11 +1125,10 @@ export class AdminController {
   async customer(@Param('id') id: string) {
     const user = (await UserModel.findOne({ _id: id }).lean()) as any;
     if (!user) return null;
-    const [instances, subscriptions, payments, wallet] = await Promise.all([
+    const [instances, subscriptions, payments] = await Promise.all([
       (await InstanceModel.find({ userId: id }).sort({ createdAt: -1 }).lean()) as any[],
       (await SubscriptionModel.find({ userId: id }).sort({ createdAt: -1 }).lean()) as any[],
       (await PaymentModel.find({ userId: id }).sort({ createdAt: -1 }).limit(20).lean()) as any[],
-      (await WalletModel.findOne({ userId: id }).lean()) as any,
     ]);
     return {
       ...user,
@@ -1137,74 +1136,7 @@ export class AdminController {
       instances: instances.map((i) => ({ ...i, id: String(i._id) })),
       subscriptions: subscriptions.map((s) => ({ ...s, id: String(s._id) })),
       payments: payments.map((p) => ({ ...p, id: String(p._id) })),
-      wallet: wallet ? { ...wallet, id: String(wallet._id) } : null,
-      walletBalance: wallet?.balance ?? 0,
     };
-  }
-
-  @Get('customers/:id/wallet')
-  @ApiOperation({ summary: 'Customer wallet balance and recent ledger entries' })
-  customerWallet(@Param('id') id: string) {
-    return this.wallet.getWallet(id);
-  }
-
-  @Get('wallet-transactions')
-  @ApiOperation({ summary: 'Paginated wallet ledger' })
-  async walletTransactions(
-    @Query() q: PaginationQueryDto,
-    @Query('status') status?: string,
-    @Query('type') type?: string,
-  ) {
-    const where: Record<string, unknown> = {};
-    if (status) where.status = status.toUpperCase();
-    if (type) where.type = type.toUpperCase();
-    const [total, rows] = await Promise.all([
-      WalletTransactionModel.countDocuments(where),
-      (await WalletTransactionModel.find(where)
-        .sort({ createdAt: -1 })
-        .skip((q.page - 1) * q.limit)
-        .limit(q.limit)
-        .lean()) as any[],
-    ]);
-    const walletIds = [...new Set(rows.map((t) => String(t.walletId)))];
-    const wallets = (await WalletModel.find({ _id: { $in: walletIds } }).lean()) as any[];
-    const walletMap = new Map(wallets.map((w) => [String(w._id), w]));
-    const userIds = [...new Set(wallets.map((w) => w.userId))];
-    const users = (await UserModel.find({ _id: { $in: userIds } })
-      .select({ email: 1, name: 1 })
-      .lean()) as any[];
-    const userMap = new Map(users.map((u) => [String(u._id), u]));
-    return {
-      items: rows.map((t) => {
-        const wallet = walletMap.get(String(t.walletId));
-        const u = wallet ? userMap.get(wallet.userId) : undefined;
-        return {
-          id: String(t._id),
-          reference: t.reference,
-          customerId: wallet?.userId,
-          customerEmail: u?.email,
-          customerName: u?.name,
-          amount: t.amount,
-          type: t.type,
-          status: t.status,
-          description: t.description,
-          createdAt: t.createdAt?.toISOString?.() ?? String(t.createdAt),
-        };
-      }),
-      meta: paginationMeta(q.page, q.limit, total),
-    };
-  }
-
-  @Post('wallet-transactions/:reference/retry-verify')
-  @Audit({ action: 'wallet.retry_verify', resource: 'WalletTransaction' })
-  @ApiOperation({ summary: 'Re-verify a pending wallet funding reference via Paystack' })
-  async retryWalletVerify(@Param('reference') reference: string) {
-    const tx = (await WalletTransactionModel.findOne({ reference }).lean()) as any;
-    if (!tx) return { status: 'NOT_FOUND' };
-    if (tx.status === 'SUCCESS') return { status: 'SUCCESS' };
-    await this.wallet.processWalletWebhook(reference);
-    const refreshed = (await WalletTransactionModel.findOne({ reference }).lean()) as any;
-    return { status: refreshed?.status ?? 'UNKNOWN' };
   }
 
   @Post('customers/:id/suspend')
@@ -1264,56 +1196,56 @@ export class AdminController {
     return this.plans.adminUpdate(id, dto);
   }
 
-//   @Get('apps')
-//   @ApiOperation({ summary: 'List marketplace apps including DRAFT and DISABLED' })
-//   listApps() {
-//     return this.clusters.adminListApps();
-//   }
-// 
-//   @Get('apps/:id')
-//   @ApiOperation({ summary: 'Get marketplace app by id or slug (any status)' })
-//   getApp(@Param('id') id: string) {
-//     return this.clusters.adminGetApp(id);
-//   }
-// 
-//   @Post('apps')
-//   @Audit({ action: 'app.create', resource: 'App' })
-//   @ApiOperation({ summary: 'Create a marketplace app (defaults to DRAFT for testing)' })
-//   createApp(@Body() dto: AppCreateDto) {
-//     return this.clusters.adminCreateApp(dto);
-//   }
-// 
-//   @Patch('apps/:id')
-//   @Audit({ action: 'app.update', resource: 'App' })
-//   @ApiOperation({ summary: 'Update marketplace app; set status ACTIVE to publish' })
-//   patchApp(@Param('id') id: string, @Body() dto: AppPatchDto) {
-//     return this.clusters.adminUpdateApp(id, dto);
-//   }
-// 
-//   @Delete('apps/:id')
-//   @Audit({ action: 'app.delete', resource: 'App' })
-//   @ApiOperation({ summary: 'Delete marketplace app when no clusters reference it' })
-//   deleteApp(@Param('id') id: string) {
-//     return this.clusters.adminDeleteApp(id);
-//   }
-// 
-//   @Post('apps/:id/test-deploy')
-//   @Audit({ action: 'app.test_deploy', resource: 'App' })
-//   @ApiOperation({
-//     summary: 'Provision a cluster for this app as the admin user (works for DRAFT apps)',
-//   })
-//   testDeployApp(
-//     @CurrentUser() user: AuthenticatedUser,
-//     @Param('id') id: string,
-//     @Body() body: { planId: string; env?: Record<string, string>; managedServices?: string[] },
-//   ) {
-//     if (!body?.planId) throw new AppError('VALIDATION', 'planId is required', 400);
-//     return this.clusters.createCluster(
-//       user.id,
-//       { appId: id, planId: body.planId, env: body.env, managedServices: body.managedServices },
-//       { role: 'ADMIN' },
-//     );
-//   }
+  //   @Get('apps')
+  //   @ApiOperation({ summary: 'List marketplace apps including DRAFT and DISABLED' })
+  //   listApps() {
+  //     return this.clusters.adminListApps();
+  //   }
+  //
+  //   @Get('apps/:id')
+  //   @ApiOperation({ summary: 'Get marketplace app by id or slug (any status)' })
+  //   getApp(@Param('id') id: string) {
+  //     return this.clusters.adminGetApp(id);
+  //   }
+  //
+  //   @Post('apps')
+  //   @Audit({ action: 'app.create', resource: 'App' })
+  //   @ApiOperation({ summary: 'Create a marketplace app (defaults to DRAFT for testing)' })
+  //   createApp(@Body() dto: AppCreateDto) {
+  //     return this.clusters.adminCreateApp(dto);
+  //   }
+  //
+  //   @Patch('apps/:id')
+  //   @Audit({ action: 'app.update', resource: 'App' })
+  //   @ApiOperation({ summary: 'Update marketplace app; set status ACTIVE to publish' })
+  //   patchApp(@Param('id') id: string, @Body() dto: AppPatchDto) {
+  //     return this.clusters.adminUpdateApp(id, dto);
+  //   }
+  //
+  //   @Delete('apps/:id')
+  //   @Audit({ action: 'app.delete', resource: 'App' })
+  //   @ApiOperation({ summary: 'Delete marketplace app when no clusters reference it' })
+  //   deleteApp(@Param('id') id: string) {
+  //     return this.clusters.adminDeleteApp(id);
+  //   }
+  //
+  //   @Post('apps/:id/test-deploy')
+  //   @Audit({ action: 'app.test_deploy', resource: 'App' })
+  //   @ApiOperation({
+  //     summary: 'Provision a cluster for this app as the admin user (works for DRAFT apps)',
+  //   })
+  //   testDeployApp(
+  //     @CurrentUser() user: AuthenticatedUser,
+  //     @Param('id') id: string,
+  //     @Body() body: { planId: string; env?: Record<string, string>; managedServices?: string[] },
+  //   ) {
+  //     if (!body?.planId) throw new AppError('VALIDATION', 'planId is required', 400);
+  //     return this.clusters.createCluster(
+  //       user.id,
+  //       { appId: id, planId: body.planId, env: body.env, managedServices: body.managedServices },
+  //       { role: 'ADMIN' },
+  //     );
+  //   }
 
   @Get('payments')
   payments(@Query() q: PaginationQueryDto) {

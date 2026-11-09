@@ -47,7 +47,6 @@ import { MailService } from '../mail/mail.service';
 import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { ResourceGovernorService } from '../security/resource-governor.service';
 
-import { WalletService } from '../billing/wallet.service';
 import { ReferralService } from '../referrals/referrals.service';
 import { PaystackClient } from '../billing/paystack.client';
 import { addMonth } from '../billing/billing-dates';
@@ -68,7 +67,10 @@ import {
 import { marketplaceAppPort } from '../provisioning/marketplace-app-install';
 
 /** Primary public website URL (web route on nairacloud.xyz). */
-export function platformWebsiteUrl(hostname?: string | null, _nodeIp?: string | null): string | null {
+export function platformWebsiteUrl(
+  hostname?: string | null,
+  _nodeIp?: string | null,
+): string | null {
   return platformRouteUrl('web', hostname ?? '');
 }
 
@@ -81,9 +83,7 @@ export function platformWebsiteUrl(hostname?: string | null, _nodeIp?: string | 
 const RESERVED_SITE_SUFFIXES = ['.sslip.io', '.nairacloud.xyz'];
 
 function reservedSiteName(host: string): boolean {
-  return RESERVED_SITE_SUFFIXES.some(
-    (suffix) => host === suffix.slice(1) || host.endsWith(suffix),
-  );
+  return RESERVED_SITE_SUFFIXES.some((suffix) => host === suffix.slice(1) || host.endsWith(suffix));
 }
 
 function instanceRoutesOf(instance: {
@@ -103,9 +103,7 @@ function sanitizeInstance(doc: unknown): unknown {
   delete out.rootPasswordEnc;
   delete out.rootPassword;
   const installed = out.installedApp as
-    | { routeLabel?: string; installId?: string }
-    | null
-    | undefined;
+    { routeLabel?: string; installId?: string } | null | undefined;
   const appLabel = installed?.routeLabel || installed?.installId;
   const hostname = String(out.hostname ?? '');
   out.websiteUrl = platformWebsiteUrl(hostname);
@@ -227,7 +225,6 @@ export class InstancesService {
     private readonly adapters: AdapterRegistry,
     private readonly notifications: NotificationsService,
     private readonly mail: MailService,
-    private readonly wallet: WalletService,
     private readonly paystack: PaystackClient,
     private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
@@ -480,7 +477,6 @@ export class InstancesService {
         },
       };
     }
-
   }
 
   async list(userId: string, page: number, limit: number) {
@@ -519,12 +515,7 @@ export class InstancesService {
       delete row.rootPasswordEnc;
       const lifecycleStatus = row.status as string;
       const displayStatus = effectiveInstanceStatus(lifecycleStatus, node);
-      const routes = publicizeRoutes(
-        instanceRoutesOf(row),
-        row.hostname,
-        node?.ip,
-        node?.ipv6,
-      );
+      const routes = publicizeRoutes(instanceRoutesOf(row), row.hostname, node?.ip, node?.ipv6);
       const web = routes.find((r) => r.label === 'web') ?? routes[0];
       const appLabel = row.installedApp?.routeLabel || row.installedApp?.installId;
       const appRoute = appLabel ? routes.find((r) => r.label === appLabel) : undefined;
@@ -633,14 +624,24 @@ export class InstancesService {
         return web?.originPort ?? 80;
       })(),
       websiteUrl: (() => {
-        const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6);
+        const routes = publicizeRoutes(
+          instanceRoutesOf(json as any),
+          json.hostname,
+          node?.ip,
+          node?.ipv6,
+        );
         const web = routes.find((r) => r.label === 'web') ?? routes[0];
         return web?.url || platformWebsiteUrl(json.hostname, node?.ip);
       })(),
       appUrl: (() => {
         const appLabel = json.installedApp?.routeLabel || json.installedApp?.installId;
         if (!appLabel) return null;
-        const routes = publicizeRoutes(instanceRoutesOf(json as any), json.hostname, node?.ip, node?.ipv6);
+        const routes = publicizeRoutes(
+          instanceRoutesOf(json as any),
+          json.hostname,
+          node?.ip,
+          node?.ipv6,
+        );
         const appRoute = routes.find((r) => r.label === appLabel);
         return appRoute?.url || platformRouteUrl(appLabel, json.hostname);
       })(),
@@ -662,7 +663,12 @@ export class InstancesService {
   }
 
   async start(userId: string, id: string, role?: string) {
-    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.STOPPED, InstanceStatus.ERROR, InstanceStatus.DEGRADED, InstanceStatus.STOPPING]);
+    const instance = await this.requireRunningCapable(userId, id, role, [
+      InstanceStatus.STOPPED,
+      InstanceStatus.ERROR,
+      InstanceStatus.DEGRADED,
+      InstanceStatus.STOPPING,
+    ]);
     await this.lifecycle(instance, 'start', InstanceStatus.RUNNING);
     return { message: 'Start requested', id };
   }
@@ -747,7 +753,8 @@ export class InstancesService {
     if (authMethod !== undefined && authMethod !== instance.authMethod) {
       updateFields.authMethod = authMethod;
       if (authMethod === 'ssh-key') {
-        if (!sshKeyId) throw new AppError('BAD_REQUEST', 'SSH key is required for ssh-key auth', 400);
+        if (!sshKeyId)
+          throw new AppError('BAD_REQUEST', 'SSH key is required for ssh-key auth', 400);
         const key = await SshKeyModel.findOne({ _id: sshKeyId, userId });
         if (!key) throw new AppError('NOT_FOUND', 'SSH key not found', 404);
         updateFields.sshKeyId = key.id;
@@ -771,7 +778,10 @@ export class InstancesService {
         updateFields.rootPasswordEnc = encKey ? aes256GcmEncrypt(rootPassword, encKey) : undefined;
       }
     }
-    await InstanceModel.updateOne({ _id: id }, { $set: { ...updateFields, updatedAt: new Date() } });
+    await InstanceModel.updateOne(
+      { _id: id },
+      { $set: { ...updateFields, updatedAt: new Date() } },
+    );
 
     // Notify the user that rebuild has started (status REBUILDING).
     try {
@@ -816,7 +826,17 @@ export class InstancesService {
       case 'REBOOT':
         return this.restart(userId, id, role);
       case 'REBUILD':
-        return this.rebuild(userId, id, image ?? 'ubuntu-24.04', role, authMethod, rootPassword, sshKeyId, env, managedServices);
+        return this.rebuild(
+          userId,
+          id,
+          image ?? 'ubuntu-24.04',
+          role,
+          authMethod,
+          rootPassword,
+          sshKeyId,
+          env,
+          managedServices,
+        );
       default:
         throw new AppError('INVALID_ACTION', `Unknown action: ${action}`, 400);
     }
@@ -981,7 +1001,8 @@ export class InstancesService {
 
   /**
    * Upgrade the cluster to a larger ACTIVE plan. Same-plan uninstall stays free;
-   * moving up charges the price difference from the wallet when both are paid.
+   * moving up switches the plan, with the price difference billed on the next
+   * renewal.
    */
   async upgradePlan(userId: string, id: string, planId: string, role?: string) {
     if (!planId?.trim()) {
@@ -1018,20 +1039,6 @@ export class InstancesService {
     }
 
     const delta = Math.max(0, (next.priceNgn ?? 0) - (current.priceNgn ?? 0));
-    if (delta > 0) {
-      const debited = await this.wallet.deduct(
-        userId,
-        delta,
-        `Upgrade ${instance.hostname} ${current.name} → ${next.name}`,
-      );
-      if (!debited) {
-        throw new AppError(
-          'INSUFFICIENT_FUNDS',
-          'Wallet balance too low for this upgrade — fund your wallet and retry',
-          402,
-        );
-      }
-    }
 
     await InstanceModel.updateOne(
       { _id: id },
@@ -1361,12 +1368,9 @@ export class InstancesService {
         continue;
       }
       if (ev.required) {
-        throw new AppError(
-          'ENV_REQUIRED',
-          `${ev.key} is required to get this app ready.`,
-          400,
-          { envKey: ev.key },
-        );
+        throw new AppError('ENV_REQUIRED', `${ev.key} is required to get this app ready.`, 400, {
+          envKey: ev.key,
+        });
       }
     }
 
@@ -1439,9 +1443,7 @@ export class InstancesService {
     dto: { containerPort: number; protocol?: string },
     role?: string,
   ) {
-    const instance = await this.requireRunningCapable(userId, id, role, [
-      InstanceStatus.RUNNING,
-    ]);
+    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.RUNNING]);
     this.governor.assertPublishableContainerPort(dto.containerPort);
     const current = Array.isArray((instance as any).portMappings)
       ? ((instance as any).portMappings as Array<{ hostPort: number; containerPort: number }>)
@@ -1507,10 +1509,7 @@ export class InstancesService {
       ...current.filter((m) => m.containerPort !== 22 && m.containerPort !== mapping.containerPort),
       { hostPort: mapping.hostPort, containerPort: mapping.containerPort },
     ];
-    await InstanceModel.updateOne(
-      { _id: instance.id },
-      { $set: { portMappings: nextMappings } },
-    );
+    await InstanceModel.updateOne({ _id: instance.id }, { $set: { portMappings: nextMappings } });
     return {
       hostPort: mapping.hostPort,
       containerPort: mapping.containerPort,
@@ -1573,17 +1572,18 @@ export class InstancesService {
     }
 
     const nextMappings = current.filter((m) => m.hostPort !== hostPort);
-    await InstanceModel.updateOne(
-      { _id: instance.id },
-      { $set: { portMappings: nextMappings } },
-    );
+    await InstanceModel.updateOne({ _id: instance.id }, { $set: { portMappings: nextMappings } });
     return { ok: true, portMappings: nextMappings };
   }
 
-  async attachDomain(userId: string, id: string, domain: string, role?: string, routeLabel = 'web') {
-    const instance = await this.requireRunningCapable(userId, id, role, [
-      InstanceStatus.RUNNING,
-    ]);
+  async attachDomain(
+    userId: string,
+    id: string,
+    domain: string,
+    role?: string,
+    routeLabel = 'web',
+  ) {
+    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.RUNNING]);
     const host = domain.trim().toLowerCase().replace(/\.$/, '');
     if (reservedSiteName(host)) {
       throw new AppError(
@@ -1623,16 +1623,8 @@ export class InstancesService {
     return this.updateRoute(userId, id, 'web', originPort, role);
   }
 
-  async createRoute(
-    userId: string,
-    id: string,
-    label: string,
-    originPort: number,
-    role?: string,
-  ) {
-    const instance = await this.requireRunningCapable(userId, id, role, [
-      InstanceStatus.RUNNING,
-    ]);
+  async createRoute(userId: string, id: string, label: string, originPort: number, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.RUNNING]);
     const errLabel = validateRouteLabel(label);
     if (errLabel) throw new AppError('ROUTE_LABEL', errLabel, 400);
     const errPort = validateOriginPort(originPort);
@@ -1663,16 +1655,8 @@ export class InstancesService {
     return { ok: true, routes: published };
   }
 
-  async updateRoute(
-    userId: string,
-    id: string,
-    label: string,
-    originPort: number,
-    role?: string,
-  ) {
-    const instance = await this.requireRunningCapable(userId, id, role, [
-      InstanceStatus.RUNNING,
-    ]);
+  async updateRoute(userId: string, id: string, label: string, originPort: number, role?: string) {
+    const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.RUNNING]);
     const errPort = validateOriginPort(originPort);
     if (errPort) throw new AppError('PORT_DENIED', errPort, 400);
     const routes = instanceRoutesOf(instance as any);
@@ -1726,7 +1710,11 @@ export class InstancesService {
     if (!node) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
     await this.persistAndPushRoutes(instance as any, node, routes);
     const flat = routes.flatMap((r) => r.customDomains ?? []);
-    return { ok: true, customDomains: flat, routes: publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6) };
+    return {
+      ok: true,
+      customDomains: flat,
+      routes: publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6),
+    };
   }
 
   private async assertHostAvailable(instanceId: string, host: string) {
@@ -1738,11 +1726,7 @@ export class InstancesService {
       .select('id hostname')
       .lean();
     if (clash) {
-      throw new AppError(
-        'DOMAIN_IN_USE',
-        `${host} is already attached to another instance`,
-        409,
-      );
+      throw new AppError('DOMAIN_IN_USE', `${host} is already attached to another instance`, 409);
     }
   }
 
@@ -1969,7 +1953,9 @@ export class InstancesService {
     if (instance.nodeId) {
       const node = (await NodeModel.findOne({ _id: instance.nodeId }).lean()) as any;
       if (!node) {
-        this.logger.warn(`quarantine ${instanceId}: node ${instance.nodeId} missing — marking without stop`);
+        this.logger.warn(
+          `quarantine ${instanceId}: node ${instance.nodeId} missing — marking without stop`,
+        );
       } else {
         try {
           let hmacSecret: string | undefined;
@@ -2379,12 +2365,20 @@ export class InstancesService {
 
     for (const instance of instances) {
       if (!instance.nodeId) {
-        failed.push({ instanceId: instance.id, hostname: instance.hostname, error: 'no node assigned' });
+        failed.push({
+          instanceId: instance.id,
+          hostname: instance.hostname,
+          error: 'no node assigned',
+        });
         continue;
       }
       const node = (await NodeModel.findOne({ _id: instance.nodeId }).lean()) as any;
       if (!node) {
-        failed.push({ instanceId: instance.id, hostname: instance.hostname, error: 'node not found' });
+        failed.push({
+          instanceId: instance.id,
+          hostname: instance.hostname,
+          error: 'node not found',
+        });
         continue;
       }
       try {
@@ -2420,7 +2414,6 @@ export class InstancesService {
 
     return { total: instances.length, restarted, failed };
   }
-
 }
 
 /**

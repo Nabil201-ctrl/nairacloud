@@ -1313,10 +1313,7 @@ export class NodeOnboardingProcessor extends WorkerHost {
     // Idle edge: caddy is installed, enabled and listening on :80/:443 with a
     // 404 fallback. The agent's HealEdge rewrites the Caddyfile and adds the
     // per-instance Host routes on its next tick, so no manual step is needed.
-    const edge = await exec(
-      '/opt/nairacloud/scripts/node-edge-caddy.sh --install-only',
-      240_000,
-    );
+    const edge = await exec('/opt/nairacloud/scripts/node-edge-caddy.sh --install-only', 240_000);
     if (edge.code !== 0) {
       this.logger.warn(
         `node edge install failed (${edge.code}); sites will not be served until Caddy is installed: ${edge.out

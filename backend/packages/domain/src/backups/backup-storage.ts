@@ -54,10 +54,7 @@ export function sha256File(absPath: string): Promise<string> {
   });
 }
 
-export function writeManifest(
-  absManifest: string,
-  data: Record<string, unknown>,
-): void {
+export function writeManifest(absManifest: string, data: Record<string, unknown>): void {
   mkdirSync(dirname(absManifest), { recursive: true, mode: 0o700 });
   writeFileSync(absManifest, JSON.stringify(data, null, 2), { mode: 0o600 });
 }

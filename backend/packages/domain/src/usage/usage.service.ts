@@ -618,7 +618,10 @@ export class UsageService {
     })
       .select({ cpuPct: 1, ramMb: 1, diskGb: 1 })
       .lean();
-    return peaksFromSamples(samples as { cpuPct?: number | null; ramMb?: number | null; diskGb?: number | null }[], allocatedCpu);
+    return peaksFromSamples(
+      samples as { cpuPct?: number | null; ramMb?: number | null; diskGb?: number | null }[],
+      allocatedCpu,
+    );
   }
 
   /**
@@ -644,12 +647,9 @@ export class UsageService {
     }
 
     const nextCpu = input.cpu != null ? input.cpu : (instance.allocatedCpu ?? plan.cpu);
-    const nextRamMb =
-      input.ramMb != null ? input.ramMb : (instance.allocatedRamMb ?? plan.ramMb);
+    const nextRamMb = input.ramMb != null ? input.ramMb : (instance.allocatedRamMb ?? plan.ramMb);
     const nextStorageGb =
-      input.storageGb != null
-        ? input.storageGb
-        : (instance.allocatedStorageGb ?? plan.storageGb);
+      input.storageGb != null ? input.storageGb : (instance.allocatedStorageGb ?? plan.storageGb);
 
     if (nextCpu < plan.cpu) {
       throw new AppError('BAD_REQUEST', `cpu must be ≥ plan size (${plan.cpu} vCPU)`, 400);
@@ -751,8 +751,17 @@ export class UsageService {
         asOf: new Date(),
       });
       if (!quoted) continue;
-      const { plan, instance, quote, trafficGb, activeUsers, periodStart, periodEnd, peak, billable } =
-        quoted;
+      const {
+        plan,
+        instance,
+        quote,
+        trafficGb,
+        activeUsers,
+        periodStart,
+        periodEnd,
+        peak,
+        billable,
+      } = quoted;
 
       items.push({
         subscriptionId: sub.id,

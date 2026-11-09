@@ -39,7 +39,11 @@ export interface ProviderAdapter {
     body: { containerPort: number; protocol?: string },
   ): Promise<{ hostPort: number; containerPort: number }>;
   unpublishPort(ref: ProviderInstanceRef, hostPort: number): Promise<void>;
-  setInstanceDomains(ref: ProviderInstanceRef, domains: string[], originPort?: number): Promise<void>;
+  setInstanceDomains(
+    ref: ProviderInstanceRef,
+    domains: string[],
+    originPort?: number,
+  ): Promise<void>;
   setInstanceRoutes?(
     ref: ProviderInstanceRef,
     routes: Array<{ label: string; originPort: number; hosts: string[] }>,
