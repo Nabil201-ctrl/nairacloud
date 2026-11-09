@@ -12,13 +12,11 @@ import { StatusDot } from "@/components/ui"
 import { Icon } from "@/components/shared/icon"
 import { cn } from "@/lib/utils"
 import { ngn } from "@/lib/plans"
-import { formatRelativeTime } from "@/lib/format"
 import {
   useDeletePaymentMethod,
   useInvoices,
   usePaymentMethods,
   useSubscriptions,
-  useWallet,
   type PaymentMethod,
 } from "@/features/billing/billing"
 
@@ -70,7 +68,6 @@ function SectionEmpty({ icon, title, body }: { icon: Parameters<typeof Icon>[0][
 
 export default function BillingPage() {
   const { data: paymentMethods, isPending: pmPending } = usePaymentMethods()
-  const { data: wallet, isPending: walletPending } = useWallet()
   const { data: subscriptions, isPending: subsPending } = useSubscriptions()
   const { data: invoices, isPending: invoicesPending } = useInvoices()
   const deletePaymentMethod = useDeletePaymentMethod()
@@ -78,7 +75,6 @@ export default function BillingPage() {
   const methods = paymentMethods ?? []
   const subs = subscriptions ?? []
   const invoiceItems = invoices?.items ?? []
-  const transactions = wallet?.transactions ?? []
 
   const activeSubs = subs.filter((s) => (s.status ?? "").toUpperCase() === "ACTIVE").length
   const unpaidInvoices = invoiceItems.filter(
@@ -87,7 +83,6 @@ export default function BillingPage() {
   const unpaidTotal = unpaidInvoices.reduce((sum, i) => sum + i.amountNgn, 0)
   const defaultMethod = methods.find((m) => m.isDefault) ?? methods[0]
   const recentInvoices = invoiceItems.slice(0, 5)
-  const recentTransactions = transactions.slice(0, 5)
 
   return (
     <Page width="wide">
@@ -105,13 +100,6 @@ export default function BillingPage() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          icon="gauge"
-          label="Wallet balance"
-          value={ngn(wallet?.balance ?? 0)}
-          hint="Available for checkouts"
-          loading={walletPending}
-        />
         <StatCard
           icon="layers"
           label="Active subscriptions"
@@ -185,65 +173,18 @@ export default function BillingPage() {
             )}
           </CardContent>
         </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Icon name="activity" size="sm" /> Wallet activity
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            {walletPending ? (
-              <p className="px-6 py-10 text-center text-sm text-text-muted">Loading activity…</p>
-            ) : recentTransactions.length === 0 ? (
-              <SectionEmpty
-                icon="activity"
-                title="No wallet activity"
-                body="Top-ups and debits will show up here."
-              />
-            ) : (
-              <ul className="divide-y divide-border-faint">
-                {recentTransactions.map((txn) => {
-                  const credit = txn.type === "CREDIT"
-                  return (
-                    <li key={txn.id} className="flex items-center justify-between gap-3 px-6 py-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm text-text">
-                          {txn.description || (credit ? "Wallet top-up" : "Wallet debit")}
-                        </p>
-                        <p className="text-xs text-text-muted">{formatRelativeTime(txn.date)}</p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p
-                          className={cn(
-                            "font-mono text-sm tabular-nums",
-                            credit ? "text-success" : "text-text",
-                          )}
-                        >
-                          {credit ? "+" : "−"}
-                          {ngn(Math.abs(txn.amount))}
-                        </p>
-                        <p className="text-[11px] text-text-muted">{txn.status}</p>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <div className="grid gap-0.5">
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Icon name="key-round" size="sm" /> Payment methods
-            </CardTitle>
-            <p className="text-xs text-text-muted">Cards used for instance checkouts and wallet top-ups.</p>
-          </div>
-        </CardHeader>
-        <CardContent>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <div className="grid gap-0.5">
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Icon name="key-round" size="sm" /> Payment methods
+              </CardTitle>
+              <p className="text-xs text-text-muted">Cards used for instance checkouts.</p>
+            </div>
+          </CardHeader>
+          <CardContent>
           {pmPending ? (
             <p className="py-6 text-center text-sm text-text-muted">Loading payment methods…</p>
           ) : methods.length === 0 ? (

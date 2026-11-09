@@ -154,7 +154,7 @@ export default function NewInstancePage() {
                   : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
               )}
             >
-              <CardContent className="flex items-center gap-3 p-5">
+              <CardContent className="flex items-center gap-3 p-6">
                 <Icon name="key-round" size="md" className="text-text-muted" />
                 <div>
                   <span className="text-sm font-medium text-text">SSH key</span>
@@ -171,7 +171,7 @@ export default function NewInstancePage() {
                   : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
               )}
             >
-              <CardContent className="flex items-center gap-3 p-5">
+              <CardContent className="flex items-center gap-3 p-6">
                 <Icon name="shield" size="md" className="text-text-muted" />
                 <div>
                   <span className="text-sm font-medium text-text">Root password</span>
@@ -208,7 +208,7 @@ export default function NewInstancePage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filteredPlans.map((p: Plan) => {
               const docker = p.capSet === "docker" || p.capSet === "full"
               const dockerLabel = !p.capSet || p.capSet === "minimal" ? "No Docker" : p.capSet === "docker" ? "Docker" : "Docker (Full)"
@@ -230,7 +230,7 @@ export default function NewInstancePage() {
                       <span className="text-xs font-normal text-text-muted">₦{p.priceNgn}</span>
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="grid gap-2">
+                  <CardContent className="grid gap-2 p-4">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-text-muted">CPU</span>
                       <span className="text-text tabular-nums">{p.cpu} vCPU</span>
@@ -262,7 +262,7 @@ export default function NewInstancePage() {
         {/* ── Image cards ────────────────────────────────────── */}
         <div className="flex flex-col gap-4">
           <label className="text-sm font-medium text-text">Image</label>
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {IMAGES.map((img) => {
               const selected = selectedImage === img.value
               return (
@@ -276,7 +276,7 @@ export default function NewInstancePage() {
                       : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
                   )}
                 >
-                  <CardContent className="flex flex-col items-center gap-3 p-5">
+                  <CardContent className="flex flex-col items-center gap-3 p-6">
                     <Icon name={img.icon} size="md" className="text-text-muted" />
                     <span className="text-sm font-medium text-text">{img.label}</span>
                     <span className="text-xs text-text-muted">{img.desc}</span>
@@ -291,7 +291,7 @@ export default function NewInstancePage() {
         {isSshKey ? (
           <div className="flex flex-col gap-4">
             <label className="text-sm font-medium text-text">SSH key</label>
-            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
               <Card
                 onClick={() => setSelectedSshKeyId(null)}
                 className={cn(
@@ -301,7 +301,7 @@ export default function NewInstancePage() {
                     : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
                 )}
               >
-                <CardContent className="flex items-center gap-3 p-5">
+                <CardContent className="flex items-center gap-3 p-6">
                   <Icon name="key-round" size="md" className="text-text-muted" />
                   <div>
                     <span className="text-sm font-medium text-text">No SSH key</span>
@@ -322,7 +322,7 @@ export default function NewInstancePage() {
                         : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
                     )}
                   >
-                    <CardContent className="flex flex-col gap-2 p-5">
+                    <CardContent className="flex flex-col gap-2 p-6">
                       <Icon name="key-round" size="md" className="text-text-muted" />
                       <span className="text-sm font-medium text-text truncate">{key.name}</span>
                       <span className="text-xs text-text-muted truncate" title={key.fingerprint}>
@@ -336,7 +336,7 @@ export default function NewInstancePage() {
                 <Card className="cursor-pointer transition-colors hover:border-border/60 hover:bg-surface/50"
                   onClick={() => setAddKeyOpen(true)}
                 >
-                  <CardContent className="flex flex-col items-center gap-2 p-5">
+                  <CardContent className="flex flex-col items-center gap-2 p-6">
                     <Icon name="plus" size="md" className="text-text-muted" />
                     <span className="text-sm font-medium text-text">Add SSH key</span>
                     <span className="text-xs text-text-muted">
@@ -377,7 +377,7 @@ export default function NewInstancePage() {
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-text">Pay with</label>
           <Card className="cursor-default select-none">
-            <CardContent className="flex items-start gap-3 p-5">
+            <CardContent className="flex items-start gap-3 p-6">
               <div className="flex flex-col gap-1">
                 <span className="text-sm font-medium text-text">Paystack checkout</span>
                 <span className="text-xs text-text-muted">

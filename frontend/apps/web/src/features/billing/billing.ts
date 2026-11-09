@@ -3,98 +3,6 @@ import { z } from "zod"
 
 import { apiFetch } from "@/lib/api-client"
 
-/** Wallet */
-export const walletTransactionSchema = z.object({
-  id: z.string(),
-  amount: z.number(),
-  type: z.enum(["CREDIT", "DEBIT"]),
-  status: z.string(),
-  reference: z.string().nullable(),
-  description: z.string().nullable(),
-  date: z.string(),
-})
-
-export type WalletTransaction = z.infer<typeof walletTransactionSchema>
-
-export const walletSchema = z.object({
-  balance: z.number(),
-  transactions: z.array(walletTransactionSchema),
-})
-
-export type Wallet = z.infer<typeof walletSchema>
-
-export const walletKeys = {
-  all: ["wallet"] as const,
-  current: () => [...walletKeys.all, "current"] as const,
-}
-
-export const walletQuery = () =>
-  queryOptions({
-    queryKey: walletKeys.current(),
-    queryFn: () => apiFetch<Wallet>("/v1/billing/wallet", { schema: walletSchema }),
-    staleTime: 60_000,
-  })
-
-export function useWallet() {
-  return useQuery(walletQuery())
-}
-
-export const fundWalletSchema = z.object({
-  amount: z.number().positive(),
-})
-
-export type FundWalletInput = z.infer<typeof fundWalletSchema>
-
-export const fundWalletResponseSchema = z.object({
-  checkoutUrl: z.string(),
-  reference: z.string(),
-})
-
-export type FundWalletResponse = z.infer<typeof fundWalletResponseSchema>
-
-export function useFundWallet() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (input: FundWalletInput) =>
-      apiFetch<FundWalletResponse>("/v1/billing/wallet/fund", {
-        method: "POST",
-        json: input,
-        schema: fundWalletResponseSchema,
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: walletKeys.all })
-    },
-  })
-}
-
-export const verifyWalletSchema = z.object({
-  reference: z.string(),
-})
-
-export type VerifyWalletInput = z.infer<typeof verifyWalletSchema>
-
-export const verifyWalletResponseSchema = z.object({
-  status: z.string(),
-  balance: z.number(),
-})
-
-export type VerifyWalletResponse = z.infer<typeof verifyWalletResponseSchema>
-
-export function useVerifyWallet() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (input: VerifyWalletInput) =>
-      apiFetch<VerifyWalletResponse>("/v1/billing/wallet/verify", {
-        method: "POST",
-        json: input,
-        schema: verifyWalletResponseSchema,
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: walletKeys.all })
-    },
-  })
-}
-
 /** Checkout */
 export const checkoutSchema = z.object({
   instanceId: z.string(),
@@ -217,7 +125,6 @@ export function useUpdateSubscription() {
     onSuccess: (_, { id }) => {
       void queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
       void queryClient.invalidateQueries({ queryKey: subscriptionKeys.detail(id) })
-      void queryClient.invalidateQueries({ queryKey: walletKeys.all })
     },
   })
 }
