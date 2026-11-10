@@ -22,7 +22,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useCreateInstance } from "@/features/instances/instances"
 import { usePlans, type Plan } from "@/features/plans/plans"
 import { useSshKeys, type SshKey, useCreateSshKey } from "@/features/ssh-keys/ssh-keys"
-import { PLAN_NAIRA, ngn } from "@/lib/plans"
+import { ngn } from "@/lib/plans"
 import { Icon } from "@/components/shared/icon"
 import { cn } from "@/lib/utils"
 
@@ -102,9 +102,30 @@ export default function NewInstancePage() {
   const isSshKey = authMethod === "ssh-key"
   const sshKeySelected = selectedSshKeyId !== null
 
+  const syncFormSelection = (patch: Partial<z.infer<typeof createInstanceSchema>>) => {
+    for (const [key, value] of Object.entries(patch)) {
+      form.setValue(key as keyof z.infer<typeof createInstanceSchema>, value as never, {
+        shouldValidate: true,
+        shouldDirty: true,
+      })
+    }
+  }
+
   const onSubmit = async (values: z.infer<typeof createInstanceSchema>) => {
+    const payload: z.infer<typeof createInstanceSchema> = {
+      ...values,
+      planId: selectedPlanId ?? values.planId,
+      hostname: values.hostname,
+      image: (selectedImage as z.infer<typeof createInstanceSchema>["image"]) || values.image,
+      imageType,
+      authMethod,
+      sshKeyId: isSshKey ? selectedSshKeyId : null,
+      rootPassword: isSshKey ? undefined : values.rootPassword,
+      payWith: "checkout",
+      region: values.region || "Nigeria",
+    }
     try {
-      await createInstance.mutateAsync(values)
+      await createInstance.mutateAsync(payload)
       toast.success("Instance creation started")
       router.push("/dashboard/instances")
     } catch {
@@ -118,6 +139,7 @@ export default function NewInstancePage() {
       setAddKeyOpen(false)
       addKeyForm.reset()
       setSelectedSshKeyId(key.id)
+      syncFormSelection({ sshKeyId: key.id, authMethod: "ssh-key" })
       toast.success("SSH key added")
     } catch {
       // error toast handled by sonner toast in mutation or fallback
@@ -146,7 +168,10 @@ export default function NewInstancePage() {
           <label className="text-sm font-medium text-text">Authentication</label>
           <div className="grid gap-3 sm:grid-cols-2">
             <Card
-              onClick={() => setAuthMethod("ssh-key")}
+              onClick={() => {
+                setAuthMethod("ssh-key")
+                syncFormSelection({ authMethod: "ssh-key" })
+              }}
               className={cn(
                 "cursor-pointer transition-colors",
                 isSshKey
@@ -163,7 +188,10 @@ export default function NewInstancePage() {
               </CardContent>
             </Card>
             <Card
-              onClick={() => setAuthMethod("password")}
+              onClick={() => {
+                setAuthMethod("password")
+                syncFormSelection({ authMethod: "password", sshKeyId: null })
+              }}
               className={cn(
                 "cursor-pointer transition-colors",
                 !isSshKey
@@ -216,7 +244,10 @@ export default function NewInstancePage() {
               return (
                 <Card
                   key={p.id}
-                  onClick={() => setSelectedPlanId(p.id)}
+                  onClick={() => {
+                    setSelectedPlanId(p.id)
+                    syncFormSelection({ planId: p.id })
+                  }}
                   className={cn(
                     "cursor-pointer transition-colors",
                     selected
@@ -268,7 +299,13 @@ export default function NewInstancePage() {
               return (
                 <Card
                   key={img.value}
-                  onClick={() => setSelectedImage(img.value)}
+                  onClick={() => {
+                    setSelectedImage(img.value)
+                    syncFormSelection({
+                      image: img.value as z.infer<typeof createInstanceSchema>["image"],
+                      imageType: img.value === "wordpress" ? "app" : "os",
+                    })
+                  }}
                   className={cn(
                     "cursor-pointer transition-colors",
                     selected
@@ -293,7 +330,10 @@ export default function NewInstancePage() {
             <label className="text-sm font-medium text-text">SSH key</label>
             <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
               <Card
-                onClick={() => setSelectedSshKeyId(null)}
+                onClick={() => {
+                  setSelectedSshKeyId(null)
+                  syncFormSelection({ sshKeyId: null })
+                }}
                 className={cn(
                   "cursor-pointer transition-colors",
                   selectedSshKeyId === null
@@ -314,7 +354,10 @@ export default function NewInstancePage() {
                 return (
                   <Card
                     key={key.id}
-                    onClick={() => setSelectedSshKeyId(key.id)}
+                    onClick={() => {
+                      setSelectedSshKeyId(key.id)
+                      syncFormSelection({ sshKeyId: key.id })
+                    }}
                     className={cn(
                       "cursor-pointer transition-colors",
                       selected
@@ -388,49 +431,65 @@ export default function NewInstancePage() {
           </Card>
         </div>
 
-        <Button
-          type="submit"
-          disabled={
-            createInstance.isPending ||
-            !selectedPlanId ||
-            (isSshKey && !sshKeySelected)
-          }
-          className="w-full"
-        >
-          {createInstance.isPending ? "Creating…" : "Create instance"}
-        </Button>
       </div>
 
-      <aside className="w-full lg:sticky lg:top-1/2 lg:-translate-y-1/2">
-        {/* ── Order summary ────────────────────────────────────── */}
-        {selectedPlan && (
-          <Card className="border-brand/20 w-full">
-            <CardHeader className="pb-1">
-              <CardTitle className="text-sm font-medium flex items-center gap-2">
-                <Icon name="list" size="sm" /> Order summary
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
+      <aside className="w-full self-start lg:sticky lg:top-[max(1.5rem,calc(50vh-10rem))]">
+        <Card className="w-full border-brand/20 shadow-sm">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-medium">
+              <Icon name="list" size="sm" /> Order summary
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-0">
+            {!selectedPlan ? (
+              <p className="text-sm text-text-muted">
+                Select a plan on the left. Your order summary stays here as you configure the instance.
+              </p>
+            ) : (
               <div className="space-y-2 text-sm">
-                <div className="flex justify-between text-text-muted">
-                  <span>Plan</span>
-                  <span>{selectedPlan.name}</span>
+                <div className="flex min-w-0 justify-between gap-3 text-text-muted">
+                  <span className="shrink-0">Plan</span>
+                  <span className="min-w-0 truncate text-right text-text" title={selectedPlan.name}>
+                    {selectedPlan.name}
+                  </span>
                 </div>
-                <div className="flex justify-between text-text-muted">
-                  <span>Image</span>
-                  <span>{IMAGES.find((i) => i.value === selectedImage)?.label ?? selectedImage}</span>
+                <div className="flex min-w-0 justify-between gap-3 text-text-muted">
+                  <span className="shrink-0">Resources</span>
+                  <span className="min-w-0 truncate text-right text-text tabular-nums">
+                    {selectedPlan.cpu} vCPU · {selectedPlan.ramMb} MB · {selectedPlan.storageGb} GB
+                  </span>
                 </div>
-                <div className="flex justify-between text-text-muted">
-                  <span>Hostname</span>
-                  <span className="truncate">{hostname || "—"}</span>
+                <div className="flex min-w-0 justify-between gap-3 text-text-muted">
+                  <span className="shrink-0">Docker</span>
+                  <span className="min-w-0 truncate text-right text-text">
+                    {selectedPlan.capSet === "full"
+                      ? "Docker (Full)"
+                      : selectedPlan.capSet === "docker"
+                        ? "Docker"
+                        : "No Docker"}
+                  </span>
                 </div>
-                <div className="flex justify-between text-text-muted">
-                  <span>Authentication</span>
-                  <span>{isSshKey ? sshKeySelected ? "SSH key" : "No SSH key" : "Root password"}</span>
+                <div className="flex min-w-0 justify-between gap-3 text-text-muted">
+                  <span className="shrink-0">Image</span>
+                  <span className="min-w-0 truncate text-right text-text">
+                    {IMAGES.find((i) => i.value === selectedImage)?.label ?? selectedImage}
+                  </span>
                 </div>
-                <div className="flex justify-between border-t border-border pt-1 mt-1">
-                  <span className="font-medium">Monthly</span>
-                  <span className="font-medium tabular-nums">{ngn(selectedPlan.priceNgn)}/mo</span>
+                <div className="flex min-w-0 justify-between gap-3 text-text-muted">
+                  <span className="shrink-0">Hostname</span>
+                  <span className="min-w-0 truncate text-right font-mono text-xs text-text" title={hostname || undefined}>
+                    {hostname || "—"}
+                  </span>
+                </div>
+                <div className="flex min-w-0 justify-between gap-3 text-text-muted">
+                  <span className="shrink-0">Authentication</span>
+                  <span className="min-w-0 truncate text-right text-text">
+                    {isSshKey ? (sshKeySelected ? "SSH key" : "No SSH key") : "Root password"}
+                  </span>
+                </div>
+                <div className="mt-1 flex justify-between border-t border-border pt-2">
+                  <span className="font-medium text-text">Monthly</span>
+                  <span className="font-medium tabular-nums text-text">{ngn(selectedPlan.priceNgn)}/mo</span>
                 </div>
                 {selectedPlan.priceNgn === 0 && (
                   <div className="flex justify-between text-xs text-success">
@@ -439,9 +498,21 @@ export default function NewInstancePage() {
                   </div>
                 )}
               </div>
-            </CardContent>
-          </Card>
-        )}
+            )}
+
+            <Button
+              type="submit"
+              disabled={
+                createInstance.isPending ||
+                !selectedPlanId ||
+                (isSshKey && !sshKeySelected)
+              }
+              className="w-full"
+            >
+              {createInstance.isPending ? "Creating…" : "Create instance"}
+            </Button>
+          </CardContent>
+        </Card>
       </aside>
       </form>
 
