@@ -325,11 +325,11 @@ export default async function Home() {
             <SectionHeading
               align="center"
               title="Simple plans. Naira prices."
-              description="Flat monthly pricing. Pick the size that fits — SSH, domains, and a dashboard included."
+              description="Every size ships shared or dedicated. Flat monthly NGN — SSH, domains, and a dashboard included."
             />
           </FadeIn>
           <FadeIn delay={0.1} className="mt-12 md:mt-14">
-            <PricingGrid plans={plans.slice(0, 4)} compact />
+            <PricingGrid plans={plans} compact limit={4} />
           </FadeIn>
           <FadeIn delay={0.16} className="mt-8 flex justify-center">
             <Button asChild variant="outline" className="group">

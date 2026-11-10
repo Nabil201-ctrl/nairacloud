@@ -14,6 +14,8 @@ export type Plan = {
   networkMode?: "shared" | "routed";
   /** Whether instances on this plan are dedicated (single-tenant, privileged allowed). */
   dedicated?: boolean;
+  /** Capability profile: minimal (shared), docker, or full (dedicated). */
+  capSet?: "minimal" | "docker" | "full" | string;
   /** Usage-aware pricing. 0 means the dimension is not metered. */
   includedActiveUsers?: number;
   perActiveUserNgn?: number;
@@ -23,6 +25,74 @@ export type Plan = {
   perExtraRamGbNgn?: number;
   perExtraStorageGbNgn?: number;
 };
+
+/** One size tier with optional shared + dedicated plan variants from the catalog. */
+export type PlanTier = {
+  key: string;
+  label: string;
+  cpu: number;
+  ramMb: number;
+  storageGb: number;
+  shared?: Plan;
+  dedicated?: Plan;
+  sortOrder: number;
+};
+
+function tierKey(plan: Plan): string {
+  const slug = plan.slug.replace(/-dedicated$/, "").toLowerCase();
+  if (slug) return slug;
+  return plan.name.replace(/\s+dedicated$/i, "").trim().toLowerCase();
+}
+
+function tierLabel(plan: Plan): string {
+  return plan.name.replace(/\s+dedicated$/i, "").trim();
+}
+
+/** Pair shared/dedicated catalog plans into size tiers (FREE, STARTER, …). */
+export function groupPlansByTier(plans: Plan[]): PlanTier[] {
+  const map = new Map<string, PlanTier>();
+  for (const plan of plans) {
+    if (plan.status === "DISABLED") continue;
+    const key = tierKey(plan);
+    const existing = map.get(key);
+    const dedicated = Boolean(plan.dedicated) || /-dedicated$/.test(plan.slug) || /dedicated/i.test(plan.name);
+    if (!existing) {
+      map.set(key, {
+        key,
+        label: tierLabel(plan),
+        cpu: plan.cpu,
+        ramMb: plan.ramMb,
+        storageGb: plan.storageGb,
+        shared: dedicated ? undefined : plan,
+        dedicated: dedicated ? plan : undefined,
+        sortOrder: plan.sortOrder || 0,
+      });
+      continue;
+    }
+    if (dedicated) existing.dedicated = plan;
+    else existing.shared = plan;
+    existing.sortOrder = Math.min(
+      existing.sortOrder || Number.MAX_SAFE_INTEGER,
+      plan.sortOrder || Number.MAX_SAFE_INTEGER,
+    );
+    existing.cpu = existing.shared?.cpu ?? existing.dedicated?.cpu ?? existing.cpu;
+    existing.ramMb = existing.shared?.ramMb ?? existing.dedicated?.ramMb ?? existing.ramMb;
+    existing.storageGb = existing.shared?.storageGb ?? existing.dedicated?.storageGb ?? existing.storageGb;
+    existing.label = tierLabel(existing.shared ?? existing.dedicated ?? plan);
+  }
+  return [...map.values()].sort(
+    (a, b) =>
+      (a.shared?.sortOrder ?? a.dedicated?.sortOrder ?? a.sortOrder) -
+      (b.shared?.sortOrder ?? b.dedicated?.sortOrder ?? b.sortOrder),
+  );
+}
+
+/** Shared-cluster plans only — the default path for most customers. */
+export function sharedPlans(plans: Plan[]): Plan[] {
+  return groupPlansByTier(plans)
+    .map((t) => t.shared)
+    .filter((p): p is Plan => Boolean(p));
+}
 
 export type PricingLine = {
   code: "base" | "users" | "traffic" | "cpu" | "ram" | "storage";

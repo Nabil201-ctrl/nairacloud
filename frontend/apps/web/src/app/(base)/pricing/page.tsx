@@ -7,13 +7,14 @@ import { CtaOrbit } from "@/components/marketing/cta-orbit";
 import { FAQ_ITEMS } from "@/components/marketing/faq-data";
 import { FadeIn, Stagger, StaggerItem } from "@/components/marketing/motion";
 import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketing/primitives";
-import { PricingGrid } from "@/components/marketing/pricing-grid";
+import { PricingGrid, SharedDedicatedTable } from "@/components/marketing/pricing-grid";
 import { getPlans } from "@/lib/public";
-import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
+import { SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "NairaCloud plans priced in naira. Linux instances with SSH, domains, and Paystack billing.",
+  description:
+    "NairaCloud shared and dedicated plans priced in naira. Every tier ships two ways — shared cluster or dedicated node.",
   alternates: { canonical: "/pricing" },
 };
 
