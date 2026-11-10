@@ -13,37 +13,37 @@ import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Five NairaCloud plans, priced in naira. From free experiments to production boxes.",
+  description: "NairaCloud plans priced in naira. Linux instances with SSH, domains, and Paystack billing.",
   alternates: { canonical: "/pricing" },
 };
 
 const INCLUDED = [
-  "Root SSH access",
+  "Guest SSH access",
   "Ubuntu or Debian images",
-  "NVMe storage",
+  "Persistent storage",
   "Live usage metrics",
   "Browser console",
   "Invoices in naira",
   "3-day payment grace period",
-  "Support from the people who run the servers",
+  "Support from the people who run the nodes",
 ];
 
 export default async function PricingPage() {
   const plans = await getPlans();
   return (
     <>
-      <FrameSection innerClassName="relative isolate overflow-hidden pb-20 pt-16 sm:pt-24">
+      <FrameSection innerClassName="relative isolate overflow-hidden pb-16 pt-16 sm:pb-20 sm:pt-24">
         <HeroBackground />
         <FadeIn>
           <SectionHeading
             as="h1"
             align="center"
-            title="Five plans. Zero FX surprises."
-            description="Every plan includes root SSH access and invoices in naira. Pay monthly by card; change plans any time."
+            title="Simple plans. Naira prices."
+            description="Every plan includes guest SSH, a browser console, and invoices in naira. Pay monthly by card; change plans any time."
           />
         </FadeIn>
 
-        <FadeIn delay={0.1} className="mt-16">
+        <FadeIn delay={0.1} className="mt-12 md:mt-16">
           {plans ? (
             <PricingGrid plans={plans} />
           ) : (

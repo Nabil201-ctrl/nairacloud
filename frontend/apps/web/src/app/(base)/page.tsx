@@ -323,19 +323,20 @@ export default async function Home() {
         <FrameSection label={label("pricing", "Pricing")}>
           <FadeIn>
             <SectionHeading
-              title="Plans that match real workloads."
-              description="Minimal, Docker, or full capability profiles. Flat monthly prices in naira — the number on the card is the number on your invoice."
-              action={
-                <Button asChild variant="outline" className="group">
-                  <a href="/pricing">
-                    Compare plans <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
-                  </a>
-                </Button>
-              }
+              align="center"
+              title="Simple plans. Naira prices."
+              description="Flat monthly pricing. Pick the size that fits — SSH, domains, and a dashboard included."
             />
           </FadeIn>
-          <FadeIn delay={0.1} className="mt-14">
-            <PricingGrid plans={plans} />
+          <FadeIn delay={0.1} className="mt-12 md:mt-14">
+            <PricingGrid plans={plans.slice(0, 4)} compact />
+          </FadeIn>
+          <FadeIn delay={0.16} className="mt-8 flex justify-center">
+            <Button asChild variant="outline" className="group">
+              <a href="/pricing">
+                Compare all plans <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
+              </a>
+            </Button>
           </FadeIn>
         </FrameSection>
       )}
