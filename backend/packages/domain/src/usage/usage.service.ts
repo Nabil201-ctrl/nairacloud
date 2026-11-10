@@ -776,7 +776,7 @@ export class UsageService {
     const ids = instances.map((i) => i.id);
     const samples = await UsageMetricModel.find({
       instanceId: { $in: ids },
-      timestamp: { $gte: start, $lt: end },
+      timestamp: { $gte: new Date(start.getTime() - 5 * 60 * 1000), $lt: end },
     })
       .select({ instanceId: 1, timestamp: 1, cpuPct: 1, ramMb: 1, diskGb: 1, networkMb: 1 })
       .sort({ timestamp: 1 })
@@ -797,6 +797,23 @@ export class UsageService {
       byInstanceDay.set(key, bucket);
     }
 
+    // Attribute cumulative network-counter deltas to the day of the newer sample.
+    // Include a short pre-window buffer so the first in-range sample has a baseline.
+    const previousNetwork = new Map<string, number>();
+    const dailyTrafficMb = new Map<string, number>();
+    for (const row of samples) {
+      const instanceId = String(row.instanceId);
+      const current = typeof row.networkMb === 'number' && Number.isFinite(row.networkMb) ? row.networkMb : 0;
+      const previous = previousNetwork.get(instanceId);
+      if (previous !== undefined) {
+        const delta = current >= previous ? current - previous : current;
+        const timestamp = new Date(row.timestamp as Date);
+        timestamp.setUTCHours(0, 0, 0, 0);
+        const key = `${instanceId}|${timestamp.toISOString().slice(0, 10)}`;
+        dailyTrafficMb.set(key, (dailyTrafficMb.get(key) ?? 0) + delta);
+      }
+      previousNetwork.set(instanceId, current);
+    }
     const includedTrafficPerDay = rates.includedTrafficGb / 30;
     const points: Array<{
       date: string;
@@ -846,7 +863,7 @@ export class UsageService {
           peak,
           peakOnly: true,
         });
-        const trafficGb = trafficGbFromCumulativeMb(bucket.network);
+        const trafficGb = roundMoney((dailyTrafficMb.get(`${instance.id}|${dateKey}`) ?? 0) / 1024);
         const extraCpu = Math.max(0, billable.cpu - planCpu);
         const extraRamGb = Math.max(0, billable.ramGb - planRamGb);
         const extraTrafficGb = Math.max(0, trafficGb - includedTrafficPerDay);
