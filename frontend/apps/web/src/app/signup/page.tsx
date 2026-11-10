@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import { createMetadata } from "@/lib/metadata";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { SignupForm } from "@/components/auth/signup-form";
 
-export const metadata: Metadata = { title: "Sign up · NairaCloud" };
+export const metadata = createMetadata({
+  title: "Sign up",
+  description: "Create a NairaCloud account and launch your first instance.",
+  path: "/signup",
+  noIndex: true,
+});
 
 export default async function SignupPage({
   searchParams,

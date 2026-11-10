@@ -146,18 +146,21 @@ export default function NewInstancePage() {
     }
   }
 
+  const canCreate =
+    Boolean(selectedPlanId) && !(isSshKey && !sshKeySelected) && !createInstance.isPending
+
   return (
-    <Page width="wide">
+    <Page width="wide" className="pb-28 lg:pb-8">
       <PageHeader title="Create instance" description="Launch a new virtual private server." />
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-12 xl:gap-20"
+        className="grid gap-6 md:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] lg:items-start lg:gap-10 xl:gap-14"
       >
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className="order-2 flex min-w-0 flex-col gap-6 lg:order-1">
           {/* ── Hostname ───────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-text">Hostname</label>
-          <Input {...form.register("hostname")} placeholder="web-01" />
+          <Input {...form.register("hostname")} placeholder="web-01" className="max-w-xl" />
           {form.formState.errors.hostname && (
             <span className="text-xs text-destructive">{form.formState.errors.hostname.message}</span>
           )}
@@ -425,7 +428,7 @@ export default function NewInstancePage() {
           <label className="text-sm font-medium text-text">Pay with</label>
           <Card className="cursor-default select-none">
             <CardContent className="flex items-start gap-3 p-3.5 sm:p-4">
-              <Icon name="credit-card" size="sm" className="mt-0.5 shrink-0 text-text-muted" />
+              <Icon name="zap" size="sm" className="mt-0.5 shrink-0 text-text-muted" />
               <div className="min-w-0 flex flex-col gap-0.5">
                 <span className="text-sm font-medium text-text">Paystack checkout</span>
                 <span className="text-xs text-text-muted">
@@ -438,8 +441,8 @@ export default function NewInstancePage() {
 
       </div>
 
-      <aside className="w-full self-start lg:sticky lg:top-[max(1.5rem,calc(50vh-10rem))]">
-        <Card className="w-full border-brand/20 shadow-sm">
+      <aside className="order-1 w-full self-start lg:order-2 lg:sticky lg:top-[max(1rem,calc(50vh-11rem))]">
+        <Card className="hidden w-full border-brand/20 shadow-sm lg:block">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <Icon name="list" size="sm" /> Order summary
@@ -505,20 +508,50 @@ export default function NewInstancePage() {
               </div>
             )}
 
-            <Button
-              type="submit"
-              disabled={
-                createInstance.isPending ||
-                !selectedPlanId ||
-                (isSshKey && !sshKeySelected)
-              }
-              className="w-full"
-            >
+            <Button type="submit" disabled={!canCreate} className="w-full">
               {createInstance.isPending ? "Creating…" : "Create instance"}
             </Button>
           </CardContent>
         </Card>
+
+        {/* Mobile compact summary — always visible above the form */}
+        <Card className="w-full border-brand/20 lg:hidden">
+          <CardContent className="flex items-center justify-between gap-3 p-3.5">
+            <div className="min-w-0">
+              <p className="text-xs font-medium uppercase tracking-wide text-text-muted">Order summary</p>
+              <p className="mt-0.5 truncate text-sm font-medium text-text">
+                {selectedPlan ? selectedPlan.name : "Choose a plan"}
+              </p>
+              <p className="truncate text-xs text-text-muted">
+                {IMAGES.find((i) => i.value === selectedImage)?.label ?? selectedImage}
+                {hostname ? ` · ${hostname}` : ""}
+              </p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-sm font-medium tabular-nums text-text">
+                {selectedPlan ? `${ngn(selectedPlan.priceNgn)}/mo` : "—"}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
       </aside>
+
+        {/* Mobile sticky create bar */}
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border-secondary bg-background/95 p-3 backdrop-blur lg:hidden">
+          <div className="mx-auto flex max-w-6xl items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-text">
+                {selectedPlan ? selectedPlan.name : "Select a plan to continue"}
+              </p>
+              <p className="truncate text-xs text-text-muted">
+                {selectedPlan ? `${ngn(selectedPlan.priceNgn)}/mo · Paystack checkout` : "Order summary updates as you choose"}
+              </p>
+            </div>
+            <Button type="submit" disabled={!canCreate} className="shrink-0">
+              {createInstance.isPending ? "Creating…" : "Create"}
+            </Button>
+          </div>
+        </div>
       </form>
 
       <Dialog open={addKeyOpen} onOpenChange={setAddKeyOpen}>

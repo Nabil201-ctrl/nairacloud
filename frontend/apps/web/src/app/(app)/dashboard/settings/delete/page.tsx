@@ -1,11 +1,12 @@
-import type { Metadata } from "next"
-
+import { createDashboardMetadata } from "@/lib/metadata"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { DeleteAccount } from "@/features/account/components/delete-account"
 
-export const metadata: Metadata = {
-  title: "Delete account",
-}
+export const metadata = createDashboardMetadata(
+  "Delete account",
+  "Permanently remove your NairaCloud account and data.",
+  "/dashboard/settings/delete",
+)
 
 export default function DeleteAccountPage() {
   return (

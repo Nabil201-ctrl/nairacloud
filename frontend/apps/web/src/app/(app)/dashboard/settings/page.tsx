@@ -1,11 +1,12 @@
-import type { Metadata } from "next"
-
+import { createDashboardMetadata } from "@/lib/metadata"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { GeneralSettings } from "@/features/account/components/general-settings"
 
-export const metadata: Metadata = {
-  title: "Settings",
-}
+export const metadata = createDashboardMetadata(
+  "Settings",
+  "Your NairaCloud profile and account preferences.",
+  "/dashboard/settings",
+)
 
 export default function GeneralSettingsPage() {
   return (

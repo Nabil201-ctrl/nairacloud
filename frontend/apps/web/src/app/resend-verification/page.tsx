@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import { createMetadata } from "@/lib/metadata";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { ResendVerificationForm } from "@/components/auth/resend-verification-form";
 
-export const metadata: Metadata = { title: "Resend verification · NairaCloud" };
+export const metadata = createMetadata({
+  title: "Resend verification",
+  description: "Resend your NairaCloud email verification link.",
+  path: "/resend-verification",
+  noIndex: true,
+});
 
 export default function ResendVerificationPage() {
   return (

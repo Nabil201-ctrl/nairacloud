@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import { createMetadata } from "@/lib/metadata";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { MfaVerifyCodeForm } from "@/components/auth/mfa-verify-code-form";
 
-export const metadata: Metadata = { title: "Verify MFA code · NairaCloud" };
+export const metadata = createMetadata({
+  title: "Verify MFA code",
+  description: "Enter your multi-factor authentication code.",
+  path: "/mfa/verify-code",
+  noIndex: true,
+});
 
 export default function MfaVerifyCodePage() {
   return (

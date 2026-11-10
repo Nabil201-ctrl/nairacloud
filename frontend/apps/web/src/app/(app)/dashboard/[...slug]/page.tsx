@@ -1,10 +1,11 @@
-import type { Metadata } from "next"
-
+import { createDashboardMetadata } from "@/lib/metadata"
 import { PendingPage } from "@/components/app-shell/pending-page"
 
-export const metadata: Metadata = {
-  title: "Coming soon",
-}
+export const metadata = createDashboardMetadata(
+  "Coming soon",
+  "This NairaCloud dashboard page is not available yet.",
+  "/dashboard",
+)
 
 /**
  * Development scaffold: any Galley route in the navigation that has no page yet renders inside the

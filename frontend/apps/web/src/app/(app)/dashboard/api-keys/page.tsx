@@ -72,7 +72,7 @@ export default function ApiKeysPage() {
       {(data?.length ?? 0) === 0 ? (
         <EmptyState title="No API keys" body="Create an API key to access nairacloud programmatically." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-subtle">
+        <div className="overflow-x-auto rounded-lg border border-border-subtle">
           <table className="w-full table-fixed border-collapse text-left">
             <thead className="bg-surface/50">
               <tr className="border-b border-border-subtle text-xs text-text-muted">

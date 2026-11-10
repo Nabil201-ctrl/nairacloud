@@ -1,10 +1,15 @@
-import type { Metadata } from "next";
+import { createMetadata } from "@/lib/metadata";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 
-export const metadata: Metadata = { title: "Reset password · NairaCloud" };
+export const metadata = createMetadata({
+  title: "Reset password",
+  description: "Choose a new password for your NairaCloud account.",
+  path: "/reset-password",
+  noIndex: true,
+});
 export const dynamic = "force-dynamic";
 
 export default function ResetPasswordPage() {

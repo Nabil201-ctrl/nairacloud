@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import { createMetadata } from "@/lib/metadata";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { MfaSetupForm } from "@/components/auth/mfa-setup-form";
 
-export const metadata: Metadata = { title: "Set up MFA · NairaCloud" };
+export const metadata = createMetadata({
+  title: "Set up MFA",
+  description: "Enable multi-factor authentication on your NairaCloud account.",
+  path: "/mfa/setup",
+  noIndex: true,
+});
 
 export default function MfaSetupPage() {
   return (

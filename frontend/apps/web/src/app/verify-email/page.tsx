@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import { createMetadata } from "@/lib/metadata";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { VerifyEmailForm } from "@/components/auth/verify-email-form";
 
-export const metadata: Metadata = { title: "Verify email · NairaCloud" };
+export const metadata = createMetadata({
+  title: "Verify email",
+  description: "Verify the email address on your NairaCloud account.",
+  path: "/verify-email",
+  noIndex: true,
+});
 
 export default async function VerifyEmailPage({
   searchParams,

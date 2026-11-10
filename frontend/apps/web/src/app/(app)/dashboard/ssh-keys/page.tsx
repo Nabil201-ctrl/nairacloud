@@ -74,7 +74,7 @@ export default function SshKeysPage() {
       {(data?.length ?? 0) === 0 ? (
         <EmptyState title="No SSH keys" body="Add an SSH key to connect to your instances securely." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-subtle">
+        <div className="overflow-x-auto rounded-lg border border-border-subtle">
           <table className="w-full table-fixed border-collapse text-left">
             <thead className="bg-surface/50">
               <tr className="border-b border-border-subtle text-xs text-text-muted">

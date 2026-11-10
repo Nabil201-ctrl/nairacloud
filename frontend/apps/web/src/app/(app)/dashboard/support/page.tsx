@@ -100,7 +100,7 @@ export default function SupportPage() {
       {(data?.items?.length ?? 0) === 0 ? (
         <EmptyState title="No support tickets" body="Open a ticket if you need help with your account or instances." />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-subtle">
+        <div className="overflow-x-auto rounded-lg border border-border-subtle">
           <table className="w-full table-fixed border-collapse text-left">
             <thead className="bg-surface/50">
               <tr className="border-b border-border-subtle text-xs text-text-muted">

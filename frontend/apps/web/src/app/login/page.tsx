@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import { createMetadata } from "@/lib/metadata";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { LoginForm } from "@/components/auth/login-form";
 
-export const metadata: Metadata = { title: "Log in · NairaCloud" };
+export const metadata = createMetadata({
+  title: "Log in",
+  description: "Log in to your NairaCloud account.",
+  path: "/login",
+  noIndex: true,
+});
 export const dynamic = "force-dynamic";
 
 export default function LoginPage() {

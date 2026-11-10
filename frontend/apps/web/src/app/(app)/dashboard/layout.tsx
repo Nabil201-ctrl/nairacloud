@@ -6,6 +6,8 @@ import { requireActiveSession } from "@/lib/session-server"
 
 export const metadata: Metadata = {
   title: { default: "Dashboard", template: "%s — NairaCloud" },
+  description: "Manage instances, billing, SSH keys, and migrations on NairaCloud.",
+  robots: { index: false, follow: false },
 }
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {

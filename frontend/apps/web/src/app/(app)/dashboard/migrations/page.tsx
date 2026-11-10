@@ -71,8 +71,8 @@ export default function MigrationsPage() {
           action={<LinkButton href="/dashboard/migrations/new">New migration</LinkButton>}
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-secondary">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto rounded-lg border border-border-secondary">
+          <table className="w-full min-w-[40rem] text-left text-sm">
             <thead className="bg-surface/40 text-xs text-text-muted">
               <tr>
                 <th className="px-4 py-3 font-medium">Source</th>

@@ -8,6 +8,8 @@ type CreateMetadataInput = {
   /** Route path, e.g. "/pricing" — used for the canonical URL and og:url. */
   path: string
   type?: "website" | "article"
+  /** Dashboard/auth pages stay out of search indexes. */
+  noIndex?: boolean
 }
 
 /** Shared social images (the root `opengraph-image` / `twitter-image` routes). A page that sets
@@ -17,18 +19,25 @@ export const socialImages = {
   twitter: ["/twitter-image"],
 }
 
-/** Per-page metadata with canonical + Open Graph URL. Title is templated by the root layout. */
+/** Per-page metadata with canonical + Open Graph URL. Title is templated by the root layout as `%s — NairaCloud`. */
 export function createMetadata({
   title,
   description,
   path,
   type = "website",
+  noIndex = false,
 }: CreateMetadataInput): Metadata {
   return {
     title,
     description,
     alternates: { canonical: path },
+    ...(noIndex ? { robots: { index: false, follow: false } } : {}),
     openGraph: { title, description, url: path, type, siteName: siteConfig.name, images: socialImages.openGraph },
     twitter: { card: "summary_large_image", title, description, images: socialImages.twitter },
   }
+}
+
+/** Short helper for signed-in app routes under `/dashboard`. */
+export function createDashboardMetadata(title: string, description: string, path: string): Metadata {
+  return createMetadata({ title, description, path, noIndex: true })
 }
