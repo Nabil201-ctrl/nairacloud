@@ -42,6 +42,7 @@ export const QUEUES = {
   BUILDS: 'builds',
   CLUSTERS: 'clusters',
   BACKUPS: 'backups',
+  MIGRATIONS: 'migrations',
 } as const;
 
 export const JOBS = {
@@ -71,6 +72,16 @@ export const JOBS = {
   CLUSTER_PROVISION: 'cluster-provision',
   BACKUP_INSTANCE: 'backup-instance',
   RESTORE_BACKUP: 'restore-backup',
+  MIGRATION_DISCOVER: 'migration-discover',
+  MIGRATION_EXECUTE: 'migration-execute',
+} as const;
+
+/** Migration limits (overridable via env). */
+export const MIGRATION_DEFAULTS = {
+  credentialTtlHours: 24,
+  maxTransferBytes: 2 * 1024 * 1024 * 1024,
+  sshTimeoutMs: 30_000,
+  maxLogLines: 500,
 } as const;
 
 /** Max retained backups per instance (oldest READY/FAILED pruned on create). */

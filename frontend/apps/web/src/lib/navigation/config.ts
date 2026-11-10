@@ -9,6 +9,7 @@ import type { NavScope, NavSection } from "@/lib/navigation/types"
  *   /instances      All instances
  *   /instances/[id] One instance
  *   /instances/new  Create instance
+ *   /migrations     Migrate an existing server
  *   /plans          Available plans
  *   /ssh-keys       SSH keys
  *   /api-keys       API keys
@@ -33,6 +34,7 @@ const workspace: NavScope = {
       items: [
         { id: "overview", label: "Overview", href: "/dashboard", icon: "home", match: "exact", keywords: ["home", "dashboard", "instances"] },
         { id: "instances", label: "Instances", href: "/dashboard/instances", icon: "terminal", keywords: ["vps", "servers", "instances"] },
+        { id: "migrations", label: "Migrations", href: "/dashboard/migrations", icon: "network", keywords: ["migrate", "move", "import", "server"] },
         { id: "ssh-keys", label: "SSH keys", href: "/dashboard/ssh-keys", icon: "key-round", keywords: ["ssh", "access", "keys"] },
         { id: "api-keys", label: "API keys", href: "/dashboard/api-keys", icon: "plug", keywords: ["api", "tokens", "credentials"] },
         { id: "billing", label: "Billing", href: "/dashboard/billing", icon: "folder", keywords: ["wallet", "payments", "ngn"] },

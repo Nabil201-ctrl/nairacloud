@@ -151,6 +151,33 @@ export const envSchema = z.object({
   GROQ_API_KEY: z.string().optional().default(''),
   GROQ_MODEL: z.string().optional().default('qwen/qwen3.8-27b'),
 
+  // ── Customer migration ────────────────────────────────────────────────────
+  /** Feature kill-switch. When false, migration endpoints return 503. */
+  MIGRATION_ENABLED: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => !(v === false || v === 'false'))
+    .default(true),
+  /** SSH connect/exec timeout for source servers. */
+  MIGRATION_SSH_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(600_000).default(30_000),
+  /** Largest single file/database archive transferred through the control plane. */
+  MIGRATION_MAX_TRANSFER_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024 * 1024)
+    .default(2 * 1024 * 1024 * 1024),
+  /** Temporary source credentials expire and are wiped after this window. */
+  MIGRATION_CREDENTIAL_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  /** Scratch directory on the control-plane host for staged archives. */
+  MIGRATION_WORK_DIR: z.string().default('/tmp/nairacloud-migrations'),
+  /**
+   * Allow source hosts that resolve to private/loopback/link-local addresses.
+   * Only enable in controlled dev/test environments — it weakens SSRF defence.
+   */
+  MIGRATION_ALLOW_PRIVATE_SOURCE: z
+    .union([z.boolean(), z.string()])
+    .transform((v) => v === true || v === 'true')
+    .default(false),
+
   /**
    * Optional bootstrap CS-agent API key (raw `nc_agent_…` secret).
    * Prefer creating keys via Admin → cs-agent-keys; this env var is for initial n8n wiring.
