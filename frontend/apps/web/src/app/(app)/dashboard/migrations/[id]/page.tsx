@@ -4,7 +4,8 @@ import * as React from "react"
 import { useParams } from "next/navigation"
 import { toast } from "sonner"
 
-import { PageHeader, LinkButton } from "@/components/dashboard"
+import { Page, PageHeader } from "@/components/app-shell/page"
+import { LinkButton } from "@/components/dashboard"
 import { Button } from "@/components/ui/button"
 import { StatusDot, TableSkeleton } from "@/components/ui"
 import { ErrorState } from "@/components/error-state"
@@ -87,21 +88,23 @@ export default function MigrationDetailPage() {
 
   if (isPending) {
     return (
-      <div className="space-y-6">
+      <Page>
         <PageHeader title="Migration" />
         <TableSkeleton rows={6} columns={3} />
-      </div>
+      </Page>
     )
   }
 
   if (isError || !migration) {
     return (
-      <ErrorState
-        title="Couldn't load this migration"
-        message={errorMessage(error, "We couldn't load this migration.")}
-        onRetry={() => void refetch()}
-        className="max-w-2xl"
-      />
+      <Page>
+        <ErrorState
+          title="Couldn't load this migration"
+          message={errorMessage(error, "We couldn't load this migration.")}
+          onRetry={() => void refetch()}
+          className="max-w-2xl"
+        />
+      </Page>
     )
   }
 
@@ -128,7 +131,7 @@ export default function MigrationDetailPage() {
   const progress = migration.status === "COMPLETED" ? 100 : migration.progress
 
   return (
-    <div className="space-y-6">
+    <Page>
       <PageHeader
         title={migration.name || migration.source.label || migration.source.host}
         description={`${migration.source.username}@${migration.source.host}:${migration.source.port} → NairaCloud`}
@@ -530,6 +533,6 @@ export default function MigrationDetailPage() {
           )}
         </div>
       </section>
-    </div>
+    </Page>
   )
 }

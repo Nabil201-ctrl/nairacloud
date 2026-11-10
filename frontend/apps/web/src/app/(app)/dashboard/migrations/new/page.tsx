@@ -3,7 +3,8 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 
-import { PageHeader, LinkButton } from "@/components/dashboard"
+import { Page, PageHeader } from "@/components/app-shell/page"
+import { LinkButton } from "@/components/dashboard"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -70,7 +71,7 @@ export default function NewMigrationPage() {
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <Page width="narrow">
       <PageHeader
         title="New migration"
         description="Connect to your existing server. We only read an inventory at this step — nothing is copied until you review and approve it."
@@ -168,6 +169,6 @@ export default function NewMigrationPage() {
           <Button type="submit" loading={createMigration.isPending}>Create migration</Button>
         </div>
       </form>
-    </div>
+    </Page>
   )
 }

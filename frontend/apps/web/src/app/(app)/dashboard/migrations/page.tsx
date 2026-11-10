@@ -4,7 +4,8 @@ import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
 
-import { PageHeader, LinkButton, SecondaryButton } from "@/components/dashboard"
+import { Page, PageHeader } from "@/components/app-shell/page"
+import { LinkButton, SecondaryButton } from "@/components/dashboard"
 import { EmptyState, StatusDot, TableSkeleton } from "@/components/ui"
 import { ErrorState } from "@/components/error-state"
 import { ConfirmDialog } from "@/components/confirm-dialog"
@@ -48,7 +49,7 @@ export default function MigrationsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <Page>
       <PageHeader
         title="Migrations"
         description="Move a server into NairaCloud. We connect over SSH, take a read-only inventory, show you exactly what will move, and only cut over when you confirm."
@@ -142,6 +143,6 @@ export default function MigrationsPage() {
         onClose={() => setPendingDelete(null)}
         onConfirm={() => void confirmDelete()}
       />
-    </div>
+    </Page>
   )
 }
