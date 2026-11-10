@@ -10,6 +10,7 @@ import { OnboardNodeDto } from './onboard-node.dto';
 import { ProbeNodeDto } from './probe-node.dto';
 import { SshSession, type SshLiveEvent } from './ssh-executor';
 import { pushCommandLog, type CommandLogEntry } from './command-log';
+import { assertKeyPairMatch, ensureAuthorizedKeysSnippet } from './ssh-keys';
 
 const DEFAULT_CAPACITY = {
   totalCpu: 8,
@@ -125,7 +126,19 @@ export class NodeOnboardingService {
     const active = existing && existing.status === NodeStatus.PROVISIONING;
     if (active) throw new AppError('NODE_EXISTS', 'Node already onboarded', 409);
     if (!dto.sshPassword && !dto.sshPrivateKey) {
-      throw new AppError('VALIDATION_ERROR', 'Provide an sshPassword or an sshPrivateKey', 400);
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'Provide an SSH password or a public+private key pair',
+        400,
+      );
+    }
+    let matchedPublic: string | undefined;
+    if (dto.sshPrivateKey) {
+      matchedPublic = assertKeyPairMatch(
+        dto.sshPrivateKey,
+        dto.sshPublicKey ?? '',
+        dto.sshPrivateKeyPassphrase,
+      );
     }
     const agentHmac = randomToken(32);
     const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
@@ -140,7 +153,13 @@ export class NodeOnboardingService {
       sshPort: dto.sshPort ?? 22,
       sshPasswordEnc: dto.sshPassword ? aes256GcmEncrypt(dto.sshPassword, encKey) : null,
       ...(dto.sshPrivateKey
-        ? { sshKeyPrivateEnc: aes256GcmEncrypt(dto.sshPrivateKey, encKey) }
+        ? {
+            sshKeyPrivateEnc: aes256GcmEncrypt(dto.sshPrivateKey, encKey),
+            sshKeyPublic: matchedPublic,
+            sshKeyPassphraseEnc: dto.sshPrivateKeyPassphrase
+              ? aes256GcmEncrypt(dto.sshPrivateKeyPassphrase, encKey)
+              : null,
+          }
         : {}),
       agentHmacSecret: aes256GcmEncrypt(agentHmac, encKey),
       sellPlan: dto.sellPlan ?? null,
@@ -296,6 +315,17 @@ export class NodeOnboardingService {
   }
 
   async probe(dto: ProbeNodeDto) {
+    if (!dto.sshPassword && !dto.sshPrivateKey) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'Provide an SSH password or a public+private key pair',
+        400,
+      );
+    }
+    if (dto.sshPrivateKey) {
+      assertKeyPairMatch(dto.sshPrivateKey, dto.sshPublicKey ?? '', dto.sshPrivateKeyPassphrase);
+    }
+
     const session = new SshSession();
     const transcript: ProbeStep[] = [];
     const publish = (data: Omit<ProbeProgressData, 'nodeId' | 'timestamp'>) => {
@@ -353,9 +383,15 @@ export class NodeOnboardingService {
         user: dto.sshUser ?? 'root',
         password: dto.sshPassword,
         privateKey: dto.sshPrivateKey,
+        passphrase: dto.sshPrivateKeyPassphrase,
         timeoutMs: dto.timeoutMs ?? 20_000,
       });
       publish({ step: 'connected' });
+      // When both password and a key pair are provided, install the public key
+      // so later worker SSH can use the private key without a password.
+      if (dto.sshPassword && dto.sshPrivateKey && dto.sshPublicKey) {
+        await record(ensureAuthorizedKeysSnippet(dto.sshPublicKey));
+      }
       const cpu = Math.max(1, parseInt(await record('nproc'), 10) || 1);
       const memKb =
         parseInt(await record("grep '^MemTotal' /proc/meminfo | awk '{print $2}'"), 10) || 0;

@@ -12,6 +12,7 @@ import { AlertsService } from '../../alerts/alerts.service';
 import { SshSession, type ExecResult, type SshLiveEvent } from './ssh-executor';
 import { type ProbeProgressData } from '../../realtime/realtime.publisher';
 import { pushCommandLog, type CommandLogEntry } from './command-log';
+import { ensureAuthorizedKeysSnippet } from './ssh-keys';
 
 type OnboardJob = { nodeId: string };
 
@@ -600,6 +601,13 @@ export class NodeOnboardingProcessor extends WorkerHost {
       const privateKey = node.sshKeyPrivateEnc
         ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey)
         : undefined;
+      const passphrase = (node as { sshKeyPassphraseEnc?: string | null }).sshKeyPassphraseEnc
+        ? aes256GcmDecrypt(
+            String((node as { sshKeyPassphraseEnc?: string }).sshKeyPassphraseEnc),
+            encKey,
+          )
+        : undefined;
+      const publicKey = (node as { sshKeyPublic?: string | null }).sshKeyPublic || undefined;
       // Agents authenticate against the control plane's global AGENT_HMAC_SECRET
       // (see AgentHmacGuard) — the node agent calls /internal/nodes/* on the
       // control plane, which validates with that same config value. A stale
@@ -619,9 +627,16 @@ export class NodeOnboardingProcessor extends WorkerHost {
         user: node.sshUser ?? 'root',
         password,
         privateKey,
+        passphrase,
         timeoutMs: 30_000,
       });
       this.publish(node, host, { step: 'connected' });
+
+      // Ensure the node's public key is in authorized_keys (idempotent) so
+      // password-less worker SSH keeps working after onboard.
+      if (publicKey) {
+        await mustExec(ensureAuthorizedKeysSnippet(publicKey), 30_000);
+      }
 
       // Ensure internet connectivity before attempting downloads.
       // Newly provisioned VPS sometimes have no DNS or stale routes.

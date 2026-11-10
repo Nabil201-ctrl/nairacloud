@@ -123,6 +123,8 @@ export interface Node {
   sshPort?: number | null;
   sshPasswordEnc?: string | null;
   sshKeyPrivateEnc?: string | null;
+  sshKeyPublic?: string | null;
+  sshKeyPassphraseEnc?: string | null;
   onboardError?: string | null;
   onboardedAt?: Date | null;
   totalCpu: number;

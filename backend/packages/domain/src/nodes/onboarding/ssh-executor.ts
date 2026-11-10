@@ -26,6 +26,8 @@ export type SshConnectOptions = {
   user: string;
   password?: string;
   privateKey?: string;
+  /** Passphrase for an encrypted private key. */
+  passphrase?: string;
   timeoutMs?: number;
 };
 
@@ -91,6 +93,7 @@ export class SshSession {
         username: opts.user,
         password: opts.password || undefined,
         privateKey: opts.privateKey || undefined,
+        passphrase: opts.passphrase || undefined,
         tryKeyboard: true,
         readyTimeout: opts.timeoutMs ?? 30_000,
         keepaliveInterval: 15_000,

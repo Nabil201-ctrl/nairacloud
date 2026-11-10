@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { spawnSync } from 'child_process';
 import { AppError, aes256GcmDecrypt, JOBS, randomToken } from '@nairacloud/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -33,6 +32,12 @@ import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { hostsForRoute, normalizeRoutes, platformRouteHostname } from '../instances/site-routes';
 import { isManualAllocation } from '../plans/allocation-mode';
+import { SshSession } from '../nodes/onboarding/ssh-executor';
+import { resolveNodeSshCreds, type NodeSshRecord } from '../nodes/node-ssh-creds';
+
+function shQuote(value: string): string {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
 
 /** Marketplace app containers run Docker-based apps; deny direct SSH access.
  * SSH is only granted when the user rebuilds back to an empty OS image. */
@@ -1033,7 +1038,7 @@ export class ProvisioningService {
    * started again (a stopped guest comes back with a fresh netns).
    */
   private async runSharedContainer(
-    node: { ip?: string | null; sshPasswordEnc?: string | null },
+    node: NodeSshRecord,
     instanceId: string,
     suffix: 'postgres' | 'redis' | 'mysql',
     command: string,
@@ -1049,78 +1054,36 @@ export class ProvisioningService {
   }
 
   /** Run a shell script inside the guest via node SSH + docker exec. */
-  private async execInGuest(
-    node: { ip?: string | null; sshPasswordEnc?: string | null },
-    instanceId: string,
-    script: string,
-  ): Promise<void> {
-    const ip = node.ip;
-    if (!ip) throw new Error('node ip missing');
-    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-    if (!encKey || !node.sshPasswordEnc) throw new Error('node ssh credentials missing');
-    const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+  private async execInGuest(node: NodeSshRecord, instanceId: string, script: string): Promise<void> {
     const container = `nc-${instanceId}`;
-    // Pass the command as a single quoted string to ssh so the remote shell
-    // interprets it correctly.
-    const escapedScript = script.replace(/'/g, "'\\''");
-    const result = spawnSync(
-      '/usr/bin/sshpass',
-      [
-        '-e',
-        'ssh',
-        '-o',
-        'StrictHostKeyChecking=no',
-        '-o',
-        'ConnectTimeout=20',
-        `root@${ip}`,
-        `docker exec ${container} sh -c '${escapedScript}'`,
-      ],
-      {
-        env: { ...process.env, SSHPASS: password },
-        encoding: 'utf8',
-        timeout: 180_000,
-      },
-    );
-    if (result.status !== 0) {
-      throw new Error((result.stderr || result.stdout || `exit ${result.status}`).slice(0, 500));
-    }
+    await this.execOnNode(node, `docker exec ${shQuote(container)} sh -c ${shQuote(script)}`);
   }
 
-  private async execOnNode(
-    node: { ip?: string | null; sshPasswordEnc?: string | null },
-    script: string,
-  ): Promise<string> {
-    const ip = node.ip;
-    if (!ip) throw new Error('node ip missing');
+  private async execOnNode(node: NodeSshRecord, script: string): Promise<string> {
     const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-    if (!encKey || !node.sshPasswordEnc) throw new Error('node ssh credentials missing');
-    const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
-    // Pass the command as a single quoted string to ssh so the remote shell
-    // interprets it correctly (spawnSync passes separate args which ssh/mkdir
-    // misreads, causing "mkdir: missing operand").
-    const escapedScript = script.replace(/'/g, "'\\''");
-    const result = spawnSync(
-      '/usr/bin/sshpass',
-      [
-        '-e',
-        'ssh',
-        '-o',
-        'StrictHostKeyChecking=no',
-        '-o',
-        'ConnectTimeout=20',
-        `root@${ip}`,
-        `bash -c '${escapedScript}'`,
-      ],
-      {
-        env: { ...process.env, SSHPASS: password },
-        encoding: 'utf8',
-        timeout: 300_000,
-      },
-    );
-    if (result.status !== 0) {
-      throw new Error((result.stderr || result.stdout || `exit ${result.status}`).slice(0, 500));
+    const creds = resolveNodeSshCreds(node, encKey);
+    const session = new SshSession();
+    try {
+      await session.connect({
+        host: creds.host,
+        port: creds.port,
+        user: creds.user,
+        password: creds.password,
+        privateKey: creds.privateKey,
+        passphrase: creds.passphrase,
+        timeoutMs: 30_000,
+      });
+      const result = await session.exec(`bash -c ${shQuote(script)}`, 300_000, {
+        enableGroqObserver: false,
+        pty: false,
+      });
+      if (result.code !== 0) {
+        throw new Error((result.out || `exit ${result.code}`).slice(0, 500));
+      }
+      return result.out ?? '';
+    } finally {
+      session.end();
     }
-    return result.stdout ?? '';
   }
 
   /**
@@ -1129,7 +1092,7 @@ export class ProvisioningService {
    * initialized with.
    */
   private async readInstanceEnv(
-    node: { ip?: string | null; sshPasswordEnc?: string | null },
+    node: NodeSshRecord,
     instanceId: string,
   ): Promise<Record<string, string>> {
     let raw = '';
@@ -1159,15 +1122,8 @@ export class ProvisioningService {
    * without port conflicts or stale containers. Best-effort: failures are
    * logged but not fatal, since createInstance (docker rm -f) still wipes the
    * guest container itself. */
-  private async wipeInstanceOnNode(
-    node: { ip?: string | null; sshPasswordEnc?: string | null },
-    instanceId: string,
-  ): Promise<void> {
-    const ip = node.ip;
-    if (!ip) return;
-    const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
-    if (!encKey || !node.sshPasswordEnc) return;
-    const password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+  private async wipeInstanceOnNode(node: NodeSshRecord, instanceId: string): Promise<void> {
+    if (!node.ip) return;
     const svcContainers = [
       // Remove the marketplace app first: it shares the guest's network
       // namespace, so it must go before the guest container is recreated.
@@ -1177,21 +1133,13 @@ export class ProvisioningService {
       `nc-${instanceId}-mysql`,
     ];
     const rmCmd = `docker rm -f ${svcContainers.join(' ')} 2>/dev/null || true; pkill -f '/usr/local/bin/gitea web' 2>/dev/null || true; rm -f /opt/nairacloud/instances/${instanceId}.env /opt/nairacloud/instances/nc-${instanceId}-*.run 2>/dev/null || true`;
-    const escapedRm = rmCmd.replace(/'/g, "'\\''");
-    spawnSync(
-      '/usr/bin/sshpass',
-      [
-        '-e',
-        'ssh',
-        '-o',
-        'StrictHostKeyChecking=no',
-        '-o',
-        'ConnectTimeout=20',
-        `root@${ip}`,
-        `bash -c '${escapedRm}'`,
-      ],
-      { env: { ...process.env, SSHPASS: password }, encoding: 'utf8', timeout: 60_000 },
-    );
+    try {
+      await this.execOnNode(node, rmCmd);
+    } catch (err) {
+      this.logger.warn(
+        `wipeInstanceOnNode ${instanceId}: ${err instanceof Error ? err.message : err}`,
+      );
+    }
   }
 
   private async progress(instanceId: string, userId: string, step: string) {

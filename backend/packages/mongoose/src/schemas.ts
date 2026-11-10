@@ -242,6 +242,10 @@ const nodeSchema = new Schema(
     sshPort: { type: Number },
     sshPasswordEnc: { type: String },
     sshKeyPrivateEnc: { type: String },
+    /** OpenSSH public key line paired with sshKeyPrivateEnc (authorized_keys). */
+    sshKeyPublic: { type: String },
+    /** Passphrase for sshKeyPrivateEnc when the private key is encrypted. */
+    sshKeyPassphraseEnc: { type: String },
     /**
      * OpenSSH known_hosts line(s) for this node's SSH host key.
      * When set, worker SSH uses StrictHostKeyChecking=yes against a pinned file.

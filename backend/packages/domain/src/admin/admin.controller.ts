@@ -488,6 +488,9 @@ export class AdminController {
     const privateKey = node.sshKeyPrivateEnc
       ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey)
       : undefined;
+    const passphrase = (node as { sshKeyPassphraseEnc?: string | null }).sshKeyPassphraseEnc
+      ? aes256GcmDecrypt(String((node as { sshKeyPassphraseEnc: string }).sshKeyPassphraseEnc), encKey)
+      : undefined;
     const session = new SshSession();
     try {
       await session.connect({
@@ -496,6 +499,7 @@ export class AdminController {
         user: node.sshUser || 'root',
         password,
         privateKey,
+        passphrase,
         timeoutMs: 45_000,
       });
       await session.exec('mkdir -p /opt/nairacloud /var/lib/nairacloud', 30_000, false);

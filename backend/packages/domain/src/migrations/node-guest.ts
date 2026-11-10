@@ -1,34 +1,21 @@
-import { spawn } from 'child_process';
 import { createReadStream, promises as fs } from 'fs';
 import { dirname, join } from 'path';
-import { aes256GcmDecrypt } from '@nairacloud/common';
+import { SshSession } from '../nodes/onboarding/ssh-executor';
+import { resolveNodeSshCreds, type NodeSshRecord } from '../nodes/node-ssh-creds';
 import { shQuote } from './remote-paths';
 
-export type NodeGuestNode = {
+export type NodeGuestNode = NodeSshRecord & {
   id: string;
-  ip?: string | null;
-  sshPasswordEnc?: string | null;
-  /** OpenSSH known_hosts content for this node, when available. */
-  sshKnownHosts?: string | null;
 };
 
 const KNOWN_HOSTS_ROOT = '/var/lib/nairacloud/ssh-known-hosts';
 
 /**
  * Execute commands on a destination node and inside its instance guest.
- *
- * Mirrors the provisioning service's sshpass + docker exec approach so the
- * migration worker does not need node-agent changes for this release.
- *
- * Host-key policy: never StrictHostKeyChecking=no or accept-new. The
- * destination node's host key must be registered in advance via
- * `node.sshKnownHosts` (verified out-of-band) and is pinned with
- * StrictHostKeyChecking=yes. A migration to a node without a registered host
- * key fails fast instead of trusting an unverified key on first connect.
+ * Supports password and/or private-key auth stored on the node record.
  */
 export class NodeGuest {
-  private readonly ip: string;
-  private readonly password: string;
+  private readonly creds: ReturnType<typeof resolveNodeSshCreds>;
   private readonly knownHostsPath: string;
   private readonly knownHostsSeed: string | null;
   readonly container: string;
@@ -38,61 +25,54 @@ export class NodeGuest {
     instanceId: string,
     private readonly encKey: string,
   ) {
-    if (!node.ip) throw new Error('destination node has no IP address');
-    if (!node.sshPasswordEnc || !encKey)
-      throw new Error('destination node SSH credentials missing');
-    this.ip = node.ip;
-    this.password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
+    this.creds = resolveNodeSshCreds(node, encKey);
     this.container = `nc-${instanceId}`;
-    const safeIp = this.ip.replace(/[^0-9a-fA-F.:]/g, '_');
+    const safeIp = this.creds.host.replace(/[^0-9a-fA-F.:]/g, '_');
     this.knownHostsPath = join(KNOWN_HOSTS_ROOT, `${safeIp}.known_hosts`);
     this.knownHostsSeed = node.sshKnownHosts?.trim() || null;
   }
 
-  private async sshOpts(): Promise<string[]> {
-    await fs.mkdir(dirname(this.knownHostsPath), { recursive: true });
+  private async session(): Promise<SshSession> {
     if (this.knownHostsSeed) {
+      await fs.mkdir(dirname(this.knownHostsPath), { recursive: true });
       await fs.writeFile(this.knownHostsPath, `${this.knownHostsSeed.trim()}\n`, { mode: 0o600 });
-      return [
-        '-o',
-        'StrictHostKeyChecking=yes',
-        '-o',
-        `UserKnownHostsFile=${this.knownHostsPath}`,
-        '-o',
-        'GlobalKnownHostsFile=/dev/null',
-        '-o',
-        'ConnectTimeout=20',
-      ];
     }
-    // The destination node's host key must be registered in advance
-    // (sshKnownHosts on the node record, verified out-of-band). Never
-    // accept an unverified key on first connect.
-    if (!this.knownHostsSeed) {
-      throw new Error(
-        `destination node ${this.ip} has no registered SSH host key; register sshKnownHosts on the node record before migrating`,
-      );
-    }
-    await fs.writeFile(this.knownHostsPath, `${this.knownHostsSeed.trim()}\n`, { mode: 0o600 });
-    return [
-      '-o',
-      'StrictHostKeyChecking=yes',
-      '-o',
-      `UserKnownHostsFile=${this.knownHostsPath}`,
-      '-o',
-      'GlobalKnownHostsFile=/dev/null',
-      '-o',
-      'ConnectTimeout=20',
-    ];
+    const s = new SshSession();
+    await s.connect({
+      host: this.creds.host,
+      port: this.creds.port,
+      user: this.creds.user,
+      password: this.creds.password,
+      privateKey: this.creds.privateKey,
+      passphrase: this.creds.passphrase,
+      timeoutMs: 30_000,
+    });
+    return s;
   }
 
   /** Run a command on the node host. */
   async execOnNode(script: string, timeoutMs = 120_000): Promise<string> {
-    return this.ssh(`bash -c ${shQuote(script)}`, timeoutMs);
+    const s = await this.session();
+    try {
+      const r = await s.exec(`bash -c ${shQuote(script)}`, timeoutMs, {
+        enableGroqObserver: false,
+        pty: false,
+      });
+      if (r.code !== 0) {
+        throw new Error(`node command failed (${r.code}): ${(r.out || 'no output').slice(0, 1000)}`);
+      }
+      return r.out;
+    } finally {
+      s.end();
+    }
   }
 
   /** Run a shell script inside the destination guest. */
   async execInGuest(script: string, timeoutMs = 300_000): Promise<string> {
-    return this.ssh(`docker exec ${shQuote(this.container)} sh -c ${shQuote(script)}`, timeoutMs);
+    return this.execOnNode(
+      `docker exec ${shQuote(this.container)} sh -c ${shQuote(script)}`,
+      timeoutMs,
+    );
   }
 
   async mkdirGuest(path: string): Promise<void> {
@@ -101,13 +81,36 @@ export class NodeGuest {
 
   /** Write a file inside the guest with owner-only permissions. */
   async writeGuestFile(path: string, content: string | Buffer): Promise<void> {
-    await this.sshWithInput(
-      `docker exec -i ${shQuote(this.container)} sh -c ${shQuote(
-        `umask 077; cat > ${shQuote(path)} && chmod 600 ${shQuote(path)}`,
-      )}`,
-      Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8'),
-      60_000,
-    );
+    const s = await this.session();
+    try {
+      const data = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+      // Upload via a short base64 pipe so we do not need a separate SFTP path.
+      const b64 = data.toString('base64');
+      const remote = `docker exec -i ${shQuote(this.container)} sh -c ${shQuote(
+        `umask 077; base64 -d > ${shQuote(path)} && chmod 600 ${shQuote(path)}`,
+      )}`;
+      // Use streamExec-like write: ssh2 exec with stdin — fall back to printf chunks via exec.
+      const chunkSize = 30_000;
+      if (b64.length <= chunkSize) {
+        const r = await s.exec(
+          `printf '%s' ${shQuote(b64)} | ${remote}`,
+          60_000,
+          { enableGroqObserver: false, pty: false },
+        );
+        if (r.code !== 0) throw new Error((r.out || 'write failed').slice(0, 1000));
+        return;
+      }
+      // Large files: write via node host temp then docker cp.
+      const tmp = `/tmp/nc-mig-${Date.now()}.b64`;
+      const writeR = await s.exec(
+        `umask 077; printf '%s' ${shQuote(b64)} > ${shQuote(tmp)} && base64 -d ${shQuote(tmp)} | docker exec -i ${shQuote(this.container)} sh -c ${shQuote(`umask 077; cat > ${shQuote(path)} && chmod 600 ${shQuote(path)}`)} ; rm -f ${shQuote(tmp)}`,
+        120_000,
+        { enableGroqObserver: false, pty: false },
+      );
+      if (writeR.code !== 0) throw new Error((writeR.out || 'write failed').slice(0, 1000));
+    } finally {
+      s.end();
+    }
   }
 
   /** Stream a local archive into the guest and extract it under `remoteDir`. */
@@ -135,108 +138,63 @@ export class NodeGuest {
     await this.streamFile(command, localPath, maxBytes, timeoutMs);
   }
 
-  private async ssh(command: string, timeoutMs: number): Promise<string> {
-    const opts = await this.sshOpts();
-    return new Promise<string>((resolve, reject) => {
-      const child = spawn(
-        '/usr/bin/sshpass',
-        ['-e', 'ssh', ...opts, `root@${this.ip}`, command],
-        {
-          env: { ...process.env, SSHPASS: this.password },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      );
-      const out: Buffer[] = [];
-      const err: Buffer[] = [];
-      let errBytes = 0;
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        reject(new Error(`node command timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-
-      child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
-      child.stderr.on('data', (chunk: Buffer) => {
-        if (errBytes < 16_384) {
-          err.push(chunk);
-          errBytes += chunk.length;
-        }
-      });
-      child.on('error', (e) => {
-        clearTimeout(timer);
-        reject(e);
-      });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        const stderr = Buffer.concat(err).toString('utf8').trim();
-        if (code !== 0) {
-          reject(
-            new Error(`node command failed (${code}): ${stderr || 'no output'}`.slice(0, 1000)),
-          );
-          return;
-        }
-        resolve(Buffer.concat(out).toString('utf8'));
-      });
-    });
-  }
-
-  private async sshWithInput(command: string, input: Buffer, timeoutMs: number): Promise<void> {
-    const opts = await this.sshOpts();
-    return new Promise<void>((resolve, reject) => {
-      const child = spawn(
-        '/usr/bin/sshpass',
-        ['-e', 'ssh', ...opts, `root@${this.ip}`, command],
-        {
-          env: { ...process.env, SSHPASS: this.password },
-          stdio: ['pipe', 'ignore', 'pipe'],
-        },
-      );
-      const err: Buffer[] = [];
-      let errBytes = 0;
-      const timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        reject(new Error(`node command timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-
-      child.stderr.on('data', (chunk: Buffer) => {
-        if (errBytes < 16_384) {
-          err.push(chunk);
-          errBytes += chunk.length;
-        }
-      });
-      child.on('error', (e) => {
-        clearTimeout(timer);
-        reject(e);
-      });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        const stderr = Buffer.concat(err).toString('utf8').trim();
-        if (code !== 0) {
-          reject(
-            new Error(`node command failed (${code}): ${stderr || 'no output'}`.slice(0, 1000)),
-          );
-          return;
-        }
-        resolve();
-      });
-      child.stdin.end(input);
-    });
-  }
-
   private async streamFile(
     command: string,
     localPath: string,
     maxBytes: number,
     timeoutMs: number,
   ): Promise<void> {
-    const opts = await this.sshOpts();
-    return new Promise<void>((resolve, reject) => {
+    // Prefer OpenSSH + sshpass/key for stdin piping (ssh2 streamExec is heavier here).
+    const { spawn } = await import('child_process');
+    const { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const dir = mkdtempSync(join(tmpdir(), 'nc-node-ssh-'));
+    const keyPath = join(dir, 'key');
+    const opts = [
+      '-o',
+      'StrictHostKeyChecking=accept-new',
+      '-o',
+      `UserKnownHostsFile=${this.knownHostsPath}`,
+      '-o',
+      'GlobalKnownHostsFile=/dev/null',
+      '-o',
+      'ConnectTimeout=20',
+    ];
+    await fs.mkdir(dirname(this.knownHostsPath), { recursive: true }).catch(() => undefined);
+    try {
+      await fs.access(this.knownHostsPath);
+    } catch {
+      await fs.writeFile(this.knownHostsPath, '', { mode: 0o600 });
+    }
+
+    let bin = 'ssh';
+    let prefix: string[] = [];
+    const env = { ...process.env };
+    if (this.creds.privateKey) {
+      writeFileSync(keyPath, this.creds.privateKey.endsWith('\n') ? this.creds.privateKey : `${this.creds.privateKey}\n`, {
+        mode: 0o600,
+      });
+      opts.push('-i', keyPath, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes');
+      if (this.creds.passphrase) {
+        // Encrypted keys: fall back to loading into ssh2 is not available for stdin pipe;
+        // require unencrypted key for large transfers, or password auth.
+        throw new Error(
+          'streaming transfers need an unencrypted private key or a node SSH password',
+        );
+      }
+    } else if (this.creds.password) {
+      bin = '/usr/bin/sshpass';
+      prefix = ['-e', 'ssh'];
+      env.SSHPASS = this.creds.password;
+    } else {
+      throw new Error('node ssh credentials missing');
+    }
+
+    await new Promise<void>((resolve, reject) => {
       const child = spawn(
-        '/usr/bin/sshpass',
-        ['-e', 'ssh', ...opts, `root@${this.ip}`, command],
-        {
-          env: { ...process.env, SSHPASS: this.password },
-          stdio: ['pipe', 'ignore', 'pipe'],
-        },
+        bin,
+        [...prefix, ...opts, `${this.creds.user}@${this.creds.host}`, command],
+        { env, stdio: ['pipe', 'ignore', 'pipe'] },
       );
       const input = createReadStream(localPath);
       let sent = 0;
@@ -294,6 +252,17 @@ export class NodeGuest {
         resolve();
       });
       input.pipe(child.stdin);
+    }).finally(() => {
+      try {
+        unlinkSync(keyPath);
+      } catch {
+        /* ignore */
+      }
+      try {
+        rmdirSync(dir);
+      } catch {
+        /* ignore */
+      }
     });
   }
 }

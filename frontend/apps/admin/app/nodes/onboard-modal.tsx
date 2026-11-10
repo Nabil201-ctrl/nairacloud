@@ -66,7 +66,11 @@ export function OnboardModal({
   const [ip, setIp] = useState("");
   const [port, setPort] = useState(22);
   const [user, setUser] = useState("root");
+  const [authMethod, setAuthMethod] = useState<"password" | "ssh-key">("password");
   const [password, setPassword] = useState("");
+  const [privateKey, setPrivateKey] = useState("");
+  const [publicKey, setPublicKey] = useState("");
+  const [passphrase, setPassphrase] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -137,17 +141,35 @@ export function OnboardModal({
     setSelectedPlanIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   };
 
+  const sshAuthPayload = () => {
+    if (authMethod === "ssh-key") {
+      if (!privateKey.trim() || !publicKey.trim()) {
+        throw new Error("Paste both the SSH public and private keys");
+      }
+      return {
+        sshPrivateKey: privateKey,
+        sshPublicKey: publicKey.trim(),
+        sshPrivateKeyPassphrase: passphrase || undefined,
+        // Optional password lets us install the public key on first connect.
+        sshPassword: password || undefined,
+      };
+    }
+    if (!password) throw new Error("SSH password is required");
+    return { sshPassword: password };
+  };
+
   const doProbe = async () => {
     if (!ip || !user) return toast.error("IP and SSH user are required");
     // Clear the live feed so the new probe shows fresh events
     clearProbeProgress();
     setBusy(true);
     try {
+      const auth = sshAuthPayload();
       const r = (await api().post("/v1/admin/nodes/probe", {
         ip,
         sshPort: port,
         sshUser: user,
-        sshPassword: password || undefined,
+        ...auth,
       })) as ProbeResult;
       setProbe(r);
       const nextFloor = r.floor ?? {
@@ -167,7 +189,7 @@ export function OnboardModal({
       setShowLog(true);
       toast.success(`Probed ${r.ip} — ${r.cpu}vCPU / ${r.ramMb}MB / ${r.storageGb}GB`);
     } catch (e) {
-      const message = e instanceof Error && e.message ? e.message : "Probe failed — check IP/password";
+      const message = e instanceof Error && e.message ? e.message : "Probe failed — check credentials";
       setOnboardError(message);
       toast.error(message);
     }
@@ -184,6 +206,7 @@ export function OnboardModal({
     setBusy(true);
     setOnboardError(null);
     try {
+      const auth = sshAuthPayload();
       await api().post("/v1/admin/nodes/onboard", {
         name: nodeName,
         provider: "manual",
@@ -191,7 +214,7 @@ export function OnboardModal({
         ip,
         sshPort: port,
         sshUser: user,
-        sshPassword: password || undefined,
+        ...auth,
         runtime,
         purpose,
         allowsContainerization: runtime === "incus" ? false : allowsContainerization,
@@ -223,6 +246,9 @@ export function OnboardModal({
       toast.success("Node queued — install log will show on the node page");
       setIp("");
       setPassword("");
+      setPrivateKey("");
+      setPublicKey("");
+      setPassphrase("");
       setName("");
       setProbe(null);
       setSelectedPlanIds([]);
@@ -258,8 +284,69 @@ export function OnboardModal({
             <input type="number" value={port} onChange={(e) => setPort(Number(e.target.value) || 22)} className={field} placeholder="Port" />
           </div>
           <input placeholder="SSH user · root" value={user} onChange={(e) => setUser(e.target.value)} className={field} />
-          <input type="password" placeholder="SSH password (or leave blank for key)" value={password} onChange={(e) => setPassword(e.target.value)} className={field} />
+          <label className="block text-[11px] text-text-muted">
+            Auth method
+            <select
+              value={authMethod}
+              onChange={(e) => setAuthMethod(e.target.value === "ssh-key" ? "ssh-key" : "password")}
+              className={`${field} mt-1`}
+            >
+              <option value="password">SSH password</option>
+              <option value="ssh-key">SSH public + private key</option>
+            </select>
+          </label>
         </div>
+        {authMethod === "password" ? (
+          <input
+            type="password"
+            placeholder="SSH password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={field}
+          />
+        ) : (
+          <div className="space-y-2">
+            <label className="block text-[11px] text-text-muted">
+              Public key
+              <textarea
+                placeholder="ssh-ed25519 AAAA… comment"
+                value={publicKey}
+                onChange={(e) => setPublicKey(e.target.value)}
+                rows={2}
+                className={`${field} mt-1`}
+              />
+            </label>
+            <label className="block text-[11px] text-text-muted">
+              Private key
+              <textarea
+                placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                value={privateKey}
+                onChange={(e) => setPrivateKey(e.target.value)}
+                rows={5}
+                className={`${field} mt-1`}
+                spellCheck={false}
+              />
+            </label>
+            <input
+              type="password"
+              placeholder="Private key passphrase (if any)"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+              className={field}
+            />
+            <input
+              type="password"
+              placeholder="Optional root password — used once to install the public key"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={field}
+            />
+            <p className="text-[11px] leading-relaxed text-text-muted">
+              We verify the public and private keys match. If you also enter a password, we install the
+              public key into authorized_keys on first connect so later worker SSH can use the key alone.
+            </p>
+          </div>
+        )}
         <label className="block text-[11px] text-text-muted">
           Runtime
           <select
@@ -314,7 +401,7 @@ export function OnboardModal({
           {busy ? "Probing…" : "Probe box (detect specs)"}
         </button>
         <p className="text-[11px] leading-relaxed text-text-muted">
-          Groq reads this form while probing. If the host asks for a password, username, yes/no, or a host-key fingerprint, it types the values above. The password is never shown in the live log.
+          Groq reads this form while probing. If the host asks for a password, username, yes/no, or a host-key fingerprint, it types the values above. Secrets are never shown in the live log.
         </p>
         {(busy || liveEvents.some((e) => e.nodeId === ip)) && ip && (
           <ProbeAgentConsole

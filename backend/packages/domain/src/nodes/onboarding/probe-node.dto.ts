@@ -34,6 +34,14 @@ export class ProbeNodeDto {
   sshPrivateKey?: string;
 
   @IsOptional()
+  @IsString()
+  sshPublicKey?: string;
+
+  @IsOptional()
+  @IsString()
+  sshPrivateKeyPassphrase?: string;
+
+  @IsOptional()
   @IsInt()
   @Min(2_000)
   timeoutMs?: number;

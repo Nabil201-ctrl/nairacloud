@@ -35,9 +35,20 @@ export class OnboardNodeDto {
   @IsString()
   sshPassword?: string;
 
+  /** OpenSSH/PEM private key for key-based node auth. */
   @IsOptional()
   @IsString()
   sshPrivateKey?: string;
+
+  /** Matching OpenSSH public key line (required with sshPrivateKey). */
+  @IsOptional()
+  @IsString()
+  sshPublicKey?: string;
+
+  /** Passphrase for an encrypted private key. */
+  @IsOptional()
+  @IsString()
+  sshPrivateKeyPassphrase?: string;
 
   @IsOptional()
   @IsNumber()
