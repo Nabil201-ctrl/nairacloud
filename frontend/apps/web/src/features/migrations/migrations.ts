@@ -153,6 +153,18 @@ export const compatibilityReportSchema = z.object({
 
 export type CompatibilityReport = z.infer<typeof compatibilityReportSchema>
 
+export const migrationAiInsightsSchema = z
+  .object({
+    summary: z.string().default(""),
+    highlights: z.array(z.string()).default([]),
+    risks: z.array(z.string()).default([]),
+    nextSteps: z.array(z.string()).default([]),
+    model: z.string().optional(),
+    generatedAt: z.string().optional(),
+  })
+  .nullable()
+  .default(null)
+
 export const migrationManifestSchema = z.object({
   id: z.string(),
   migrationId: z.string(),
@@ -172,6 +184,7 @@ export const migrationManifestSchema = z.object({
   cron: z.array(z.any()).default([]),
   requirements: z.any(),
   compatibility: compatibilityReportSchema.nullable().default(null),
+  aiInsights: migrationAiInsightsSchema,
   warnings: z.array(z.string()).default([]),
   discoveredAt: z.string().nullable().default(null),
 })

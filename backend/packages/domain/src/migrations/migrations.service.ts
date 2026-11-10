@@ -37,6 +37,8 @@ import {
   VerifyMigrationDto,
 } from './dto/migration.dto';
 import { wipeSourceCredentials } from './credentials';
+import { enrichManifestWithAi } from './ai-enrichment';
+import type { MigrationSshLiveEvent } from './ssh-transport';
 
 const ACTIVE_STATUSES = [
   MigrationStatus.DISCOVERING,
@@ -590,6 +592,47 @@ export class MigrationsService {
         );
       }
 
+      const onLive = async (ev: MigrationSshLiveEvent) => {
+        if (ev.kind === 'ai-watching') {
+          await logMigration(id, userId, MigrationStage.DISCOVERY, 'info', `AI: ${ev.reason}`);
+          return;
+        }
+        if (ev.kind === 'ai-input') {
+          await logMigration(
+            id,
+            userId,
+            MigrationStage.DISCOVERY,
+            'info',
+            `AI answered SSH prompt (${ev.source}): ${ev.reason}`,
+          );
+          return;
+        }
+        if (ev.kind === 'ai-hold') {
+          await logMigration(id, userId, MigrationStage.DISCOVERY, 'warn', `AI hold: ${ev.reason}`);
+        }
+      };
+
+      await logMigration(
+        id,
+        userId,
+        MigrationStage.DISCOVERY,
+        'info',
+        'Warming SSH login (AI can answer host-key / yes-no prompts).',
+      );
+      try {
+        await transport.warmLogin((ev) => {
+          void onLive(ev);
+        });
+      } catch (warmErr) {
+        await logMigration(
+          id,
+          userId,
+          MigrationStage.DISCOVERY,
+          'warn',
+          `Login warm-up skipped: ${(warmErr as Error).message}`.slice(0, 400),
+        );
+      }
+
       await logMigration(
         id,
         userId,
@@ -597,6 +640,7 @@ export class MigrationsService {
         'info',
         'Running read-only inventory.',
       );
+      // Keep discovery non-interactive so PTY/AI log noise cannot corrupt section markers.
       const result = await transport.exec(discoveryCommand(DISCOVERY_SCRIPT), 180_000);
       if (result.code !== 0) {
         throw new Error(
@@ -612,7 +656,35 @@ export class MigrationsService {
       if (missing.length > 0) {
         throw new Error(`Discovery output was incomplete (missing: ${missing.join(', ')})`);
       }
-      const manifest = buildManifest(sections);
+      let manifest = buildManifest(sections);
+
+      await logMigration(
+        id,
+        userId,
+        MigrationStage.MANIFEST,
+        'info',
+        'Asking AI to review the inventory and suggest migration notes.',
+      );
+      const enriched = await enrichManifestWithAi(manifest);
+      manifest = enriched.manifest;
+      if (enriched.insights) {
+        manifest = { ...manifest, aiInsights: enriched.insights };
+        await logMigration(
+          id,
+          userId,
+          MigrationStage.MANIFEST,
+          'info',
+          `AI summary: ${enriched.insights.summary}`.slice(0, 500),
+        );
+      } else {
+        await logMigration(
+          id,
+          userId,
+          MigrationStage.MANIFEST,
+          'info',
+          'AI enrichment unavailable; continuing with deterministic inventory.',
+        );
+      }
 
       await MigrationManifestModel.findOneAndUpdate(
         { migrationId: id },
@@ -628,6 +700,7 @@ export class MigrationsService {
             networking: manifest.networking,
             cron: manifest.cron,
             requirements: manifest.requirements,
+            aiInsights: manifest.aiInsights ?? null,
             warnings: manifest.warnings,
             discoveredAt: new Date(),
             updatedAt: new Date(),
@@ -774,6 +847,7 @@ export class MigrationsService {
         needsPrivileged: false,
       },
       warnings: doc.warnings ?? [],
+      aiInsights: doc.aiInsights ?? null,
     };
   }
 

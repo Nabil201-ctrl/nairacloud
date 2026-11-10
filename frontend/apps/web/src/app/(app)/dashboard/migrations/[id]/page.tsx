@@ -227,6 +227,48 @@ export default function MigrationDetailPage() {
         </section>
       )}
 
+      {manifest?.aiInsights?.summary && (
+        <section className="rounded-lg border border-border-secondary p-5">
+          <h2 className="text-lg font-medium">AI review</h2>
+          <p className="mt-1 text-sm text-text">{manifest.aiInsights.summary}</p>
+          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+            {manifest.aiInsights.highlights.length > 0 && (
+              <div>
+                <h3 className="text-sm font-medium text-text">Highlights</h3>
+                <ul className="mt-2 space-y-1 text-xs text-text-muted">
+                  {manifest.aiInsights.highlights.map((item) => (
+                    <li key={item}>• {item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {manifest.aiInsights.risks.length > 0 && (
+              <div>
+                <h3 className="text-sm font-medium text-text">Risks</h3>
+                <ul className="mt-2 space-y-1 text-xs text-warning">
+                  {manifest.aiInsights.risks.map((item) => (
+                    <li key={item}>• {item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {manifest.aiInsights.nextSteps.length > 0 && (
+              <div>
+                <h3 className="text-sm font-medium text-text">Suggested next steps</h3>
+                <ul className="mt-2 space-y-1 text-xs text-text-muted">
+                  {manifest.aiInsights.nextSteps.map((item) => (
+                    <li key={item}>• {item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          <p className="mt-3 text-xs text-text-muted">
+            Same Groq helper used for node onboarding. It never sees passwords or .env values, and it cannot approve privileged or Docker workloads on its own.
+          </p>
+        </section>
+      )}
+
       {manifest && (
         <section className="rounded-lg border border-border-secondary p-5">
           <h2 className="text-lg font-medium">Inventory</h2>

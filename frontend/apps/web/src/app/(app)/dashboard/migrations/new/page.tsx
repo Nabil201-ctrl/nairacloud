@@ -158,7 +158,7 @@ export default function NewMigrationPage() {
         </div>
 
         <div className="rounded-md border border-border-secondary bg-surface/30 p-3 text-xs text-text-muted">
-          Credentials are encrypted at rest, never shown again, and expire automatically. Discovery is read-only. We do not change DNS or stop your source server.
+          Credentials are encrypted at rest, never shown again, and expire automatically. Discovery is read-only. During login, the same AI helper used for node onboarding can answer host-key and yes/no prompts. After inventory, AI reviews what was found and suggests migration notes. We do not change DNS or stop your source server.
         </div>
 
         {error && <p className="text-sm text-destructive">{error}</p>}

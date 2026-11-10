@@ -29,6 +29,15 @@ Other endpoints: `GET /v1/migrations`, `GET /v1/migrations/:id`, `GET /v1/migrat
 
 Only the first web application is wired to the destination HTTP route automatically. Multi-app routing is surfaced as a warning and needs manual follow-up.
 
+## AI assistance (same stack as node onboarding)
+
+Uses `GROQ_API_KEY` / `GROQ_MODEL` (defaults to the onboarding model).
+
+1. **Login prompts.** After SSH connects, a short interactive warm-up reuses the Groq console observer from node onboarding. It may answer host-key / yes-no / Enter prompts. Passwords come only from the customer form — the model cannot invent credentials or shell commands.
+2. **Discovery enrichment.** After the deterministic inventory script, Groq reviews a **secret-free** summary and returns customer-facing notes: summary, highlights, risks, next steps, and optional tips on applications/databases. It may refine `unknown` app kinds to `node` / `python` / `php` / `go`, but cannot invent Docker/privileged classifications or flip migratable flags.
+
+If `GROQ_API_KEY` is unset, migration still works; AI steps are skipped and logged.
+
 ## Security model
 
 - **Read-only discovery.** The fixed script writes nothing and reduces `.env` files to key names.
@@ -38,6 +47,7 @@ Only the first web application is wired to the destination HTTP route automatica
 - **Command safety.** All remote paths are validated against an allowlist (`/var/www`, `/srv`, `/opt`, `/home`, `/root`, `/var/lib`, `/etc`, `/usr/local`, `/data`), traversal is rejected, and every interpolated value is shell-quoted.
 - **No customer code on the control plane.** Archives are streamed through a temp directory; dependency installs and database restores run inside the destination guest.
 - **No DNS changes.** Cutover is explicit and customer-driven.
+- **AI never sees secrets.** Enrichment input strips values; console observer only types yes/no/enter or form-supplied credentials.
 
 ## Environment
 

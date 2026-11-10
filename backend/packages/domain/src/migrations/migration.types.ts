@@ -138,6 +138,15 @@ export type MigrationCompatibilityReport = {
   warnings: string[];
 };
 
+export type MigrationAiInsights = {
+  summary: string;
+  highlights: string[];
+  risks: string[];
+  nextSteps: string[];
+  model?: string;
+  generatedAt: string;
+};
+
 export type MigrationManifestData = {
   source: SourceInfo;
   runtimes: DiscoveredRuntime[];
@@ -153,6 +162,7 @@ export type MigrationManifestData = {
   cron: DiscoveredCron[];
   requirements: MigrationRequirements;
   warnings: string[];
+  aiInsights?: MigrationAiInsights | null;
 };
 
 /** Parsed result of one read-only discovery run. */

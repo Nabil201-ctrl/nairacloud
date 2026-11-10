@@ -1295,6 +1295,8 @@ const migrationManifestSchema = new Schema(
     cron: { type: [mixed], default: [] },
     requirements: mixed,
     compatibility: mixed,
+    /** Optional Groq enrichment of the secret-free inventory (summary + tips). */
+    aiInsights: mixed,
     warnings: { type: [String], default: [] },
     discoveredAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
