@@ -61,6 +61,7 @@ INSTANCE (isolated container)
 | `ResourceGovernorService` | Per-tenant resource limits |
 | `AuditLogService` | Append-only audit trail |
 | `NodeService` | Node registration, health, capacity |
+| `MigrationsService` / `MigrationExecutor` | Read-only source discovery, compatibility assessment, approved file/DB transfer, customer-confirmed cutover ([`MIGRATION.md`](./MIGRATION.md)) |
 
 ---
 
@@ -170,6 +171,7 @@ the node re-renders the edge config and reloads Caddy.
 | 14. Backup | Encrypted, isolated (future) | N/A | N/A |
 | 15. Provision/delete | SecureProvisioningEngine | InstanceCleanUp | N/A |
 | 16. Supply chain | Trusted base images (future) | N/A | N/A |
+| 17. Migration | SSRF guard, host-key pinning, encrypted TTL credentials, scrubbed logs, read-only discovery | N/A | Customer code runs only in the destination guest |
 
 ---
 

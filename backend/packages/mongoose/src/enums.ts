@@ -133,6 +133,104 @@ export const BackupStatus = {
 } as const;
 export type BackupStatus = (typeof BackupStatus)[keyof typeof BackupStatus];
 
+// ── Migration ────────────────────────────────────────────────────────────────
+
+export const MigrationStatus = {
+  DRAFT: 'DRAFT',
+  DISCOVERING: 'DISCOVERING',
+  DISCOVERED: 'DISCOVERED',
+  ASSESSING: 'ASSESSING',
+  ASSESSED: 'ASSESSED',
+  AWAITING_APPROVAL: 'AWAITING_APPROVAL',
+  QUEUED: 'QUEUED',
+  RUNNING: 'RUNNING',
+  AWAITING_VERIFICATION: 'AWAITING_VERIFICATION',
+  CUTOVER_PENDING: 'CUTOVER_PENDING',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+  CANCELED: 'CANCELED',
+  ROLLED_BACK: 'ROLLED_BACK',
+} as const;
+export type MigrationStatus = (typeof MigrationStatus)[keyof typeof MigrationStatus];
+
+/** Ordered stages of a migration. Persisted so a job can resume after a crash. */
+export const MigrationStage = {
+  CONNECT: 'connect',
+  DISCOVERY: 'discovery',
+  MANIFEST: 'manifest',
+  COMPATIBILITY: 'compatibility',
+  APPROVAL: 'approval',
+  PROVISION_DESTINATION: 'provision_destination',
+  BACKUP_SOURCE: 'backup_source',
+  TRANSFER_FILES: 'transfer_files',
+  TRANSFER_DATABASES: 'transfer_databases',
+  RESTORE_DATABASES: 'restore_databases',
+  RECREATE_ENV: 'recreate_env',
+  INSTALL_DEPENDENCIES: 'install_dependencies',
+  RECREATE_SERVICES: 'recreate_services',
+  CONFIGURE_NETWORKING: 'configure_networking',
+  HEALTH_CHECKS: 'health_checks',
+  VERIFICATION: 'verification',
+  CUTOVER: 'cutover',
+  COMPLETE: 'complete',
+} as const;
+export type MigrationStage = (typeof MigrationStage)[keyof typeof MigrationStage];
+
+/** Ordered list used by the executor and progress calculation. */
+export const MIGRATION_STAGE_ORDER: MigrationStage[] = [
+  MigrationStage.CONNECT,
+  MigrationStage.DISCOVERY,
+  MigrationStage.MANIFEST,
+  MigrationStage.COMPATIBILITY,
+  MigrationStage.APPROVAL,
+  MigrationStage.PROVISION_DESTINATION,
+  MigrationStage.BACKUP_SOURCE,
+  MigrationStage.TRANSFER_FILES,
+  MigrationStage.TRANSFER_DATABASES,
+  MigrationStage.RESTORE_DATABASES,
+  MigrationStage.RECREATE_ENV,
+  MigrationStage.INSTALL_DEPENDENCIES,
+  MigrationStage.RECREATE_SERVICES,
+  MigrationStage.CONFIGURE_NETWORKING,
+  MigrationStage.HEALTH_CHECKS,
+  MigrationStage.VERIFICATION,
+  MigrationStage.CUTOVER,
+  MigrationStage.COMPLETE,
+];
+
+export const MigrationTaskStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  SUCCEEDED: 'SUCCEEDED',
+  FAILED: 'FAILED',
+  SKIPPED: 'SKIPPED',
+} as const;
+export type MigrationTaskStatus = (typeof MigrationTaskStatus)[keyof typeof MigrationTaskStatus];
+
+export const MigrationCompatibility = {
+  READY: 'READY',
+  REQUIRES_INPUT: 'REQUIRES_INPUT',
+  MANUAL: 'MANUAL',
+  UNSUPPORTED: 'UNSUPPORTED',
+} as const;
+export type MigrationCompatibility =
+  (typeof MigrationCompatibility)[keyof typeof MigrationCompatibility];
+
+export const MigrationCredentialKind = {
+  SSH_KEY: 'ssh-key',
+  SSH_PASSWORD: 'ssh-password',
+  DATABASE: 'database',
+} as const;
+export type MigrationCredentialKind =
+  (typeof MigrationCredentialKind)[keyof typeof MigrationCredentialKind];
+
+export const MigrationLogLevel = {
+  INFO: 'info',
+  WARN: 'warn',
+  ERROR: 'error',
+} as const;
+export type MigrationLogLevel = (typeof MigrationLogLevel)[keyof typeof MigrationLogLevel];
+
 export const LegalDocumentType = {
   TERMS: 'terms',
   PRIVACY: 'privacy',

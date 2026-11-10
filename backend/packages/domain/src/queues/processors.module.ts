@@ -19,6 +19,8 @@ import { SupportProcessor } from './processors/support.processor';
 import { ClusterProcessor } from './processors/cluster.processor';
 import { BackupProcessor } from './processors/backup.processor';
 import { BackupsModule } from '../backups/backups.module';
+import { MigrationsModule } from '../migrations/migrations.module';
+import { MigrationProcessor } from './processors/migration.processor';
 
 @Module({
   imports: [
@@ -32,6 +34,7 @@ import { BackupsModule } from '../backups/backups.module';
     AbuseModule,
     SupportModule,
     BackupsModule,
+    MigrationsModule,
   ],
   providers: [
     ProvisioningProcessor,
@@ -45,6 +48,7 @@ import { BackupsModule } from '../backups/backups.module';
     SupportProcessor,
     ClusterProcessor,
     BackupProcessor,
+    MigrationProcessor,
   ],
 })
 export class ProcessorsModule {}

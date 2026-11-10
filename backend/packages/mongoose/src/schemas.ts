@@ -7,6 +7,11 @@ import {
   ClusterStatus,
   InstanceStatus,
   InvoiceStatus,
+  MigrationCredentialKind,
+  MigrationLogLevel,
+  MigrationStage,
+  MigrationStatus,
+  MigrationTaskStatus,
   NodeStatus,
   OrgMemberRole,
   PaymentStatus,
@@ -1209,6 +1214,161 @@ const identityVerificationSessionSchema = new Schema(
   baseOpts,
 );
 
+// ── Customer migration (bring workloads from another provider) ───────────────
+
+/**
+ * A customer-initiated migration. `source` holds only non-secret connection
+ * metadata; credentials live in `MigrationCredential` (AES-256-GCM encrypted)
+ * and are deleted when the migration finishes, fails permanently or is canceled.
+ */
+const migrationSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, required: true, index: true },
+    organizationId: { type: String },
+    name: { type: String },
+    source: {
+      host: { type: String, required: true },
+      port: { type: Number, default: 22 },
+      username: { type: String, required: true },
+      authMethod: { type: String, enum: ['ssh-key', 'ssh-password'], default: 'ssh-key' },
+      /** SHA256 host-key fingerprint captured on first connect (TOFU pin). */
+      hostKeyFingerprint: { type: String },
+      label: { type: String },
+    },
+    destinationInstanceId: { type: String, index: true },
+    destinationPlanId: { type: String },
+    status: {
+      type: String,
+      enum: Object.values(MigrationStatus),
+      default: MigrationStatus.DRAFT,
+      index: true,
+    },
+    stage: { type: String, enum: Object.values(MigrationStage), default: MigrationStage.CONNECT },
+    progress: { type: Number, default: 0, min: 0, max: 100 },
+    manifestId: { type: String },
+    selectedApplicationIds: { type: [String], default: [] },
+    selectedDatabaseIds: { type: [String], default: [] },
+    approvedAt: { type: Date },
+    startedAt: { type: Date },
+    completedAt: { type: Date },
+    verification: {
+      confirmed: { type: Boolean, default: false },
+      notes: { type: String },
+      verifiedAt: { type: Date },
+    },
+    cutover: {
+      confirmed: { type: Boolean, default: false },
+      confirmedAt: { type: Date },
+      /** Customer states they updated DNS/traffic themselves; we never do it. */
+      dnsChangedByCustomer: { type: Boolean, default: false },
+    },
+    error: {
+      stage: { type: String },
+      code: { type: String },
+      message: { type: String },
+      retryable: { type: Boolean, default: false },
+      at: { type: Date },
+    },
+    warnings: { type: [String], default: [] },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+    deletedAt: { type: Date },
+  },
+  baseOpts,
+);
+migrationSchema.index({ userId: 1, createdAt: -1 });
+
+/** Structured, secret-free inventory produced by read-only source discovery. */
+const migrationManifestSchema = new Schema(
+  {
+    _id: stringId,
+    migrationId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    source: mixed,
+    runtimes: mixed,
+    applications: { type: [mixed], default: [] },
+    databases: { type: [mixed], default: [] },
+    containers: { type: [mixed], default: [] },
+    volumes: { type: [mixed], default: [] },
+    networking: mixed,
+    cron: { type: [mixed], default: [] },
+    requirements: mixed,
+    compatibility: mixed,
+    warnings: { type: [String], default: [] },
+    discoveredAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+migrationManifestSchema.index({ migrationId: 1 }, { unique: true });
+
+/** One persisted unit of work inside a migration (resumable + retryable). */
+const migrationTaskSchema = new Schema(
+  {
+    _id: stringId,
+    migrationId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    stage: { type: String, enum: Object.values(MigrationStage), required: true },
+    type: { type: String, required: true },
+    status: {
+      type: String,
+      enum: Object.values(MigrationTaskStatus),
+      default: MigrationTaskStatus.PENDING,
+    },
+    progress: { type: Number, default: 0, min: 0, max: 100 },
+    attempts: { type: Number, default: 0 },
+    maxAttempts: { type: Number, default: 3 },
+    startedAt: { type: Date },
+    completedAt: { type: Date },
+    error: { type: String },
+    metadata: mixed,
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+migrationTaskSchema.index({ migrationId: 1, createdAt: 1 });
+
+/**
+ * Encrypted migration credential. `encrypted` is an AES-256-GCM payload; it is
+ * never returned by any API. Rows expire and are wiped when the migration ends.
+ */
+const migrationCredentialSchema = new Schema(
+  {
+    _id: stringId,
+    migrationId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    kind: { type: String, enum: Object.values(MigrationCredentialKind), required: true },
+    label: { type: String },
+    encrypted: { type: String, required: true },
+    fingerprint: { type: String },
+    expiresAt: { type: Date },
+    lastUsedAt: { type: Date },
+    accessCount: { type: Number, default: 0 },
+    revokedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+migrationCredentialSchema.index({ migrationId: 1, kind: 1 });
+
+/** Scrubbed migration log line (credentials are redacted before persistence). */
+const migrationLogSchema = new Schema(
+  {
+    _id: stringId,
+    migrationId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    stage: { type: String },
+    level: { type: String, enum: Object.values(MigrationLogLevel), default: MigrationLogLevel.INFO },
+    message: { type: String, maxlength: 4000 },
+    createdAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+migrationLogSchema.index({ migrationId: 1, createdAt: 1 });
+
 export function getModel(name: string, schema: Schema): Model<any> {
   // Collection names in the live DB match Prisma model names exactly
   // (e.g. `Node`, `Instance`) — Mongoose pluralizes by default, so pin it.
@@ -1272,6 +1432,12 @@ const IdentityVerificationSessionModel = getModel(
   'IdentityVerificationSession',
   identityVerificationSessionSchema,
 );
+
+const MigrationModel = getModel('Migration', migrationSchema);
+const MigrationManifestModel = getModel('MigrationManifest', migrationManifestSchema);
+const MigrationTaskModel = getModel('MigrationTask', migrationTaskSchema);
+const MigrationCredentialModel = getModel('MigrationCredential', migrationCredentialSchema);
+const MigrationLogModel = getModel('MigrationLog', migrationLogSchema);
 
 // ── App Marketplace (PRD v2) ─────────────────────────────────────────────
 
@@ -1410,6 +1576,11 @@ export {
   LegalAcceptanceModel,
   LegalAuditLogModel,
   LegalVersionModel,
+  MigrationCredentialModel,
+  MigrationLogModel,
+  MigrationManifestModel,
+  MigrationModel,
+  MigrationTaskModel,
   NodeModel,
   NotificationModel,
   NotificationSettingsModel,
@@ -1467,3 +1638,10 @@ export type BuildLogStreamChunkDocument =
 export type BuildJobDocument = typeof BuildJobModel extends Model<infer D> ? D : never;
 export type IdentityVerificationSessionDocument =
   typeof IdentityVerificationSessionModel extends Model<infer D> ? D : never;
+export type MigrationDocument = typeof MigrationModel extends Model<infer D> ? D : never;
+export type MigrationManifestDocument =
+  typeof MigrationManifestModel extends Model<infer D> ? D : never;
+export type MigrationTaskDocument = typeof MigrationTaskModel extends Model<infer D> ? D : never;
+export type MigrationCredentialDocument =
+  typeof MigrationCredentialModel extends Model<infer D> ? D : never;
+export type MigrationLogDocument = typeof MigrationLogModel extends Model<infer D> ? D : never;
