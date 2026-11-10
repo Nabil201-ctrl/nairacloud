@@ -14,6 +14,23 @@ describe('source-guard', () => {
     await expect(resolveSafeSourceHost('metadata.google.internal')).rejects.toBeInstanceOf(AppError);
   });
 
+  it('rejects IPv4-mapped IPv6 in dotted and hexadecimal forms', async () => {
+    await expect(resolveSafeSourceHost('::ffff:10.0.0.1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('::ffff:a00:1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('::ffff:8.8.8.8')).resolves.toMatchObject({ address: '::ffff:8.8.8.8' });
+  });
+
+  it('rejects IPv6 non-global, documentation and transition ranges', async () => {
+    await expect(resolveSafeSourceHost('fe80::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('fd00::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('2001:db8::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('2002:c000:0201::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('2001:0000::1')).rejects.toBeInstanceOf(AppError);
+  });
+
+  it('allows a globally routable IPv6 literal', async () => {
+    await expect(resolveSafeSourceHost('2606:4700:4700::1111')).resolves.toMatchObject({ address: '2606:4700:4700::1111' });
+  });
   it('pins a public IP literal as the dial address', async () => {
     await expect(resolveSafeSourceHost('8.8.8.8')).resolves.toEqual({
       host: '8.8.8.8',
