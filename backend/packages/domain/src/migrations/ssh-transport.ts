@@ -17,6 +17,11 @@ export type SshTransportOptions = {
   privateKey?: string;
   /** Expected SHA256 host-key fingerprint (base64, without the `SHA256:` prefix). */
   expectedHostKeyFingerprint?: string;
+  /**
+   * Allow a one-shot connect with no pin so the fingerprint can be captured for
+   * customer TOFU confirmation. Never use for discovery transfer/execute.
+   */
+  allowUnverifiedFirstConnect?: boolean;
   timeoutMs?: number;
 };
 
@@ -112,8 +117,9 @@ export class SshTransport {
         hostVerifier: (hash: string) => {
           this.capturedFingerprint = hash;
           const expected = opts.expectedHostKeyFingerprint?.replace(/^SHA256:/, '');
-          if (!expected) return true;
-          return expected === hash;
+          if (expected) return expected === hash;
+          // Trust-on-first-use: only a deliberate probe may proceed without a pin.
+          return Boolean(opts.allowUnverifiedFirstConnect);
         },
       });
     });

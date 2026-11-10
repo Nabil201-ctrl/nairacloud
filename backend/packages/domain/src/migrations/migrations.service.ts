@@ -26,7 +26,7 @@ import type { AuthenticatedUser } from '@nairacloud/common';
 import { MigrationCompatibilityService } from './compatibility.service';
 import { DISCOVERY_SCRIPT, discoveryCommand } from './discovery.script';
 import { buildManifest, parseSections } from './manifest.builder';
-import { assertSafeSourceHost, assertValidSshPort } from './source-guard';
+import { resolveSafeSourceHost, assertValidSshPort } from './source-guard';
 import { SshTransport } from './ssh-transport';
 import { failMigration, logMigration, redactSecrets, setStage } from './migration-state';
 import { MigrationExecutor } from './migration.executor';
@@ -34,6 +34,7 @@ import {
   ApproveMigrationDto,
   CreateMigrationDto,
   CutoverMigrationDto,
+  MigrationHostKeyConfirmDto,
   VerifyMigrationDto,
 } from './dto/migration.dto';
 import { wipeSourceCredentials } from './credentials';
@@ -79,7 +80,7 @@ export class MigrationsService {
   async create(userId: string, dto: CreateMigrationDto) {
     this.assertEnabled();
     assertValidSshPort(dto.sourcePort ?? 22);
-    await assertSafeSourceHost(dto.sourceHost, {
+    const resolved = await resolveSafeSourceHost(dto.sourceHost, {
       allowPrivate: this.config.get<boolean>('MIGRATION_ALLOW_PRIVATE_SOURCE') === true,
     });
 
@@ -106,6 +107,8 @@ export class MigrationsService {
         authMethod,
         label: dto.label?.trim() || undefined,
         hostKeyFingerprint: dto.hostKeyFingerprint?.trim() || undefined,
+        hostKeyConfirmedAt: dto.hostKeyFingerprint?.trim() ? new Date() : undefined,
+        resolvedIp: resolved.address,
       },
       destinationInstanceId: dto.destinationInstanceId,
       status: MigrationStatus.DRAFT,
@@ -159,6 +162,62 @@ export class MigrationsService {
       throw new AppError('MIGRATION_MANIFEST_NOT_FOUND', 'Run discovery first', 409);
     }
     return this.publicManifest(manifest);
+  }
+
+  /**
+   * Customer confirms the SHA256 host-key fingerprint captured on first connect.
+   * Discovery will not inventory the host until this pin is set.
+   */
+  async confirmHostKey(
+    userId: string,
+    id: string,
+    user: AuthenticatedUser,
+    dto: MigrationHostKeyConfirmDto,
+  ) {
+    this.assertEnabled();
+    const migration = await this.load(userId, id, user);
+    this.assertNotActive(migration);
+    const offered = String(dto.fingerprint ?? '')
+      .trim()
+      .replace(/^SHA256:/, '');
+    const pending = String(migration.source?.hostKeyFingerprintPending ?? '')
+      .trim()
+      .replace(/^SHA256:/, '');
+    if (!pending) {
+      throw new AppError(
+        'MIGRATION_NO_PENDING_HOST_KEY',
+        'No pending host key to confirm — run discovery first',
+        409,
+      );
+    }
+    if (offered !== pending) {
+      throw new AppError(
+        'MIGRATION_HOST_KEY_MISMATCH',
+        'Fingerprint does not match the pending host key',
+        400,
+      );
+    }
+    const confirmedAt = new Date();
+    await MigrationModel.updateOne(
+      { _id: id },
+      {
+        $set: {
+          'source.hostKeyFingerprint': pending,
+          'source.hostKeyConfirmedAt': confirmedAt,
+          'source.hostKeyFingerprintPending': undefined,
+          updatedAt: confirmedAt,
+        },
+        $unset: { 'source.hostKeyFingerprintPending': 1 },
+      },
+    );
+    await logMigration(
+      id,
+      userId,
+      MigrationStage.CONNECT,
+      'info',
+      `Customer confirmed host key SHA256:${pending}.`,
+    );
+    return this.public(await this.load(userId, id, user));
   }
 
   async discover(userId: string, id: string, user: AuthenticatedUser) {
@@ -566,30 +625,51 @@ export class MigrationsService {
           : MigrationCredentialKind.SSH_KEY;
       const secret = await this.loadSecret(id, userId, kind);
 
+      const allowPrivate = this.config.get<boolean>('MIGRATION_ALLOW_PRIVATE_SOURCE') === true;
+      const resolved = await resolveSafeSourceHost(migration.source.host, { allowPrivate });
+      await MigrationModel.updateOne(
+        { _id: id },
+        { $set: { 'source.resolvedIp': resolved.address, updatedAt: new Date() } },
+      );
+
+      const pinned = Boolean(migration.source.hostKeyFingerprint);
       await transport.connect({
-        host: migration.source.host,
+        host: resolved.address,
         port: migration.source.port,
         username: migration.source.username,
         password: secret.password,
         privateKey: secret.privateKey,
         expectedHostKeyFingerprint: migration.source.hostKeyFingerprint,
+        allowUnverifiedFirstConnect: !pinned,
         timeoutMs:
           this.config.get<number>('MIGRATION_SSH_TIMEOUT_MS') ?? MIGRATION_DEFAULTS.sshTimeoutMs,
       });
 
       const fingerprint = transport.hostKeyFingerprint;
-      if (!migration.source.hostKeyFingerprint && fingerprint) {
+      if (!pinned) {
+        // TOFU: capture fingerprint and stop until the customer confirms it.
         await MigrationModel.updateOne(
           { _id: id },
-          { $set: { 'source.hostKeyFingerprint': fingerprint, updatedAt: new Date() } },
+          {
+            $set: {
+              status: MigrationStatus.DRAFT,
+              stage: MigrationStage.CONNECT,
+              'source.hostKeyFingerprintPending': fingerprint,
+              updatedAt: new Date(),
+            },
+          },
         );
         await logMigration(
           id,
           userId,
-          MigrationStage.DISCOVERY,
-          'info',
-          `Pinned source host key ${fingerprint}.`,
+          MigrationStage.CONNECT,
+          'warn',
+          fingerprint
+            ? `Confirm host key fingerprint SHA256:${fingerprint} before discovery continues.`
+            : 'Could not capture a host key fingerprint; reconnect and confirm before discovery.',
         );
+        transport.dispose();
+        return;
       }
 
       const onLive = async (ev: MigrationSshLiveEvent) => {
@@ -891,6 +971,9 @@ export class MigrationsService {
         authMethod: row.source?.authMethod,
         label: row.source?.label ?? null,
         hostKeyFingerprint: row.source?.hostKeyFingerprint ?? null,
+        hostKeyFingerprintPending: row.source?.hostKeyFingerprintPending ?? null,
+        hostKeyConfirmedAt: this.iso(row.source?.hostKeyConfirmedAt),
+        resolvedIp: row.source?.resolvedIp ?? null,
       },
       destinationInstanceId: row.destinationInstanceId ?? null,
       status: row.status,

@@ -13,6 +13,7 @@ import { useInstances } from "@/features/instances/instances"
 import {
   useApproveMigration,
   useAssessMigration,
+  useConfirmMigrationHostKey,
   useCutoverMigration,
   useDiscoverMigration,
   useExecuteMigration,
@@ -55,6 +56,7 @@ export default function MigrationDetailPage() {
   const { data: instances } = useInstances()
 
   const discover = useDiscoverMigration(id)
+  const confirmHostKey = useConfirmMigrationHostKey(id)
   const assess = useAssessMigration(id)
   const approve = useApproveMigration(id)
   const execute = useExecuteMigration(id)
@@ -184,14 +186,50 @@ export default function MigrationDetailPage() {
         </div>
       )}
 
+      {migration.status === "DRAFT" && migration.source.hostKeyFingerprintPending && !migration.source.hostKeyFingerprint && (
+        <section className="rounded-lg border border-warning/40 bg-warning/5 p-5">
+          <h2 className="text-lg font-medium">Confirm source host key</h2>
+          <p className="mt-1 text-sm text-text-muted">
+            We connected once and captured this fingerprint. Confirm it matches your server before discovery continues.
+            Later connections reject a different key.
+          </p>
+          <p className="mt-3 break-all font-mono text-xs text-text">
+            SHA256:{migration.source.hostKeyFingerprintPending}
+          </p>
+          <Button
+            className="mt-4"
+            loading={confirmHostKey.isPending}
+            onClick={() =>
+              void run(
+                () =>
+                  confirmHostKey.mutateAsync({
+                    fingerprint: migration.source.hostKeyFingerprintPending!,
+                  }),
+                "Host key confirmed",
+              )
+            }
+          >
+            Confirm fingerprint
+          </Button>
+        </section>
+      )}
+
       {migration.status === "DRAFT" && (
         <section className="rounded-lg border border-border-secondary p-5">
           <h2 className="text-lg font-medium">1. Read-only discovery</h2>
           <p className="mt-1 text-sm text-text-muted">
             We connect over SSH and inventory applications, runtimes, databases, containers, proxy config and open ports. Nothing is copied or changed.
+            {migration.source.hostKeyFingerprint
+              ? " Host key is confirmed."
+              : " First run captures the host key for you to confirm."}
           </p>
-          <Button className="mt-4" loading={discover.isPending} onClick={() => void run(() => discover.mutateAsync(undefined), "Discovery queued")}>
-            Run discovery
+          <Button
+            className="mt-4"
+            loading={discover.isPending}
+            disabled={Boolean(migration.source.hostKeyFingerprintPending) && !migration.source.hostKeyFingerprint}
+            onClick={() => void run(() => discover.mutateAsync(undefined), "Discovery queued")}
+          >
+            {migration.source.hostKeyFingerprint ? "Run discovery" : "Connect and capture host key"}
           </Button>
         </section>
       )}

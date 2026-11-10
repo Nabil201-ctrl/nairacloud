@@ -186,7 +186,7 @@ export default async function Home() {
                 <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> SSH · domains · HTTPS
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
-                Migrate from any SSH host
+                Migrate supported Linux workloads
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
                 Docker plans available
@@ -278,7 +278,7 @@ export default async function Home() {
         <FadeIn>
           <SectionHeading
             title="Leave the old VPS behind."
-            description="Move workloads from DigitalOcean, Linode, a bare VPS, or any SSH host onto NairaCloud — inventory first, cut over only when you approve."
+            description="Move supported applications and databases from an existing Linux server. Review compatibility before approving your migration — inventory first, cut over only when you approve."
           />
         </FadeIn>
         <Stagger className="mt-12 grid gap-4 md:grid-cols-3">

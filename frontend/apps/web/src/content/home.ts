@@ -19,7 +19,7 @@ export const homeCopy = {
     eyebrow: "Migration",
     title: "Move off your old server.",
     description:
-      "Connect over SSH, review a read-only inventory, then cut over when you are ready. We do not change DNS or stop your source until you say so.",
+      "Move supported applications and databases from an existing Linux server. Confirm the host key, review compatibility, then cut over when you are ready. We do not change DNS or stop your source until you say so.",
   },
   plans: {
     eyebrow: "Simple, predictable pricing",

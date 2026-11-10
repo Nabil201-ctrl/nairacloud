@@ -29,6 +29,9 @@ export const migrationSchema = z.object({
     authMethod: z.enum(["ssh-key", "ssh-password"]),
     label: z.string().nullable().default(null),
     hostKeyFingerprint: z.string().nullable().default(null),
+    hostKeyFingerprintPending: z.string().nullable().optional().default(null),
+    hostKeyConfirmedAt: z.string().nullable().optional().default(null),
+    resolvedIp: z.string().nullable().optional().default(null),
   }),
   destinationInstanceId: z.string().nullable().default(null),
   status: migrationStatusSchema,
@@ -311,6 +314,10 @@ function useMigrationAction<TInput>(id: string, path: string, onDone?: () => voi
 
 export function useDiscoverMigration(id: string) {
   return useMigrationAction<undefined>(id, "discover")
+}
+
+export function useConfirmMigrationHostKey(id: string) {
+  return useMigrationAction<{ fingerprint: string }>(id, "confirm-host-key")
 }
 
 export function useAssessMigration(id: string) {

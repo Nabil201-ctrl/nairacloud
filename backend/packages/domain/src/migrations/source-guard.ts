@@ -44,17 +44,24 @@ function isBlockedV6(ip: string): boolean {
 
 const BLOCKED_HOSTNAMES = new Set(['localhost', 'metadata.google.internal', 'metadata']);
 
+export type ResolvedSafeHost = {
+  /** Original hostname or IP the customer supplied. */
+  host: string;
+  /** Concrete address to dial (pin against DNS rebinding). */
+  address: string;
+};
+
 /**
  * Reject source endpoints that could be used for SSRF: loopback, RFC1918,
  * link-local/cloud metadata, CGNAT, multicast and reserved ranges.
  *
- * DNS is resolved once here. Callers should re-run this immediately before
- * connecting (we do) to reduce DNS-rebinding windows.
+ * Resolves DNS and returns a pinned address. Call immediately before every
+ * SSH connect and dial `address`, not the hostname.
  */
-export async function assertSafeSourceHost(
+export async function resolveSafeSourceHost(
   host: string,
   opts: SourceGuardOptions = {},
-): Promise<void> {
+): Promise<ResolvedSafeHost> {
   const trimmed = String(host ?? '')
     .trim()
     .toLowerCase();
@@ -79,7 +86,7 @@ export async function assertSafeSourceHost(
         400,
       );
     }
-    return;
+    return { host: trimmed, address: trimmed };
   }
   if (literal === 6) {
     if (!opts.allowPrivate && isBlockedV6(trimmed)) {
@@ -89,7 +96,7 @@ export async function assertSafeSourceHost(
         400,
       );
     }
-    return;
+    return { host: trimmed, address: trimmed };
   }
 
   let addresses: LookupAddress[];
@@ -101,15 +108,28 @@ export async function assertSafeSourceHost(
   if (addresses.length === 0) {
     throw new AppError('MIGRATION_DNS_FAILED', 'Could not resolve the source host', 400);
   }
-  if (opts.allowPrivate) return;
-  for (const entry of addresses) {
-    if (entry.family === 4 && isBlockedV4(entry.address)) {
-      throw new AppError('MIGRATION_UNSAFE_HOST', 'Source host resolves to a private address', 400);
-    }
-    if (entry.family === 6 && isBlockedV6(entry.address)) {
-      throw new AppError('MIGRATION_UNSAFE_HOST', 'Source host resolves to a private address', 400);
+  if (!opts.allowPrivate) {
+    for (const entry of addresses) {
+      if (entry.family === 4 && isBlockedV4(entry.address)) {
+        throw new AppError('MIGRATION_UNSAFE_HOST', 'Source host resolves to a private address', 400);
+      }
+      if (entry.family === 6 && isBlockedV6(entry.address)) {
+        throw new AppError('MIGRATION_UNSAFE_HOST', 'Source host resolves to a private address', 400);
+      }
     }
   }
+  // Prefer IPv4 for SSH clients that struggle with IPv6-only paths.
+  const preferred =
+    addresses.find((a) => a.family === 4)?.address ?? addresses[0]?.address ?? trimmed;
+  return { host: trimmed, address: preferred };
+}
+
+/** @deprecated Prefer resolveSafeSourceHost — kept for call sites that only need the check. */
+export async function assertSafeSourceHost(
+  host: string,
+  opts: SourceGuardOptions = {},
+): Promise<void> {
+  await resolveSafeSourceHost(host, opts);
 }
 
 /** Validate an SSH port is in the usable range (and not a privileged service port). */

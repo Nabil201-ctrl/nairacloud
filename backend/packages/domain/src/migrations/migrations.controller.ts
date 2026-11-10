@@ -6,6 +6,7 @@ import {
   AssessMigrationDto,
   CreateMigrationDto,
   CutoverMigrationDto,
+  MigrationHostKeyConfirmDto,
   MigrationLogQueryDto,
   VerifyMigrationDto,
 } from './dto/migration.dto';
@@ -36,6 +37,16 @@ export class MigrationsController {
   @Audit({ action: 'migration.manifest', resource: 'Migration' })
   manifest(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.migrations.getManifest(user.id, id, user);
+  }
+
+  @Post(':id/confirm-host-key')
+  @Audit({ action: 'migration.confirm-host-key', resource: 'Migration' })
+  confirmHostKey(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: MigrationHostKeyConfirmDto,
+  ) {
+    return this.migrations.confirmHostKey(user.id, id, user, dto);
   }
 
   @Post(':id/discover')

@@ -12,6 +12,7 @@ import type {
   MigrationRequirements,
   SourceInfo,
 } from './migration.types';
+import { sanitizeDiscoveryText } from './sanitize-discovery';
 
 export function parseSections(raw: string): Record<string, string> {
   const sections: Record<string, string> = {};
@@ -345,7 +346,7 @@ function parseCronLine(line: string, source: string): DiscoveredCron | null {
   const parts = trimmed.split(/\s+/);
   if (parts.length < 6) return null;
   const schedule = parts.slice(0, 5).join(' ');
-  const command = parts.slice(5).join(' ');
+  const command = sanitizeDiscoveryText(parts.slice(5).join(' '), 500);
   if (!/^[\d*/,\-]+$/.test(parts[0])) return null;
   return { source, schedule, command: command.slice(0, 1000) };
 }
@@ -629,7 +630,10 @@ export function buildManifest(sections: Record<string, string>): MigrationManife
       kind: 'node',
       manager: 'pm2',
       rootPath: cwd,
-      entrypoint: typeof env.pm_exec_path === 'string' ? env.pm_exec_path : undefined,
+      entrypoint:
+        typeof env.pm_exec_path === 'string'
+          ? sanitizeDiscoveryText(env.pm_exec_path, 500)
+          : undefined,
       port: port || undefined,
       envFiles: cwd ? envFilesForDir(envFiles, cwd) : [],
       envKeys: [...new Set(envKeysFromPm2)],
@@ -683,7 +687,7 @@ export function buildManifest(sections: Record<string, string>): MigrationManife
       kind,
       manager: 'systemd',
       rootPath: cwd,
-      entrypoint: exec.slice(0, 500),
+      entrypoint: sanitizeDiscoveryText(exec, 500),
       envFiles: cwd ? envFilesForDir(envFiles, cwd) : [],
       envKeys: [...new Set(envKeysFromUnit)],
       dependencies: cwd

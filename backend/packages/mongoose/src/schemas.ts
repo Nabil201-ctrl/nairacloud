@@ -242,6 +242,13 @@ const nodeSchema = new Schema(
     sshPort: { type: Number },
     sshPasswordEnc: { type: String },
     sshKeyPrivateEnc: { type: String },
+    /**
+     * OpenSSH known_hosts line(s) for this node's SSH host key.
+     * When set, worker SSH uses StrictHostKeyChecking=yes against a pinned file.
+     */
+    sshKnownHosts: { type: String },
+    /** SHA256 fingerprint of the node SSH host key (informational). */
+    sshHostKeyFingerprint: { type: String },
     onboardError: { type: String },
     onboardedAt: { type: Date },
     /**
@@ -1239,8 +1246,13 @@ const migrationSchema = new Schema(
       port: { type: Number, default: 22 },
       username: { type: String, required: true },
       authMethod: { type: String, enum: ['ssh-key', 'ssh-password'], default: 'ssh-key' },
-      /** SHA256 host-key fingerprint captured on first connect (TOFU pin). */
+      /** SHA256 host-key fingerprint confirmed by the customer (TOFU pin). */
       hostKeyFingerprint: { type: String },
+      /** Fingerprint captured on first probe; must be confirmed before discovery continues. */
+      hostKeyFingerprintPending: { type: String },
+      hostKeyConfirmedAt: { type: Date },
+      /** Last DNS-safe address pinned immediately before SSH connect. */
+      resolvedIp: { type: String },
       label: { type: String },
     },
     destinationInstanceId: { type: String, index: true },

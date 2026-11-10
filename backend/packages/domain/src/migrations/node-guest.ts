@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
-import { createReadStream } from 'fs';
+import { createReadStream, promises as fs } from 'fs';
+import { dirname, join } from 'path';
 import { aes256GcmDecrypt } from '@nairacloud/common';
 import { shQuote } from './remote-paths';
 
@@ -7,19 +8,27 @@ export type NodeGuestNode = {
   id: string;
   ip?: string | null;
   sshPasswordEnc?: string | null;
+  /** OpenSSH known_hosts content for this node, when available. */
+  sshKnownHosts?: string | null;
 };
 
-const SSH_OPTS = ['-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=20'];
+const KNOWN_HOSTS_ROOT = '/var/lib/nairacloud/ssh-known-hosts';
 
 /**
  * Execute commands on a destination node and inside its instance guest.
  *
  * Mirrors the provisioning service's sshpass + docker exec approach so the
  * migration worker does not need node-agent changes for this release.
+ *
+ * Host-key policy: never StrictHostKeyChecking=no. Prefer a pinned known_hosts
+ * file from the node record; otherwise accept-new into a persistent per-IP file
+ * so the first connect TOFUs and later connects verify.
  */
 export class NodeGuest {
   private readonly ip: string;
   private readonly password: string;
+  private readonly knownHostsPath: string;
+  private readonly knownHostsSeed: string | null;
   readonly container: string;
 
   constructor(
@@ -33,6 +42,52 @@ export class NodeGuest {
     this.ip = node.ip;
     this.password = aes256GcmDecrypt(String(node.sshPasswordEnc), encKey);
     this.container = `nc-${instanceId}`;
+    const safeIp = this.ip.replace(/[^0-9a-fA-F.:]/g, '_');
+    this.knownHostsPath = join(KNOWN_HOSTS_ROOT, `${safeIp}.known_hosts`);
+    this.knownHostsSeed = node.sshKnownHosts?.trim() || null;
+  }
+
+  private async sshOpts(): Promise<string[]> {
+    await fs.mkdir(dirname(this.knownHostsPath), { recursive: true });
+    if (this.knownHostsSeed) {
+      await fs.writeFile(this.knownHostsPath, `${this.knownHostsSeed.trim()}\n`, { mode: 0o600 });
+      return [
+        '-o',
+        'StrictHostKeyChecking=yes',
+        '-o',
+        `UserKnownHostsFile=${this.knownHostsPath}`,
+        '-o',
+        'GlobalKnownHostsFile=/dev/null',
+        '-o',
+        'ConnectTimeout=20',
+      ];
+    }
+    // Persistent per-IP TOFU file: first connect may accept-new; later verifies.
+    try {
+      await fs.access(this.knownHostsPath);
+      return [
+        '-o',
+        'StrictHostKeyChecking=yes',
+        '-o',
+        `UserKnownHostsFile=${this.knownHostsPath}`,
+        '-o',
+        'GlobalKnownHostsFile=/dev/null',
+        '-o',
+        'ConnectTimeout=20',
+      ];
+    } catch {
+      await fs.writeFile(this.knownHostsPath, '', { mode: 0o600 });
+      return [
+        '-o',
+        'StrictHostKeyChecking=accept-new',
+        '-o',
+        `UserKnownHostsFile=${this.knownHostsPath}`,
+        '-o',
+        'GlobalKnownHostsFile=/dev/null',
+        '-o',
+        'ConnectTimeout=20',
+      ];
+    }
   }
 
   /** Run a command on the node host. */
@@ -86,10 +141,11 @@ export class NodeGuest {
   }
 
   private async ssh(command: string, timeoutMs: number): Promise<string> {
+    const opts = await this.sshOpts();
     return new Promise<string>((resolve, reject) => {
       const child = spawn(
         '/usr/bin/sshpass',
-        ['-e', 'ssh', ...SSH_OPTS, `root@${this.ip}`, command],
+        ['-e', 'ssh', ...opts, `root@${this.ip}`, command],
         {
           env: { ...process.env, SSHPASS: this.password },
           stdio: ['ignore', 'pipe', 'pipe'],
@@ -129,10 +185,11 @@ export class NodeGuest {
   }
 
   private async sshWithInput(command: string, input: Buffer, timeoutMs: number): Promise<void> {
+    const opts = await this.sshOpts();
     return new Promise<void>((resolve, reject) => {
       const child = spawn(
         '/usr/bin/sshpass',
-        ['-e', 'ssh', ...SSH_OPTS, `root@${this.ip}`, command],
+        ['-e', 'ssh', ...opts, `root@${this.ip}`, command],
         {
           env: { ...process.env, SSHPASS: this.password },
           stdio: ['pipe', 'ignore', 'pipe'],
@@ -176,10 +233,11 @@ export class NodeGuest {
     maxBytes: number,
     timeoutMs: number,
   ): Promise<void> {
+    const opts = await this.sshOpts();
     return new Promise<void>((resolve, reject) => {
       const child = spawn(
         '/usr/bin/sshpass',
-        ['-e', 'ssh', ...SSH_OPTS, `root@${this.ip}`, command],
+        ['-e', 'ssh', ...opts, `root@${this.ip}`, command],
         {
           env: { ...process.env, SSHPASS: this.password },
           stdio: ['pipe', 'ignore', 'pipe'],

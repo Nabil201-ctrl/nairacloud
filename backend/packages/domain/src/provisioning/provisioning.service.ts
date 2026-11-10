@@ -161,10 +161,40 @@ export class ProvisioningService {
     }
 
     try {
-      await InstanceModel.updateOne(
-        { _id: instance.id },
-        { $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING } },
+      // Atomic claim: only one allocator may attach a node to a waitlisted/creating order.
+      const claimed = await InstanceModel.findOneAndUpdate(
+        {
+          _id: instance.id,
+          status: {
+            $in: [InstanceStatus.WAITLISTED, InstanceStatus.CREATING],
+          },
+          $or: [{ nodeId: null }, { nodeId: { $exists: false } }, { nodeId: '' }],
+        },
+        { $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING, updatedAt: new Date() } },
+        { new: true },
       );
+      if (!claimed) {
+        await this.scheduler.releaseCapacity(selectedNodeId, ask);
+        const current = await InstanceModel.findOne({ _id: instance.id }).select({
+          status: 1,
+          nodeId: 1,
+        });
+        if (current?.nodeId && String(current.nodeId) !== String(selectedNode.id)) {
+          throw new AppError(
+            'ALREADY_ALLOCATED',
+            'This order was already allocated to another node',
+            409,
+          );
+        }
+        if (current?.status === InstanceStatus.BOOTING || current?.status === InstanceStatus.RUNNING) {
+          throw new AppError('ALREADY_ALLOCATED', 'Provisioning already in progress', 409);
+        }
+        // Fallback for non-waitlist paths that already had a nodeId (rebuild/retry).
+        await InstanceModel.updateOne(
+          { _id: instance.id },
+          { $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING, updatedAt: new Date() } },
+        );
+      }
       await this.progress(instance.id, instance.userId, 'creating-runtime');
 
       const adapter = this.adapterFor(selectedNode as any);

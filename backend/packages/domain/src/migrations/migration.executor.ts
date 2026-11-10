@@ -20,6 +20,7 @@ import { NodeGuest } from './node-guest';
 import { loadSourceSecret } from './credentials';
 import { failMigration, finishTask, logMigration, setStage, startTask } from './migration-state';
 import { assertSafeDestinationPath, assertSafeSourcePath, safeSlug, shQuote } from './remote-paths';
+import { resolveSafeSourceHost } from './source-guard';
 import type {
   DiscoveredApplication,
   DiscoveredDatabase,
@@ -117,13 +118,25 @@ export class MigrationExecutor {
           : MigrationCredentialKind.SSH_KEY;
       const secret = await loadSourceSecret(migrationId, userId, this.encKey, kind);
 
+      if (!migration.source.hostKeyFingerprint) {
+        throw new Error(
+          'source host key is not confirmed — confirm the fingerprint before executing',
+        );
+      }
+      const allowPrivate = this.config.get<boolean>('MIGRATION_ALLOW_PRIVATE_SOURCE') === true;
+      const resolved = await resolveSafeSourceHost(migration.source.host, { allowPrivate });
+      await MigrationModel.updateOne(
+        { _id: migrationId },
+        { $set: { 'source.resolvedIp': resolved.address, updatedAt: new Date() } },
+      );
       await transport.connect({
-        host: migration.source.host,
+        host: resolved.address,
         port: migration.source.port,
         username: migration.source.username,
         password: secret.password,
         privateKey: secret.privateKey,
         expectedHostKeyFingerprint: migration.source.hostKeyFingerprint,
+        allowUnverifiedFirstConnect: false,
         timeoutMs:
           this.config.get<number>('MIGRATION_SSH_TIMEOUT_MS') ?? MIGRATION_DEFAULTS.sshTimeoutMs,
       });
