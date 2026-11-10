@@ -19,7 +19,7 @@ import {
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { useCreateInstance } from "@/features/instances/instances"
+import { useCreateInstance, type CreateInstanceInput } from "@/features/instances/instances"
 import { usePlans, type Plan } from "@/features/plans/plans"
 import { useSshKeys, type SshKey, useCreateSshKey } from "@/features/ssh-keys/ssh-keys"
 import { ngn } from "@/lib/plans"
@@ -40,13 +40,17 @@ const addSshKeySchema = z.object({
 
 const createInstanceSchema = z.object({
   planId: z.string().min(1, "Select a plan"),
-  hostname: z.string().min(1, "Enter a hostname"),
+  hostname: z
+    .string()
+    .min(3, "Hostname must be at least 3 characters")
+    .max(32, "Hostname must be at most 32 characters")
+    .regex(/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/, "Use lowercase letters, numbers, and dashes"),
   image: z.enum(["ubuntu-22.04", "ubuntu-24.04", "debian-12", "almalinux-9", "wordpress"]),
   imageType: z.enum(["os", "app"]),
   region: z.string().default("Nigeria"),
   authMethod: z.enum(["ssh-key", "password"]),
   rootPassword: z.string().optional(),
-  sshKeyId: z.string().nullable().optional(),
+  sshKeyId: z.string().optional(),
   payWith: z.literal("checkout"),
 })
 
@@ -79,7 +83,7 @@ export default function NewInstancePage() {
       region: "Nigeria",
       authMethod: "ssh-key",
       rootPassword: undefined,
-      sshKeyId: null,
+      sshKeyId: undefined,
       payWith: "checkout",
     },
   })
@@ -112,17 +116,17 @@ export default function NewInstancePage() {
   }
 
   const onSubmit = async (values: z.infer<typeof createInstanceSchema>) => {
-    const payload: z.infer<typeof createInstanceSchema> = {
-      ...values,
+    // Omit null/empty optionals — Nest forbidNonWhitelisted + IsString reject `null`.
+    const payload: CreateInstanceInput = {
       planId: selectedPlanId ?? values.planId,
-      hostname: values.hostname,
-      image: (selectedImage as z.infer<typeof createInstanceSchema>["image"]) || values.image,
+      hostname: values.hostname.trim().toLowerCase(),
+      image: (selectedImage as CreateInstanceInput["image"]) || values.image,
       imageType,
       authMethod,
-      sshKeyId: isSshKey ? selectedSshKeyId : null,
-      rootPassword: isSshKey ? undefined : values.rootPassword,
       payWith: "checkout",
       region: values.region || "Nigeria",
+      ...(isSshKey && selectedSshKeyId ? { sshKeyId: selectedSshKeyId } : {}),
+      ...(!isSshKey && values.rootPassword ? { rootPassword: values.rootPassword } : {}),
     }
     try {
       await createInstance.mutateAsync(payload)
@@ -193,7 +197,7 @@ export default function NewInstancePage() {
             <Card
               onClick={() => {
                 setAuthMethod("password")
-                syncFormSelection({ authMethod: "password", sshKeyId: null })
+                syncFormSelection({ authMethod: "password", sshKeyId: undefined })
               }}
               className={cn(
                 "cursor-pointer transition-colors",

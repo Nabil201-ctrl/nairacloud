@@ -62,8 +62,40 @@ async function bootstrap() {
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
   app.use(compression());
   app.use(cookieParser());
+
+  // CORS must run before any middleware that can end the response early
+  // (gzip decompress errors, body parser). Otherwise Firefox reports
+  // "CORS request did not succeed" with status null on those 400s.
+  const allowedOrigins = corsOrigins(config.get('CORS_ORIGINS', ''));
+  const apiUrl = config.get('APP_URL', '');
+  if (apiUrl && !allowedOrigins.includes(apiUrl)) {
+    allowedOrigins.push(apiUrl);
+  }
+
+  const applyCors = (req: any, res: any) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email',
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+      res.setHeader('Vary', 'Origin');
+    }
+  };
+
+  app.use((req: any, res: any, next: any) => {
+    applyCors(req, res);
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+    next();
+  });
+
   // Decompress gzip-encoded JSON request bodies before express.json() parses them.
-  // The frontend API client sends Content-Encoding: gzip on POST/PATCH/PUT bodies.
   app.use((req: any, res: any, next: any) => {
     if (req.headers['content-encoding'] !== 'gzip') return next();
     const chunks: Buffer[] = [];
@@ -76,6 +108,7 @@ async function bootstrap() {
         req._bodyParsed = true;
         next();
       } catch {
+        applyCors(req, res);
         res.status(400).json({
           success: false,
           error: { code: 'UNKNOWN', message: 'Invalid compressed request body' },
@@ -102,40 +135,6 @@ async function bootstrap() {
     }),
   );
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
-
-  const allowedOrigins = corsOrigins(config.get('CORS_ORIGINS', ''));
-  const apiUrl = config.get('APP_URL', '');
-  if (apiUrl && !allowedOrigins.includes(apiUrl)) {
-    allowedOrigins.push(apiUrl);
-  }
-
-  app.use((req: any, res: any, next: any) => {
-    const origin = req.headers.origin;
-    if (origin && allowedOrigins.includes(origin)) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
-      res.setHeader(
-        'Access-Control-Allow-Headers',
-        'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email',
-      );
-      res.setHeader('Access-Control-Max-Age', '86400');
-    }
-    if (req.method === 'OPTIONS') {
-      if (origin && allowedOrigins.includes(origin)) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Access-Control-Allow-Credentials', 'true');
-        res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
-        res.setHeader(
-          'Access-Control-Allow-Headers',
-          'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email',
-        );
-        res.setHeader('Access-Control-Max-Age', '86400');
-      }
-      return res.status(204).end();
-    }
-    next();
-  });
 
   app.setGlobalPrefix(config.get('API_PREFIX', 'v1'), {
     exclude: [

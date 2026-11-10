@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsArray,
   IsIn,
@@ -13,6 +14,9 @@ import {
   MinLength,
 } from 'class-validator';
 import { ALL_IMAGES } from '@nairacloud/common';
+
+/** JSON null → undefined so @IsOptional skips the field. */
+const nullToUndefined = ({ value }: { value: unknown }) => (value === null ? undefined : value);
 
 export class CreateInstanceDto {
   @ApiProperty()
@@ -61,6 +65,7 @@ export class CreateInstanceDto {
   @ApiPropertyOptional({
     description: 'Root password (required when authMethod is password). Omit to generate one.',
   })
+  @Transform(nullToUndefined)
   @IsOptional()
   @IsString()
   @MinLength(8)
@@ -71,6 +76,7 @@ export class CreateInstanceDto {
   rootPassword?: string;
 
   @ApiPropertyOptional({ description: 'SSH key id (required when authMethod is ssh-key).' })
+  @Transform(nullToUndefined)
   @IsOptional()
   @IsString()
   sshKeyId?: string;

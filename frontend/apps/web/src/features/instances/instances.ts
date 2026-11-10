@@ -193,11 +193,17 @@ export function useInstance(id: string) {
 
 export const createInstanceSchema = z.object({
   planId: z.string(),
-  hostname: z.string().min(1),
+  hostname: z
+    .string()
+    .min(3)
+    .max(32)
+    .regex(/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/, "hostname must be lowercase alphanumeric and dashes"),
   image: z.enum(["ubuntu-22.04", "ubuntu-24.04", "debian-12", "almalinux-9", "wordpress"]).default("ubuntu-24.04"),
   imageType: z.enum(["os", "app"]).default("os"),
   region: z.string().min(1),
-  sshKeyId: z.string().nullable().optional(),
+  authMethod: z.enum(["ssh-key", "password"]).default("ssh-key"),
+  rootPassword: z.string().min(8).max(128).optional(),
+  sshKeyId: z.string().optional(),
   payWith: z.literal("checkout").default("checkout"),
 })
 
