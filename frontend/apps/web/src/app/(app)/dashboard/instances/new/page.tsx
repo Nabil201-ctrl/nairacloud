@@ -164,7 +164,7 @@ export default function NewInstancePage() {
         </div>
 
         {/* ── Auth method ────────────────────────────────────── */}
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           <label className="text-sm font-medium text-text">Authentication</label>
           <div className="grid gap-3 sm:grid-cols-2">
             <Card
@@ -179,9 +179,9 @@ export default function NewInstancePage() {
                   : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
               )}
             >
-              <CardContent className="flex items-center gap-3 p-6">
-                <Icon name="key-round" size="md" className="text-text-muted" />
-                <div>
+              <CardContent className="flex items-center gap-3 p-3.5 sm:p-4">
+                <Icon name="key-round" size="sm" className="shrink-0 text-text-muted" />
+                <div className="min-w-0 flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-text">SSH key</span>
                   <span className="text-xs text-text-muted">Connect with your SSH key</span>
                 </div>
@@ -199,9 +199,9 @@ export default function NewInstancePage() {
                   : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
               )}
             >
-              <CardContent className="flex items-center gap-3 p-6">
-                <Icon name="shield" size="md" className="text-text-muted" />
-                <div>
+              <CardContent className="flex items-center gap-3 p-3.5 sm:p-4">
+                <Icon name="shield" size="sm" className="shrink-0 text-text-muted" />
+                <div className="min-w-0 flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-text">Root password</span>
                   <span className="text-xs text-text-muted">Set or generate a root password</span>
                 </div>
@@ -211,22 +211,21 @@ export default function NewInstancePage() {
         </div>
 
         {/* ── Plan cards ─────────────────────────────────────── */}
-        <div className="flex flex-col gap-4">
-          <div className="flex items-baseline gap-2">
-            <label className="text-sm font-medium text-text">Plan</label>
-            {selectedPlan && (
-              <span className="text-xs text-text-muted">
-                {selectedPlan.cpu} vCPU · {selectedPlan.ramMb} MB RAM · {selectedPlan.storageGb} GB storage
-              </span>
-            )}
-          </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-text">Docker support</label>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+              <label className="text-sm font-medium text-text">Plan</label>
+              {selectedPlan && (
+                <span className="text-xs text-text-muted">
+                  {selectedPlan.cpu} vCPU · {selectedPlan.ramMb} MB · {selectedPlan.storageGb} GB
+                </span>
+              )}
+            </div>
             <Select
               value={dockerFilter}
               onValueChange={(value: string | null) => setDockerFilter(value as "all" | "docker" | "no-docker")}
             >
-              <SelectTrigger className="w-full md:w-48">
+              <SelectTrigger className="h-9 w-full sm:w-40" aria-label="Docker support filter">
                 <SelectValue placeholder="All plans" />
               </SelectTrigger>
               <SelectContent>
@@ -236,7 +235,7 @@ export default function NewInstancePage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid auto-rows-fr gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {filteredPlans.map((p: Plan) => {
               const docker = p.capSet === "docker" || p.capSet === "full"
               const dockerLabel = !p.capSet || p.capSet === "minimal" ? "No Docker" : p.capSet === "docker" ? "Docker" : "Docker (Full)"
@@ -249,34 +248,43 @@ export default function NewInstancePage() {
                     syncFormSelection({ planId: p.id })
                   }}
                   className={cn(
-                    "cursor-pointer transition-colors",
+                    "h-full cursor-pointer transition-colors",
                     selected
                       ? "ring-2 ring-brand border-brand bg-card/50"
                       : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
                   )}
                 >
-                  <CardHeader>
-                    <CardTitle className="flex items-baseline gap-2">
-                      {p.name}
-                      <span className="text-xs font-normal text-text-muted">₦{p.priceNgn}</span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="grid gap-2 p-4">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-text-muted">CPU</span>
-                      <span className="text-text tabular-nums">{p.cpu} vCPU</span>
+                  <CardContent className="flex h-full flex-col gap-3 p-3.5 sm:p-4">
+                    <div className="flex min-w-0 items-start justify-between gap-2">
+                      <CardTitle className="min-w-0 truncate text-sm font-medium text-text" title={p.name}>
+                        {p.name}
+                      </CardTitle>
+                      <span className="shrink-0 text-sm font-medium tabular-nums text-text">
+                        {ngn(p.priceNgn)}
+                        <span className="text-xs font-normal text-text-muted">/mo</span>
+                      </span>
                     </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-text-muted">RAM</span>
-                      <span className="text-text tabular-nums">{p.ramMb} MB</span>
+                    <div className="grid gap-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-text-muted">CPU</span>
+                        <span className="tabular-nums text-text">{p.cpu} vCPU</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-text-muted">RAM</span>
+                        <span className="tabular-nums text-text">{p.ramMb} MB</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-text-muted">Storage</span>
+                        <span className="tabular-nums text-text">{p.storageGb} GB</span>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-text-muted">Storage</span>
-                      <span className="text-text tabular-nums">{p.storageGb} GB</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-text-muted">Docker</span>
-                      <span className={cn("text-[10px] font-medium rounded-full px-2 py-0.5", docker ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>
+                    <div className="mt-auto pt-1">
+                      <span
+                        className={cn(
+                          "inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium",
+                          docker ? "bg-success/10 text-success" : "bg-surface text-text-muted",
+                        )}
+                      >
                         {dockerLabel}
                       </span>
                     </div>
@@ -286,14 +294,14 @@ export default function NewInstancePage() {
             })}
           </div>
           {!selectedPlanId && (
-            <span className="text-xs text-destructive mt-2">Select a plan</span>
+            <span className="text-xs text-destructive">Select a plan</span>
           )}
         </div>
 
         {/* ── Image cards ────────────────────────────────────── */}
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           <label className="text-sm font-medium text-text">Image</label>
-          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {IMAGES.map((img) => {
               const selected = selectedImage === img.value
               return (
@@ -313,10 +321,12 @@ export default function NewInstancePage() {
                       : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
                   )}
                 >
-                  <CardContent className="flex flex-col items-center gap-3 p-6">
-                    <Icon name={img.icon} size="md" className="text-text-muted" />
-                    <span className="text-sm font-medium text-text">{img.label}</span>
-                    <span className="text-xs text-text-muted">{img.desc}</span>
+                  <CardContent className="flex items-center gap-3 p-3.5 sm:p-4">
+                    <Icon name={img.icon} size="sm" className="shrink-0 text-text-muted" />
+                    <div className="min-w-0 flex flex-col gap-0.5">
+                      <span className="truncate text-sm font-medium text-text">{img.label}</span>
+                      <span className="truncate text-xs text-text-muted">{img.desc}</span>
+                    </div>
                   </CardContent>
                 </Card>
               )
@@ -326,29 +336,18 @@ export default function NewInstancePage() {
 
         {/* ── SSH key or password ────────────────────────────── */}
         {isSshKey ? (
-          <div className="flex flex-col gap-4">
-            <label className="text-sm font-medium text-text">SSH key</label>
-            <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              <Card
-                onClick={() => {
-                  setSelectedSshKeyId(null)
-                  syncFormSelection({ sshKeyId: null })
-                }}
-                className={cn(
-                  "cursor-pointer transition-colors",
-                  selectedSshKeyId === null
-                    ? "ring-2 ring-brand border-brand bg-card/50"
-                    : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
-                )}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-sm font-medium text-text">SSH key</label>
+              <button
+                type="button"
+                onClick={() => setAddKeyOpen(true)}
+                className="text-xs font-medium text-brand hover:underline"
               >
-                <CardContent className="flex items-center gap-3 p-6">
-                  <Icon name="key-round" size="md" className="text-text-muted" />
-                  <div>
-                    <span className="text-sm font-medium text-text">No SSH key</span>
-                    <span className="text-xs text-text-muted">Not available for ssh-key auth</span>
-                  </div>
-                </CardContent>
-              </Card>
+                Add key
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
               {sshKeys.map((key: SshKey) => {
                 const selected = selectedSshKeyId === key.id
                 return (
@@ -359,43 +358,48 @@ export default function NewInstancePage() {
                       syncFormSelection({ sshKeyId: key.id })
                     }}
                     className={cn(
-                      "cursor-pointer transition-colors",
+                      "min-w-0 cursor-pointer transition-colors",
                       selected
                         ? "ring-2 ring-brand border-brand bg-card/50"
                         : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
                     )}
                   >
-                    <CardContent className="flex flex-col gap-2 p-6">
-                      <Icon name="key-round" size="md" className="text-text-muted" />
-                      <span className="text-sm font-medium text-text truncate">{key.name}</span>
-                      <span className="text-xs text-text-muted truncate" title={key.fingerprint}>
-                        {key.fingerprint}
-                      </span>
+                    <CardContent className="flex items-center gap-3 p-3.5 sm:p-4">
+                      <Icon name="key-round" size="sm" className="shrink-0 text-text-muted" />
+                      <div className="min-w-0 flex flex-col gap-0.5">
+                        <span className="truncate text-sm font-medium text-text" title={key.name}>
+                          {key.name}
+                        </span>
+                        <span className="truncate font-mono text-[11px] text-text-muted" title={key.fingerprint}>
+                          {key.fingerprint}
+                        </span>
+                      </div>
                     </CardContent>
                   </Card>
                 )
               })}
               {!sshKeys.length && (
-                <Card className="cursor-pointer transition-colors hover:border-border/60 hover:bg-surface/50"
+                <Card
+                  className="cursor-pointer border-dashed transition-colors hover:border-border/60 hover:bg-surface/50 sm:col-span-2"
                   onClick={() => setAddKeyOpen(true)}
                 >
-                  <CardContent className="flex flex-col items-center gap-2 p-6">
-                    <Icon name="plus" size="md" className="text-text-muted" />
-                    <span className="text-sm font-medium text-text">Add SSH key</span>
-                    <span className="text-xs text-text-muted">
-                      Create a key to use with ssh-key auth
-                    </span>
+                  <CardContent className="flex items-center gap-3 p-3.5 sm:p-4">
+                    <Icon name="plus" size="sm" className="shrink-0 text-text-muted" />
+                    <div className="min-w-0 flex flex-col gap-0.5">
+                      <span className="text-sm font-medium text-text">Add SSH key</span>
+                      <span className="text-xs text-text-muted">Required for SSH key authentication</span>
+                    </div>
                   </CardContent>
                 </Card>
               )}
             </div>
             {!sshKeys.length && !addKeyOpen && (
-              <span className="text-xs text-destructive mt-2">
-                No SSH keys found. Click “Add SSH key” to create one, or switch to root password auth.
+              <span className="text-xs text-destructive">
+                No SSH keys found. Add a key, or switch to root password auth.
               </span>
             )}
-            {sshKeys.length && !sshKeySelected && (
-              <span className="text-xs text-destructive mt-2">Select an SSH key</span>
+            {sshKeys.length > 0 && !sshKeySelected && (
+              <span className="text-xs text-destructive">Select an SSH key</span>
             )}
           </div>
         ) : (
@@ -420,11 +424,12 @@ export default function NewInstancePage() {
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-text">Pay with</label>
           <Card className="cursor-default select-none">
-            <CardContent className="flex items-start gap-3 p-6">
-              <div className="flex flex-col gap-1">
+            <CardContent className="flex items-start gap-3 p-3.5 sm:p-4">
+              <Icon name="credit-card" size="sm" className="mt-0.5 shrink-0 text-text-muted" />
+              <div className="min-w-0 flex flex-col gap-0.5">
                 <span className="text-sm font-medium text-text">Paystack checkout</span>
                 <span className="text-xs text-text-muted">
-                  Wallet balance isn't available yet — instances are provisioned after a successful Paystack checkout.
+                  Instances are provisioned after a successful Paystack checkout.
                 </span>
               </div>
             </CardContent>
