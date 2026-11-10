@@ -15,8 +15,11 @@ const BLOCKED_V4: Array<[number, number]> = [
   [ip4ToInt('169.254.0.0'), ip4ToInt('169.254.255.255')],
   [ip4ToInt('172.16.0.0'), ip4ToInt('172.31.255.255')],
   [ip4ToInt('192.0.0.0'), ip4ToInt('192.0.2.255')],
+  [ip4ToInt('192.88.99.0'), ip4ToInt('192.88.99.255')],
   [ip4ToInt('192.168.0.0'), ip4ToInt('192.168.255.255')],
   [ip4ToInt('198.18.0.0'), ip4ToInt('198.19.255.255')],
+  [ip4ToInt('198.51.100.0'), ip4ToInt('198.51.100.255')],
+  [ip4ToInt('203.0.113.0'), ip4ToInt('203.0.113.255')],
   [ip4ToInt('224.0.0.0'), ip4ToInt('239.255.255.255')],
   [ip4ToInt('240.0.0.0'), ip4ToInt('255.255.255.255')],
 ];
@@ -31,14 +34,36 @@ function isBlockedV4(ip: string): boolean {
 }
 
 function isBlockedV6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (lower === '::' || lower === '::1') return true;
-  if (lower.startsWith('fe80:')) return true; // link-local
-  if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // unique local
-  if (lower.startsWith('ff')) return true; // multicast
-  // IPv4-mapped (::ffff:10.0.0.1)
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
-  if (mapped) return isBlockedV4(mapped[1]);
+  const lower = ip.toLowerCase().split('%')[0];
+  const halves = lower.split('::');
+  if (halves.length > 2) return true;
+  const expand = (parts: string[]): string[] => {
+    const out: string[] = [];
+    for (const part of parts.filter(Boolean)) {
+      if (part.includes('.')) {
+        const octets = part.split('.').map(Number);
+        if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return [];
+        out.push(((octets[0] << 8) | octets[1]).toString(16));
+        out.push(((octets[2] << 8) | octets[3]).toString(16));
+      } else out.push(part);
+    }
+    return out;
+  };
+  const left = expand(halves[0].split(':'));
+  const right = halves.length === 2 ? expand(halves[1].split(':')) : [];
+  if (left.length === 0 && right.length === 0) return true;
+  const missing = 8 - left.length - right.length;
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 1)) return true;
+  const groups = [...left, ...Array(Math.max(0, missing)).fill('0'), ...right].map((part) => Number.parseInt(part, 16));
+  if (groups.length !== 8 || groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return true;
+  if (groups.slice(0, 5).every((n) => n === 0) && groups[5] === 0xffff) {
+    const v4 = [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
+    return isBlockedV4(v4);
+  }
+  const first = groups[0];
+  if (first < 0x2000 || first > 0x3fff) return true;
+  if (first === 0x2001 && [0x0000, 0x0010, 0x0020, 0x0db8].includes(groups[1])) return true;
+  if (first === 0x2002 || first === 0x3fff) return true;
   return false;
 }
 
