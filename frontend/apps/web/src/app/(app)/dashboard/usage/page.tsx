@@ -14,6 +14,7 @@ import {
 } from "@/components/charts"
 import {
   useBillingEstimate,
+  usePaygCostSeries,
   usePaygRates,
   useUsageHistory,
   useUsageHealth,
@@ -33,6 +34,10 @@ const diskSeries = [
 ]
 const networkSeries = [
   { key: "value", label: "Network MB", color: "chart-4" as const },
+]
+const paygCostSeriesKeys = [
+  { key: "baseNgn", label: "Plan base", color: "chart-2" as const },
+  { key: "overageNgn", label: "Resource overage", color: "chart-1" as const },
 ]
 
 const monthShort = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" })
@@ -104,8 +109,22 @@ export default function UsagePage() {
   const { data: health } = useUsageHealth()
   const { data: estimate } = useBillingEstimate()
   const { data: rates } = usePaygRates()
+  const { data: paygCost } = usePaygCostSeries(30)
 
   const points = series?.points ?? []
+  const paygEnabled =
+    Boolean(paygCost?.enabled) ||
+    (estimate?.items ?? []).some((item) => item.payAsYouGoEnabled)
+  const paygCostData = useMemo(
+    () =>
+      (paygCost?.points ?? []).map((p) => ({
+        date: p.date,
+        baseNgn: p.baseNgn,
+        overageNgn: p.overageNgn,
+        totalNgn: p.totalNgn,
+      })),
+    [paygCost],
+  )
 
   const byMetric = (key: "cpuPct" | "ramMb" | "diskGb" | "networkMb") => {
     const byTime = new Map<string, { sum: number; count: number }>()
@@ -149,7 +168,10 @@ export default function UsagePage() {
 
   return (
     <Page width="wide">
-      <PageHeader title="Usage" description="Instance usage summary, health metrics, and billing run rate." />
+      <PageHeader
+        title="Usage"
+        description="Instance usage summary, health metrics, and pay-for-what-you-use billing."
+      />
 
       {/* Top stats */}
       <StatGroup>
@@ -201,7 +223,8 @@ export default function UsagePage() {
           <div className="rounded-lg border border-border-subtle bg-card p-5">
             <p className="text-xs font-medium text-text-muted">Pay-as-you-go rates (NGN)</p>
             <p className="mt-1 text-xs leading-relaxed text-text-muted">
-              Applied when PAYG is enabled on an instance Overview. Rates come from the control plane.
+              Pay for resources used (peak CPU, RAM, egress) when PAYG is on. User counts are not billed.
+              Rates come from the control plane.
             </p>
             <dl className="mt-4 space-y-2 border-t border-border/60 pt-4 text-xs">
               <div className="flex justify-between gap-3">
@@ -299,6 +322,24 @@ export default function UsagePage() {
           </div>
         )
       })()}
+
+      {paygEnabled ? (
+        <div className="mt-8">
+          <ChartCard title="Estimated PAYG cost (NGN / day)">
+            <p className="text-xs text-text-muted">
+              Plan base prorated daily plus resource overages from peak CPU, RAM, and egress.
+              User counts are not billed.
+            </p>
+            {paygCostData.length > 0 ? (
+              <BarTimeSeries data={paygCostData} series={paygCostSeriesKeys} height={260} stacked />
+            ) : (
+              <p className="text-xs text-text-muted">
+                No PAYG cost samples yet. Costs appear after metrics collect for enabled instances.
+              </p>
+            )}
+          </ChartCard>
+        </div>
+      ) : null}
 
       {/* Time series graphs */}
       <div className="mt-8 grid gap-4 lg:grid-cols-2">

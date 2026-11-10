@@ -736,8 +736,133 @@ export class UsageService {
   }
 
   /**
-   * Upcoming renewal estimate: base plan + resource rank-up (peak/allocated
-   * CPU·RAM·disk above the plan) + traffic + reported MAU.
+   * Daily estimated NGN cost for PAYG instances over the last `days`.
+   * Resource-only: plan base prorated + peak CPU/RAM + egress overages.
+   * Active-user counts are ignored.
+   */
+  async paygCostSeries(userId: string, days = 30) {
+    const rates = paygRatesFromEnv(this.config);
+    const dayCount = Math.min(90, Math.max(7, Math.floor(days) || 30));
+    const instances = await InstanceModel.find({
+      userId,
+      payAsYouGoEnabled: true,
+      deletedAt: null,
+      status: { $ne: 'DELETED' },
+    });
+
+    if (instances.length === 0) {
+      return {
+        enabled: false,
+        days: dayCount,
+        rates,
+        points: [] as Array<{
+          date: string;
+          totalNgn: number;
+          baseNgn: number;
+          overageNgn: number;
+        }>,
+      };
+    }
+
+    const plans = await PlanModel.find({
+      _id: { $in: instances.map((i) => i.planId) },
+    });
+    const planById = new Map(plans.map((p) => [p.id, p]));
+
+    const end = new Date();
+    end.setUTCHours(0, 0, 0, 0);
+    end.setUTCDate(end.getUTCDate() + 1); // exclusive end = start of tomorrow
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - dayCount);
+
+    const ids = instances.map((i) => i.id);
+    const samples = await UsageMetricModel.find({
+      instanceId: { $in: ids },
+      timestamp: { $gte: start, $lt: end },
+    })
+      .select({ instanceId: 1, timestamp: 1, cpuPct: 1, ramMb: 1, diskGb: 1, networkMb: 1 })
+      .sort({ timestamp: 1 })
+      .lean();
+
+    type DayBucket = {
+      samples: Array<{ cpuPct?: number | null; ramMb?: number | null; diskGb?: number | null }>;
+      network: Array<{ networkMb?: number | null }>;
+    };
+    const byInstanceDay = new Map<string, DayBucket>();
+    for (const row of samples) {
+      const day = new Date(row.timestamp as Date);
+      day.setUTCHours(0, 0, 0, 0);
+      const key = `${row.instanceId}|${day.toISOString().slice(0, 10)}`;
+      const bucket = byInstanceDay.get(key) ?? { samples: [], network: [] };
+      bucket.samples.push(row);
+      bucket.network.push(row);
+      byInstanceDay.set(key, bucket);
+    }
+
+    const includedTrafficPerDay = rates.includedTrafficGb / 30;
+    const points: Array<{
+      date: string;
+      totalNgn: number;
+      baseNgn: number;
+      overageNgn: number;
+    }> = [];
+
+    for (let i = 0; i < dayCount; i++) {
+      const day = new Date(start);
+      day.setUTCDate(start.getUTCDate() + i);
+      const dateKey = day.toISOString().slice(0, 10);
+      let baseNgn = 0;
+      let overageNgn = 0;
+
+      for (const instance of instances) {
+        const plan = planById.get(instance.planId);
+        if (!plan || !(plan.priceNgn > 0)) continue;
+
+        const planCpu = plan.cpu > 0 ? plan.cpu : 1;
+        const planRamGb = plan.ramMb / 1024;
+        const allocCpu =
+          typeof instance.allocatedCpu === 'number' && instance.allocatedCpu > 0
+            ? instance.allocatedCpu
+            : planCpu;
+
+        baseNgn += plan.priceNgn / 30;
+
+        const bucket = byInstanceDay.get(`${instance.id}|${dateKey}`);
+        if (!bucket) continue;
+
+        const peak = peaksFromSamples(bucket.samples, allocCpu);
+        const billable = billableResources({
+          planCpu,
+          planRamGb,
+          planStorageGb: plan.storageGb,
+          peak,
+          peakOnly: true,
+        });
+        const trafficGb = trafficGbFromCumulativeMb(bucket.network);
+        const extraCpu = Math.max(0, billable.cpu - planCpu);
+        const extraRamGb = Math.max(0, billable.ramGb - planRamGb);
+        const extraTrafficGb = Math.max(0, trafficGb - includedTrafficPerDay);
+
+        overageNgn +=
+          extraCpu * rates.perExtraCpuNgn +
+          extraRamGb * rates.perExtraRamGbNgn +
+          extraTrafficGb * rates.perTrafficGbNgn;
+      }
+
+      points.push({
+        date: dateKey,
+        totalNgn: roundMoney(baseNgn + overageNgn),
+        baseNgn: roundMoney(baseNgn),
+        overageNgn: roundMoney(overageNgn),
+      });
+    }
+
+    return { enabled: true, days: dayCount, rates, points };
+  }
+
+  /**
+   * Upcoming renewal estimate: plan base + peak CPU/RAM + egress overages when PAYG is on.
+   * Resource usage only — active-user counts are not billed on PAYG.
    */
   async billingEstimate(userId: string) {
     const subs = await SubscriptionModel.find({

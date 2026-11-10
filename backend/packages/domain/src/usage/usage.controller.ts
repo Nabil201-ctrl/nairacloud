@@ -20,6 +20,15 @@ class SeriesQuery {
   range: 'realtime' | '24h' | '7d' | '30d' = '24h';
 }
 
+class PaygCostSeriesQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(7)
+  @Max(90)
+  days = 30;
+}
+
 @ApiTags('Usage')
 @ApiCookieAuth('access-cookie')
 @Controller('usage')
@@ -48,7 +57,8 @@ export class UsageController {
 
   @Get('billing-estimate')
   @ApiOperation({
-    summary: 'Estimate the next renewal bill from period traffic and reported active users',
+    summary:
+      'Estimate the next renewal bill from plan base plus peak CPU/RAM and egress (PAYG resource usage)',
   })
   billingEstimate(@CurrentUser() user: AuthenticatedUser) {
     return this.usage.billingEstimate(user.id);
@@ -60,5 +70,14 @@ export class UsageController {
   })
   paygRates() {
     return this.usage.paygRates();
+  }
+
+  @Get('payg-cost-series')
+  @ApiOperation({
+    summary:
+      'Daily estimated NGN cost for PAYG instances (plan prorate + peak CPU/RAM/egress overages)',
+  })
+  paygCostSeries(@CurrentUser() user: AuthenticatedUser, @Query() q: PaygCostSeriesQuery) {
+    return this.usage.paygCostSeries(user.id, q.days ?? 30);
   }
 }

@@ -681,16 +681,16 @@ export const DOCS: DocSection[] = [
         <ul>
           <li>Prices are per server, per month, in naira. Currency conversion is the card network's problem, never yours.</li>
           <li>You're charged when provisioning starts; the card on file is billed via Paystack, or funds are drawn from your wallet.</li>
-          <li>Renewals are pay-as-you-use: the plan base (for example STARTER at 1 vCPU / 1 GB) plus any resource rank-up, traffic, and active-user overage for that period.</li>
+          <li>Renewals are pay-as-you-use: the plan base (for example STARTER at 1 vCPU / 1 GB) plus any resource overage for peak CPU, RAM, and egress above the plan.</li>
           <li>Move to a bigger or smaller plan any time. The change applies right away and your next invoice uses the new price -- there's no mid-cycle proration.</li>
         </ul>
         <h2>Pay as you go</h2>
         <p>
           On a paid plan (Starter or higher), open the instance Overview and enable <strong>Pay as you go</strong>.
-          You keep paying the plan base. If the cluster needs more CPU or RAM, we autoscale it. Renewal then adds
-          naira overage for peak CPU, RAM, and egress above the plan, at platform rates. If nothing peaks above the
-          plan, you only pay the plan price. Disable PAYG any time to return to a flat plan bill. Rates and the
-          upcoming estimate are on Dashboard → Usage.
+          You pay for the resources you use: the plan base plus peak CPU, RAM, and egress above the plan at
+          platform rates. User or MAU counts are not billed. If the cluster needs more CPU or RAM, we autoscale
+          it. If nothing peaks above the plan, you only pay the plan price. Disable PAYG any time to return to a
+          flat plan bill. Rates, the upcoming estimate, and an estimated cost chart are on Dashboard → Usage.
         </p>
         <h2>Subscriptions</h2>
         <p>Billing - Subscriptions lists one subscription per server. Change plans there; cancelling switches billing off at the end of the paid period.</p>

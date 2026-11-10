@@ -154,6 +154,22 @@ export const billingEstimateSchema = z.object({
 
 export type BillingEstimate = z.infer<typeof billingEstimateSchema>
 
+export const paygCostSeriesSchema = z.object({
+  enabled: z.boolean(),
+  days: z.number(),
+  rates: paygRatesSchema.optional(),
+  points: z.array(
+    z.object({
+      date: z.string(),
+      totalNgn: z.number(),
+      baseNgn: z.number(),
+      overageNgn: z.number(),
+    }),
+  ),
+})
+
+export type PaygCostSeries = z.infer<typeof paygCostSeriesSchema>
+
 export const usageKeys = {
   all: ["usage"] as const,
   summary: () => [...usageKeys.all, "summary"] as const,
@@ -162,6 +178,7 @@ export const usageKeys = {
   series: () => [...usageKeys.all, "series"] as const,
   billingEstimate: () => [...usageKeys.all, "billing-estimate"] as const,
   paygRates: () => [...usageKeys.all, "payg-rates"] as const,
+  paygCostSeries: (days: number) => [...usageKeys.all, "payg-cost-series", days] as const,
 }
 
 export const usageSummaryQuery = () =>
@@ -233,4 +250,18 @@ export const paygRatesQuery = () =>
 
 export function usePaygRates() {
   return useQuery(paygRatesQuery())
+}
+
+export const paygCostSeriesQuery = (days = 30) =>
+  queryOptions({
+    queryKey: usageKeys.paygCostSeries(days),
+    queryFn: () =>
+      apiFetch<PaygCostSeries>(`/v1/usage/payg-cost-series?days=${days}`, {
+        schema: paygCostSeriesSchema,
+      }),
+    staleTime: 60_000,
+  })
+
+export function usePaygCostSeries(days = 30) {
+  return useQuery(paygCostSeriesQuery(days))
 }

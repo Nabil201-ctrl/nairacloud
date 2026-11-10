@@ -534,9 +534,10 @@ function PayAsYouGoPanel({ instance }: { instance: Instance }) {
               {enabled ? "Enabled" : "Off — flat plan price"}
             </p>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Stay on your plan. When usage needs more CPU or RAM we autoscale the cluster.
-              Extra peak CPU, RAM, and egress above the plan bill in naira at platform rates.
-              Idle months with no extra peak stay at the plan price.
+              Pay for the resources you use. Keep the plan base; when the cluster needs more
+              CPU or RAM we autoscale it. Extra peak CPU, RAM, and egress above the plan bill
+              in naira at platform rates. User counts are not billed. Idle months with no
+              extra peak stay at the plan price.
             </p>
             {!paidPlan ? (
               <p className="text-xs text-warning">Requires a paid plan (Starter or higher).</p>
