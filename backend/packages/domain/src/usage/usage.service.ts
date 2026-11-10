@@ -794,12 +794,61 @@ export class UsageService {
       day.setUTCHours(0, 0, 0, 0);
       const key = `${row.instanceId}|${day.toISOString().slice(0, 10)}`;
       const bucket = byInstanceDay.get(key) ?? { samples: [], network: [] };
-      bucket.samples.push(row);
-      bucket.network.push(row);
+      bucket.samples.push(row as { cpuPct?: number | null; ramMb?: number | null; diskGb?: number | null });
+      bucket.network.push(row as { networkMb?: number | null });
       byInstanceDay.set(key, bucket);
     }
 
-    const includedTrafficPerDay = rates.includedTrafficGb / 30;
+    // Per-instance daily traffic and the set of days the instance was alive
+    // (created at or before the day, and not yet deleted). Days outside the
+    // alive window contribute zero so the chart never charges for time before
+    // creation or after deletion.
+    const instanceDailyTraffic = new Map<string, Map<string, number>>();
+    const instanceAliveDays = new Map<string, number>();
+    for (const instance of instances) {
+      const plan = planById.get(instance.planId);
+      if (!plan || !(plan.priceNgn > 0)) continue;
+      const created = instance.createdAt ? new Date(instance.createdAt) : start;
+      const deleted = instance.deletedAt ? new Date(instance.deletedAt) : null;
+      const trafficByDay = new Map<string, number>();
+      let aliveDays = 0;
+      for (let i = 0; i < dayCount; i++) {
+        const day = new Date(start);
+        day.setUTCDate(start.getUTCDate() + i);
+        const dayStart = day.getTime();
+        const dayEnd = dayStart + 24 * 3600 * 1000;
+        const alive = created.getTime() < dayEnd && (!deleted || deleted.getTime() > dayStart);
+        if (!alive) continue;
+        aliveDays += 1;
+        const dateKey = day.toISOString().slice(0, 10);
+        const bucket = byInstanceDay.get(`${instance.id}|${dateKey}`);
+        trafficByDay.set(dateKey, bucket ? trafficGbFromCumulativeMb(bucket.network) : 0);
+      }
+      if (aliveDays > 0) {
+        instanceDailyTraffic.set(instance.id, trafficByDay);
+        instanceAliveDays.set(instance.id, aliveDays);
+      }
+    }
+
+    // Monthly egress overage per instance using the same formula as the
+    // renewal (max(0, total traffic - prorated included allowance)), then
+    // allocate that overage across alive days proportional to daily traffic so
+    // the daily chart sums to exactly what the renewal would charge.
+    const instanceEgressShare = new Map<string, Map<string, number>>();
+    for (const [instanceId, trafficByDay] of instanceDailyTraffic) {
+      const totalTraffic = [...trafficByDay.values()].reduce((a, b) => a + b, 0);
+      const aliveDays = instanceAliveDays.get(instanceId) ?? 1;
+      const proratedIncluded = (rates.includedTrafficGb * aliveDays) / dayCount;
+      const overage = Math.max(0, totalTraffic - proratedIncluded);
+      const share = new Map<string, number>();
+      if (totalTraffic > 0 && overage > 0) {
+        for (const [dateKey, traffic] of trafficByDay) {
+          share.set(dateKey, roundMoney((overage * traffic) / totalTraffic));
+        }
+      }
+      instanceEgressShare.set(instanceId, share);
+    }
+
     const points: Array<{
       date: string;
       totalNgn: number;
@@ -817,6 +866,8 @@ export class UsageService {
       for (const instance of instances) {
         const plan = planById.get(instance.planId);
         if (!plan || !(plan.priceNgn > 0)) continue;
+        const trafficByDay = instanceDailyTraffic.get(instance.id);
+        if (!trafficByDay || !trafficByDay.has(dateKey)) continue; // not alive this day
 
         const planCpu = plan.cpu > 0 ? plan.cpu : 1;
         const planRamGb = plan.ramMb / 1024;
@@ -828,9 +879,7 @@ export class UsageService {
         baseNgn += plan.priceNgn / 30;
 
         const bucket = byInstanceDay.get(`${instance.id}|${dateKey}`);
-        if (!bucket) continue;
-
-        const peak = peaksFromSamples(bucket.samples, allocCpu);
+        const peak = bucket ? peaksFromSamples(bucket.samples, allocCpu) : { cpu: 0, ramGb: 0, storageGb: 0, samples: 0 };
         const billable = billableResources({
           planCpu,
           planRamGb,
@@ -838,15 +887,11 @@ export class UsageService {
           peak,
           peakOnly: true,
         });
-        const trafficGb = trafficGbFromCumulativeMb(bucket.network);
         const extraCpu = Math.max(0, billable.cpu - planCpu);
         const extraRamGb = Math.max(0, billable.ramGb - planRamGb);
-        const extraTrafficGb = Math.max(0, trafficGb - includedTrafficPerDay);
 
-        overageNgn +=
-          extraCpu * rates.perExtraCpuNgn +
-          extraRamGb * rates.perExtraRamGbNgn +
-          extraTrafficGb * rates.perTrafficGbNgn;
+        overageNgn += extraCpu * rates.perExtraCpuNgn + extraRamGb * rates.perExtraRamGbNgn;
+        overageNgn += (instanceEgressShare.get(instance.id)?.get(dateKey) ?? 0) * rates.perTrafficGbNgn;
       }
 
       points.push({

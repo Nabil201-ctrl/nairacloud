@@ -40,14 +40,22 @@ If `GROQ_API_KEY` is unset, migration still works; AI steps are skipped and logg
 
 ## Security model
 
-- **Read-only discovery.** The fixed script writes nothing and reduces `.env` files to key names.
-- **SSRF guard.** Source hosts are resolved once and rejected if any address is loopback, private, link-local, CGNAT, multicast, reserved, or a cloud-metadata name. `MIGRATION_ALLOW_PRIVATE_SOURCE=true` is a dev/test-only escape hatch.
-- **Host-key pinning.** The first successful connection pins the SHA256 host-key fingerprint; later connections must match.
+- **Read-only discovery.** The fixed script writes nothing and reduces `.env` files to key names. Discovery and transfer only *read* the source; NairaCloud does not stop or modify the source server, and no source backup is taken. Customers should keep the source running until they are satisfied.
+- **SSRF guard.** Source hosts are resolved once (DNS pinned to the dial address) and rejected if any address is loopback, private, link-local, CGNAT, multicast, reserved, or a cloud-metadata name, for both IPv4 and IPv6 (including IPv4-mapped addresses). `MIGRATION_ALLOW_PRIVATE_SOURCE=true` is a dev/test-only escape hatch.
+- **Source host-key pinning.** The first successful source connection pins the SHA256 host-key fingerprint; discovery will not continue until the customer confirms it, and later connections must match.
+- **Destination host keys.** The migration worker connects to the destination node with `StrictHostKeyChecking=yes` against a host key registered in advance on the node record (`sshKnownHosts`, verified out-of-band). The accept-new/TOFU fallback is **not** used for destination nodes; a migration to a node without a registered host key fails fast.
 - **Credentials.** Encrypted with AES-256-GCM using `ONBOARD_ENC_KEY`, never returned by the API, never logged, TTL-bound, and wiped on completion/delete. Log lines are scrubbed before persistence.
 - **Command safety.** All remote paths are validated against an allowlist (`/var/www`, `/srv`, `/opt`, `/home`, `/root`, `/var/lib`, `/etc`, `/usr/local`, `/data`), traversal is rejected, and every interpolated value is shell-quoted.
 - **No customer code on the control plane.** Archives are streamed through a temp directory; dependency installs and database restores run inside the destination guest.
 - **No DNS changes.** Cutover is explicit and customer-driven.
 - **AI never sees secrets.** Enrichment input strips values; console observer only types yes/no/enter or form-supplied credentials.
+
+## Consistency and recovery
+
+- File archives and database dumps are streamed and overwritten on retry, so a re-run after a partial file transfer or database restore starts from a clean transfer and does not duplicate partial data on the source.
+- Database restore targets an existing managed container when one already exists (`nc-<instanceId>-<engine>`) and restores into it; `pg_dump --clean --if-exists` and `mysqldump` include drop semantics so a re-run is safe.
+- Source consistency is **not** enforced by quiescing the source: there is no final synchronization step before cutover, and in-flight source writes during the transfer window are not captured. Treat the migration as a point-in-time copy and verify the destination before cutover.
+- Failures leave the source untouched (only reads) and the destination recoverable: a failed migration keeps its tasks and error, and `resume` re-runs execution after the cause is fixed.
 
 ## Environment
 
@@ -68,3 +76,4 @@ If `GROQ_API_KEY` is unset, migration still works; AI steps are skipped and logg
 - The source server is never stopped or modified. Customers should keep it running until they are satisfied.
 - Temp archives/dumps live under `MIGRATION_WORK_DIR/<migrationId>` and are removed on cutover/delete.
 - Failed migrations persist a retryable error; use `resume` after fixing the cause.
+- Destination nodes must have their SSH host key registered (`sshKnownHosts` on the node record, verified out-of-band) before a migration can execute; the worker does not accept unverified host keys.

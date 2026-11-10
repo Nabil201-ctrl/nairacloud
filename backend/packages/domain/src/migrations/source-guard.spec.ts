@@ -28,6 +28,23 @@ describe('source-guard', () => {
     });
   });
 
+  it('rejects private and reserved IPv6 literals (SSRF)', async () => {
+    await expect(resolveSafeSourceHost('::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('fe80::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('fc00::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('fd00::1')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('ff02::1')).rejects.toBeInstanceOf(AppError);
+    // IPv4-mapped private address (::ffff:10.0.0.1)
+    await expect(resolveSafeSourceHost('::ffff:10.0.0.1')).rejects.toBeInstanceOf(AppError);
+  });
+
+  it('accepts public IPv6 literals', async () => {
+    await expect(resolveSafeSourceHost('2001:4860:4860::8888')).resolves.toEqual({
+      host: '2001:4860:4860::8888',
+      address: '2001:4860:4860::8888',
+    });
+  });
+
   it('keeps assertSafeSourceHost as a void wrapper', async () => {
     await expect(assertSafeSourceHost('8.8.8.8')).resolves.toBeUndefined();
   });

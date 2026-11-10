@@ -141,6 +141,21 @@ Customers on a **paid** plan can enable PAYG per instance
 - Autoscale runs with the metrics rollup: high average CPU/RAM raises
   `allocated*` and applies `docker update` on the node.
 
+### Daily PAYG cost series (`GET /v1/usage/payg-cost-series`)
+
+The usage chart shows a per-day NGN cost for the last 7–90 days. The monthly
+plan base is prorated per day (`priceNgn / 30`) and charged only for days the
+instance is alive — created at or before that day and not yet deleted. Days
+before creation or after deletion show zero, so the chart never presents
+misleading historical costs for instances that were created or deleted mid-month.
+
+CPU/RAM overage for a day uses that day's measured peaks (`max(plan, peak)`).
+Egress overage uses the **same formula as the renewal** —
+`max(0, total traffic − prorated included allowance)` — allocated across the
+alive days in proportion to each day's traffic, so the daily chart sums to
+exactly what the monthly renewal would charge. A day with traffic but no usage
+samples still bills the base (the instance existed), just with zero overage.
+
 Public rates: `GET /v1/usage/payg-rates`. Estimate: `GET /v1/usage/billing-estimate`.
 
 ## Metered renewals (rank up from the base plan)

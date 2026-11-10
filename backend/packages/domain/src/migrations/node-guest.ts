@@ -20,9 +20,11 @@ const KNOWN_HOSTS_ROOT = '/var/lib/nairacloud/ssh-known-hosts';
  * Mirrors the provisioning service's sshpass + docker exec approach so the
  * migration worker does not need node-agent changes for this release.
  *
- * Host-key policy: never StrictHostKeyChecking=no. Prefer a pinned known_hosts
- * file from the node record; otherwise accept-new into a persistent per-IP file
- * so the first connect TOFUs and later connects verify.
+ * Host-key policy: never StrictHostKeyChecking=no or accept-new. The
+ * destination node's host key must be registered in advance via
+ * `node.sshKnownHosts` (verified out-of-band) and is pinned with
+ * StrictHostKeyChecking=yes. A migration to a node without a registered host
+ * key fails fast instead of trusting an unverified key on first connect.
  */
 export class NodeGuest {
   private readonly ip: string;
@@ -62,32 +64,25 @@ export class NodeGuest {
         'ConnectTimeout=20',
       ];
     }
-    // Persistent per-IP TOFU file: first connect may accept-new; later verifies.
-    try {
-      await fs.access(this.knownHostsPath);
-      return [
-        '-o',
-        'StrictHostKeyChecking=yes',
-        '-o',
-        `UserKnownHostsFile=${this.knownHostsPath}`,
-        '-o',
-        'GlobalKnownHostsFile=/dev/null',
-        '-o',
-        'ConnectTimeout=20',
-      ];
-    } catch {
-      await fs.writeFile(this.knownHostsPath, '', { mode: 0o600 });
-      return [
-        '-o',
-        'StrictHostKeyChecking=accept-new',
-        '-o',
-        `UserKnownHostsFile=${this.knownHostsPath}`,
-        '-o',
-        'GlobalKnownHostsFile=/dev/null',
-        '-o',
-        'ConnectTimeout=20',
-      ];
+    // The destination node's host key must be registered in advance
+    // (sshKnownHosts on the node record, verified out-of-band). Never
+    // accept an unverified key on first connect.
+    if (!this.knownHostsSeed) {
+      throw new Error(
+        `destination node ${this.ip} has no registered SSH host key; register sshKnownHosts on the node record before migrating`,
+      );
     }
+    await fs.writeFile(this.knownHostsPath, `${this.knownHostsSeed.trim()}\n`, { mode: 0o600 });
+    return [
+      '-o',
+      'StrictHostKeyChecking=yes',
+      '-o',
+      `UserKnownHostsFile=${this.knownHostsPath}`,
+      '-o',
+      'GlobalKnownHostsFile=/dev/null',
+      '-o',
+      'ConnectTimeout=20',
+    ];
   }
 
   /** Run a command on the node host. */

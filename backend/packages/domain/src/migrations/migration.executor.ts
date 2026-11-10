@@ -166,7 +166,7 @@ export class MigrationExecutor {
         userId,
         MigrationStage.BACKUP_SOURCE,
         'info',
-        'Source is read-only during migration; no source backup was taken.',
+        'The source is only read during migration; NairaCloud does not modify it and takes no source backup.',
       );
 
       stage = MigrationStage.TRANSFER_FILES;
