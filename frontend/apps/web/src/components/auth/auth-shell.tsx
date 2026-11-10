@@ -41,7 +41,7 @@ function Showcase() {
           Ship in minutes.
         </h2>
         <p className="mt-4 max-w-sm text-base leading-relaxed text-neutral-800">
-          Pick a plan, pay with Paystack, SSH in. Guest SSH, domains, and HTTPS —
+          Pick a plan or migrate an existing server. Pay with Paystack, SSH in —
           billed in NGN with no FX markup.
         </p>
       </div>

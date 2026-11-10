@@ -12,8 +12,14 @@ export const homeCopy = {
     },
     headline: "Ship in minutes.",
     description:
-      "Linux instances priced in naira. Pay with Paystack, SSH in, attach a domain — built for APIs, bots, and backends.",
-    points: ["Ship fast", "NGN billing", "SSH access"],
+      "Linux instances priced in naira — or migrate a server you already run. Pay with Paystack, SSH in, attach a domain.",
+    points: ["Ship fast", "Migrate in", "NGN billing"],
+  },
+  migration: {
+    eyebrow: "Migration",
+    title: "Move off your old server.",
+    description:
+      "Connect over SSH, review a read-only inventory, then cut over when you are ready. We do not change DNS or stop your source until you say so.",
   },
   plans: {
     eyebrow: "Simple, predictable pricing",
@@ -91,6 +97,7 @@ export const homeCopy = {
   },
   cta: {
     title: "Start shipping.",
-    description: "Create an account, pick a plan, and SSH into a running instance in minutes.",
+    description:
+      "Create an account, pick a plan, or migrate an existing server — then SSH into a running instance.",
   },
 } as const

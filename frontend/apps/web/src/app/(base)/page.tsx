@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import {
   ArrowRight,
+  ArrowsLeftRight,
   Browser,
   CaretRight,
   ChartLineUp,
@@ -35,9 +36,27 @@ import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 export const metadata: Metadata = {
   title: "NairaCloud — Ship in minutes",
   description:
-    "Launch Linux instances in minutes. SSH in, attach a domain, pay in naira with Paystack. Built for APIs, bots, and backends.",
+    "Launch Linux instances in minutes, or migrate an existing server onto NairaCloud. SSH in, attach a domain, pay in naira with Paystack.",
   alternates: { canonical: "/" },
 };
+
+const MIGRATION_STEPS = [
+  {
+    n: "01",
+    title: "Connect your old server",
+    body: "Give us SSH access. Discovery is read-only — nothing is copied until you approve.",
+  },
+  {
+    n: "02",
+    title: "Review the inventory",
+    body: "See apps, databases, and files we found. Pick what moves and which instance receives it.",
+  },
+  {
+    n: "03",
+    title: "Cut over when ready",
+    body: "We copy selected data into NairaCloud. DNS and the source stay yours until you change them.",
+  },
+] as const;
 
 type Feature = { icon: typeof CurrencyDollar; tag: string; title: string; body: string; visual: ReactNode; link?: { href: string; label: string } };
 
@@ -64,6 +83,14 @@ const FEATURES: Feature[] = [
     body: "Pick a plan and image, pay, and the instance provisions itself. SSH is ready when status hits Running.",
     visual: <ProvisionVisual />,
     link: { href: "/first-vps", label: "First instance guide" },
+  },
+  {
+    icon: ArrowsLeftRight,
+    tag: "Migration",
+    title: "Bring an existing server",
+    body: "Connect over SSH, review a read-only inventory, then move apps and data onto NairaCloud when you approve.",
+    visual: <ProvisionVisual />,
+    link: { href: "/dashboard/migrations/new", label: "Start a migration" },
   },
   {
     icon: TerminalWindow,
@@ -118,7 +145,7 @@ export default async function Home() {
   const showPricing = Boolean(plans && plans.length > 0);
 
   // Section numbers follow what actually renders.
-  const order = ["how", "platform", "dashboard", "billing"];
+  const order = ["how", "migrate", "platform", "dashboard", "billing"];
   if (showPricing) order.push("pricing");
   order.push("developers", "faq");
   const label = (key: string, text: string) =>
@@ -148,8 +175,8 @@ export default async function Home() {
           </FadeIn>
 
           <FadeIn delay={0.16}>
-            <p className="mx-auto mt-7 max-w-[34rem] text-lg leading-relaxed text-text-secondary">
-              Linux instances priced in naira. Pay with Paystack, SSH in, attach a domain — built for APIs, bots, and backends.
+            <p className="mx-auto mt-7 max-w-[36rem] text-lg leading-relaxed text-text-secondary">
+              Linux instances priced in naira — or migrate a server you already run. Pay with Paystack, SSH in, attach a domain.
             </p>
           </FadeIn>
 
@@ -157,6 +184,9 @@ export default async function Home() {
             <p className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm text-text-secondary">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
                 <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> SSH · domains · HTTPS
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
+                Migrate from any SSH host
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
                 Docker plans available
@@ -173,7 +203,7 @@ export default async function Home() {
                 </a>
               </Button>
               <Button asChild size="lg" variant="outline">
-                <a href="/pricing">See pricing</a>
+                <a href="/dashboard/migrations/new">Migrate a server</a>
               </Button>
             </div>
           </FadeIn>
@@ -243,7 +273,39 @@ export default async function Home() {
         </FadeIn>
       </FrameSection>
 
-      {/* ── 02 Platform ────────────────────────────────────────────────── */}
+      {/* ── 02 Migrate ─────────────────────────────────────────────────── */}
+      <FrameSection label={label("migrate", "Migrate")}>
+        <FadeIn>
+          <SectionHeading
+            title="Leave the old VPS behind."
+            description="Move workloads from DigitalOcean, Linode, a bare VPS, or any SSH host onto NairaCloud — inventory first, cut over only when you approve."
+          />
+        </FadeIn>
+        <Stagger className="mt-12 grid gap-4 md:grid-cols-3">
+          {MIGRATION_STEPS.map((step) => (
+            <StaggerItem key={step.n}>
+              <article className="h-full rounded-2xl border border-border bg-card p-6 sm:p-7">
+                <p className="font-mono text-xs font-medium tracking-wider text-accent">{step.n}</p>
+                <h3 className="mt-3 text-lg font-medium tracking-tight text-text">{step.title}</h3>
+                <p className="mt-2 text-[15px] leading-relaxed text-text-muted">{step.body}</p>
+              </article>
+            </StaggerItem>
+          ))}
+        </Stagger>
+        <FadeIn delay={0.12} className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+          <Button asChild>
+            <a href="/dashboard/migrations/new">
+              Start a migration
+              <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
+            </a>
+          </Button>
+          <p className="text-sm text-text-secondary">
+            Read-only discovery. You approve before anything is copied.
+          </p>
+        </FadeIn>
+      </FrameSection>
+
+      {/* ── 03 Platform ────────────────────────────────────────────────── */}
       <FrameSection label={label("platform", "Platform")} innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
         <div className={cn("py-16 md:py-20", PAD)}>
           <FadeIn>
@@ -391,17 +453,17 @@ export default async function Home() {
         <CtaOrbit />
         <FadeIn>
           <h2 className="mx-auto max-w-3xl text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] sm:text-5xl md:text-6xl">
-            Start shipping.
+            Start shipping — or move over.
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
-            Create an account, pick a plan, and SSH into a running instance in minutes.
+            Create an account, pick a plan, or migrate an existing server onto NairaCloud.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
               <a href={SIGNUP_URL}>Get started</a>
             </Button>
             <Button asChild size="lg" variant="outline">
-              <a href="/docs">Read the docs</a>
+              <a href="/dashboard/migrations/new">Migrate a server</a>
             </Button>
           </div>
           <p className="mt-6 text-xs text-text-muted">

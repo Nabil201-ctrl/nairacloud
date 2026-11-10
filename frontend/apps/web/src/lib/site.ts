@@ -12,7 +12,7 @@ export const siteConfig = {
   tagline: "Ship in minutes. Pay in naira.",
   positioning: "Linux instances for builders, priced in naira",
   description:
-    "Launch Linux instances in minutes. SSH in, attach a domain, pay in NGN with Paystack. Built for APIs, bots, and backends — without dollar-card friction.",
+    "Launch Linux instances in minutes, or migrate an existing server onto NairaCloud. SSH in, attach a domain, pay in NGN with Paystack.",
   /** Search terms the site is written around — used for the keywords meta tag. */
   keywords: [
     "NairaCloud",
@@ -20,6 +20,8 @@ export const siteConfig = {
     "VPS Nigeria",
     "cloud server Nigeria",
     "Linux instances",
+    "server migration Nigeria",
+    "migrate VPS",
     "Paystack",
     "NGN billing",
     "developer cloud",
