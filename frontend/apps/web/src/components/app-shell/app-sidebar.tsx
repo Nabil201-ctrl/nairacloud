@@ -65,9 +65,19 @@ function BackLink({ back }: { back: NonNullable<ResolvedNavScope["back"]> }) {
 export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
   const { scope, footer: footerSections } = useAppNavigation()
   const direction = useScopeDirection(scope)
+  const { setOpen, isMobile } = useSidebar()
 
   return (
-    <Sidebar collapsible="icon" className="border-r-0!">
+    <Sidebar
+      collapsible="icon"
+      className="border-r-0!"
+      onMouseEnter={() => {
+        if (!isMobile) setOpen(true)
+      }}
+      onMouseLeave={() => {
+        if (!isMobile) setOpen(false)
+      }}
+    >
       <SidebarHeader>
         <SidebarBrand />
       </SidebarHeader>

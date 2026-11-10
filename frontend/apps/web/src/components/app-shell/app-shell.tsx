@@ -1,27 +1,21 @@
 import { Suspense, type ReactNode } from "react"
-import { cookies } from "next/headers"
 
-import { SidebarInset } from "@/components/ui/sidebar"
 import { GalleySidebarProvider } from "@/components/app-shell/sidebar-state"
 import { AppHeader } from "@/components/app-shell/app-header"
 import { AppSidebar } from "@/components/app-shell/app-sidebar"
+import { SidebarAutohideInset } from "@/components/app-shell/sidebar-autohide-inset"
 import { NavigationProgress } from "@/components/app-shell/navigation-progress"
 import { PageScrollbar } from "@/components/app-shell/page-scrollbar"
 import { CommandPaletteProvider } from "@/components/command-palette/command-palette-provider"
 import { ConfirmProvider } from "@/components/feedback/confirm"
 
-/** Same name the shadcn SidebarProvider writes when the sidebar is toggled. */
-const SIDEBAR_COOKIE = "sidebar_state"
-
 /**
- * The Galley frame: navigation progress, command palette (⌘K), sidebar, header and page. Reads
- * the sidebar's saved state on the server so the first paint already has the right width.
+ * The Galley frame: navigation progress, command palette (⌘K), sidebar, header and page.
+ * Desktop sidebar starts collapsed and expands while the pointer is over it.
  */
 export async function AppShell({ children, sidebarFooter }: { children: ReactNode; sidebarFooter?: ReactNode }) {
-  const defaultOpen = (await cookies()).get(SIDEBAR_COOKIE)?.value !== "false"
-
   return (
-    <GalleySidebarProvider defaultOpen={defaultOpen} className="bg-app-frame">
+    <GalleySidebarProvider defaultOpen={false} className="bg-app-frame">
       {/* Inside SidebarProvider: palette commands can toggle the sidebar. */}
       <CommandPaletteProvider>
         <ConfirmProvider>
@@ -30,7 +24,7 @@ export async function AppShell({ children, sidebarFooter }: { children: ReactNod
             <NavigationProgress />
           </Suspense>
           <AppSidebar footer={sidebarFooter} />
-          <SidebarInset className="bg-app-frame">
+          <SidebarAutohideInset className="bg-app-frame">
             <AppHeader />
             {/*
               The content panel. The page itself scrolls (native scrolling, a page-level scrollbar in
@@ -46,7 +40,7 @@ export async function AppShell({ children, sidebarFooter }: { children: ReactNod
               />
               <div className="flex-1 rounded-t-2xl border-x border-border/60 bg-app-panel">{children}</div>
             </div>
-          </SidebarInset>
+          </SidebarAutohideInset>
           <PageScrollbar />
         </ConfirmProvider>
       </CommandPaletteProvider>
