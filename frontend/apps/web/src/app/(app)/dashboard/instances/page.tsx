@@ -4,7 +4,8 @@ import * as React from "react"
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { StatusDot, EmptyState, TableSkeleton } from "@/components/ui"
-import { PageHeader, LinkButton, SecondaryButton } from "@/components/dashboard"
+import { Page, PageHeader } from "@/components/app-shell/page"
+import { LinkButton, SecondaryButton } from "@/components/dashboard"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { ErrorState } from "@/components/error-state"
@@ -101,7 +102,7 @@ export default function InstancesPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <Page width="wide">
       <PageHeader
         title="Instances"
         description="Every virtual private server in your workspace. Open one to connect, inspect usage, or change its configuration."
@@ -260,6 +261,6 @@ export default function InstancesPage() {
         onClose={() => setBulk(null)}
         onConfirm={runBulk}
       />
-    </div>
+    </Page>
   )
 }
