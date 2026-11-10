@@ -165,8 +165,8 @@ export class MigrationExecutor {
         migrationId,
         userId,
         MigrationStage.BACKUP_SOURCE,
-        'info',
-        'Source is read-only during migration; no source backup was taken.',
+        'warn',
+        'The source remains live and writable during this migration. File archives and database dumps are not a point-in-time snapshot; writes made during transfer may be missing from the destination. Put the source application and databases into maintenance/read-only mode before execution and keep them there until you verify the destination and complete DNS cutover. NairaCloud does not enforce this freeze automatically.',
       );
 
       stage = MigrationStage.TRANSFER_FILES;
