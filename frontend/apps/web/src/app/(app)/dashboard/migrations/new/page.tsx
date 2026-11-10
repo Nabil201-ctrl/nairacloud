@@ -150,8 +150,9 @@ export default function NewMigrationPage() {
             </div>
           ) : (
             <div className="grid gap-2">
-              <Label htmlFor="password">SSH password</Label>
+              <Label htmlFor="password">Temporary SSH password</Label>
               <Input id="password" type="password" value={form.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" />
+              <p className="text-xs text-text-muted">Prefer a short-lived password or temporary account. Avoid pasting your permanent root password when an SSH key is an option.</p>
             </div>
           )}
         </div>

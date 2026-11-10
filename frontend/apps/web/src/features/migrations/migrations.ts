@@ -188,7 +188,9 @@ export const migrationLogSchema = z.object({
 
 export type MigrationLog = z.infer<typeof migrationLogSchema>
 
-const actionResponseSchema = z.object({ id: z.string().optional(), status: z.string().optional(), ok: z.boolean().optional(), message: z.string().optional() })
+// Action endpoints return different shapes (status stub, migration, or compatibility report).
+// Callers invalidate queries and ignore the body, so accept any successful payload.
+const actionResponseSchema = z.unknown()
 
 export const migrationKeys = {
   all: ["migrations"] as const,
@@ -278,7 +280,7 @@ function useMigrationAction<TInput>(id: string, path: string, onDone?: () => voi
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input?: TInput) =>
-      apiFetch<z.infer<typeof actionResponseSchema>>(`/v1/migrations/${id}/${path}`, {
+      apiFetch(`/v1/migrations/${id}/${path}`, {
         method: "POST",
         json: input ?? {},
         schema: actionResponseSchema,

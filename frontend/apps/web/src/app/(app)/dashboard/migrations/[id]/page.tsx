@@ -193,10 +193,13 @@ export default function MigrationDetailPage() {
         </section>
       )}
 
-      {migration.status === "DISCOVERED" && (
+      {["DISCOVERED", "ASSESSED", "AWAITING_APPROVAL"].includes(migration.status) && (
         <section className="rounded-lg border border-border-secondary p-5">
           <h2 className="text-lg font-medium">2. Choose a destination</h2>
-          <p className="mt-1 text-sm text-text-muted">Pick a running NairaCloud instance. We assess what can move and what needs manual work.</p>
+          <p className="mt-1 text-sm text-text-muted">
+            Pick a running NairaCloud instance. We assess what can move and what needs manual work.
+            {migration.status !== "DISCOVERED" ? " You can change the destination and re-assess." : ""}
+          </p>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <label className="grid flex-1 gap-2 text-sm">
               <span className="text-text-muted">Destination instance</span>
@@ -218,7 +221,7 @@ export default function MigrationDetailPage() {
               disabled={!destinationId && !migration.destinationInstanceId}
               onClick={() => void run(() => assess.mutateAsync({ destinationInstanceId: destinationId || migration.destinationInstanceId || undefined }), "Assessment complete")}
             >
-              Assess compatibility
+              {migration.status === "DISCOVERED" ? "Assess compatibility" : "Re-assess"}
             </Button>
           </div>
         </section>

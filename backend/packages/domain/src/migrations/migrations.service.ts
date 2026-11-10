@@ -521,10 +521,10 @@ export class MigrationsService {
       .lean();
     return rows.reverse().map((row: any) => ({
       id: String(row._id ?? row.id),
-      stage: row.stage,
+      stage: row.stage ?? null,
       level: row.level,
       message: redactSecrets(row.message ?? ''),
-      createdAt: row.createdAt,
+      createdAt: this.iso(row.createdAt) ?? new Date(0).toISOString(),
     }));
   }
 
@@ -783,38 +783,64 @@ export class MigrationsService {
       migrationId: doc.migrationId,
       ...this.manifestData(doc),
       compatibility: doc.compatibility ?? null,
-      discoveredAt: doc.discoveredAt,
+      discoveredAt: this.iso(doc.discoveredAt),
     };
+  }
+
+  private iso(value: unknown): string | null {
+    if (!value) return null;
+    if (value instanceof Date) return value.toISOString();
+    const date = new Date(String(value));
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
 
   private public(migration: any) {
     const row = typeof migration.toObject === 'function' ? migration.toObject() : migration;
+    const verification = row.verification ?? {};
+    const cutover = row.cutover ?? {};
+    const error = row.error
+      ? {
+          stage: row.error.stage ?? null,
+          code: row.error.code ?? null,
+          message: row.error.message ?? null,
+          retryable: Boolean(row.error.retryable),
+          at: this.iso(row.error.at),
+        }
+      : null;
     return {
       id: String(row._id ?? row.id),
-      name: row.name,
+      name: row.name ?? null,
       source: {
         host: row.source?.host,
         port: row.source?.port,
         username: row.source?.username,
         authMethod: row.source?.authMethod,
-        label: row.source?.label,
-        hostKeyFingerprint: row.source?.hostKeyFingerprint,
+        label: row.source?.label ?? null,
+        hostKeyFingerprint: row.source?.hostKeyFingerprint ?? null,
       },
-      destinationInstanceId: row.destinationInstanceId,
+      destinationInstanceId: row.destinationInstanceId ?? null,
       status: row.status,
       stage: row.stage,
       progress: row.progress ?? 0,
       selectedApplicationIds: row.selectedApplicationIds ?? [],
       selectedDatabaseIds: row.selectedDatabaseIds ?? [],
-      approvedAt: row.approvedAt,
-      startedAt: row.startedAt,
-      completedAt: row.completedAt,
-      verification: row.verification ?? { confirmed: false },
-      cutover: row.cutover ?? { confirmed: false, dnsChangedByCustomer: false },
-      error: row.error,
+      approvedAt: this.iso(row.approvedAt),
+      startedAt: this.iso(row.startedAt),
+      completedAt: this.iso(row.completedAt),
+      verification: {
+        confirmed: Boolean(verification.confirmed),
+        notes: verification.notes ?? null,
+        verifiedAt: this.iso(verification.verifiedAt),
+      },
+      cutover: {
+        confirmed: Boolean(cutover.confirmed),
+        confirmedAt: this.iso(cutover.confirmedAt),
+        dnsChangedByCustomer: Boolean(cutover.dnsChangedByCustomer),
+      },
+      error,
       warnings: row.warnings ?? [],
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
+      createdAt: this.iso(row.createdAt) ?? new Date(0).toISOString(),
+      updatedAt: this.iso(row.updatedAt) ?? new Date(0).toISOString(),
     };
   }
 }
