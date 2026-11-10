@@ -9,21 +9,21 @@ export const siteConfig = {
   /** The company NairaCloud operates under. */
   operator: "NairaCloud",
   /** Hero line — the brand personality. */
-  tagline: "Cloud compute in Nigeria, priced in Naira.",
-  positioning: "Virtual private servers for developers and businesses",
+  tagline: "Ship in minutes. Pay in naira.",
+  positioning: "Linux instances for builders, priced in naira",
   description:
-    "Deploy virtual private servers on demand. Pick a plan, choose an image and region, add your SSH key, and your instance is ready in minutes. Billing in NGN via Paystack.",
+    "Launch Linux instances in minutes. SSH in, attach a domain, pay in NGN with Paystack. Built for APIs, bots, and backends — without dollar-card friction.",
   /** Search terms the site is written around — used for the keywords meta tag. */
   keywords: [
     "NairaCloud",
     "nairacloud",
     "VPS Nigeria",
-    "cloud server",
-    "virtual private server",
+    "cloud server Nigeria",
+    "Linux instances",
     "Paystack",
     "NGN billing",
     "developer cloud",
-    "PaaS Africa",
+    "hosting Nigeria",
   ],
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.nairacloud.xyz",
   /** Example instance address shown in docs, e.g. web-01.192.0.2.1.sslip.io. */

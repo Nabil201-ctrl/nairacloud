@@ -33,34 +33,74 @@ import { getPlans, getPublicStats, type Plan } from "@/lib/public";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "NairaCloud — Your cloud.",
-  description: "Affordable Linux servers priced in naira. Deploy and SSH in minutes — no conversion fees.",
+  title: "NairaCloud — Ship in minutes",
+  description:
+    "Launch Linux instances in minutes. SSH in, attach a domain, pay in naira with Paystack. Built for APIs, bots, and backends.",
   alternates: { canonical: "/" },
 };
 
 type Feature = { icon: typeof CurrencyDollar; tag: string; title: string; body: string; visual: ReactNode; link?: { href: string; label: string } };
 
 const FEATURES: Feature[] = [
-  { icon: CurrencyDollar, tag: "Naira billing", title: "Priced in naira", body: "Flat monthly pricing in naira. No conversion games, no FX markup, no dollar-card premium. What you see is what you pay.", visual: <NairaInvoiceVisual />, link: { href: "/pricing", label: "See pricing" } },
-  { icon: CreditCard, tag: "Payments", title: "Pay by card", body: "Cards accepted. One subscription per cluster, receipts in your inbox.", visual: <CheckoutVisual /> },
-  { icon: RocketLaunch, tag: "Provisioning", title: "Online in minutes", body: "Pick a platform, pay, and get a URL. Provisioning runs itself.", visual: <ProvisionVisual />, link: { href: "/first-vps", label: "Your first VPS" } },
-  { icon: TerminalWindow, tag: "Developer tools", title: "Developer-first", body: "SSH keys, API tokens, and per-instance usage charts that keep you in control.", visual: <TerminalVisual />, link: { href: "/docs", label: "Read the docs" } },
-  { icon: Receipt, tag: "Billing", title: "Transparent billing", body: "Every cent itemized. Grace warnings before anything is suspended.", visual: <GraceVisual /> },
-  { icon: Lifebuoy, tag: "Support", title: "Support", body: "Tickets answered by the people who run the servers.", visual: <SupportVisual /> },
+  {
+    icon: CurrencyDollar,
+    tag: "Naira billing",
+    title: "Priced in naira",
+    body: "Flat monthly prices in NGN. No dollar card, no FX markup. The number on the plan is the number on your invoice.",
+    visual: <NairaInvoiceVisual />,
+    link: { href: "/pricing", label: "See pricing" },
+  },
+  {
+    icon: CreditCard,
+    tag: "Payments",
+    title: "Pay with Paystack",
+    body: "Card checkout in naira. Receipts and invoices land in your dashboard after each charge.",
+    visual: <CheckoutVisual />,
+  },
+  {
+    icon: RocketLaunch,
+    tag: "Provisioning",
+    title: "Online in minutes",
+    body: "Pick a plan and image, pay, and the instance provisions itself. SSH is ready when status hits Running.",
+    visual: <ProvisionVisual />,
+    link: { href: "/first-vps", label: "First instance guide" },
+  },
+  {
+    icon: TerminalWindow,
+    tag: "Access",
+    title: "SSH from minute one",
+    body: "Add your key at create time. Every instance gets guest SSH plus a browser console when you need a quick shell.",
+    visual: <TerminalVisual />,
+    link: { href: "/docs", label: "Read the docs" },
+  },
+  {
+    icon: Receipt,
+    tag: "Billing",
+    title: "Clear usage",
+    body: "Plan allowance plus optional overage. Grace warnings before anything is suspended — no silent surprises.",
+    visual: <GraceVisual />,
+  },
+  {
+    icon: Lifebuoy,
+    tag: "Support",
+    title: "Real support",
+    body: "Tickets answered by the people who run the nodes — not a script in another timezone.",
+    visual: <SupportVisual />,
+  },
 ];
 
 const DASHBOARD_POINTS = [
   { icon: ChartLineUp, title: "Live metrics", body: "CPU, memory, disk and network for every instance." },
-  { icon: Browser, title: "Web console", body: "A terminal in the browser when you're away from your laptop." },
-  { icon: Key, title: "SSH & API keys", body: "Manage access without touching the server." },
+  { icon: Browser, title: "Browser console", body: "Open a shell from the instance page when SSH is not handy." },
+  { icon: Key, title: "SSH & API keys", body: "Manage access keys without SSHing in first." },
   { icon: Receipt, title: "Invoices", body: "Every charge in naira, ready whenever you need it." },
 ];
 
 const DEV_POINTS = [
-  "Root access on Ubuntu or Debian",
-  "Your SSH key is authorized when the server boots",
-  "API keys (nc_live_…) for scripts and CI",
-  "A stable SSH port that survives rebuilds",
+  "Ubuntu and Debian images with guest SSH",
+  "Your SSH key is authorized at provision time",
+  "API keys for scripts and automation",
+  "Domains, HTTPS, and published ports from the dashboard",
 ];
 
 function cheapestPaid(plans: Plan[]): Plan | null {
@@ -103,23 +143,23 @@ export default async function Home() {
 
           <FadeIn delay={0.08}>
             <h1 className="mt-8 text-5xl font-semibold leading-[1] tracking-[-0.03em] text-text sm:text-7xl lg:text-[5.25rem]">
-              Naira-priced servers for your APIs, bots and backends
+              Ship in minutes.
             </h1>
           </FadeIn>
 
           <FadeIn delay={0.16}>
-            <p className="mx-auto mt-7 max-w-[38rem] text-lg leading-relaxed text-text-secondary">
-              Linux servers with root SSH, priced in naira. Choose a plan, pay, and SSH in minutes — no dollar card, no conversion fees.
+            <p className="mx-auto mt-7 max-w-[34rem] text-lg leading-relaxed text-text-secondary">
+              Linux instances priced in naira. Pay with Paystack, SSH in, attach a domain — built for APIs, bots, and backends.
             </p>
           </FadeIn>
 
           <FadeIn delay={0.22}>
             <p className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm text-text-secondary">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
-                <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> NestJS, Node, Python and Go APIs
+                <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> SSH · domains · HTTPS
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1">
-                Postgres · Redis · bots
+                Docker plans available
               </span>
             </p>
           </FadeIn>
@@ -128,7 +168,7 @@ export default async function Home() {
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button asChild size="lg">
                 <a href={SIGNUP_URL}>
-                  Sign up
+                  Get started
                   <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
                 </a>
               </Button>
@@ -162,7 +202,7 @@ export default async function Home() {
         <ul className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-7" aria-label="Supported operating systems">
           <li className={cn("col-span-2 flex items-center bg-bg py-7 text-[15px] leading-snug text-text-secondary lg:col-span-2", PAD)}>
             <span>
-              Runs the Linux you know.
+              Familiar Linux images. Ready to SSH.
             </span>
           </li>
           {DISTROS.map((d) => (
@@ -196,7 +236,7 @@ export default async function Home() {
       {/* ── 01 How it works ────────────────────────────────────────────── */}
       <FrameSection label={label("how", "How it works")}>
         <FadeIn>
-          <SectionHeading title="From checkout to SSH in one flow." description="Every step is automated, and you can watch each one happen in your dashboard." />
+          <SectionHeading title="Checkout to SSH in one flow." description="Pick a plan, pay in naira, watch provisioning in the dashboard, then SSH in." />
         </FadeIn>
         <FadeIn delay={0.1} className="mt-14">
           <DeployPipeline />
@@ -208,8 +248,8 @@ export default async function Home() {
         <div className={cn("py-16 md:py-20", PAD)}>
           <FadeIn>
             <SectionHeading
-              title="Cloud that fits how you pay and how you build."
-              description="Everything you expect from a global cloud provider — without the dollar card, the FX markup, or a support queue in another timezone."
+              title="What you get today."
+              description="Container-based Linux instances, NGN billing, SSH, domains, and a dashboard that covers the day-to-day — not a fake enterprise VPS brochure."
             />
           </FadeIn>
         </div>
@@ -241,7 +281,7 @@ export default async function Home() {
       <FrameSection label={label("dashboard", "Dashboard")} innerClassName="p-0 sm:p-0 lg:p-0 md:py-0">
         <div className={cn("py-16 md:py-20", PAD)}>
           <FadeIn>
-            <SectionHeading title="Your server, at a glance." description="Live usage, a browser console, and one-click restart or rebuild — without opening a ticket." />
+            <SectionHeading title="One dashboard for every instance." description="Live usage, browser console, restart and rebuild — plus billing, keys, and support in the same place." />
           </FadeIn>
         </div>
         <div className="grid border-t border-border lg:grid-cols-[1.55fr_1fr]">
@@ -266,15 +306,15 @@ export default async function Home() {
       <FrameSection label={label("billing", "Billing")}>
         <FadeIn>
           <SectionHeading
-            title="Cheap monthly pricing in naira."
-            description="One flat price per cluster, paid by card. No metered egress fees and no surprise line items."
+            title="Monthly pricing in naira."
+            description="One flat plan price, paid by card via Paystack. Overage is explicit when you go past your allowance."
           />
         </FadeIn>
         <div className="mt-14">
           <NairaCompare />
         </div>
         <p className="mt-10 text-center text-sm text-text-secondary">
-          1 GB server: ₦4,000/month here vs about $6 (~₦8,000) elsewhere — before FX fees.
+          Pay in NGN. Keep the FX markup and dollar-card friction off your invoice.
         </p>
       </FrameSection>
 
@@ -283,12 +323,12 @@ export default async function Home() {
         <FrameSection label={label("pricing", "Pricing")}>
           <FadeIn>
             <SectionHeading
-              title="Cheap compute, clear pricing."
-              description="Flat monthly prices in naira, with no FX markup. The number on the card is the number on your invoice."
+              title="Plans that match real workloads."
+              description="Minimal, Docker, or full capability profiles. Flat monthly prices in naira — the number on the card is the number on your invoice."
               action={
                 <Button asChild variant="outline" className="group">
                   <a href="/pricing">
-                    Compare all plans <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
+                    Compare plans <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
                   </a>
                 </Button>
               }
@@ -304,7 +344,7 @@ export default async function Home() {
       <FrameSection label={label("developers", "For developers")}>
         <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
           <FadeIn>
-            <SectionHeading title="Built for people who live in a terminal." description="Root SSH from minute one, a REST API with your own keys, and nothing between you and your box." />
+            <SectionHeading title="Built for builders." description="Guest SSH from minute one, API keys for automation, and dashboard controls for domains and ports." />
           </FadeIn>
           <Stagger className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
             {DEV_POINTS.map((p) => (
@@ -326,7 +366,7 @@ export default async function Home() {
           <FadeIn>
             <div className="max-w-3xl mx-auto rounded-xl border border-border bg-card p-10 sm:p-14 text-center">
               <p className="text-lg leading-relaxed text-text-secondary">
-                {stats.customers.toLocaleString("en-NG")} developers hosting here — APIs, bots and backends on naira-priced servers.
+                {stats.customers.toLocaleString("en-NG")} builders shipping here — instances priced in naira.
               </p>
             </div>
           </FadeIn>
@@ -350,16 +390,14 @@ export default async function Home() {
         <CtaOrbit />
         <FadeIn>
           <h2 className="mx-auto max-w-3xl text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] sm:text-5xl md:text-6xl">
-            Your next server is one checkout away.
+            Start shipping.
           </h2>
-            <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
-              Create your account and deploy your first server in minutes. Cheap naira billing, fast servers, backed by the team that runs them.
-            </p>
+          <p className="mx-auto mt-6 max-w-xl text-lg text-text-secondary">
+            Create an account, pick a plan, and SSH into a running instance in minutes.
+          </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
-              <a href={SIGNUP_URL}>
-                Sign up
-              </a>
+              <a href={SIGNUP_URL}>Get started</a>
             </Button>
             <Button asChild size="lg" variant="outline">
               <a href="/docs">Read the docs</a>

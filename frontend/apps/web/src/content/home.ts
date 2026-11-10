@@ -6,14 +6,14 @@
 export const homeCopy = {
   hero: {
     announcement: {
-      label: "NairaCloud — cloud compute in Nigeria, priced in Naira.",
+      label: "NairaCloud — Ship in minutes. Pay in naira.",
       cta: "Create an instance",
       href: "/dashboard/instances/new",
     },
-    headline: "Deploy virtual private servers in minutes.",
+    headline: "Ship in minutes.",
     description:
-      "Pick a plan, choose an image and region, add your SSH key, and your instance is ready. Billing in NGN via Paystack.",
-    points: ["Instant boot", "NGN billing", "SSH access"],
+      "Linux instances priced in naira. Pay with Paystack, SSH in, attach a domain — built for APIs, bots, and backends.",
+    points: ["Ship fast", "NGN billing", "SSH access"],
   },
   plans: {
     eyebrow: "Simple, predictable pricing",
@@ -90,8 +90,7 @@ export const homeCopy = {
     title: "Frequently asked questions",
   },
   cta: {
-    title: "Get started with nairacloud.",
-    description:
-      "Create an account, fund your wallet and launch your first instance.",
+    title: "Start shipping.",
+    description: "Create an account, pick a plan, and SSH into a running instance in minutes.",
   },
 } as const

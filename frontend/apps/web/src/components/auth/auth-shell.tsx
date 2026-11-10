@@ -38,11 +38,11 @@ function Showcase() {
           Priced in naira
         </span>
         <h2 className="mt-6 max-w-md text-4xl font-semibold leading-[1.08] tracking-tight text-neutral-950 xl:text-5xl">
-          Your own Linux server, online in minutes.
+          Ship in minutes.
         </h2>
         <p className="mt-4 max-w-sm text-base leading-relaxed text-neutral-800">
-          Pick a plan, pay with Paystack, SSH in. Full root access, public IPv4,
-          and a website URL — billed in NGN with no FX markup.
+          Pick a plan, pay with Paystack, SSH in. Guest SSH, domains, and HTTPS —
+          billed in NGN with no FX markup.
         </p>
       </div>
 
