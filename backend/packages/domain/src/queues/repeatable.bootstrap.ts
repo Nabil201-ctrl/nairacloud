@@ -14,6 +14,7 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
     @InjectQueue(QUEUES.ABUSE) private readonly abuse: Queue,
     @InjectQueue(QUEUES.BILLING) private readonly billing: Queue,
+    @InjectQueue(QUEUES.BACKUPS) private readonly backups: Queue,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -21,6 +22,11 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
       JOBS.LIFECYCLE_SWEEP,
       {},
       { repeat: { pattern: '0 3 * * *' }, jobId: 'subscription-daily' },
+    );
+    await this.backups.add(
+      JOBS.AUTO_BACKUP_SWEEP,
+      {},
+      { repeat: { pattern: '0 4 * * 0' }, jobId: 'auto-backup-weekly' },
     );
     await this.watchdog.add(
       JOBS.HEARTBEAT_WATCHDOG,

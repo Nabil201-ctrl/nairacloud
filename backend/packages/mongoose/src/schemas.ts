@@ -376,6 +376,11 @@ const instanceSchema = new Schema(
      */
     payAsYouGoEnabled: { type: Boolean, default: false },
     /**
+     * Opt-in weekly auto-backup add-on (₦1500/mo). Retains one auto backup.
+     * Manual backups stay separate (max 3).
+     */
+    autoBackupEnabled: { type: Boolean, default: false },
+    /**
      * Monthly active users reported by the customer (dashboard or API).
      * Used for usage-aware renewal quotes; 0 when never reported.
      */
@@ -1556,7 +1561,7 @@ const backupSchema = new Schema(
       default: BackupStatus.PENDING,
       index: true,
     },
-    trigger: { type: String, enum: ['manual'], default: 'manual' },
+    trigger: { type: String, enum: ['manual', 'auto'], default: 'manual' },
     bytes: { type: Number },
     sha256: { type: String },
     /** Path relative to BACKUP_ROOT, e.g. `{instanceId}/{backupId}.tar.gz`. */

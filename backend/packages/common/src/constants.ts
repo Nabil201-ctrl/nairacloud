@@ -72,6 +72,7 @@ export const JOBS = {
   CLUSTER_PROVISION: 'cluster-provision',
   BACKUP_INSTANCE: 'backup-instance',
   RESTORE_BACKUP: 'restore-backup',
+  AUTO_BACKUP_SWEEP: 'auto-backup-sweep',
   MIGRATION_DISCOVER: 'migration-discover',
   MIGRATION_EXECUTE: 'migration-execute',
 } as const;
@@ -84,8 +85,12 @@ export const MIGRATION_DEFAULTS = {
   maxLogLines: 500,
 } as const;
 
-/** Max retained backups per instance (oldest READY/FAILED pruned on create). */
+/** Max retained manual backups per instance (oldest READY/FAILED pruned on create). */
 export const MAX_INSTANCE_BACKUPS = 3;
+
+/** Weekly auto-backup add-on: ₦/month per instance; retain one auto backup. */
+export const AUTO_BACKUP_PRICE_NGN = 1500;
+export const MAX_AUTO_INSTANCE_BACKUPS = 1;
 
 /** Pending wallet funding older than this is marked FAILED (expired). */
 export const WALLET_PENDING_EXPIRY_HOURS = 24;

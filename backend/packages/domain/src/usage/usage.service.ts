@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { spawn } from 'child_process';
-import { aes256GcmDecrypt, AppError } from '@nairacloud/common';
+import { aes256GcmDecrypt, AppError, AUTO_BACKUP_PRICE_NGN } from '@nairacloud/common';
 import {
   InstanceModel,
   InstanceStatus,
@@ -15,6 +15,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { InstancesService } from '../instances/instances.service';
 import { subMonth } from '../billing/billing-dates';
 import { quotePlan, roundMoney } from '../pricing/pricing.calculator';
+import type { PricingLine, PlanQuote } from '../pricing/pricing.types';
 import { billableResources, peaksFromSamples } from './resources';
 import { paygRatesFromEnv } from './payg-rates';
 import { trafficGbFromCumulativeMb } from './traffic';
@@ -939,6 +940,7 @@ export class UsageService {
         hostname: instance.hostname,
         status: sub.status,
         payAsYouGoEnabled: Boolean(instance.payAsYouGoEnabled),
+        autoBackupEnabled: Boolean(instance.autoBackupEnabled),
         nextBillingDate: periodEnd.toISOString(),
         periodStart: periodStart.toISOString(),
         periodEnd: periodEnd.toISOString(),
@@ -1080,22 +1082,25 @@ export class UsageService {
 
     if (!payg) {
       // Flat plan: ignore peaks and plan meter fields for this renewal path.
-      const quote = quotePlan(
-        {
-          ...(plan.toJSON() as Record<string, unknown>),
-          perExtraCpuNgn: 0,
-          perExtraRamGbNgn: 0,
-          perExtraStorageGbNgn: 0,
-          perTrafficGbNgn: 0,
-          perActiveUserNgn: 0,
-        } as Parameters<typeof quotePlan>[0],
-        {
-          cpu: plan.cpu,
-          ramGb: plan.ramMb / 1024,
-          storageGb: plan.storageGb,
-          trafficGb: 0,
-          activeUsers: 0,
-        },
+      const quote = this.withAutoBackupLine(
+        quotePlan(
+          {
+            ...(plan.toJSON() as Record<string, unknown>),
+            perExtraCpuNgn: 0,
+            perExtraRamGbNgn: 0,
+            perExtraStorageGbNgn: 0,
+            perTrafficGbNgn: 0,
+            perActiveUserNgn: 0,
+          } as Parameters<typeof quotePlan>[0],
+          {
+            cpu: plan.cpu,
+            ramGb: plan.ramMb / 1024,
+            storageGb: plan.storageGb,
+            trafficGb: 0,
+            activeUsers: 0,
+          },
+        ),
+        Boolean(instance.autoBackupEnabled),
       );
       const billable = {
         cpu: plan.cpu,
@@ -1125,23 +1130,26 @@ export class UsageService {
       peakOnly: true,
     });
 
-    const quote = quotePlan(
-      {
-        ...(plan.toJSON() as Record<string, unknown>),
-        perExtraCpuNgn: rates.perExtraCpuNgn,
-        perExtraRamGbNgn: rates.perExtraRamGbNgn,
-        perExtraStorageGbNgn: 0,
-        perTrafficGbNgn: rates.perTrafficGbNgn,
-        includedTrafficGb: rates.includedTrafficGb,
-        perActiveUserNgn: 0,
-      } as Parameters<typeof quotePlan>[0],
-      {
-        activeUsers: 0,
-        trafficGb,
-        cpu: billable.cpu,
-        ramGb: billable.ramGb,
-        storageGb: plan.storageGb,
-      },
+    const quote = this.withAutoBackupLine(
+      quotePlan(
+        {
+          ...(plan.toJSON() as Record<string, unknown>),
+          perExtraCpuNgn: rates.perExtraCpuNgn,
+          perExtraRamGbNgn: rates.perExtraRamGbNgn,
+          perExtraStorageGbNgn: 0,
+          perTrafficGbNgn: rates.perTrafficGbNgn,
+          includedTrafficGb: rates.includedTrafficGb,
+          perActiveUserNgn: 0,
+        } as Parameters<typeof quotePlan>[0],
+        {
+          activeUsers: 0,
+          trafficGb,
+          cpu: billable.cpu,
+          ramGb: billable.ramGb,
+          storageGb: plan.storageGb,
+        },
+      ),
+      Boolean(instance.autoBackupEnabled),
     );
 
     return {
@@ -1156,6 +1164,25 @@ export class UsageService {
       billable,
       payAsYouGoEnabled: true,
       rates,
+    };
+  }
+
+  /** Append the weekly auto-backup add-on line when the instance opted in. */
+  private withAutoBackupLine(quote: PlanQuote, enabled: boolean): PlanQuote {
+    if (!enabled) return quote;
+    const line: PricingLine = {
+      code: 'auto_backup',
+      label: 'Weekly auto-backup',
+      quantity: 1,
+      unit: 'month',
+      unitPriceNgn: AUTO_BACKUP_PRICE_NGN,
+      amountNgn: AUTO_BACKUP_PRICE_NGN,
+    };
+    const lines = [...quote.lines, line];
+    return {
+      ...quote,
+      lines,
+      totalNgn: roundMoney(quote.totalNgn + AUTO_BACKUP_PRICE_NGN),
     };
   }
 

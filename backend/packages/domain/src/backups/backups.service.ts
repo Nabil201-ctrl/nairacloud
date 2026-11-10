@@ -7,7 +7,15 @@ import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
-import { AppError, JOBS, MAX_INSTANCE_BACKUPS, QUEUES, aes256GcmDecrypt } from '@nairacloud/common';
+import {
+  AppError,
+  AUTO_BACKUP_PRICE_NGN,
+  JOBS,
+  MAX_AUTO_INSTANCE_BACKUPS,
+  MAX_INSTANCE_BACKUPS,
+  QUEUES,
+  aes256GcmDecrypt,
+} from '@nairacloud/common';
 import {
   BackupModel,
   BackupStatus,
@@ -121,6 +129,55 @@ export class BackupsService {
 
   async create(userId: string, instanceId: string, role?: string) {
     const instance = await this.requireInstance(userId, instanceId, role);
+    return this.enqueueBackup(instance, 'manual');
+  }
+
+  /** Opt in/out of the weekly auto-backup add-on (₦1500/mo, retain 1). */
+  async setAutoBackup(userId: string, instanceId: string, enabled: boolean, role?: string) {
+    const instance = await this.requireInstance(userId, instanceId, role);
+    const updatedAt = new Date();
+    await InstanceModel.updateOne(
+      { _id: String(instance._id ?? instance.id) },
+      { $set: { autoBackupEnabled: enabled, updatedAt } },
+    );
+    return {
+      instanceId: String(instance._id ?? instance.id),
+      autoBackupEnabled: enabled,
+      priceNgn: AUTO_BACKUP_PRICE_NGN,
+      retain: MAX_AUTO_INSTANCE_BACKUPS,
+      updatedAt: updatedAt.toISOString(),
+    };
+  }
+
+  /**
+   * Weekly cron: enqueue one auto backup per opted-in instance.
+   * Skips inflight / bad state / disk-full without failing the sweep.
+   */
+  async runAutoBackupSweep(): Promise<number> {
+    const rows = (await InstanceModel.find({
+      autoBackupEnabled: true,
+      deletedAt: null,
+      status: { $in: [InstanceStatus.RUNNING, InstanceStatus.STOPPED] },
+      nodeId: { $ne: null },
+    })) as any[];
+    let queued = 0;
+    for (const instance of rows) {
+      try {
+        await this.enqueueBackup(instance, 'auto');
+        queued += 1;
+      } catch (err) {
+        this.logger.warn(
+          `auto-backup skip ${String(instance._id ?? instance.id)}: ${
+            err instanceof Error ? err.message : err
+          }`,
+        );
+      }
+    }
+    this.logger.log(`auto-backup sweep queued=${queued} candidates=${rows.length}`);
+    return queued;
+  }
+
+  private async enqueueBackup(instance: any, trigger: 'manual' | 'auto') {
     if (![InstanceStatus.RUNNING, InstanceStatus.STOPPED].includes(instance.status)) {
       throw new AppError('BAD_STATE', `Cannot backup while instance is ${instance.status}`, 409);
     }
@@ -128,15 +185,16 @@ export class BackupsService {
       throw new AppError('NOT_PROVISIONED', 'Instance has no node', 409);
     }
 
+    const instanceIdKey = String(instance._id ?? instance.id);
     const inflight = (await BackupModel.findOne({
-      instanceId,
+      instanceId: instanceIdKey,
       status: { $in: [...IN_FLIGHT] },
     }).lean()) as unknown as BackupRow | null;
     if (inflight) {
       throw new AppError('BACKUP_IN_FLIGHT', 'A backup is already running for this instance', 409);
     }
 
-    await this.pruneToMaxBackups(String(instance._id ?? instance.id));
+    await this.pruneToMaxBackups(instanceIdKey, trigger);
 
     const plan = instance.planId
       ? ((await PlanModel.findOne({ _id: instance.planId }).lean()) as unknown as {
@@ -153,7 +211,6 @@ export class BackupsService {
       );
     }
 
-    const instanceIdKey = String(instance._id ?? instance.id);
     const doc = (await BackupModel.create({
       instanceId: instanceIdKey,
       userId: instance.userId,
@@ -162,7 +219,7 @@ export class BackupsService {
       hostname: instance.hostname,
       image: instance.image,
       status: BackupStatus.PENDING,
-      trigger: 'manual',
+      trigger,
       updatedAt: new Date(),
     })) as any;
     const backupId = String(doc._id ?? doc.id);
@@ -279,23 +336,34 @@ export class BackupsService {
     return { message: 'Restore queued', id: backupId, instanceId };
   }
 
-  /** Drop oldest READY/FAILED rows until under MAX_INSTANCE_BACKUPS. */
-  private async pruneToMaxBackups(instanceId: string): Promise<void> {
-    const rows = (await BackupModel.find({ instanceId })
+  /**
+   * Drop oldest READY/FAILED rows for this trigger until under the cap.
+   * Manual and auto pools are separate (3 manual + 1 auto).
+   */
+  private async pruneToMaxBackups(
+    instanceId: string,
+    trigger: 'manual' | 'auto' = 'manual',
+  ): Promise<void> {
+    const max = trigger === 'auto' ? MAX_AUTO_INSTANCE_BACKUPS : MAX_INSTANCE_BACKUPS;
+    const filter =
+      trigger === 'auto'
+        ? { instanceId, trigger: 'auto' }
+        : { instanceId, trigger: { $ne: 'auto' } };
+    const rows = (await BackupModel.find(filter)
       .sort({ createdAt: 1 })
       .lean()) as unknown as BackupRow[];
     let count = rows.length;
     for (const row of rows) {
-      if (count < MAX_INSTANCE_BACKUPS) break;
+      if (count < max) break;
       if (IN_FLIGHT.has(row.status)) continue;
       const id = String(row._id ?? row.id);
       removeBackupFiles(instanceId, id, this.root());
       await BackupModel.deleteOne({ _id: id });
       count -= 1;
-      this.logger.log(`pruned old backup ${id} for ${instanceId} (max ${MAX_INSTANCE_BACKUPS})`);
+      this.logger.log(`pruned old ${trigger} backup ${id} for ${instanceId} (max ${max})`);
     }
-    if (count >= MAX_INSTANCE_BACKUPS) {
-      throw new AppError('BACKUP_LIMIT', `Maximum of ${MAX_INSTANCE_BACKUPS} backups reached`, 409);
+    if (count >= max) {
+      throw new AppError('BACKUP_LIMIT', `Maximum of ${max} ${trigger} backups reached`, 409);
     }
   }
 
@@ -427,7 +495,7 @@ export class BackupsService {
         bytes: fileSize(dest),
         relPath,
         createdAt: new Date().toISOString(),
-        trigger: 'manual',
+        trigger: backup.trigger === 'auto' ? 'auto' : 'manual',
       };
       writeManifest(backupManifestPath(instanceId, backupId, root), manifest);
 

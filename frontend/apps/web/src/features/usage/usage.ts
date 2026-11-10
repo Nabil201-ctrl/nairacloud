@@ -126,6 +126,7 @@ export const billingEstimateSchema = z.object({
       hostname: z.string().nullable().optional(),
       status: z.string(),
       payAsYouGoEnabled: z.boolean().optional().default(false),
+      autoBackupEnabled: z.boolean().optional().default(false),
       nextBillingDate: z.string(),
       quote: z.object({
         lines: z.array(

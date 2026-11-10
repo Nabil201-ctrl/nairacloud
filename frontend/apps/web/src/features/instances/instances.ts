@@ -40,6 +40,7 @@ export const instanceSchema = z.object({
   errorMessage: z.string().nullable().default(null),
   autoRenew: z.boolean().nullable().default(null),
   payAsYouGoEnabled: z.boolean().nullable().default(false),
+  autoBackupEnabled: z.boolean().nullable().default(false),
   allocatedCpu: z.number().nullable().optional(),
   allocatedRamMb: z.number().nullable().optional(),
   allocatedStorageGb: z.number().nullable().optional(),
@@ -903,6 +904,33 @@ export function useSetPayAsYouGo() {
               allocatedRamMb: data.allocatedRamMb ?? prev.allocatedRamMb,
             }
           : prev,
+      )
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(data.instanceId) })
+      void queryClient.invalidateQueries({ queryKey: ["usage"] })
+    },
+  })
+}
+
+export const autoBackupResponseSchema = z.object({
+  instanceId: z.string(),
+  autoBackupEnabled: z.boolean(),
+  priceNgn: z.number().optional(),
+  retain: z.number().optional(),
+  updatedAt: z.string().nullable().optional(),
+})
+
+export function useSetAutoBackup() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ instanceId, enabled }: { instanceId: string; enabled: boolean }) =>
+      apiFetch(`/v1/instances/${instanceId}/backups/auto`, {
+        method: "POST",
+        json: { enabled },
+        schema: autoBackupResponseSchema,
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData<Instance>(instanceKeys.detail(data.instanceId), (prev) =>
+        prev ? { ...prev, autoBackupEnabled: data.autoBackupEnabled } : prev,
       )
       void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(data.instanceId) })
       void queryClient.invalidateQueries({ queryKey: ["usage"] })

@@ -70,7 +70,7 @@ export interface PricingRequest {
 }
 
 export interface PricingLine {
-  code: 'base' | 'users' | 'traffic' | 'cpu' | 'ram' | 'storage';
+  code: 'base' | 'users' | 'traffic' | 'cpu' | 'ram' | 'storage' | 'auto_backup';
   label: string;
   quantity: number;
   unit: string;

@@ -177,6 +177,8 @@ export interface Instance {
   autoRenew: boolean;
   /** Opt-in pay-as-you-go (autoscaling + .env overage rates). */
   payAsYouGoEnabled?: boolean;
+  /** Opt-in weekly auto-backup add-on (₦1500/mo, retain 1). */
+  autoBackupEnabled?: boolean;
   /** Monthly active users reported for metered billing. */
   activeUsersCount?: number;
   activeUsersUpdatedAt?: Date | null;

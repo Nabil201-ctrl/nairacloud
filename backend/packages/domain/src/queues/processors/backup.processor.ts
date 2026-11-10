@@ -12,16 +12,22 @@ export class BackupProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ backupId: string; instanceId?: string }>): Promise<void> {
-    this.logger.log(`job=${job.name} backup=${job.data.backupId}`);
+  async process(job: Job<{ backupId?: string; instanceId?: string }>): Promise<void> {
+    this.logger.log(`job=${job.name} backup=${job.data?.backupId ?? '-'}`);
+    if (job.name === JOBS.AUTO_BACKUP_SWEEP) {
+      await this.backups.runAutoBackupSweep();
+      return;
+    }
     if (job.name === JOBS.BACKUP_INSTANCE) {
+      if (!job.data?.backupId) throw new Error('backup job missing backupId');
       await this.backups.runBackupJob(job.data.backupId);
       return;
     }
     if (job.name === JOBS.RESTORE_BACKUP) {
-      const instanceId = job.data.instanceId;
-      if (!instanceId) throw new Error('restore job missing instanceId');
-      await this.backups.runRestoreJob(job.data.backupId, instanceId);
+      const instanceId = job.data?.instanceId;
+      const backupId = job.data?.backupId;
+      if (!instanceId || !backupId) throw new Error('restore job missing instanceId/backupId');
+      await this.backups.runRestoreJob(backupId, instanceId);
       return;
     }
     this.logger.warn(`unknown backups job ${job.name}`);

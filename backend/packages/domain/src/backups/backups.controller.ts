@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Header, Param, Post, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Post, StreamableFile } from '@nestjs/common';
 import { Audit, CurrentUser, rawResponse, type AuthenticatedUser } from '@nairacloud/common';
 import { BackupsService } from './backups.service';
 
@@ -10,6 +10,16 @@ export class BackupsController {
   @Audit({ action: 'instance.backup.create', resource: 'Backup' })
   create(@CurrentUser() user: AuthenticatedUser, @Param('instanceId') instanceId: string) {
     return this.backups.create(user.id, instanceId, user.role);
+  }
+
+  @Post('auto')
+  @Audit({ action: 'instance.backup.auto', resource: 'Instance' })
+  setAuto(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('instanceId') instanceId: string,
+    @Body() body: { enabled?: boolean },
+  ) {
+    return this.backups.setAutoBackup(user.id, instanceId, Boolean(body?.enabled), user.role);
   }
 
   @Get()

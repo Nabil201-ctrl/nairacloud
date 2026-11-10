@@ -39,6 +39,7 @@ import {
   useDeleteBackup,
   useRestoreBackup,
   useSetPayAsYouGo,
+  useSetAutoBackup,
   type Instance,
   type SiteRoute,
 } from "@/features/instances/instances"
@@ -451,7 +452,7 @@ export default function InstanceDetailPage() {
         {tab === "Console" ? <ConsoleTab instance={instance} connection={connection} /> : null}
         {tab === "Metrics" ? <MetricsTab id={id} instance={instance} /> : null}
         {tab === "Networking" ? <NetworkingTab instance={instance} onRefresh={() => void detail.refetch()} /> : null}
-        {tab === "Backups" ? <BackupsTab instanceId={id} /> : null}
+        {tab === "Backups" ? <BackupsTab instance={instance} /> : null}
         {tab === "Settings" ? <SettingsTab instance={instance} onRequestRebuild={() => setConfirm("rebuild")} onRequestDestroy={() => setConfirm("destroy")} /> : null}
       </div>
 
@@ -1264,12 +1265,15 @@ function formatBytes(n: number | null | undefined) {
   return `${(n / 1024 ** 3).toFixed(2)} GB`
 }
 
-function BackupsTab({ instanceId }: { instanceId: string }) {
+function BackupsTab({ instance }: { instance: Instance }) {
+  const instanceId = instance.id
   const list = useInstanceBackups(instanceId)
   const createBackup = useCreateBackup()
   const deleteBackup = useDeleteBackup()
   const restoreBackup = useRestoreBackup()
+  const setAutoBackup = useSetAutoBackup()
   const [restoreId, setRestoreId] = useState<string | null>(null)
+  const autoEnabled = Boolean(instance.autoBackupEnabled)
 
   const create = async () => {
     try {
@@ -1277,6 +1281,15 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
       toast.success("Backup started")
     } catch (error) {
       notifyError(error, "We couldn't start a backup.")
+    }
+  }
+
+  const toggleAuto = async (next: boolean) => {
+    try {
+      await setAutoBackup.mutateAsync({ instanceId, enabled: next })
+      toast.success(next ? "Weekly auto-backup enabled — ₦1,500/mo" : "Weekly auto-backup disabled")
+    } catch (error) {
+      notifyError(error, "We couldn't update auto-backup.")
     }
   }
 
@@ -1302,7 +1315,10 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
   }
 
   const rows = list.data ?? []
-  const atLimit = rows.filter((b) => b.status === "READY" || b.status === "FAILED").length >= 3
+  const manualCount = rows.filter(
+    (b) => b.trigger !== "auto" && (b.status === "READY" || b.status === "FAILED"),
+  ).length
+  const atLimit = manualCount >= 3
   const busy =
     createBackup.isPending ||
     restoreBackup.isPending ||
@@ -1310,6 +1326,29 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
 
   return (
     <div className="space-y-4">
+      <Panel className="space-y-3 p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium text-foreground">
+              {autoEnabled ? "Weekly auto-backup on" : "Weekly auto-backup"}
+            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              ₦1,500/mo. We take one full-disk backup every week and keep the latest only.
+              Manual backups (up to 3) stay separate.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={autoEnabled ? "outline" : "default"}
+            disabled={setAutoBackup.isPending}
+            onClick={() => void toggleAuto(!autoEnabled)}
+          >
+            {setAutoBackup.isPending ? "Saving…" : autoEnabled ? "Disable" : "Enable"}
+          </Button>
+        </div>
+      </Panel>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-medium text-foreground">Backups</h2>
         <Button type="button" onClick={() => void create()} disabled={busy}>
@@ -1326,7 +1365,7 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
           </div>
           <h3 className="text-sm font-medium text-foreground">No backups yet</h3>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-            Up to 3 backups. Restore puts that snapshot back on this cluster.
+            Up to 3 manual backups. Restore puts that snapshot back on this cluster.
           </p>
         </Panel>
       ) : (
@@ -1335,6 +1374,7 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
             <thead className="border-b border-border/60 bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Created</th>
+                <th className="px-4 py-2.5 font-medium">Type</th>
                 <th className="px-4 py-2.5 font-medium">Status</th>
                 <th className="px-4 py-2.5 font-medium">Size</th>
                 <th className="px-4 py-2.5 font-medium">Checksum</th>
@@ -1346,6 +1386,9 @@ function BackupsTab({ instanceId }: { instanceId: string }) {
                 <tr key={b.id} className="align-middle">
                   <td className="px-4 py-3 text-xs text-muted-foreground">
                     {b.createdAt ? new Date(b.createdAt).toLocaleString() : "—"}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
+                    {b.trigger === "auto" ? "Auto" : "Manual"}
                   </td>
                   <td className="px-4 py-3">
                     <span className="text-xs font-medium uppercase tracking-wide">{b.status}</span>
