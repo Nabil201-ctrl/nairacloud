@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ALLOWED_IMAGES, AppError } from '@nairacloud/common';
 import { NodeModel, NodeStatus, PlanModel, PlanStatus } from '@nairacloud/mongoose';
+import { planAllocationMode, type AllocationMode } from './allocation-mode';
 
 function slugify(name: string): string {
   return name
@@ -94,6 +95,10 @@ export class PlansService {
       perExtraCpuNgn: numberOrZero(plan.perExtraCpuNgn),
       perExtraRamGbNgn: numberOrZero(plan.perExtraRamGbNgn),
       perExtraStorageGbNgn: numberOrZero(plan.perExtraStorageGbNgn),
+      allocationMode: planAllocationMode({
+        allocationMode: plan.allocationMode as string | null | undefined,
+        dedicated: Boolean(plan.dedicated),
+      }),
       ...extras,
       basePriceNgn: base,
       regionPrices,
@@ -125,8 +130,18 @@ export class PlansService {
     return plans.map((p) => this.enrichPlan(p.toJSON() as Record<string, unknown>, extras, region));
   }
 
-  adminList() {
-    return PlanModel.find().sort({ sortOrder: 1 });
+  async adminList() {
+    const plans = await PlanModel.find().sort({ sortOrder: 1 });
+    return plans.map((p) => {
+      const json = p.toJSON() as Record<string, unknown>;
+      return {
+        ...json,
+        allocationMode: planAllocationMode({
+          allocationMode: json.allocationMode as string | null | undefined,
+          dedicated: Boolean(json.dedicated),
+        }),
+      };
+    });
   }
 
   async get(id: string, region?: string) {
@@ -147,6 +162,8 @@ export class PlansService {
     storageGb: number;
     priceNgn: number;
     status?: PlanStatus;
+    dedicated?: boolean;
+    allocationMode?: AllocationMode;
     includedActiveUsers?: number;
     perActiveUserNgn?: number;
     includedTrafficGb?: number;
@@ -167,6 +184,9 @@ export class PlansService {
     if (clash)
       throw new AppError('PLAN_EXISTS', 'A plan with that name or slug already exists', 409);
     const max = await PlanModel.findOne().sort({ sortOrder: -1 }).select({ sortOrder: 1 });
+    const dedicated = Boolean(input.dedicated);
+    const allocationMode =
+      input.allocationMode ?? planAllocationMode({ dedicated, allocationMode: null });
     return PlanModel.create({
       name,
       slug,
@@ -177,6 +197,8 @@ export class PlansService {
       priceNgn: input.priceNgn,
       status: input.status ?? PlanStatus.ACTIVE,
       sortOrder: (max?.sortOrder ?? 0) + 10,
+      dedicated,
+      allocationMode,
       includedActiveUsers: input.includedActiveUsers ?? 0,
       perActiveUserNgn: input.perActiveUserNgn ?? 0,
       includedTrafficGb: input.includedTrafficGb ?? 0,
@@ -197,6 +219,8 @@ export class PlansService {
       priceNgn: number;
       status: PlanStatus;
       description: string;
+      dedicated: boolean;
+      allocationMode: AllocationMode;
       includedActiveUsers: number;
       perActiveUserNgn: number;
       includedTrafficGb: number;

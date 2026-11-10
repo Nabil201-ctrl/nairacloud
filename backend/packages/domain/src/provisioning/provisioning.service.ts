@@ -32,6 +32,7 @@ import { PlatformDnsService } from '../platform-dns/platform-dns.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { hostsForRoute, normalizeRoutes, platformRouteHostname } from '../instances/site-routes';
+import { isManualAllocation } from '../plans/allocation-mode';
 
 /** Marketplace app containers run Docker-based apps; deny direct SSH access.
  * SSH is only granted when the user rebuilds back to an empty OS image. */
@@ -76,7 +77,11 @@ export class ProvisioningService {
     @InjectQueue('provisioning') private readonly provisioningQueue: Queue,
   ) {}
 
-  async provision(instanceId: string): Promise<void> {
+  /**
+   * Place an instance on a node. Pass `nodeId` to pin a specific cluster
+   * (manual allocation). Manual plans without a nodeId stay waitlisted.
+   */
+  async provision(instanceId: string, opts?: { nodeId?: string }): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     const [plan, sshKey, user] = await Promise.all([
@@ -96,75 +101,73 @@ export class ProvisioningService {
       }
     }
 
-    await this.progress(instance.id, instance.userId, 'scheduling');
     const ask = {
       cpu: plan.cpu,
       ramMb: plan.ramMb,
       storageGb: plan.storageGb,
     };
-    const selected = await this.scheduler.selectNode(ask, {
+    const scheduleOpts = {
       userId: instance.userId,
       image: instance.image,
       capSet: (plan as { capSet?: string }).capSet ?? 'minimal',
-    });
-    if (!selected.ok) {
-      await InstanceModel.updateOne(
-        { _id: instance.id },
-        { $set: { status: InstanceStatus.WAITLISTED } },
-      );
-      const existing = await WaitlistEntryModel.findOne({ instanceId: instance.id });
-      await WaitlistEntryModel.findOneAndUpdate(
-        { instanceId: instance.id },
-        {
-          $set: { status: 'waiting' },
-          $setOnInsert: {
-            userId: instance.userId,
-            instanceId: instance.id,
-            planId: instance.planId,
-          },
-        },
-        { upsert: true, new: true },
-      );
-      await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.WAITLISTED);
-      // Resources are not ready: confirm the order so the customer knows it has
-      // been received and will be provisioned shortly. Only on the first
-      // placement, to avoid duplicate mail if the job retries and re-waitlists.
-      if (!existing) {
-        await this.notifications.orderPlaced({
-          userId: instance.userId,
-          hostname: instance.hostname,
-          planName: plan.name,
-        });
-        // Explain why it's taking time and that we'll email when a slot opens.
-        // The cause is operator-visible only: node occupancy, allowlists and
-        // free capacity are infrastructure details the customer never sees.
-        await this.notifications.clusterFull({
-          userId: instance.userId,
-          hostname: instance.hostname,
-          planName: plan.name,
-          reason: selected.reason,
-        });
-      }
-      this.logger.warn(
-        `instance ${instance.id} waitlisted reason=${selected.reason} — ${selected.detail}`,
-      );
+    };
+
+    // Dedicated / manual plans wait for an operator to pick the cluster.
+    if (isManualAllocation(plan) && !opts?.nodeId) {
+      await this.waitlistInstance(instance, plan, 'MANUAL_ALLOCATION', 'Awaiting manual cluster allocation');
       return;
     }
 
+    await this.progress(instance.id, instance.userId, 'scheduling');
+    let selectedNodeId: string;
+    if (opts?.nodeId) {
+      const node = await NodeModel.findOne({ _id: opts.nodeId });
+      if (!node) throw new AppError('NOT_FOUND', 'Target node not found', 404);
+      if (node.status !== 'ONLINE') {
+        throw new AppError('NODE_UNAVAILABLE', `Node is ${node.status}, need ONLINE`, 409);
+      }
+      // Private/dedicated hosts: ensure the customer can land here again later.
+      if ((node as { isPrivate?: boolean }).isPrivate) {
+        const allow = (((node as { privateAllowUserIds?: string[] }).privateAllowUserIds ?? []) as string[]).map(
+          String,
+        );
+        if (!allow.includes(instance.userId)) {
+          await NodeModel.updateOne(
+            { _id: node.id },
+            { $addToSet: { privateAllowUserIds: instance.userId }, $set: { updatedAt: new Date() } },
+          );
+        }
+      }
+      selectedNodeId = node.id;
+    } else {
+      const selected = await this.scheduler.selectNode(ask, scheduleOpts);
+      if (!selected.ok) {
+        await this.waitlistInstance(instance, plan, selected.reason, selected.detail, true);
+        return;
+      }
+      selectedNodeId = selected.node.id;
+    }
+
     await this.progress(instance.id, instance.userId, 'reserving-capacity');
-    const reserved = await this.scheduler.reserveCapacity(selected.node.id, ask);
+    const reserved = await this.scheduler.reserveCapacity(selectedNodeId, ask);
     if (!reserved) {
       throw new AppError('NO_CAPACITY', 'Lost reservation race; retry', 409);
+    }
+
+    const selectedNode = await NodeModel.findOne({ _id: selectedNodeId });
+    if (!selectedNode) {
+      await this.scheduler.releaseCapacity(selectedNodeId, ask);
+      throw new AppError('NOT_FOUND', 'Target node not found', 404);
     }
 
     try {
       await InstanceModel.updateOne(
         { _id: instance.id },
-        { $set: { nodeId: selected.node.id, status: InstanceStatus.BOOTING } },
+        { $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING } },
       );
       await this.progress(instance.id, instance.userId, 'creating-runtime');
 
-      const adapter = this.adapterFor(selected.node as any);
+      const adapter = this.adapterFor(selectedNode as any);
       let rootPassword: string | undefined;
       if (instance.authMethod === 'password' && instance.rootPasswordEnc) {
         const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
@@ -191,17 +194,17 @@ export class ProvisioningService {
             ? (sshKey?.publicKey ?? '')
             : '',
         rootPassword: sshEnabledFor(instance.image) ? rootPassword : undefined,
-        nodeId: selected.node.id,
+        nodeId: selectedNode.id,
         // Surface the host node's public IPv4 and friendly name in the
         // instance MOTD so users see their real cluster address instead of
         // the container's docker0 address (172.17.x.x).
-        nodePublicIp: (selected.node as any).ip ?? undefined,
-        nodeName: (selected.node as any).name ?? undefined,
+        nodePublicIp: (selectedNode as any).ip ?? undefined,
+        nodeName: (selectedNode as any).name ?? undefined,
         // Docker-pool nodes get docker|full even when the plan row is still
         // "minimal" (legacy leftovers / single-pool fleets).
         capSet: resolveCapSet(
           (plan as any).capSet,
-          selected.node as { allowsContainerization?: boolean },
+          selectedNode as { allowsContainerization?: boolean },
         ),
         // Pass explicit port mappings from the plan for services-only
         // deployments (e.g. hosting API backends on ports 80, 443, 3000).
@@ -220,13 +223,13 @@ export class ProvisioningService {
           },
         },
       );
-      await this.pushSiteRoutes(instance as any, selected.node as any, adapter, ref.externalId);
+      await this.pushSiteRoutes(instance as any, selectedNode as any, adapter, ref.externalId);
 
       // Link customer-supplied secrets/dependency values (and any managed
       // services we host) into the guest so the app can read them at runtime.
       try {
         await this.progress(instance.id, instance.userId, 'injecting-env');
-        const fullNode = await this.NodeById(selected.node.id);
+        const fullNode = await this.NodeById(selectedNode.id);
         const envMap: Record<string, string> = {};
         const encKey = this.config.get<string>('ONBOARD_ENC_KEY') || '';
         if (encKey && (instance as any).envEnc) {
@@ -309,7 +312,7 @@ export class ProvisioningService {
       if (isMarketplaceAppImage(String(instance.image))) {
         try {
           await this.progress(instance.id, instance.userId, 'installing-app');
-          const fullNode = await this.NodeById(selected.node.id);
+          const fullNode = await this.NodeById(selectedNode.id);
           const envPath = `/opt/nairacloud/instances/${instance.id}.env`;
 
           const existing = instance as {
@@ -363,7 +366,7 @@ export class ProvisioningService {
             const refreshed = await InstanceModel.findById(instance.id);
             await this.pushSiteRoutes(
               refreshed as any,
-              selected.node as any,
+              selectedNode as any,
               adapter,
               ref.externalId,
             );
@@ -384,7 +387,7 @@ export class ProvisioningService {
       if (user) await this.notifications.instanceStatus(instance.id);
     } catch (err) {
       this.logger.error(err);
-      await this.scheduler.releaseCapacity(selected.node.id, ask);
+      await this.scheduler.releaseCapacity(selectedNode.id, ask);
       await InstanceModel.updateOne(
         { _id: instance.id },
         {
@@ -399,10 +402,55 @@ export class ProvisioningService {
     }
   }
 
+  /** Park an instance until capacity or an operator picks a cluster. */
+  private async waitlistInstance(
+    instance: { id: string; userId: string; hostname: string; planId: string },
+    plan: { name: string },
+    reason: string,
+    detail: string,
+    notifyClusterFull = false,
+  ): Promise<void> {
+    await InstanceModel.updateOne(
+      { _id: instance.id },
+      { $set: { status: InstanceStatus.WAITLISTED } },
+    );
+    const existing = await WaitlistEntryModel.findOne({ instanceId: instance.id });
+    await WaitlistEntryModel.findOneAndUpdate(
+      { instanceId: instance.id },
+      {
+        $set: { status: 'waiting' },
+        $setOnInsert: {
+          userId: instance.userId,
+          instanceId: instance.id,
+          planId: instance.planId,
+        },
+      },
+      { upsert: true, new: true },
+    );
+    await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.WAITLISTED);
+    if (!existing) {
+      await this.notifications.orderPlaced({
+        userId: instance.userId,
+        hostname: instance.hostname,
+        planName: plan.name,
+      });
+      if (notifyClusterFull) {
+        await this.notifications.clusterFull({
+          userId: instance.userId,
+          hostname: instance.hostname,
+          planName: plan.name,
+          reason,
+        });
+      }
+    }
+    this.logger.warn(`instance ${instance.id} waitlisted reason=${reason} — ${detail}`);
+  }
+
   /**
    * Re-attempt provisioning for every waitlisted instance. Runs on a short
    * timer; each instance is attempted independently so one failure does not
-   * block the rest.
+   * block the rest. Manual-allocation plans are skipped until an admin pairs
+   * them to a cluster.
    */
   async sweepWaitlist(): Promise<void> {
     const waitlisted = await InstanceModel.find({
@@ -413,6 +461,8 @@ export class ProvisioningService {
     let fulfilled = 0;
     for (const instance of waitlisted) {
       try {
+        const plan = await PlanModel.findOne({ _id: instance.planId });
+        if (plan && isManualAllocation(plan)) continue;
         await this.provision(instance.id);
         // provision() flips WAITLISTED → RUNNING (or back to WAITLISTED).
         const after = await InstanceModel.findById(instance.id).select('status');
@@ -444,6 +494,29 @@ export class ProvisioningService {
     this.logger.log(`creating-sweep: ${stuck.length} stuck instance(s) — re-queuing`);
     for (const instance of stuck) {
       try {
+        const plan = await PlanModel.findOne({ _id: instance.planId });
+        // Manual plans belong on the waitlist until an admin allocates a node.
+        if (plan && isManualAllocation(plan)) {
+          const paid =
+            instance.partnerBuild ||
+            (plan.priceNgn === 0
+              ? true
+              : Boolean(
+                  await PaymentModel.findOne({
+                    instanceId: instance.id,
+                    status: PaymentStatus.SUCCESS,
+                  }),
+                ));
+          if (paid) {
+            await this.waitlistInstance(
+              instance,
+              plan,
+              'MANUAL_ALLOCATION',
+              'Awaiting manual cluster allocation',
+            );
+          }
+          continue;
+        }
         // Only re-queue paid (or free) instances. A paid instance whose
         // payment never succeeded must not be provisioned.
         if (instance.partnerBuild) {
@@ -454,7 +527,6 @@ export class ProvisioningService {
           );
           continue;
         }
-        const plan = await PlanModel.findOne({ _id: instance.planId });
         if (plan && plan.priceNgn === 0) {
           await this.provisioningQueue.add(
             JOBS.PROVISION_INSTANCE,

@@ -28,6 +28,8 @@ type Plan = {
   storageGb: number;
   priceNgn: number;
   status: "ACTIVE" | "LIMITED" | "DISABLED" | string;
+  dedicated?: boolean;
+  allocationMode?: "automatic" | "manual";
 } & Metering;
 
 type NewPlan = {
@@ -39,6 +41,8 @@ type NewPlan = {
   storageGb: number;
   priceNgn: number;
   status: Plan["status"];
+  dedicated: boolean;
+  allocationMode: "automatic" | "manual";
 } & Metering;
 
 const ZERO_METERING: Metering = {
@@ -129,6 +133,8 @@ export default function PlansPage() {
     storageGb: 25,
     priceNgn: 5,
     status: "ACTIVE",
+    dedicated: false,
+    allocationMode: "automatic",
     ...ZERO_METERING,
   });
 
@@ -161,6 +167,8 @@ export default function PlansPage() {
         ramMb: Number(draft.ramMb) || 1024,
         storageGb: Number(draft.storageGb) || 10,
         status: draft.status,
+        dedicated: Boolean(draft.dedicated),
+        allocationMode: draft.allocationMode ?? (draft.dedicated ? "manual" : "automatic"),
         includedActiveUsers: Number(draft.includedActiveUsers) || 0,
         perActiveUserNgn: Number(draft.perActiveUserNgn) || 0,
         includedTrafficGb: Number(draft.includedTrafficGb) || 0,
@@ -192,6 +200,8 @@ export default function PlansPage() {
         storageGb: Number(createDraft.storageGb) || 10,
         priceNgn: Number(createDraft.priceNgn) || 0,
         status: createDraft.status,
+        dedicated: Boolean(createDraft.dedicated),
+        allocationMode: createDraft.allocationMode,
         includedActiveUsers: Number(createDraft.includedActiveUsers) || 0,
         perActiveUserNgn: Number(createDraft.perActiveUserNgn) || 0,
         includedTrafficGb: Number(createDraft.includedTrafficGb) || 0,
@@ -213,6 +223,8 @@ export default function PlansPage() {
         storageGb: 25,
         priceNgn: 5,
         status: "ACTIVE",
+        dedicated: false,
+        allocationMode: "automatic",
         ...ZERO_METERING,
       });
       await loadPlans();
@@ -266,10 +278,11 @@ export default function PlansPage() {
         <TableSkeleton rows={5} cols={6} />
       ) : (
         <RTable
-          head={["Plan Name", "Monthly Rate", "vCPU Cores", "RAM Memory", "Storage", "Availability", "Action"]}
+          head={["Plan Name", "Monthly Rate", "vCPU Cores", "RAM Memory", "Storage", "Allocation", "Availability", "Action"]}
           rows={plans.map((p) => {
             const isLimited = p.status === "LIMITED";
             const isActive = p.status === "ACTIVE";
+            const mode = p.allocationMode ?? (p.dedicated ? "manual" : "automatic");
 
             return [
               {
@@ -304,6 +317,13 @@ export default function PlansPage() {
               },
               {
                 v: <span className="font-mono text-xs font-semibold text-text">{p.storageGb} GB NVMe</span>,
+              },
+              {
+                v: (
+                  <Pill tone={mode === "manual" ? "warn" : "info"} dot>
+                    {mode === "manual" ? "Manual" : "Automatic"}
+                  </Pill>
+                ),
               },
               {
                 v: (
@@ -403,8 +423,42 @@ export default function PlansPage() {
                 <option value="DISABLED">DISABLED (Hidden from customers)</option>
               </select>
             </Field>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Dedicated plan">
+                <select
+                  value={createDraft.dedicated ? "yes" : "no"}
+                  onChange={(e) => {
+                    const dedicated = e.target.value === "yes";
+                    setCreateDraft({
+                      ...createDraft,
+                      dedicated,
+                      allocationMode: dedicated ? "manual" : createDraft.allocationMode,
+                    });
+                  }}
+                  className={selectCls}
+                >
+                  <option value="no">Shared cluster</option>
+                  <option value="yes">Dedicated node</option>
+                </select>
+              </Field>
+              <Field label="Allocation">
+                <select
+                  value={createDraft.allocationMode}
+                  onChange={(e) =>
+                    setCreateDraft({
+                      ...createDraft,
+                      allocationMode: e.target.value as NewPlan["allocationMode"],
+                    })
+                  }
+                  className={selectCls}
+                >
+                  <option value="automatic">Automatic — scheduler picks a node</option>
+                  <option value="manual">Manual — wait for admin to pair a cluster</option>
+                </select>
+              </Field>
+            </div>
             <p className="text-xs text-text-muted">
-              New plans show on the customer pricing page and deploy wizard as soon as they are ACTIVE.
+              New plans show on the customer pricing page and deploy wizard as soon as they are ACTIVE. Dedicated plans default to manual allocation so you can finish setting up the cluster first.
             </p>
           </div>
         </Modal>
@@ -484,6 +538,43 @@ export default function PlansPage() {
                 <option value="DISABLED">DISABLED (Hidden from customers)</option>
               </select>
             </Field>
+
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Dedicated plan">
+                <select
+                  value={draft.dedicated ? "yes" : "no"}
+                  onChange={(e) => {
+                    const dedicated = e.target.value === "yes";
+                    setDraft({
+                      ...draft,
+                      dedicated,
+                      allocationMode: dedicated
+                        ? draft.allocationMode ?? "manual"
+                        : draft.allocationMode ?? "automatic",
+                    });
+                  }}
+                  className={selectCls}
+                >
+                  <option value="no">Shared cluster</option>
+                  <option value="yes">Dedicated node</option>
+                </select>
+              </Field>
+              <Field label="Allocation">
+                <select
+                  value={draft.allocationMode ?? (draft.dedicated ? "manual" : "automatic")}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      allocationMode: e.target.value as Plan["allocationMode"],
+                    })
+                  }
+                  className={selectCls}
+                >
+                  <option value="automatic">Automatic — scheduler picks a node</option>
+                  <option value="manual">Manual — wait for admin to pair a cluster</option>
+                </select>
+              </Field>
+            </div>
 
             <p className="text-xs text-text-muted font-mono">
               Slug: <strong className="text-text">{draft.slug}</strong> · Mutations will write to the audit log.

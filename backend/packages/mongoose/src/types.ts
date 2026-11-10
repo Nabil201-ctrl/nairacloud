@@ -99,6 +99,10 @@ export interface Plan {
   perExtraStorageGbNgn?: number;
   status: PlanStatus;
   sortOrder: number;
+  capSet?: 'minimal' | 'docker' | 'full' | string;
+  dedicated?: boolean;
+  /** When unset, dedicated → manual and shared → automatic at read time. */
+  allocationMode?: 'automatic' | 'manual' | null;
   createdAt: Date;
   updatedAt: Date;
 }

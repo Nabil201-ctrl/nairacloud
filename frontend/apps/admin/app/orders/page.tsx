@@ -28,13 +28,30 @@ type Order = {
   hostname: string;
   userId?: string;
   user?: { email?: string; name?: string };
-  plan?: { id?: string; name?: string; cpu?: number; ramMb?: number; storageGb?: number; priceNgn?: number } | null;
+  plan?: {
+    id?: string;
+    name?: string;
+    cpu?: number;
+    ramMb?: number;
+    storageGb?: number;
+    priceNgn?: number;
+    dedicated?: boolean;
+    allocationMode?: "automatic" | "manual";
+  } | null;
   status: string;
   stage: "PENDING" | "PROVISIONING" | "LIVE" | "SUSPENDED" | "ERROR";
   ip?: string | null;
   node?: { id?: string; name?: string; provider?: string; region?: string } | null;
   image?: string;
   createdAt: string;
+};
+
+type NodeOption = {
+  id: string;
+  name: string;
+  status?: string;
+  region?: string;
+  purpose?: string;
 };
 
 const STAGE_TONE: Record<Order["stage"], "accent" | "warn" | "danger" | "info" | "muted"> = {
@@ -49,21 +66,29 @@ const STAGE_FILTERS = ["all", "PENDING", "PROVISIONING", "LIVE", "SUSPENDED", "E
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [nodes, setNodes] = useState<NodeOption[]>([]);
   const [pending, setPending] = useState(0);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [stageFilter, setStageFilter] = useState<(typeof STAGE_FILTERS)[number]>("all");
   const [planFilter, setPlanFilter] = useState<string>("all");
+  const [allocatingId, setAllocatingId] = useState<string | null>(null);
+  const [selectedNodeByOrder, setSelectedNodeByOrder] = useState<Record<string, string>>({});
 
   const reload = async () => {
     try {
-      const res = (await api().get("/v1/admin/orders?page=1&limit=100")) as {
-        items: Order[];
-        pending?: number;
-        meta?: { total?: number };
-      };
+      const [res, nodeRows] = await Promise.all([
+        api().get("/v1/admin/orders?page=1&limit=100") as Promise<{
+          items: Order[];
+          pending?: number;
+          meta?: { total?: number };
+        }>,
+        api().get("/v1/admin/nodes") as Promise<NodeOption[] | { items?: NodeOption[] }>,
+      ]);
       setOrders(res.items ?? []);
       setPending(res.pending ?? 0);
+      const list = Array.isArray(nodeRows) ? nodeRows : nodeRows?.items ?? [];
+      setNodes(list.filter((n) => (n.status ?? "ONLINE") === "ONLINE"));
     } catch (err) {
       console.error(err);
       toast.error("Failed to load orders");
@@ -75,6 +100,9 @@ export default function OrdersPage() {
   useEffect(() => {
     void reload();
   }, []);
+
+  const isManualOrder = (o: Order) =>
+    o.plan?.allocationMode === "manual" || (o.plan?.allocationMode == null && Boolean(o.plan?.dedicated));
 
   const filteredOrders = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -98,22 +126,22 @@ export default function OrdersPage() {
     <div className="space-y-6">
       <PageHead
         title="Orders"
-        sub="Every instance order placed by customers, newest first. PENDING orders are awaiting capacity — your acknowledgment email has already been sent to the customer."
+        sub="Every instance order placed by customers, newest first. Automatic plans schedule themselves; manual (usually dedicated) orders wait here until you pair them to a cluster."
         actions={
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={async () => {
-                const targets = filteredOrders.filter((o) => o.stage === "PENDING");
+                const targets = filteredOrders.filter((o) => o.stage === "PENDING" && !isManualOrder(o));
                 for (const o of targets) {
                   try { await api().post(`/v1/admin/instances/${o.id}/provision`); } catch (e) { console.error(e); }
                 }
-                toast.success(`Accepted ${targets.length} orders`);
+                toast.success(`Accepted ${targets.length} automatic order${targets.length === 1 ? "" : "s"}`);
                 void reload();
               }}
               className="press rounded border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-bold text-accent hover:bg-accent/20 transition-colors"
             >
-              Accept filtered
+              Accept automatic
             </button>
             <button
               type="button"
@@ -142,9 +170,11 @@ export default function OrdersPage() {
             </div>
             <div>
               <p className="text-sm font-semibold text-text">
-                <strong className="text-warning">{pending}</strong> order{pending === 1 ? "" : "s"} pending capacity
+                <strong className="text-warning">{pending}</strong> order{pending === 1 ? "" : "s"} awaiting capacity or manual allocation
               </p>
-              <p className="text-xs text-text-muted">Customers have been told their instance will be live shortly.</p>
+              <p className="text-xs text-text-muted">
+                Automatic plans retry when a slot opens. Manual (dedicated) orders need you to pick a cluster below.
+              </p>
             </div>
           </div>
           <Link href="/nodes" className="press inline-flex items-center justify-center gap-1.5 rounded-md border border-warning/40 bg-warning/5 px-3 py-1.5 text-xs font-bold text-warning hover:bg-warning/15 transition-colors">
@@ -200,7 +230,7 @@ export default function OrdersPage() {
         <span>
           SHOWING <strong className="text-text">{filteredOrders.length}</strong> ORDERS
         </span>
-        {pending > 0 && <span className="text-warning">{pending} AWAITING CAPACITY</span>}
+        {pending > 0 && <span className="text-warning">{pending} AWAITING ALLOCATION / CAPACITY</span>}
       </div>
 
       {loading ? (
@@ -225,9 +255,11 @@ export default function OrdersPage() {
         />
       ) : (
         <RTable
-          head={["Hostname", "Owner", "Plan", "Stage", "Status", "Node", "Created", "Actions"]}
+          head={["Hostname", "Owner", "Plan", "Allocation", "Stage", "Status", "Node", "Created", "Actions"]}
           rows={filteredOrders.map((o) => {
             const owner = o.user?.email ?? o.user?.name ?? o.userId ?? "—";
+            const manual = isManualOrder(o);
+            const nodeId = selectedNodeByOrder[o.id] ?? "";
             return [
               {
                 v: (
@@ -251,6 +283,13 @@ export default function OrdersPage() {
                   <span className="inline-block rounded bg-surface border border-border/60 px-2 py-0.5 font-mono text-xs font-semibold">
                     {planLabel(o).toUpperCase()}
                   </span>
+                ),
+              },
+              {
+                v: (
+                  <Pill tone={manual ? "warn" : "info"} dot>
+                    {manual ? "Manual" : "Automatic"}
+                  </Pill>
                 ),
               },
               {
@@ -284,8 +323,49 @@ export default function OrdersPage() {
               },
               {
                 v: (
-                  <div className="flex items-center gap-1.5">
-                    {o.stage === "PENDING" && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {o.stage === "PENDING" && manual && (
+                      <>
+                        <select
+                          value={nodeId}
+                          onChange={(e) =>
+                            setSelectedNodeByOrder((current) => ({ ...current, [o.id]: e.target.value }))
+                          }
+                          className={`${selectCls} min-w-[9rem] py-1 text-xs`}
+                        >
+                          <option value="">Pick cluster…</option>
+                          {nodes.map((n) => (
+                            <option key={n.id} value={n.id}>
+                              {n.name}
+                              {n.region ? ` · ${n.region}` : ""}
+                              {n.purpose ? ` · ${n.purpose}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!nodeId || allocatingId === o.id}
+                          onClick={async () => {
+                            if (!nodeId) return;
+                            setAllocatingId(o.id);
+                            try {
+                              await api().post(`/v1/admin/instances/${o.id}/allocate`, { nodeId });
+                              toast.success("Paired to cluster — provisioning started");
+                              void reload();
+                            } catch (err) {
+                              console.error(err);
+                              toast.error(err instanceof Error ? err.message : "Allocation failed");
+                            } finally {
+                              setAllocatingId(null);
+                            }
+                          }}
+                          className="press rounded border border-warning/40 bg-warning/10 px-2 py-1 text-xs font-semibold text-warning hover:bg-warning/20 transition-colors disabled:opacity-50"
+                        >
+                          {allocatingId === o.id ? "Allocating…" : "Allocate"}
+                        </button>
+                      </>
+                    )}
+                    {o.stage === "PENDING" && !manual && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -322,7 +402,7 @@ export default function OrdersPage() {
           <CheckCircle size={12} className="text-accent" /> LIVE — provisioned and available
         </span>
         <span className="flex items-center gap-1.5">
-          <Hourglass size={12} className="text-warning" /> PENDING — placed, awaiting capacity
+          <Hourglass size={12} className="text-warning" /> PENDING — awaiting capacity or manual cluster pair
         </span>
         <span className="flex items-center gap-1.5">
           <Warning size={12} className="text-danger" /> ERROR — failed placement

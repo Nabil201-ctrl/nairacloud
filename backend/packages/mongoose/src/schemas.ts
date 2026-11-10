@@ -201,6 +201,13 @@ const planSchema = new Schema(
     // Whether instances on this plan are dedicated (single-tenant, --privileged allowed).
     dedicated: { type: Boolean, default: false },
     /**
+     * How instances on this plan get a node after payment.
+     * "automatic" — scheduler picks a node (shared pool).
+     * "manual"    — stays waitlisted until an admin pairs the order to a cluster.
+     * When unset, dedicated plans resolve to manual and shared to automatic.
+     */
+    allocationMode: { type: String, enum: ['automatic', 'manual'] },
+    /**
      * Additional port mappings for services-only plans (beyond SSH).
      * e.g. [{hostPort: 80, containerPort: 80}, {hostPort: 443, containerPort: 443}]
      * The agent auto-allocates host ports when hostPort is 0.

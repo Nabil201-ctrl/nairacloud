@@ -57,6 +57,7 @@ import { OnboardNodeDto } from '../nodes/onboarding/onboard-node.dto';
 import { ProbeNodeDto } from '../nodes/onboarding/probe-node.dto';
 import { InstancesService, platformWebsiteUrl } from '../instances/instances.service';
 import { publicizeRoutes, normalizeRoutes } from '../instances/site-routes';
+import { planAllocationMode } from '../plans/allocation-mode';
 import { PlansService } from '../plans/plans.service';
 import { ClustersService } from '../clusters/clusters.service';
 import { BillingService } from '../billing/billing.service';
@@ -200,6 +201,8 @@ class PlanPatchDto {
   @IsOptional() @IsNumber() @Min(0) priceNgn?: number;
   @IsOptional() status?: PlanStatus;
   @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsBoolean() dedicated?: boolean;
+  @IsOptional() @IsIn(['automatic', 'manual']) allocationMode?: 'automatic' | 'manual';
   @IsOptional() @IsNumber() @Min(0) includedActiveUsers?: number;
   @IsOptional() @IsNumber() @Min(0) perActiveUserNgn?: number;
   @IsOptional() @IsNumber() @Min(0) includedTrafficGb?: number;
@@ -218,6 +221,8 @@ class PlanCreateDto {
   @IsNumber() @Min(0) storageGb!: number;
   @IsNumber() @Min(0) priceNgn!: number;
   @IsOptional() status?: PlanStatus;
+  @IsOptional() @IsBoolean() dedicated?: boolean;
+  @IsOptional() @IsIn(['automatic', 'manual']) allocationMode?: 'automatic' | 'manual';
   @IsOptional() @IsNumber() @Min(0) includedActiveUsers?: number;
   @IsOptional() @IsNumber() @Min(0) perActiveUserNgn?: number;
   @IsOptional() @IsNumber() @Min(0) includedTrafficGb?: number;
@@ -225,6 +230,12 @@ class PlanCreateDto {
   @IsOptional() @IsNumber() @Min(0) perExtraCpuNgn?: number;
   @IsOptional() @IsNumber() @Min(0) perExtraRamGbNgn?: number;
   @IsOptional() @IsNumber() @Min(0) perExtraStorageGbNgn?: number;
+}
+
+class AllocateInstanceDto {
+  @IsString()
+  @MinLength(1)
+  nodeId!: string;
 }
 
 class AppCreateDto {
@@ -975,6 +986,8 @@ export class AdminController {
                 ramMb: plan.ramMb,
                 storageGb: plan.storageGb,
                 priceNgn: plan.priceNgn,
+                dedicated: Boolean(plan.dedicated),
+                allocationMode: planAllocationMode(plan),
               }
             : null,
           user: user ? { id: String(user._id), email: user.email, name: user.name } : null,
@@ -1027,10 +1040,24 @@ export class AdminController {
 
   @Post('instances/:id/provision')
   @Audit({ action: 'instance.provision', resource: 'Instance' })
-  @ApiOperation({ summary: 'Manually trigger provisioning for a pending/waitlisted instance.' })
-  async provisionInstance(@Param('id') id: string) {
-    await this.provisioning.provision(id);
-    return { message: 'Provisioning triggered' };
+  @ApiOperation({
+    summary:
+      'Trigger provisioning for a pending/waitlisted instance. Pass nodeId to pair a manual-allocation order to a specific cluster.',
+  })
+  async provisionInstance(@Param('id') id: string, @Body() dto?: AllocateInstanceDto) {
+    await this.provisioning.provision(id, dto?.nodeId ? { nodeId: dto.nodeId } : undefined);
+    return { message: dto?.nodeId ? 'Allocated to node — provisioning started' : 'Provisioning triggered' };
+  }
+
+  @Post('instances/:id/allocate')
+  @Audit({ action: 'instance.allocate', resource: 'Instance' })
+  @ApiOperation({
+    summary:
+      'Pair a waitlisted (usually dedicated/manual) order to a cluster and start provisioning on that node.',
+  })
+  async allocateInstance(@Param('id') id: string, @Body() dto: AllocateInstanceDto) {
+    await this.provisioning.provision(id, { nodeId: dto.nodeId });
+    return { message: 'Allocated to node — provisioning started', nodeId: dto.nodeId };
   }
 
   @Delete('instances/:id')
