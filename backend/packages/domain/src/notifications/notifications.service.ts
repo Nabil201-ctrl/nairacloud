@@ -2,10 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { JOBS, QUEUES } from '@nairacloud/common';
+import { ConfigService } from '@nestjs/config';
 import {
   InstanceModel,
   NotificationModel,
   NotificationSettingsModel,
+  PlanModel,
   UserModel,
 } from '@nairacloud/mongoose';
 import { MailService } from '../mail/mail.service';
@@ -16,6 +18,7 @@ import {
   instanceStatusEmail,
   invoiceEmail,
   orderPlacedEmail,
+  orderReadyEmail,
   paymentFailedEmail,
   quarantineSuspensionEmail,
   suspensionEmail,
@@ -43,6 +46,7 @@ export class NotificationsService {
   constructor(
     private readonly mail: MailService,
     private readonly realtime: RealtimePublisher,
+    private readonly config: ConfigService,
     @InjectQueue(QUEUES.NOTIFICATIONS) private readonly queue: Queue,
   ) {}
 
@@ -95,7 +99,12 @@ export class NotificationsService {
     }
   }
 
-  async orderPlaced(input: { userId: string; hostname: string; planName: string }) {
+  async orderPlaced(input: {
+    userId: string;
+    hostname: string;
+    planName: string;
+    manual?: boolean;
+  }) {
     const user = await UserModel.findOne({ _id: input.userId });
     if (!user) return;
     const settings = await NotificationSettingsModel.findOne({ userId: input.userId });
@@ -103,19 +112,60 @@ export class NotificationsService {
       name: user.name,
       hostname: input.hostname,
       planName: input.planName,
+      manual: input.manual,
     });
     await this.deliverInApp(
       input.userId,
       'instance.order',
       tpl.subject,
-      `Order received for ${input.hostname} (${input.planName}) — provisioning shortly`,
-      { hostname: input.hostname, planName: input.planName },
+      input.manual
+        ? `Order received for ${input.hostname} (${input.planName}) — preparing your cluster`
+        : `Order received for ${input.hostname} (${input.planName}) — provisioning shortly`,
+      { hostname: input.hostname, planName: input.planName, manual: Boolean(input.manual) },
     );
     if (settings?.emailInstanceAlerts !== false) {
       try {
         await this.mail.send({ to: user.email, ...tpl });
       } catch (err) {
         this.logger.error(`order email failed for ${input.userId}: ${err}`);
+      }
+    }
+  }
+
+  /** Email + in-app when a waitlisted/manual order finishes and the instance is RUNNING. */
+  async orderReady(instanceId: string) {
+    const instance = await InstanceModel.findOne({ _id: instanceId });
+    if (!instance) return;
+    const [user, plan, settings] = await Promise.all([
+      UserModel.findOne({ _id: instance.userId }),
+      PlanModel.findOne({ _id: instance.planId }),
+      NotificationSettingsModel.findOne({ userId: instance.userId }),
+    ]);
+    if (!user) return;
+    const base = (this.config.get<string>('FRONTEND_URL') ?? 'https://www.nairacloud.xyz')
+      .trim()
+      .replace(/\/+$/, '');
+    const dashboardUrl = `${base}/dashboard/instances/${instance.id}`;
+    const planName = plan?.name ?? 'your plan';
+    const tpl = orderReadyEmail({
+      name: user.name,
+      hostname: instance.hostname,
+      planName,
+      dashboardUrl,
+    });
+    await this.realtime.instanceStatus(instance.id, instance.userId, instance.status);
+    await this.deliverInApp(
+      instance.userId,
+      'instance.ready',
+      tpl.subject,
+      `Your order for ${instance.hostname} is ready`,
+      { hostname: instance.hostname, planName, instanceId: instance.id },
+    );
+    if (settings?.emailInstanceAlerts !== false) {
+      try {
+        await this.mail.send({ to: user.email, ...tpl });
+      } catch (err) {
+        this.logger.error(`order ready email failed for ${instanceId}: ${err}`);
       }
     }
   }

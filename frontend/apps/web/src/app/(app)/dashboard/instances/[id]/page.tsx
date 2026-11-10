@@ -67,6 +67,38 @@ function isRunningStatus(status: string | null | undefined): boolean {
   return key === "RUNNING" || key === "ACTIVE"
 }
 
+/** Order is paid/accepted but the guest is not usable yet. */
+function isWaitingStatus(status: string | null | undefined): boolean {
+  const key = (status ?? "").trim().toUpperCase()
+  return key === "WAITLISTED" || key === "BOOTING" || key === "PROVISIONING"
+}
+
+function waitingCopy(instance: Instance): { title: string; body: string; stage: string } {
+  const status = (instance.status ?? "").toUpperCase()
+  const manual =
+    instance.plan?.allocationMode === "manual" ||
+    (instance.plan?.allocationMode == null && Boolean(instance.plan?.dedicated))
+  if (status === "WAITLISTED" && manual) {
+    return {
+      title: "Preparing your cluster",
+      stage: "Waiting for allocation",
+      body: "Your order is confirmed. We are finishing your dedicated cluster — this can take a little while. This page updates automatically, and we will email you when the instance is ready.",
+    }
+  }
+  if (status === "WAITLISTED") {
+    return {
+      title: "Waiting for capacity",
+      stage: "Queued",
+      body: "Your order is confirmed and sitting in the queue until a node has room. This page updates automatically, and we will email you when the instance is ready.",
+    }
+  }
+  return {
+    title: "Setting up your instance",
+    stage: status === "BOOTING" ? "Booting" : "Provisioning",
+    body: "Your cluster has been allocated and the guest is starting. This usually takes a minute or two. Stay on this page — it refreshes on its own, and we email you when it is running.",
+  }
+}
+
 function formatUptime(seconds: number | null | undefined): string {
   if (seconds == null || seconds < 0) return "—"
   const hours = Math.floor(seconds / 3600)
@@ -241,6 +273,81 @@ export default function InstanceDetailPage() {
   const website = instance.websiteUrl ?? (instance.hostname ? `https://${instance.hostname}.nairacloud.xyz` : "")
   const plan = instance.plan
   const os = instance.actualImage || instance.os || instance.image || "—"
+
+  if (isWaitingStatus(status)) {
+    const copy = waitingCopy(instance)
+    return (
+      <Page width="narrow">
+        <PageHeader
+          back={{ label: "Back to instances", href: "/dashboard/instances" }}
+          title={<span className="font-mono">{instance.hostname}</span>}
+          meta={
+            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <StatusDot status={status} />
+              {status || "Waiting"}
+            </span>
+          }
+          description={
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span className="truncate">{plan?.name ?? "No plan"}</span>
+              <span className="truncate">{os}</span>
+              <span>{detail.isFetching ? "Refreshing…" : "Auto-refreshing every few seconds"}</span>
+            </span>
+          }
+        />
+
+        <div className="rounded-2xl border border-border-subtle bg-surface/40 p-6 sm:p-8">
+          <div className="flex items-start gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-warning/30 bg-warning/10 text-warning">
+              <Icon name="clock" size="md" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-warning">{copy.stage}</p>
+              <h2 className="text-xl font-medium tracking-tight text-foreground">{copy.title}</h2>
+              <p className="max-w-xl text-sm text-pretty text-muted-foreground">{copy.body}</p>
+            </div>
+          </div>
+
+          <ol className="mt-8 grid gap-3 sm:grid-cols-3">
+            {[
+              { done: true, label: "Order received", hint: "Payment confirmed" },
+              {
+                done: status !== "WAITLISTED",
+                label: "Cluster allocated",
+                hint: status === "WAITLISTED" ? "In progress" : "Done",
+              },
+              {
+                done: false,
+                label: "Instance ready",
+                hint: "We email you",
+              },
+            ].map((step) => (
+              <li
+                key={step.label}
+                className={cn(
+                  "rounded-xl border px-4 py-3",
+                  step.done ? "border-brand/30 bg-brand/5" : "border-border-subtle bg-control/40",
+                )}
+              >
+                <p className="text-sm font-medium text-foreground">{step.label}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{step.hint}</p>
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <Button variant="outline" size="sm" onClick={() => void detail.refetch()} disabled={detail.isFetching}>
+              <Icon name="refresh" size="xs" />
+              {detail.isFetching ? "Checking…" : "Check status"}
+            </Button>
+            <Link href="/dashboard/support" className="text-xs text-brand-ink underline underline-offset-4 hover:text-brand-ink/80">
+              Need help? Contact support
+            </Link>
+          </div>
+        </div>
+      </Page>
+    )
+  }
 
   return (
     <Page width="wide" className="px-6 sm:px-8 lg:px-10">

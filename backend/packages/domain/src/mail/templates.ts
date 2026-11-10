@@ -209,6 +209,8 @@ export function orderPlacedEmail(input: {
   name: string | null;
   hostname: string;
   planName: string;
+  /** Dedicated / manual plans wait for an operator to finish the cluster. */
+  manual?: boolean;
 }): { subject: string; html: string; text: string } {
   const greeting = input.name ?? 'there';
   const safeHost = input.hostname
@@ -219,20 +221,76 @@ export function orderPlacedEmail(input: {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-  return {
-    subject: `Order received — ${input.hostname}`,
-    text: `Hi ${greeting},\n\nWe have received your order for ${safeHost} (${safePlan}). Your instance is being provisioned and will be live shortly — we'll email you the moment it's ready.\n\nNairaCloud — https://${domain}`,
-    html: wrap(
-      'Order received',
-      `<p>Hi ${greeting},</p>
+  const statusLabel = input.manual ? 'Preparing your cluster' : 'Provisioning';
+  const bodyText = input.manual
+    ? `Hi ${greeting},\n\nWe have received your order for ${input.hostname} (${input.planName}). Your dedicated cluster is being prepared — this can take a little while. We will email you as soon as it is ready to use.\n\nYou can track progress any time in your dashboard: https://${domain}/dashboard/instances\n\nNairaCloud — https://${domain}`
+    : `Hi ${greeting},\n\nWe have received your order for ${input.hostname} (${input.planName}). Your instance is being provisioned and will be live shortly — we'll email you the moment it's ready.\n\nNairaCloud — https://${domain}`;
+  const bodyHtml = input.manual
+    ? `<p>Hi ${greeting},</p>
+       <p>Thank you for your order. Your <strong style="color:#F4F4F6;">dedicated cluster</strong> is being prepared — this step can take a little while while we finish setup.</p>
+       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:14px 16px;margin:14px 0;">
+         <tr><td style="font-size:13px;color:#71717A;">Instance</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safeHost}</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Plan</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safePlan}</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Status</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${statusLabel}</td></tr>
+       </table>
+       <p>We will email you the moment your order is processed and the instance is ready. You can also watch the waiting page in your dashboard.</p>
+       <p style="text-align:center;padding:10px 0;">
+         <a href="https://${domain}/dashboard/instances" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:10px;font-size:15px;">Open dashboard</a>
+       </p>`
+    : `<p>Hi ${greeting},</p>
        <p>Thank you for your order. We are provisioning your instance right now.</p>
        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:14px 16px;margin:14px 0;">
          <tr><td style="font-size:13px;color:#71717A;">Instance</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safeHost}</td></tr>
          <tr><td style="font-size:13px;color:#71717A;">Plan</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safePlan}</td></tr>
-         <tr><td style="font-size:13px;color:#71717A;">Status</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">Provisioning</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Status</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${statusLabel}</td></tr>
        </table>
-       <p>It will be live <strong style="color:#F4F4F6;">shortly</strong> — you will get an email the moment your instance is ready.</p>`,
-      `Hi ${greeting}, we have received your order for ${input.hostname}. It is being provisioned now.`,
+       <p>It will be live <strong style="color:#F4F4F6;">shortly</strong> — you will get an email the moment your instance is ready.</p>`;
+  return {
+    subject: `Order received — ${input.hostname}`,
+    text: bodyText,
+    html: wrap(
+      'Order received',
+      bodyHtml,
+      `Hi ${greeting}, we have received your order for ${input.hostname}.`,
+    ),
+  };
+}
+
+/** Sent when a paid/waitlisted order finishes and the instance is RUNNING. */
+export function orderReadyEmail(input: {
+  name: string | null;
+  hostname: string;
+  planName: string;
+  dashboardUrl: string;
+}): { subject: string; html: string; text: string } {
+  const greeting = input.name ?? 'there';
+  const safeHost = input.hostname
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safePlan = input.planName
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeUrl = input.dashboardUrl
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;');
+  return {
+    subject: `Your order is ready — ${input.hostname}`,
+    text: `Hi ${greeting},\n\nGood news — your order for ${input.hostname} (${input.planName}) has been processed and the instance is ready to use.\n\nOpen it here: ${input.dashboardUrl}\n\nNairaCloud — https://${domain}`,
+    html: wrap(
+      'Your order is ready',
+      `<p>Hi ${greeting},</p>
+       <p>Your order has been <strong style="color:#F4F4F6;">processed</strong> and the instance is live.</p>
+       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:14px 16px;margin:14px 0;">
+         <tr><td style="font-size:13px;color:#71717A;">Instance</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safeHost}</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Plan</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">${safePlan}</td></tr>
+         <tr><td style="font-size:13px;color:#71717A;">Status</td><td align="right" style="font-size:13px;color:#F4F4F6;font-weight:600;">Running</td></tr>
+       </table>
+       <p style="text-align:center;padding:10px 0;">
+         <a href="${safeUrl}" style="display:inline-block;background:#00D9A0;color:#0A0A0B;text-decoration:none;font-weight:700;padding:13px 24px;border-radius:10px;font-size:15px;">Open instance</a>
+       </p>`,
+      `Your order for ${input.hostname} is ready.`,
     ),
   };
 }

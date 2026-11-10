@@ -95,6 +95,8 @@ export const instanceSchema = z.object({
       priceNgn: z.number(),
       status: z.string(),
       sortOrder: z.number().nullable(),
+      dedicated: z.boolean().nullable().optional(),
+      allocationMode: z.enum(["automatic", "manual"]).nullable().optional(),
     })
     .nullable()
     .optional(),

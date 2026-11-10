@@ -384,7 +384,8 @@ export class ProvisioningService {
         { $set: { status: 'fulfilled', fulfilledAt: new Date() } },
       );
       await this.progress(instance.id, instance.userId, 'running');
-      if (user) await this.notifications.instanceStatus(instance.id);
+      // Dedicated "order processed" email when the guest is live (not a generic status ping).
+      if (user) await this.notifications.orderReady(instance.id);
     } catch (err) {
       this.logger.error(err);
       await this.scheduler.releaseCapacity(selectedNode.id, ask);
@@ -433,6 +434,7 @@ export class ProvisioningService {
         userId: instance.userId,
         hostname: instance.hostname,
         planName: plan.name,
+        manual: reason === 'MANUAL_ALLOCATION',
       });
       if (notifyClusterFull) {
         await this.notifications.clusterFull({
