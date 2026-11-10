@@ -746,8 +746,6 @@ export class UsageService {
     const instances = await InstanceModel.find({
       userId,
       payAsYouGoEnabled: true,
-      deletedAt: null,
-      status: { $ne: 'DELETED' },
     });
 
     if (instances.length === 0) {
@@ -825,7 +823,17 @@ export class UsageService {
             ? instance.allocatedCpu
             : planCpu;
 
-        baseNgn += plan.priceNgn / 30;
+        const dayStart = new Date(`${dateKey}T00:00:00.000Z`);
+        const dayEnd = new Date(dayStart);
+        dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+        const createdAt = instance.createdAt ? new Date(instance.createdAt) : dayStart;
+        const deletedAt = instance.deletedAt ? new Date(instance.deletedAt) : null;
+        const activeStart = Math.max(dayStart.getTime(), createdAt.getTime());
+        const activeEnd = Math.min(dayEnd.getTime(), deletedAt?.getTime() ?? dayEnd.getTime());
+        const activeFraction = Math.max(0, activeEnd - activeStart) / (24 * 60 * 60 * 1000);
+        if (activeFraction <= 0) continue;
+
+        baseNgn += (plan.priceNgn / 30) * activeFraction;
 
         const bucket = byInstanceDay.get(`${instance.id}|${dateKey}`);
         if (!bucket) continue;
@@ -844,8 +852,8 @@ export class UsageService {
         const extraTrafficGb = Math.max(0, trafficGb - includedTrafficPerDay);
 
         overageNgn +=
-          extraCpu * rates.perExtraCpuNgn +
-          extraRamGb * rates.perExtraRamGbNgn +
+          (extraCpu * rates.perExtraCpuNgn) / 30 +
+          (extraRamGb * rates.perExtraRamGbNgn) / 30 +
           extraTrafficGb * rates.perTrafficGbNgn;
       }
 
