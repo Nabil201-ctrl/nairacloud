@@ -81,7 +81,7 @@ describe('SchedulerService', () => {
     find.mockRestore();
   });
 
-  it('treats an ONLINE node with a dead heartbeat as unavailable', async () => {
+  it('treats an ONLINE node with a dead heartbeat as offline', async () => {
     const dead = { ...node({ id: 'dead-1' }), lastHeartbeatAt: new Date(Date.now() - 10 * 60_000) };
     const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dead] as any);
     const svc = new SchedulerService(fakeDb as any);
@@ -89,10 +89,35 @@ describe('SchedulerService', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe('NO_ONLINE_NODES');
-      expect(result.skipped).toEqual([
-        { nodeId: 'dead-1', name: 'NODE-01', reason: 'stale-heartbeat' },
-      ]);
+      expect(result.skipped).toEqual([{ nodeId: 'dead-1', name: 'NODE-01', reason: 'offline' }]);
     }
+    find.mockRestore();
+  });
+
+  it('treats an ONLINE node with a stale heartbeat as degraded and unavailable', async () => {
+    const stale = {
+      ...node({ id: 'stale-1' }),
+      lastHeartbeatAt: new Date(Date.now() - 2 * 60_000),
+    };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([stale] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('NO_ONLINE_NODES');
+      expect(result.skipped).toEqual([{ nodeId: 'stale-1', name: 'NODE-01', reason: 'degraded' }]);
+    }
+    find.mockRestore();
+  });
+
+  it('skips stored OFFLINE nodes and still places on an ONLINE node', async () => {
+    const offline = node({ id: 'off-1', status: NodeStatus.OFFLINE });
+    const online = { ...node({ id: 'on-1' }), lastHeartbeatAt: new Date() };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([offline, online] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.node.id).toBe('on-1');
     find.mockRestore();
   });
 

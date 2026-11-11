@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  HEARTBEAT_DEAD_MS,
+  HEARTBEAT_STALE_MS,
   InstanceModel,
   InstanceStatus,
   MongooseService,
@@ -461,7 +463,7 @@ export class NodesService {
     for (const node of nodes) {
       if (!node.lastHeartbeatAt) continue;
       const age = now - node.lastHeartbeatAt.getTime();
-      if (age > 5 * 60_000 && node.status !== NodeStatus.OFFLINE) {
+      if (age > HEARTBEAT_DEAD_MS && node.status !== NodeStatus.OFFLINE) {
         await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.OFFLINE });
         await this.realtime.nodeStatus(node.id, NodeStatus.OFFLINE);
         await this.notifyNodeInstanceOwners(node.id, InstanceStatus.ERROR);
@@ -481,7 +483,7 @@ export class NodesService {
           totalStorageGb: node.totalStorageGb,
         });
         offline++;
-      } else if (age > 60_000 && node.status === NodeStatus.ONLINE) {
+      } else if (age > HEARTBEAT_STALE_MS && node.status === NodeStatus.ONLINE) {
         await NodeModel.updateOne({ _id: node.id }, { status: NodeStatus.DEGRADED });
         await this.realtime.nodeStatus(node.id, NodeStatus.DEGRADED);
         await this.notifyNodeInstanceOwners(node.id, InstanceStatus.DEGRADED);

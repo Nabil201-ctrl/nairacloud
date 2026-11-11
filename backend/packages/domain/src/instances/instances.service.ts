@@ -21,6 +21,7 @@ import {
 } from '@nairacloud/common';
 import {
   AppModel,
+  effectiveNodeStatus,
   InstanceModel,
   InstanceStatus,
   InvoiceModel,
@@ -158,8 +159,6 @@ async function latestUsageMany(instanceIds: string[]): Promise<Map<string, Dashb
   return byId;
 }
 
-const HEARTBEAT_STALE_MS = 2 * 60_000;
-const HEARTBEAT_DEAD_MS = 5 * 60_000;
 const AGENT_HEALTH_TIMEOUT_MS = 2_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -196,22 +195,12 @@ function effectiveInstanceStatus(
 
   if (!node) return InstanceStatus.ERROR;
 
-  const nodeStatus = String(node.status ?? '').toUpperCase();
-  const hb = node.lastHeartbeatAt ? new Date(node.lastHeartbeatAt).getTime() : NaN;
-  const age = Number.isFinite(hb) ? Date.now() - hb : Number.POSITIVE_INFINITY;
+  const nodeStatus = effectiveNodeStatus(node);
 
-  if (
-    nodeStatus === NodeStatus.OFFLINE ||
-    nodeStatus === NodeStatus.FAILED ||
-    age >= HEARTBEAT_DEAD_MS
-  ) {
+  if (nodeStatus === NodeStatus.OFFLINE || nodeStatus === NodeStatus.FAILED) {
     return InstanceStatus.ERROR;
   }
-  if (
-    nodeStatus === NodeStatus.DEGRADED ||
-    nodeStatus === NodeStatus.MAINTENANCE ||
-    age >= HEARTBEAT_STALE_MS
-  ) {
+  if (nodeStatus === NodeStatus.DEGRADED || nodeStatus === NodeStatus.MAINTENANCE) {
     return InstanceStatus.DEGRADED;
   }
   if (nodeStatus === NodeStatus.PROVISIONING) return InstanceStatus.BOOTING;

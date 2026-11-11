@@ -1,6 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppError } from '@nairacloud/common';
-import { MongooseService, NodeModel, NodeStatus, type Node } from '@nairacloud/mongoose';
+import {
+  effectiveNodeStatus,
+  MongooseService,
+  NodeModel,
+  NodeStatus,
+  type Node,
+} from '@nairacloud/mongoose';
 
 export type ResourceAsk = { cpu: number; ramMb: number; storageGb: number };
 
@@ -12,13 +18,14 @@ export type ScheduleOpts = {
   capSet?: string;
 };
 
-/** Why one ONLINE node was passed over during selection. */
+/** Why one node that exists was passed over during selection. */
 export type NodeSkipReason =
+  | 'offline'
+  | 'degraded'
   | 'not-allowlisted'
   | 'runtime-incompatible'
   | 'not-dedicated'
-  | 'pool-mismatch'
-  | 'stale-heartbeat';
+  | 'pool-mismatch';
 
 export type NodeSkip = { nodeId: string; name: string; reason: NodeSkipReason };
 
@@ -40,12 +47,7 @@ export type ScheduleResult =
 
 const INCUS_IMAGES = new Set(['ubuntu-22.04', 'ubuntu-24.04']);
 
-/**
- * A node marked ONLINE but silent for this long is effectively down. The
- * heartbeat watchdog eventually flips its status, but placements must not be
- * sent to a host whose agent has stopped answering in the meantime.
- */
-const HEARTBEAT_DEAD_MS = 5 * 60_000;
+type NodeCounts = { online: number; degraded: number; offline: number };
 
 @Injectable()
 export class SchedulerService {
@@ -66,21 +68,35 @@ export class SchedulerService {
    */
   async selectNode(ask: ResourceAsk, opts?: ScheduleOpts): Promise<ScheduleResult> {
     const userId = opts?.userId?.trim() || '';
-    const nodes = await NodeModel.find({ status: NodeStatus.ONLINE });
+    // Look at every node that could matter for capacity reporting. Statuses
+    // that are intentionally out of rotation (DRAINING, MAINTENANCE, …) are
+    // not placements and not counted here.
+    const nodes = await NodeModel.find({
+      status: { $in: [NodeStatus.ONLINE, NodeStatus.DEGRADED, NodeStatus.OFFLINE] },
+    });
     const skipped: NodeSkip[] = [];
     const eligible: Node[] = [];
+    const counts: NodeCounts = { online: 0, degraded: 0, offline: 0 };
 
     for (const n of nodes) {
+      const health = effectiveNodeStatus(n);
+      if (health === NodeStatus.DEGRADED) {
+        counts.degraded++;
+        skipped.push({ nodeId: n.id, name: n.name, reason: 'degraded' });
+        continue;
+      }
+      if (health !== NodeStatus.ONLINE) {
+        counts.offline++;
+        skipped.push({ nodeId: n.id, name: n.name, reason: 'offline' });
+        continue;
+      }
+      counts.online++;
       if ((n as any).isPrivate) {
         const allow = (((n as any).privateAllowUserIds as string[] | undefined) ?? []).map(String);
         if (!userId || !allow.includes(userId)) {
           skipped.push({ nodeId: n.id, name: n.name, reason: 'not-allowlisted' });
           continue;
         }
-      }
-      if (this.heartbeatIsDead(n)) {
-        skipped.push({ nodeId: n.id, name: n.name, reason: 'stale-heartbeat' });
-        continue;
       }
       if (!this.runtimeCompatible(n, opts)) {
         skipped.push({ nodeId: n.id, name: n.name, reason: 'runtime-incompatible' });
@@ -95,8 +111,8 @@ export class SchedulerService {
 
     const fitting = eligible.filter((n) => this.fits(n, ask));
     if (fitting.length === 0) {
-      const reason = this.failureReason(nodes.length, eligible.length, skipped);
-      const detail = this.explainFailure(reason, ask, opts, { eligible, skipped });
+      const reason = this.failureReason(counts, eligible.length, skipped);
+      const detail = this.explainFailure(reason, ask, opts, { eligible, skipped, counts });
       // Operators must be able to tell "the cluster is full" apart from "this
       // account can never be placed". Both waitlist the customer, but only one
       // of them is fixed by adding capacity.
@@ -104,7 +120,8 @@ export class SchedulerService {
         `scheduling failed reason=${reason} user=${userId || '-'} ` +
           `ask=${ask.cpu}cpu/${ask.ramMb}mb/${ask.storageGb}gb ` +
           `image=${opts?.image || '-'} capSet=${opts?.capSet || '-'} ` +
-          `online=${nodes.length} eligible=${eligible.length} skipped=${skipped.length} — ${detail}`,
+          `online=${counts.online} degraded=${counts.degraded} offline=${counts.offline} ` +
+          `eligible=${eligible.length} skipped=${skipped.length} — ${detail}`,
       );
       return { ok: false, reason, detail, skipped };
     }
@@ -122,12 +139,17 @@ export class SchedulerService {
    * Distinguish "there is room we may use, but not enough" (capacity) from
    * "this caller may never use the nodes that exist" (policy).
    */
-  private failureReason(online: number, eligible: number, skipped: NodeSkip[]): ScheduleFailure {
-    if (online === 0) return 'NO_ONLINE_NODES';
+  private failureReason(
+    counts: NodeCounts,
+    eligible: number,
+    skipped: NodeSkip[],
+  ): ScheduleFailure {
+    if (counts.online === 0) return 'NO_ONLINE_NODES';
     if (eligible > 0) return 'NO_CAPACITY';
     const reasons = new Set(skipped.map((s) => s.reason));
-    // Every ONLINE row is actually a dead host—treat it like having no servers.
-    if (reasons.size === 1 && reasons.has('stale-heartbeat')) return 'NO_ONLINE_NODES';
+    // Health skips mean the nodes we would have used are not actually live.
+    const onlyUnhealthy = [...reasons].every((r) => r === 'offline' || r === 'degraded');
+    if (onlyUnhealthy) return 'NO_ONLINE_NODES';
     if (reasons.size === 1) {
       return reasons.has('not-allowlisted') ? 'NOT_ALLOWLISTED' : 'RUNTIME_INCOMPATIBLE';
     }
@@ -139,12 +161,12 @@ export class SchedulerService {
     reason: ScheduleFailure,
     ask: ResourceAsk,
     opts: ScheduleOpts | undefined,
-    ctx: { eligible: Node[]; skipped: NodeSkip[] },
+    ctx: { eligible: Node[]; skipped: NodeSkip[]; counts: NodeCounts },
   ): string {
     const skippedNames = ctx.skipped.map((s) => s.name).join(', ') || 'none';
     switch (reason) {
       case 'NO_ONLINE_NODES':
-        return 'no node is ONLINE';
+        return `no node is ONLINE (${ctx.counts.degraded} degraded, ${ctx.counts.offline} offline)`;
       case 'NOT_ALLOWLISTED':
         return (
           'every ONLINE node is private and this account is on no allowlist; ' +
@@ -285,19 +307,6 @@ export class SchedulerService {
       throw new AppError(result.reason, customerText[result.reason], 409);
     }
     return result.node;
-  }
-
-  /**
-   * Nodes that never reported a heartbeat are left to the watchdog (legacy
-   * records). Once a heartbeat exists, silence past the dead threshold means
-   * the agent is gone and the node must not receive new placements.
-   */
-  private heartbeatIsDead(n: Node): boolean {
-    const raw = (n as { lastHeartbeatAt?: Date | string | null }).lastHeartbeatAt;
-    if (!raw) return false;
-    const ts = new Date(raw).getTime();
-    if (!Number.isFinite(ts)) return true;
-    return Date.now() - ts >= HEARTBEAT_DEAD_MS;
   }
 
   /**
