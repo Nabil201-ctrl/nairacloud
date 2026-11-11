@@ -212,6 +212,27 @@ export const createInstanceSchema = z.object({
 
 export type CreateInstanceInput = z.infer<typeof createInstanceSchema>
 
+export const capacityCheckSchema = z.object({
+  available: z.boolean(),
+  reason: z.string().nullable().optional(),
+  message: z.string(),
+})
+
+export type CapacityCheck = z.infer<typeof capacityCheckSchema>
+
+/** Pre-flight: does the fleet have room for this plan right now? */
+export function useCheckCapacity() {
+  return useMutation({
+    mutationFn: ({ planId, image }: { planId: string; image?: string }) =>
+      apiFetch<CapacityCheck>(
+        `/v1/instances/capacity?planId=${encodeURIComponent(planId)}${
+          image ? `&image=${encodeURIComponent(image)}` : ""
+        }`,
+        { schema: capacityCheckSchema },
+      ),
+  })
+}
+
 export const createInstanceResponseSchema = z.object({
   instance: instanceSchema,
   next: z.object({

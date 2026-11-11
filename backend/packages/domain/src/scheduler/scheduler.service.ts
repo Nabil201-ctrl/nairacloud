@@ -14,7 +14,11 @@ export type ScheduleOpts = {
 
 /** Why one ONLINE node was passed over during selection. */
 export type NodeSkipReason =
-  'not-allowlisted' | 'runtime-incompatible' | 'not-dedicated' | 'pool-mismatch';
+  | 'not-allowlisted'
+  | 'runtime-incompatible'
+  | 'not-dedicated'
+  | 'pool-mismatch'
+  | 'stale-heartbeat';
 
 export type NodeSkip = { nodeId: string; name: string; reason: NodeSkipReason };
 
@@ -35,6 +39,13 @@ export type ScheduleResult =
   | { ok: false; reason: ScheduleFailure; detail: string; skipped: NodeSkip[] };
 
 const INCUS_IMAGES = new Set(['ubuntu-22.04', 'ubuntu-24.04']);
+
+/**
+ * A node marked ONLINE but silent for this long is effectively down. The
+ * heartbeat watchdog eventually flips its status, but placements must not be
+ * sent to a host whose agent has stopped answering in the meantime.
+ */
+const HEARTBEAT_DEAD_MS = 5 * 60_000;
 
 @Injectable()
 export class SchedulerService {
@@ -66,6 +77,10 @@ export class SchedulerService {
           skipped.push({ nodeId: n.id, name: n.name, reason: 'not-allowlisted' });
           continue;
         }
+      }
+      if (this.heartbeatIsDead(n)) {
+        skipped.push({ nodeId: n.id, name: n.name, reason: 'stale-heartbeat' });
+        continue;
       }
       if (!this.runtimeCompatible(n, opts)) {
         skipped.push({ nodeId: n.id, name: n.name, reason: 'runtime-incompatible' });
@@ -111,6 +126,8 @@ export class SchedulerService {
     if (online === 0) return 'NO_ONLINE_NODES';
     if (eligible > 0) return 'NO_CAPACITY';
     const reasons = new Set(skipped.map((s) => s.reason));
+    // Every ONLINE row is actually a dead host—treat it like having no servers.
+    if (reasons.size === 1 && reasons.has('stale-heartbeat')) return 'NO_ONLINE_NODES';
     if (reasons.size === 1) {
       return reasons.has('not-allowlisted') ? 'NOT_ALLOWLISTED' : 'RUNTIME_INCOMPATIBLE';
     }
@@ -268,6 +285,19 @@ export class SchedulerService {
       throw new AppError(result.reason, customerText[result.reason], 409);
     }
     return result.node;
+  }
+
+  /**
+   * Nodes that never reported a heartbeat are left to the watchdog (legacy
+   * records). Once a heartbeat exists, silence past the dead threshold means
+   * the agent is gone and the node must not receive new placements.
+   */
+  private heartbeatIsDead(n: Node): boolean {
+    const raw = (n as { lastHeartbeatAt?: Date | string | null }).lastHeartbeatAt;
+    if (!raw) return false;
+    const ts = new Date(raw).getTime();
+    if (!Number.isFinite(ts)) return true;
+    return Date.now() - ts >= HEARTBEAT_DEAD_MS;
   }
 
   /**

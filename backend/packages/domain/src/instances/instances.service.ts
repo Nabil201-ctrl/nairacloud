@@ -397,24 +397,12 @@ export class InstancesService {
     // when the fleet is full. The client can resend with `queueIfUnavailable`
     // to accept the wait and be provisioned automatically when capacity frees.
     // Partner orders and manual-allocation plans already waitlist by design.
-    if (!partnerProgram && plan.priceNgn > 0 && !isManualAllocation(plan as any)) {
-      if (!dto.queueIfUnavailable) {
-        const capacity = await this.scheduler.selectNode(
-          { cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb },
-          {
-            userId,
-            image: dto.image,
-            capSet: (plan as { capSet?: string }).capSet ?? 'minimal',
-          },
-        );
-        if (!capacity.ok) {
-          throw new AppError(
-            'CAPACITY_UNAVAILABLE',
-            'Our servers are full right now. You can pay now and we will start your instance automatically as soon as capacity frees up, or wait and buy when a slot opens.',
-            409,
-            { reason: capacity.reason },
-          );
-        }
+    if (!partnerProgram && !dto.queueIfUnavailable) {
+      const capacity = await this.capacityForPlan(plan, userId, dto.image);
+      if (!capacity.available) {
+        throw new AppError('CAPACITY_UNAVAILABLE', capacity.message, 409, {
+          reason: capacity.reason,
+        });
       }
     }
 
@@ -506,6 +494,63 @@ export class InstancesService {
         },
       };
     }
+  }
+
+  /**
+   * Customer-facing availability check used by the create page before it
+   * starts checkout. Same rules as the create-time gate: manual/dedicated
+   * plans are operator-allocated, free plans skip payment, and everything else
+   * must fit on a healthy ONLINE node right now.
+   */
+  async checkCapacity(
+    userId: string,
+    planId: string,
+    image = 'ubuntu-24.04',
+  ): Promise<{ available: boolean; reason: string | null; message: string }> {
+    const plan = await PlanModel.findOne({ _id: planId });
+    if (!plan || plan.status === PlanStatus.DISABLED) {
+      throw new AppError('PLAN_UNAVAILABLE', 'Plan is not available', 400);
+    }
+    return this.capacityForPlan(plan, userId, image);
+  }
+
+  private async capacityForPlan(
+    plan: {
+      id?: string;
+      cpu: number;
+      ramMb: number;
+      storageGb: number;
+      priceNgn: number;
+      capSet?: string;
+      allocationMode?: string | null;
+      dedicated?: boolean | null;
+    },
+    userId: string,
+    image: string,
+  ): Promise<{ available: boolean; reason: string | null; message: string }> {
+    if (!(plan.priceNgn > 0) || isManualAllocation(plan)) {
+      return { available: true, reason: null, message: 'Capacity available' };
+    }
+    const result = await this.scheduler.selectNode(
+      { cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb },
+      {
+        userId,
+        image,
+        capSet: plan.capSet ?? 'minimal',
+      },
+    );
+    if (result.ok) {
+      return { available: true, reason: null, message: 'Capacity available' };
+    }
+    this.logger.warn(
+      `capacity check failed plan=${plan.id ?? '-'} user=${userId} reason=${result.reason} — ${result.detail}`,
+    );
+    return {
+      available: false,
+      reason: result.reason,
+      message:
+        'Our servers are full right now. You can pay now and we will start your instance automatically as soon as capacity frees up, or wait and buy when a slot opens.',
+    };
   }
 
   async list(userId: string, page: number, limit: number) {

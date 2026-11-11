@@ -8,6 +8,7 @@ import {
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
+  AppError,
   Audit,
   CurrentUser,
   PaginationQueryDto,
@@ -179,6 +180,19 @@ export class InstancesController {
   })
   hostnameAvailable(@Param('hostname') hostname: string) {
     return this.instances.checkHostnameAvailable(hostname);
+  }
+
+  @Get('capacity')
+  @ApiOperation({
+    summary: 'Check whether a plan fits on available compute before checkout',
+  })
+  capacity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('planId') planId?: string,
+    @Query('image') image?: string,
+  ) {
+    if (!planId) throw new AppError('VALIDATION', 'planId is required', 400);
+    return this.instances.checkCapacity(user.id, planId, image);
   }
 
   @Get(':id')

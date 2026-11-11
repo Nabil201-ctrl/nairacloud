@@ -19,7 +19,7 @@ import {
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { useCreateInstance, type CreateInstanceInput } from "@/features/instances/instances"
+import { useCheckCapacity, useCreateInstance, type CreateInstanceInput } from "@/features/instances/instances"
 import { useCheckout } from "@/features/billing/billing"
 import { ApiError } from "@/lib/api-client"
 import { notifyError } from "@/lib/notify-error"
@@ -60,6 +60,7 @@ const createInstanceSchema = z.object({
 export default function NewInstancePage() {
   const router = useRouter()
   const createInstance = useCreateInstance()
+  const checkCapacity = useCheckCapacity()
   const startCheckout = useCheckout()
   const addSshKey = useCreateSshKey()
   const { data: plans = [] } = usePlans()
@@ -143,6 +144,24 @@ export default function NewInstancePage() {
   }
 
   const submitInstance = async (payload: CreateInstanceInput) => {
+    // Check compute before anything else so checkout never starts on a full
+    // (or unreachable) fleet. The create endpoint repeats this guard.
+    if (!payload.queueIfUnavailable) {
+      try {
+        const capacity = await checkCapacity.mutateAsync({
+          planId: payload.planId,
+          image: payload.image,
+        })
+        if (!capacity.available) {
+          setCapacityPrompt({ message: capacity.message, payload })
+          return
+        }
+      } catch (err) {
+        notifyError(err, "We couldn't check server capacity. Please try again.")
+        return
+      }
+    }
+
     try {
       const created = await createInstance.mutateAsync(payload)
       if (created.next.action === "checkout" && created.next.instanceId) {
@@ -196,6 +215,7 @@ export default function NewInstancePage() {
     Boolean(selectedPlanId) &&
     !(isSshKey && !sshKeySelected) &&
     !createInstance.isPending &&
+    !checkCapacity.isPending &&
     !startCheckout.isPending
 
   return (
@@ -558,7 +578,7 @@ export default function NewInstancePage() {
             )}
 
             <Button type="submit" disabled={!canCreate} className="w-full">
-              {createInstance.isPending ? "Creating…" : "Create instance"}
+              {checkCapacity.isPending ? "Checking capacity…" : createInstance.isPending ? "Creating…" : "Create instance"}
             </Button>
           </CardContent>
         </Card>
@@ -597,7 +617,7 @@ export default function NewInstancePage() {
               </p>
             </div>
             <Button type="submit" disabled={!canCreate} className="shrink-0">
-              {createInstance.isPending ? "Creating…" : "Create"}
+              {checkCapacity.isPending ? "Checking…" : createInstance.isPending ? "Creating…" : "Create"}
             </Button>
           </div>
         </div>

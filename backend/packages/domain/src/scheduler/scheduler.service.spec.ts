@@ -81,6 +81,30 @@ describe('SchedulerService', () => {
     find.mockRestore();
   });
 
+  it('treats an ONLINE node with a dead heartbeat as unavailable', async () => {
+    const dead = { ...node({ id: 'dead-1' }), lastHeartbeatAt: new Date(Date.now() - 10 * 60_000) };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dead] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('NO_ONLINE_NODES');
+      expect(result.skipped).toEqual([
+        { nodeId: 'dead-1', name: 'NODE-01', reason: 'stale-heartbeat' },
+      ]);
+    }
+    find.mockRestore();
+  });
+
+  it('still places on an ONLINE node with a fresh heartbeat', async () => {
+    const alive = { ...node({ id: 'alive-1' }), lastHeartbeatAt: new Date() };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([alive] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask);
+    expect(result.ok).toBe(true);
+    find.mockRestore();
+  });
+
   it('skips Incus nodes for DinD (capSet=docker) plans', async () => {
     const incus = { ...node({ id: 'incus-1' }), runtime: 'incus' };
     const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([incus] as any);
