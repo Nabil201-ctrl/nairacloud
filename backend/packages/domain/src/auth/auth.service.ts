@@ -282,6 +282,10 @@ export class AuthService {
       throw new AppError('INVALID_CREDENTIALS', 'Invalid email or password', 401);
     }
     if (user.status === UserStatus.PENDING_VERIFICATION) {
+      // Keep password sign-in on the same verification flow as Google sign-up.
+      // A fresh link means users do not have to find the original email or use
+      // a separate resend screen after an interrupted signup.
+      await this.issueAndSendVerificationToken(user.email, user.name, { waitForMail: false });
       throw new AppError('EMAIL_UNVERIFIED', 'Verify your email before logging in', 403);
     }
     if (
@@ -769,7 +773,8 @@ export class AuthService {
     const token = randomToken(32);
     await this.redis.set(REDIS_KEYS.emailVerify(token), email, 'EX', OTP_TTL_SECONDS);
     await this.redis.del(REDIS_KEYS.emailVerifyAttempts(email));
-    const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
+    const frontendBase =
+      (this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001').trim().replace(/\/+$/, '');
     const verifyUrl = `${frontendBase}/verify-email?token=${token}`;
     const tpl = verifyEmailUrl(name, token, verifyUrl);
     const send = this.mail.send({ to: email, ...tpl });

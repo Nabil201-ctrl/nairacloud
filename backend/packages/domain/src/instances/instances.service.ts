@@ -386,6 +386,8 @@ export class InstancesService {
     // when the fleet is full. The client can resend with `queueIfUnavailable`
     // to accept the wait and be provisioned automatically when capacity frees.
     // Partner orders and manual-allocation plans already waitlist by design.
+    // A full fleet is allowed only when the customer explicitly opts into the
+    // paid queue. The frontend always performs the availability check first.
     if (!partnerProgram && !dto.queueIfUnavailable) {
       const capacity = await this.capacityForPlan(plan, userId, dto.image);
       if (!capacity.available) {

@@ -135,6 +135,8 @@ export class AuthController {
   @Get('google/callback')
   @ApiOperation({ summary: 'Google OAuth callback — exchanges code and starts a session' })
   async googleCallback(@Req() req: Request, @Res() res: Response) {
+    const frontendBase =
+      (this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001').trim().replace(/\/+$/, '');
     const code = req.query.code as string | undefined;
     const error = req.query.error as string | undefined;
     const state = req.query.state as string | undefined;
@@ -149,7 +151,7 @@ export class AuthController {
             ? 'missing_state'
             : `state_mismatch(query=${state}, cookie=${cookieState ?? 'none'})`;
       this.logger?.error?.(`Google OAuth callback failed: ${reason}`);
-      return res.redirect(`${this.config.get('FRONTEND_URL')}/login?error=oauth_failed`);
+      return res.redirect(`${frontendBase}/login?error=oauth_failed`);
     }
 
     res.clearCookie('nc_google_oauth_state', { path: '/' });
@@ -161,8 +163,6 @@ export class AuthController {
         req.ip ??
         '0.0.0.0';
       const result = await this.auth.googleLogin(info, clientIp, req.headers['user-agent']);
-
-      const frontendBase = this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001';
 
       // Unverified accounts get no session: send them to the verification page
       // instead of setting cookies and letting them walk into the app.
@@ -184,7 +184,7 @@ export class AuthController {
       this.logger?.error?.(
         `Google OAuth callback failed: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return res.redirect(`${this.config.get('FRONTEND_URL')}/login?error=oauth_failed`);
+      return res.redirect(`${frontendBase}/login?error=oauth_failed`);
     }
   }
 

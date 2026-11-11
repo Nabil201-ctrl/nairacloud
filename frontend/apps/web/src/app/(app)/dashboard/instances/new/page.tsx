@@ -654,7 +654,7 @@ export default function NewInstancePage() {
               Wait for capacity
             </Button>
             <Button type="button" onClick={() => void continueWithPayment()} disabled={createInstance.isPending}>
-              {createInstance.isPending ? "Starting checkout…" : "Continue with payment"}
+              {createInstance.isPending ? "Starting checkout…" : "Pay and queue instance"}
             </Button>
           </div>
         </DialogContent>
