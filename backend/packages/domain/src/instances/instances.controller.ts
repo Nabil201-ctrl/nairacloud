@@ -182,7 +182,9 @@ export class InstancesController {
     return this.instances.checkHostnameAvailable(hostname);
   }
 
-  @Get('capacity')
+  // Two segments on purpose: a bare `capacity` route can be captured by
+  // `@Get(':id')` depending on registration order and report "Instance not found".
+  @Get('capacity/check')
   @ApiOperation({
     summary: 'Check whether a plan fits on available compute before checkout',
   })

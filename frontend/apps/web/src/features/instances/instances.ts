@@ -225,7 +225,7 @@ export function useCheckCapacity() {
   return useMutation({
     mutationFn: ({ planId, image }: { planId: string; image?: string }) =>
       apiFetch<CapacityCheck>(
-        `/v1/instances/capacity?planId=${encodeURIComponent(planId)}${
+        `/v1/instances/capacity/check?planId=${encodeURIComponent(planId)}${
           image ? `&image=${encodeURIComponent(image)}` : ""
         }`,
         { schema: capacityCheckSchema },

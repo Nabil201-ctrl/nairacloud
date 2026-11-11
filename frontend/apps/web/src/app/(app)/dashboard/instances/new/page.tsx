@@ -157,8 +157,15 @@ export default function NewInstancePage() {
           return
         }
       } catch (err) {
-        notifyError(err, "We couldn't check server capacity. Please try again.")
-        return
+        // An older API build may not expose the pre-flight route yet. The
+        // create endpoint repeats this check, so fall through instead of
+        // blocking the customer.
+        const missingRoute =
+          err instanceof ApiError && (err.status === 404 || err.status === 405)
+        if (!missingRoute) {
+          notifyError(err, "We couldn't check server capacity. Please try again.")
+          return
+        }
       }
     }
 
