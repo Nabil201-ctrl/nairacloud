@@ -65,6 +65,8 @@ import {
   validateRouteLabel,
 } from './site-routes';
 import { marketplaceAppPort } from '../provisioning/marketplace-app-install';
+import { SchedulerService } from '../scheduler/scheduler.service';
+import { isManualAllocation } from '../plans/allocation-mode';
 
 /** Primary public website URL (web route on nairacloud.xyz). */
 export function platformWebsiteUrl(
@@ -232,6 +234,7 @@ export class InstancesService {
     private readonly governor: ResourceGovernorService,
     private readonly referrals: ReferralService,
     private readonly platformDns: PlatformDnsService,
+    private readonly scheduler: SchedulerService,
   ) {}
 
   async create(
@@ -247,6 +250,7 @@ export class InstancesService {
       authMethod?: 'ssh-key' | 'password';
       rootPassword?: string;
       payWith?: 'checkout';
+      queueIfUnavailable?: boolean;
       env?: Record<string, string>;
       managedServices?: string[];
     },
@@ -388,6 +392,31 @@ export class InstancesService {
       };
     }
     await this.assertPlatformHostsAvailable(null, hostname, createRoutes);
+
+    // Capacity pre-check: paid customer orders are stopped here before payment
+    // when the fleet is full. The client can resend with `queueIfUnavailable`
+    // to accept the wait and be provisioned automatically when capacity frees.
+    // Partner orders and manual-allocation plans already waitlist by design.
+    if (!partnerProgram && plan.priceNgn > 0 && !isManualAllocation(plan as any)) {
+      if (!dto.queueIfUnavailable) {
+        const capacity = await this.scheduler.selectNode(
+          { cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb },
+          {
+            userId,
+            image: dto.image,
+            capSet: (plan as { capSet?: string }).capSet ?? 'minimal',
+          },
+        );
+        if (!capacity.ok) {
+          throw new AppError(
+            'CAPACITY_UNAVAILABLE',
+            'Our servers are full right now. You can pay now and we will start your instance automatically as soon as capacity frees up, or wait and buy when a slot opens.',
+            409,
+            { reason: capacity.reason },
+          );
+        }
+      }
+    }
 
     // Partner provisioning: hosting platforms provision instances on our
     // infrastructure for their customers. Wholesale pricing applies, there is

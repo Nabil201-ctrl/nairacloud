@@ -14,7 +14,7 @@ export const checkoutResponseSchema = z.object({
   authorization_url: z.string(),
   access_code: z.string(),
   reference: z.string(),
-  publicKey: z.string().nullable(),
+  publicKey: z.string().nullable().optional(),
 })
 
 export type CheckoutResponse = z.infer<typeof checkoutResponseSchema>
@@ -26,6 +26,24 @@ export function useCheckout() {
         method: "POST",
         json: input,
         schema: checkoutResponseSchema,
+      }),
+  })
+}
+
+export const verifyCheckoutSchema = z.object({
+  queued: z.boolean(),
+  reference: z.string(),
+})
+
+export type VerifyCheckoutResponse = z.infer<typeof verifyCheckoutSchema>
+
+export function useVerifyCheckout() {
+  return useMutation({
+    mutationFn: (reference: string) =>
+      apiFetch<VerifyCheckoutResponse>("/v1/billing/checkout/verify", {
+        method: "POST",
+        json: { reference },
+        schema: verifyCheckoutSchema,
       }),
   })
 }

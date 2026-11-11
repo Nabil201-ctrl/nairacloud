@@ -20,6 +20,9 @@ import { Page, PageHeader } from "@/components/app-shell/page"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useCreateInstance, type CreateInstanceInput } from "@/features/instances/instances"
+import { useCheckout } from "@/features/billing/billing"
+import { ApiError } from "@/lib/api-client"
+import { notifyError } from "@/lib/notify-error"
 import { usePlans, type Plan } from "@/features/plans/plans"
 import { useSshKeys, type SshKey, useCreateSshKey } from "@/features/ssh-keys/ssh-keys"
 import { ngn } from "@/lib/plans"
@@ -57,6 +60,7 @@ const createInstanceSchema = z.object({
 export default function NewInstancePage() {
   const router = useRouter()
   const createInstance = useCreateInstance()
+  const startCheckout = useCheckout()
   const addSshKey = useCreateSshKey()
   const { data: plans = [] } = usePlans()
   const { data: sshKeys = [] } = useSshKeys()
@@ -67,6 +71,10 @@ export default function NewInstancePage() {
   const [dockerFilter, setDockerFilter] = useState<"all" | "docker" | "no-docker">("all")
   const [authMethod, setAuthMethod] = useState<"ssh-key" | "password">("ssh-key")
   const [addKeyOpen, setAddKeyOpen] = useState(false)
+  const [capacityPrompt, setCapacityPrompt] = useState<{
+    message: string
+    payload: CreateInstanceInput
+  } | null>(null)
 
   const addKeyForm = useForm<z.infer<typeof addSshKeySchema>>({
     resolver: zodResolver(addSshKeySchema),
@@ -115,9 +123,12 @@ export default function NewInstancePage() {
     }
   }
 
-  const onSubmit = async (values: z.infer<typeof createInstanceSchema>) => {
+  const buildPayload = (
+    values: z.infer<typeof createInstanceSchema>,
+    queueIfUnavailable = false,
+  ): CreateInstanceInput => {
     // Omit null/empty optionals — Nest forbidNonWhitelisted + IsString reject `null`.
-    const payload: CreateInstanceInput = {
+    return {
       planId: selectedPlanId ?? values.planId,
       hostname: values.hostname.trim().toLowerCase(),
       image: (selectedImage as CreateInstanceInput["image"]) || values.image,
@@ -127,14 +138,45 @@ export default function NewInstancePage() {
       region: values.region || "Nigeria",
       ...(isSshKey && selectedSshKeyId ? { sshKeyId: selectedSshKeyId } : {}),
       ...(!isSshKey && values.rootPassword ? { rootPassword: values.rootPassword } : {}),
+      ...(queueIfUnavailable ? { queueIfUnavailable: true } : {}),
     }
+  }
+
+  const submitInstance = async (payload: CreateInstanceInput) => {
     try {
-      await createInstance.mutateAsync(payload)
-      toast.success("Instance creation started")
-      router.push("/dashboard/instances")
-    } catch {
-      // error toast handled by mutation
+      const created = await createInstance.mutateAsync(payload)
+      if (created.next.action === "checkout" && created.next.instanceId) {
+        try {
+          const checkout = await startCheckout.mutateAsync({ instanceId: created.next.instanceId })
+          toast.success("Redirecting to secure checkout…")
+          window.location.assign(checkout.authorization_url)
+        } catch (err) {
+          notifyError(err, "We couldn't start payment. Your instance is saved — retry from the dashboard.")
+          router.push(`/dashboard/instances/${created.instance.id}`)
+        }
+        return
+      }
+      toast.success(created.next.message || "Instance creation started")
+      router.push(`/dashboard/instances/${created.instance.id}`)
+    } catch (err) {
+      // The fleet is full. Ask the customer whether they want to pay now and
+      // queue, or wait until capacity is available before buying.
+      if (err instanceof ApiError && err.code === "CAPACITY_UNAVAILABLE") {
+        setCapacityPrompt({ message: err.message, payload })
+      }
+      // Other errors are toasted by the mutation's onError handler.
     }
+  }
+
+  const onSubmit = async (values: z.infer<typeof createInstanceSchema>) => {
+    await submitInstance(buildPayload(values))
+  }
+
+  const continueWithPayment = async () => {
+    if (!capacityPrompt) return
+    const payload = { ...capacityPrompt.payload, queueIfUnavailable: true }
+    setCapacityPrompt(null)
+    await submitInstance(payload)
   }
 
   const onAddKeySubmit = async (values: z.infer<typeof addSshKeySchema>) => {
@@ -151,7 +193,10 @@ export default function NewInstancePage() {
   }
 
   const canCreate =
-    Boolean(selectedPlanId) && !(isSshKey && !sshKeySelected) && !createInstance.isPending
+    Boolean(selectedPlanId) &&
+    !(isSshKey && !sshKeySelected) &&
+    !createInstance.isPending &&
+    !startCheckout.isPending
 
   return (
     <Page width="wide" className="pb-28 lg:pb-8">
@@ -557,6 +602,36 @@ export default function NewInstancePage() {
           </div>
         </div>
       </form>
+
+      <Dialog
+        open={capacityPrompt !== null}
+        onOpenChange={(open) => {
+          if (!open && !createInstance.isPending) setCapacityPrompt(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Our servers are full right now</DialogTitle>
+            <DialogDescription>
+              {capacityPrompt?.message ??
+                "We don't have enough compute for this plan at the moment. You can pay now and we'll start your instance automatically as soon as a slot frees up, or wait and buy later."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCapacityPrompt(null)}
+              disabled={createInstance.isPending}
+            >
+              Wait for capacity
+            </Button>
+            <Button type="button" onClick={() => void continueWithPayment()} disabled={createInstance.isPending}>
+              {createInstance.isPending ? "Starting checkout…" : "Continue with payment"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={addKeyOpen} onOpenChange={setAddKeyOpen}>
         <DialogContent>

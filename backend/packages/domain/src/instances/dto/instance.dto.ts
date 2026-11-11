@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -27,6 +28,15 @@ export class CreateInstanceDto {
   @IsOptional()
   @IsIn(['checkout'])
   payWith?: 'checkout';
+
+  /**
+   * Set after the customer accepts that the fleet is full: create the order
+   * anyway so payment can proceed and it gets provisioned when capacity frees.
+   */
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  queueIfUnavailable?: boolean;
 
   @ApiPropertyOptional({ example: 'web-01' })
   @IsOptional()

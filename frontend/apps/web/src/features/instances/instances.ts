@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { z } from "zod"
 
-import { apiFetch } from "@/lib/api-client"
+import { apiFetch, ApiError } from "@/lib/api-client"
 import { notifyError } from "@/lib/notify-error"
 
 export const siteRouteSchema = z.object({
@@ -206,6 +206,8 @@ export const createInstanceSchema = z.object({
   rootPassword: z.string().min(8).max(128).optional(),
   sshKeyId: z.string().optional(),
   payWith: z.literal("checkout").default("checkout"),
+  /** Customer accepted that capacity is short and wants to pay now + queue. */
+  queueIfUnavailable: z.boolean().optional(),
 })
 
 export type CreateInstanceInput = z.infer<typeof createInstanceSchema>
@@ -215,6 +217,7 @@ export const createInstanceResponseSchema = z.object({
   next: z.object({
     action: z.string(),
     message: z.string(),
+    instanceId: z.string().optional(),
   }),
 })
 
@@ -233,6 +236,9 @@ export function useCreateInstance() {
       void queryClient.invalidateQueries({ queryKey: instanceKeys.all })
     },
     onError: (error) => {
+      // Capacity shortage is handled inline by the create page so it can offer
+      // "pay now and queue" vs "wait". Don't fire a generic error toast too.
+      if (error instanceof ApiError && error.code === "CAPACITY_UNAVAILABLE") return
       notifyError(error, "We couldn't create your instance.")
     },
   })
