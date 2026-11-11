@@ -537,7 +537,7 @@ export class InstancesService {
       available: false,
       reason: result.reason,
       message:
-        'No compute servers are available at the moment. You can wait, or continue and we will start your instance automatically when capacity frees up.',
+        'We are setting up more servers at the moment. Please wait, or continue and we will start your instance automatically when capacity is available.',
     };
   }
 

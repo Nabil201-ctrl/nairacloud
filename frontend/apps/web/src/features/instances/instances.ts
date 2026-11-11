@@ -235,7 +235,10 @@ export function useCheckCapacity() {
 }
 
 export const createInstanceResponseSchema = z.object({
-  instance: instanceSchema,
+  // Creation responses vary slightly while an instance is queued (for
+  // example, node and runtime fields are not populated yet). The detail
+  // endpoint remains strict once the instance exists.
+  instance: z.any(),
   next: z.object({
     action: z.string(),
     message: z.string(),

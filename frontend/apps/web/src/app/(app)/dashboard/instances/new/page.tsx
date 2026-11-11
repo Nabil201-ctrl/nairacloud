@@ -638,7 +638,7 @@ export default function NewInstancePage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Our servers are full right now</DialogTitle>
+            <DialogTitle>We are setting up more servers</DialogTitle>
             <DialogDescription>
               {capacityPrompt?.message ??
                 "We don't have enough compute for this plan at the moment. You can pay now and we'll start your instance automatically as soon as a slot frees up, or wait and buy later."}
