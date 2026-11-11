@@ -388,7 +388,7 @@ export class InstancesService {
     // Partner orders and manual-allocation plans already waitlist by design.
     // A full fleet is allowed only when the customer explicitly opts into the
     // paid queue. The frontend always performs the availability check first.
-    if (!partnerProgram && !dto.queueIfUnavailable) {
+    if (!partnerProgram && (!dto.queueIfUnavailable || !(plan.priceNgn > 0))) {
       const capacity = await this.capacityForPlan(plan, userId, dto.image);
       if (!capacity.available) {
         throw new AppError('CAPACITY_UNAVAILABLE', capacity.message, 409, {
@@ -519,9 +519,6 @@ export class InstancesService {
     userId: string,
     image: string,
   ): Promise<{ available: boolean; reason: string | null; message: string }> {
-    if (!(plan.priceNgn > 0) || isManualAllocation(plan)) {
-      return { available: true, reason: null, message: 'Capacity available' };
-    }
     const result = await this.scheduler.selectNode(
       { cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb },
       {
@@ -540,7 +537,7 @@ export class InstancesService {
       available: false,
       reason: result.reason,
       message:
-        'Our servers are full right now. You can pay now and we will start your instance automatically as soon as capacity frees up, or wait and buy when a slot opens.',
+        'No compute servers are available at the moment. You can wait, or continue and we will start your instance automatically when capacity frees up.',
     };
   }
 
