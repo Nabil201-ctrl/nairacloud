@@ -1,4 +1,5 @@
 import { RequestMethod, ValidationPipe } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -8,6 +9,7 @@ import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { gunzipSync } from 'zlib';
 import { GlobalExceptionFilter, TransformInterceptor, corsOrigins } from '@nairacloud/common';
+import { IdempotencyInterceptor, REDIS } from '@nairacloud/domain';
 import * as Sentry from '@sentry/node';
 import { AppModule } from './app.module';
 
@@ -158,7 +160,10 @@ async function bootstrap() {
     }),
   );
   app.useGlobalFilters(new GlobalExceptionFilter());
-  app.useGlobalInterceptors(new TransformInterceptor());
+  app.useGlobalInterceptors(
+    new TransformInterceptor(),
+    new IdempotencyInterceptor(app.get(Reflector), app.get(REDIS)),
+  );
 
   const swagger = new DocumentBuilder()
     .setTitle('NairaCloud API')

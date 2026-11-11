@@ -38,6 +38,7 @@ export const instanceSchema = z.object({
   rootPassword: z.string().nullable().default(null),
   providerRef: z.string().nullable().default(null),
   errorMessage: z.string().nullable().default(null),
+  partnerBuild: z.boolean().nullable().optional().default(false),
   autoRenew: z.boolean().nullable().default(null),
   payAsYouGoEnabled: z.boolean().nullable().default(false),
   autoBackupEnabled: z.boolean().nullable().default(false),

@@ -7,6 +7,7 @@ import { MongooseModule } from '@nairacloud/mongoose';
 import { ProviderAdapterModule } from '@nairacloud/provider-adapter';
 import { RolesGuard } from '@nairacloud/common';
 import { MfaGuard } from '@nairacloud/common';
+import { PaymentGuard } from './guards/payment.guard';
 import { AdminModule } from './admin/admin.module';
 import { AlertsModule } from './alerts/alerts.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
@@ -126,6 +127,7 @@ import { SecurityModule } from './security/security.module';
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: AgentMutationGuard },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: PaymentGuard },
   ],
 })
 export class CoreModule {}

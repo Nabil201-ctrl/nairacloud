@@ -43,6 +43,7 @@ import {
   type Instance,
   type SiteRoute,
 } from "@/features/instances/instances"
+import { useCheckout } from "@/features/billing/billing"
 import { notifyError } from "@/lib/notify-error"
 import { cn } from "@/lib/utils"
 
@@ -71,11 +72,31 @@ function isRunningStatus(status: string | null | undefined): boolean {
 /** Order is paid/accepted but the guest is not usable yet. */
 function isWaitingStatus(status: string | null | undefined): boolean {
   const key = (status ?? "").trim().toUpperCase()
-  return key === "WAITLISTED" || key === "BOOTING" || key === "PROVISIONING"
+  return key === "CREATING" || key === "WAITLISTED" || key === "BOOTING" || key === "PROVISIONING"
+}
+
+/**
+ * A checkout order exists but Paystack was never completed. It must not look
+ * like a provisioning instance — offer the customer the payment link instead.
+ */
+function isAwaitingPayment(instance: Instance): boolean {
+  const status = (instance.status ?? "").trim().toUpperCase()
+  if (status !== "CREATING") return false
+  if (instance.nodeId || instance.subscription) return false
+  if ((instance.plan?.priceNgn ?? 0) === 0) return false
+  if (instance.partnerBuild) return false
+  return true
 }
 
 function waitingCopy(instance: Instance): { title: string; body: string; stage: string } {
   const status = (instance.status ?? "").toUpperCase()
+  if (isAwaitingPayment(instance)) {
+    return {
+      title: "Complete your payment",
+      stage: "Payment pending",
+      body: "This order has not been paid yet, so nothing has been provisioned. Complete the Paystack checkout to start your instance.",
+    }
+  }
   const manual =
     instance.plan?.allocationMode === "manual" ||
     (instance.plan?.allocationMode == null && Boolean(instance.plan?.dedicated))
@@ -194,6 +215,7 @@ export default function InstanceDetailPage() {
   const restartInstance = useInstanceRestart()
   const deleteInstance = useDeleteInstance()
   const rebuildInstance = useRebuildInstance()
+  const checkout = useCheckout()
 
   const [tab, setTab] = useState<Tab>("Overview")
   const [confirm, setConfirm] = useState<"rebuild" | "destroy" | null>(null)
@@ -241,6 +263,15 @@ export default function InstanceDetailPage() {
     }
   }
 
+  const completePayment = async () => {
+    try {
+      const next = await checkout.mutateAsync({ instanceId: id })
+      window.location.assign(next.authorization_url)
+    } catch (error) {
+      notifyError(error, "We couldn't start payment. Please try again.")
+    }
+  }
+
   if (detail.error && !instance) {
     return (
       <Page width="wide">
@@ -277,6 +308,7 @@ export default function InstanceDetailPage() {
 
   if (isWaitingStatus(status)) {
     const copy = waitingCopy(instance)
+    const awaitingPayment = isAwaitingPayment(instance)
     return (
       <Page width="narrow">
         <PageHeader
@@ -311,11 +343,19 @@ export default function InstanceDetailPage() {
 
           <ol className="mt-8 grid gap-3 sm:grid-cols-3">
             {[
-              { done: true, label: "Order received", hint: "Payment confirmed" },
               {
-                done: status !== "WAITLISTED",
+                done: !awaitingPayment,
+                label: "Order received",
+                hint: awaitingPayment ? "Awaiting payment" : "Payment confirmed",
+              },
+              {
+                done: !awaitingPayment && status !== "WAITLISTED",
                 label: "Cluster allocated",
-                hint: status === "WAITLISTED" ? "In progress" : "Done",
+                hint: awaitingPayment
+                  ? "Starts after payment"
+                  : status === "WAITLISTED"
+                    ? "In progress"
+                    : "Done",
               },
               {
                 done: false,
@@ -337,10 +377,16 @@ export default function InstanceDetailPage() {
           </ol>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Button variant="outline" size="sm" onClick={() => void detail.refetch()} disabled={detail.isFetching}>
-              <Icon name="refresh" size="xs" />
-              {detail.isFetching ? "Checking…" : "Check status"}
-            </Button>
+            {awaitingPayment ? (
+              <Button size="sm" onClick={() => void completePayment()} disabled={checkout.isPending}>
+                {checkout.isPending ? "Starting checkout…" : "Complete payment"}
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => void detail.refetch()} disabled={detail.isFetching}>
+                <Icon name="refresh" size="xs" />
+                {detail.isFetching ? "Checking…" : "Check status"}
+              </Button>
+            )}
             <Link href="/dashboard/support" className="text-xs text-brand-ink underline underline-offset-4 hover:text-brand-ink/80">
               Need help? Contact support
             </Link>

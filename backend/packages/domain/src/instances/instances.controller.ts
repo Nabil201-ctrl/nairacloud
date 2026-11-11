@@ -12,6 +12,7 @@ import {
   Audit,
   CurrentUser,
   PaginationQueryDto,
+  RequirePayment,
   Roles,
   type AuthenticatedUser,
 } from '@nairacloud/common';
@@ -286,6 +287,7 @@ export class InstancesController {
   }
 
   @Post(':id/action')
+  @RequirePayment()
   @Audit({ action: 'instance.action', resource: 'Instance' })
   @ApiOperation({ summary: 'Execute a power action: START | STOP | REBOOT | REBUILD' })
   action(
@@ -320,24 +322,28 @@ export class InstancesController {
   }
 
   @Post(':id/start')
+  @RequirePayment()
   @Audit({ action: 'instance.start', resource: 'Instance' })
   start(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.start(user.id, id, user.role);
   }
 
   @Post(':id/stop')
+  @RequirePayment()
   @Audit({ action: 'instance.stop', resource: 'Instance' })
   stop(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.stop(user.id, id, user.role);
   }
 
   @Post(':id/restart')
+  @RequirePayment()
   @Audit({ action: 'instance.restart', resource: 'Instance' })
   restart(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.restart(user.id, id, user.role);
   }
 
   @Post(':id/ports')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.port.publish', resource: 'Instance' })
   @ApiOperation({
@@ -352,6 +358,7 @@ export class InstancesController {
   }
 
   @Delete(':id/ports/:hostPort')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.port.unpublish', resource: 'Instance' })
   @ApiOperation({ summary: 'Remove a previously published service port (not SSH)' })
@@ -364,6 +371,7 @@ export class InstancesController {
   }
 
   @Post(':id/domains')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.domain.attach', resource: 'Instance' })
   @ApiOperation({ summary: 'Attach a custom hostname (DNS A/AAAA must point at the node IP)' })
@@ -376,6 +384,7 @@ export class InstancesController {
   }
 
   @Delete(':id/domains/:domain')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.domain.detach', resource: 'Instance' })
   @ApiOperation({ summary: 'Remove a previously attached custom hostname' })
@@ -388,6 +397,7 @@ export class InstancesController {
   }
 
   @Post(':id/routes')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.route.create', resource: 'Instance' })
   @ApiOperation({
@@ -403,6 +413,7 @@ export class InstancesController {
   }
 
   @Patch(':id/routes/:label')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.route.update', resource: 'Instance' })
   @ApiOperation({ summary: 'Change the in-guest origin port for a site' })
@@ -416,6 +427,7 @@ export class InstancesController {
   }
 
   @Delete(':id/routes/:label')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.route.delete', resource: 'Instance' })
   @ApiOperation({ summary: 'Remove a site (instance must keep at least one)' })
@@ -428,6 +440,7 @@ export class InstancesController {
   }
 
   @Patch(':id/web-origin')
+  @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Audit({ action: 'instance.web.origin', resource: 'Instance' })
   @ApiOperation({
@@ -442,6 +455,7 @@ export class InstancesController {
   }
 
   @Post(':id/rebuild')
+  @RequirePayment()
   @Audit({ action: 'instance.rebuild', resource: 'Instance' })
   rebuild(
     @CurrentUser() user: AuthenticatedUser,

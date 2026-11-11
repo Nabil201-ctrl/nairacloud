@@ -58,6 +58,13 @@ function resolveCapSet(
   return 'minimal';
 }
 
+/**
+ * A paid order that never reaches Paystack success is abandoned. Keep it
+ * around long enough for a slow checkout, then drop it so unpaid orders do
+ * not linger in the dashboard looking like they are provisioning.
+ */
+const ABANDONED_CHECKOUT_MS = 30 * 60_000;
+
 /** Parse a URL, or null when it is missing or malformed. */
 function safeUrl(value?: string): URL | null {
   if (!value) return null;
@@ -89,6 +96,9 @@ export class ProvisioningService {
   async provision(instanceId: string, opts?: { nodeId?: string }): Promise<void> {
     const instance = await InstanceModel.findOne({ _id: instanceId });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    // A queued job may outlive the order (user cancelled, abandoned checkout
+    // sweep, delete race). Never bring a removed order back to life.
+    if (instance.deletedAt || instance.status === InstanceStatus.DELETED) return;
     const [plan, sshKey, user] = await Promise.all([
       PlanModel.findOne({ _id: instance.planId }),
       SshKeyModel.findOne({ _id: instance.sshKeyId }),
@@ -500,6 +510,15 @@ export class ProvisioningService {
       try {
         const plan = await PlanModel.findOne({ _id: instance.planId });
         if (plan && isManualAllocation(plan)) continue;
+        // Defensive: a waitlisted order must still be paid before we ever
+        // place it. Unpaid orders are dropped by the creating-sweep instead.
+        if (plan && plan.priceNgn > 0 && !instance.partnerBuild) {
+          const paid = await PaymentModel.exists({
+            instanceId: instance.id,
+            status: PaymentStatus.SUCCESS,
+          });
+          if (!paid) continue;
+        }
         await this.provision(instance.id);
         // provision() flips WAITLISTED → RUNNING (or back to WAITLISTED).
         const after = await InstanceModel.findById(instance.id).select('status');
@@ -551,6 +570,8 @@ export class ProvisioningService {
               'MANUAL_ALLOCATION',
               'Awaiting manual cluster allocation',
             );
+          } else {
+            await this.dropAbandonedCheckout(instance);
           }
           continue;
         }
@@ -582,12 +603,54 @@ export class ProvisioningService {
             { instanceId: instance.id },
             { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
           );
+        } else {
+          await this.dropAbandonedCheckout(instance);
         }
       } catch (err) {
         this.logger.warn(
           `creating-sweep: ${instance.id} failed: ${err instanceof Error ? err.message : err}`,
         );
       }
+    }
+  }
+
+  /**
+   * Delete a checkout order that was created but never paid (Paystack was
+   * closed/abandoned). Such an order must never be scheduled, but leaving it
+   * in CREATING makes the dashboard show a phantom instance. Only orders past
+   * the abandon window, still unallocated, and with no successful payment are
+   * removed.
+   */
+  private async dropAbandonedCheckout(instance: {
+    id: string;
+    hostname?: string | null;
+    createdAt?: Date | string | null;
+  }): Promise<void> {
+    const created = instance.createdAt ? new Date(instance.createdAt).getTime() : NaN;
+    if (!Number.isFinite(created) || Date.now() - created < ABANDONED_CHECKOUT_MS) return;
+
+    const paid = await PaymentModel.exists({
+      instanceId: instance.id,
+      status: PaymentStatus.SUCCESS,
+    });
+    if (paid) return;
+
+    await PaymentModel.updateMany(
+      { instanceId: instance.id, status: PaymentStatus.PENDING },
+      { $set: { status: PaymentStatus.FAILED } },
+    );
+    const dropped = await InstanceModel.updateOne(
+      {
+        _id: instance.id,
+        status: InstanceStatus.CREATING,
+        $or: [{ nodeId: null }, { nodeId: { $exists: false } }, { nodeId: '' }],
+      },
+      { $set: { status: InstanceStatus.DELETED, deletedAt: new Date(), updatedAt: new Date() } },
+    );
+    if (dropped.modifiedCount) {
+      this.logger.log(
+        `creating-sweep: dropped abandoned unpaid checkout ${instance.id} (${instance.hostname ?? '-'})`,
+      );
     }
   }
 

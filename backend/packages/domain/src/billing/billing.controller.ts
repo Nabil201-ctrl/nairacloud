@@ -18,6 +18,7 @@ import { Request } from 'express';
 import {
   AppError,
   CurrentUser,
+  Idempotent,
   JOBS,
   PaginationQueryDto,
   Public,
@@ -60,6 +61,10 @@ export class BillingController {
 
   @Post('checkout')
   @ApiCookieAuth('access-cookie')
+  @Idempotent({
+    keyGenerator: (req, body) => `checkout:${req.user?.id}:${body?.instanceId}`,
+    ttlSeconds: 24 * 3600,
+  })
   @ApiOperation({
     summary:
       'Create a Paystack transaction. Frontend must not treat the redirect as payment success.',
@@ -76,6 +81,10 @@ export class BillingController {
   @Post('checkout/verify')
   @ApiCookieAuth('access-cookie')
   @SkipCsrf()
+  @Idempotent({
+    keyGenerator: (req, body) => `verify:${body?.reference}`,
+    ttlSeconds: 3600,
+  })
   @ApiOperation({
     summary: 'Immediately verify a Paystack checkout reference and provision on success.',
   })
@@ -97,6 +106,10 @@ export class BillingController {
 
   @Public()
   @SkipCsrf()
+  @Idempotent({
+    keyGenerator: (req) => `webhook:${req.headers['x-paystack-signature']}:${JSON.stringify(req.body?.data?.reference)}`,
+    ttlSeconds: 3600,
+  })
   @Post('webhooks/paystack')
   @ApiExcludeEndpoint()
   @ApiOperation({ summary: 'Paystack webhook. Signature verified, processed asynchronously.' })
@@ -115,6 +128,10 @@ export class BillingController {
    */
   @Public()
   @SkipCsrf()
+  @Idempotent({
+    keyGenerator: (req, body) => `retry:${body?.reference}`,
+    ttlSeconds: 3600,
+  })
   @Post('paystack/retry')
   @ApiOperation({
     summary:
