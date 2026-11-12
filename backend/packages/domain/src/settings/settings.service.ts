@@ -15,6 +15,8 @@ const PUBLIC_SETTING_KEYS = [
   'provisioning_notice_title',
   'provisioning_notice_message',
   'provisioning_notice_deadline',
+  'dashboard_page_access',
+  'dashboard_action_access',
 ] as const;
 
 @Injectable()
@@ -49,6 +51,8 @@ export class SettingsService {
       provisioningNoticeMessage:
         typeof messageValue === 'string' ? messageValue : PROVISIONING_NOTICE_DEFAULT_MESSAGE,
       provisioningNoticeDeadline: typeof deadlineValue === 'string' ? deadlineValue : '',
+      dashboardPageAccess: values.get('dashboard_page_access') ?? {},
+      dashboardActionAccess: values.get('dashboard_action_access') ?? {},
     };
   }
 

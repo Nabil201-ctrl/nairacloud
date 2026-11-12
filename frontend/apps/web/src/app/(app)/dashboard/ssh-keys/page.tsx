@@ -13,6 +13,8 @@ import { toast } from "sonner"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import * as z from "zod"
+import { useDashboardAccess } from "@/features/settings/public-settings"
+import { AccessNotice } from "@/components/shared/access-notice"
 
 const addKeySchema = z.object({
   name: z.string().min(1, "Enter a name"),
@@ -20,6 +22,7 @@ const addKeySchema = z.object({
 })
 
 export default function SshKeysPage() {
+  const access = useDashboardAccess()
   const { data, isPending, error } = useSshKeys()
   const addKey = useCreateSshKey()
   const deleteKey = useDeleteSshKey()
@@ -64,12 +67,13 @@ export default function SshKeysPage() {
 
   return (
     <Page width="wide">
+      {!access.actionEnabled("ssh-keys.create") && <AccessNotice>Adding SSH keys is unavailable because an administrator temporarily disabled it.</AccessNotice>}
       <PageHeader
         title="SSH keys"
         description="Add and manage SSH keys for secure access to your instances."
-        actions={
+        actions={access.actionEnabled("ssh-keys.create") ? (
           <Button onClick={() => setOpen(true)}>Add SSH key</Button>
-        }
+        ) : undefined}
       />
       {(data?.length ?? 0) === 0 ? (
         <EmptyState title="No SSH keys" body="Add an SSH key to connect to your instances securely." />

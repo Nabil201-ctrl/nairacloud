@@ -9,6 +9,7 @@ import { PageScrollbar } from "@/components/app-shell/page-scrollbar"
 import { CommandPaletteProvider } from "@/components/command-palette/command-palette-provider"
 import { ConfirmProvider } from "@/components/feedback/confirm"
 import { ProvisioningNotice } from "@/components/shared/provisioning-notice"
+import { DashboardAccessGuard } from "@/components/app-shell/dashboard-access-guard"
 
 /**
  * The Galley frame: navigation progress, command palette (⌘K), sidebar, header and page.
@@ -41,7 +42,7 @@ export async function AppShell({ children, sidebarFooter }: { children: ReactNod
               />
               <div className="flex-1 rounded-t-2xl border-x border-border/60 bg-app-panel">
                 <ProvisioningNotice containerClassName="mx-auto w-full max-w-[96rem] px-4 pt-4 sm:px-6 lg:px-8" />
-                {children}
+                <DashboardAccessGuard>{children}</DashboardAccessGuard>
               </div>
             </div>
           </SidebarAutohideInset>

@@ -14,6 +14,8 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { useInstances, useInstanceAction, useInstanceStart, useInstanceStop, useInstanceRestart, useDeleteInstance, type Instance } from "@/features/instances/instances"
 import { errorMessage } from "@/lib/errors"
 import { notifyError } from "@/lib/notify-error"
+import { useDashboardAccess } from "@/features/settings/public-settings"
+import { AccessNotice } from "@/components/shared/access-notice"
 
 const STATUS_FILTERS = ["All", "Running", "Creating", "Degraded", "Stopped", "Error", "Suspended"] as const
 
@@ -37,6 +39,7 @@ function formatDate(iso: string): string {
 }
 
 export default function InstancesPage() {
+  const access = useDashboardAccess()
   const { data, isPending, isError, error, refetch } = useInstances()
   const startInstance = useInstanceStart()
   const stopInstance = useInstanceStop()
@@ -103,14 +106,15 @@ export default function InstancesPage() {
 
   return (
     <Page width="wide">
+      {!access.actionEnabled("instances.create") && <AccessNotice>Instance creation is unavailable because an administrator temporarily disabled it.</AccessNotice>}
       <PageHeader
         title="Instances"
         description="Every virtual private server in your workspace. Open one to connect, inspect usage, or change its configuration."
-        actions={
+        actions={access.actionEnabled("instances.create") ? (
           <LinkButton href="/dashboard/instances/new">
             Create instance
           </LinkButton>
-        }
+        ) : undefined}
       />
 
       {isPending ? (
@@ -128,7 +132,7 @@ export default function InstancesPage() {
         <EmptyState
           title="No instances deployed"
           body="Create a server and it will appear here with its address, status, and plan."
-          action={<LinkButton href="/dashboard/instances/new">Create instance</LinkButton>}
+          action={access.actionEnabled("instances.create") ? <LinkButton href="/dashboard/instances/new">Create instance</LinkButton> : undefined}
         />
       ) : (
         <>

@@ -4,6 +4,7 @@ import * as React from "react"
 import { useParams, usePathname } from "next/navigation"
 
 import { isFlagEnabled } from "@/lib/flags"
+import { useDashboardAccess } from "@/features/settings/public-settings"
 import { footerNavigation, navigationScopes } from "@/lib/navigation/config"
 import { activeTrail, flattenItems, resolveScope, resolveSections } from "@/lib/navigation/resolve"
 import type { NavContext, ResolvedNavItem, ResolvedNavScope, ResolvedNavSection } from "@/lib/navigation/types"
@@ -33,18 +34,20 @@ export type AppNavigation = {
 export function useAppNavigation(): AppNavigation {
   const pathname = usePathname()
   const params = useParams()
+  const access = useDashboardAccess()
 
   return React.useMemo(() => {
     const context: NavContext = { pathname, params, isEnabled: isFlagEnabled }
-    const scope = resolveScope(navigationScopes, context)
+    const filteredScopes = navigationScopes.map((scope) => ({ ...scope, sections: scope.sections.map((section) => ({ ...section, items: section.items.filter((item) => item.id === "overview" || access.pageEnabled(item.id)) })) }))
+    const scope = resolveScope(filteredScopes, context)
     const footer = resolveSections(footerNavigation, context)
     // Search covers every scope; links needing a param we don't have (e.g. projectId) drop out.
     const all: SearchableNavItem[] = [
-      ...navigationScopes.flatMap((s) =>
+        ...filteredScopes.flatMap((s) =>
         flattenItems(resolveSections(s.sections, context)).map((item) => ({ item, scopeId: s.id, scopeTitle: s.title }))
       ),
       ...flattenItems(footer).map((item) => ({ item, scopeId: "help", help: true })),
     ]
     return { scope, footer, trail: scope ? activeTrail(scope.sections) : [], all }
-  }, [pathname, params])
+  }, [pathname, params, access.data])
 }

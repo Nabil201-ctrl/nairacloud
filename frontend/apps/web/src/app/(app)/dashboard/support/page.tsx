@@ -14,6 +14,8 @@ import { toast } from "sonner"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import * as z from "zod"
+import { useDashboardAccess } from "@/features/settings/public-settings"
+import { AccessNotice } from "@/components/shared/access-notice"
 
 const createTicketSchema = z.object({
   category: z.enum(["billing", "technical", "network", "abuse", "account"]),
@@ -27,6 +29,7 @@ function SelectItem({ children, value }: { children: React.ReactNode; value: str
 }
 
 export default function SupportPage() {
+  const access = useDashboardAccess()
   const { data, isPending, error } = useSupportTickets()
   const createTicket = useCreateTicket()
   const supportChat = useSupportChat()
@@ -90,12 +93,11 @@ export default function SupportPage() {
 
   return (
     <Page width="wide">
+      {!access.actionEnabled("support.create") && <AccessNotice>Creating support tickets is unavailable because an administrator temporarily disabled it.</AccessNotice>}
       <PageHeader
         title="Support"
         description="Open a support ticket for billing, technical, network, abuse, or account issues."
-        actions={
-          <Button onClick={() => setOpen(true)}>New ticket</Button>
-        }
+        actions={access.actionEnabled("support.create") ? <Button onClick={() => setOpen(true)}>New ticket</Button> : undefined}
       />
       {(data?.items?.length ?? 0) === 0 ? (
         <EmptyState title="No support tickets" body="Open a ticket if you need help with your account or instances." />

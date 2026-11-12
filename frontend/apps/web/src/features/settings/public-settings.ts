@@ -15,6 +15,8 @@ export const defaultProvisioningNotice = {
   provisioningNoticeTitle: "Infrastructure is being prepared",
   provisioningNoticeMessage: "We'll notify you when instance provisioning opens.",
   provisioningNoticeDeadline: "",
+  dashboardPageAccess: {} as Record<string, boolean>,
+  dashboardActionAccess: {} as Record<string, boolean>,
 } as const
 
 export const publicSettingsSchema = z.object({
@@ -22,6 +24,8 @@ export const publicSettingsSchema = z.object({
   provisioningNoticeTitle: z.string().default(defaultProvisioningNotice.provisioningNoticeTitle),
   provisioningNoticeMessage: z.string().default(defaultProvisioningNotice.provisioningNoticeMessage),
   provisioningNoticeDeadline: z.string().default(defaultProvisioningNotice.provisioningNoticeDeadline),
+  dashboardPageAccess: z.record(z.string(), z.boolean()).default({}),
+  dashboardActionAccess: z.record(z.string(), z.boolean()).default({}),
 })
 
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
@@ -50,6 +54,16 @@ export const publicSettingsQuery = () =>
 
 export function usePublicSettings() {
   return useQuery(publicSettingsQuery())
+}
+
+export function useDashboardAccess() {
+  const query = usePublicSettings()
+  const settings = query.data ?? defaultProvisioningNotice
+  return {
+    ...query,
+    pageEnabled: (id: string) => settings.dashboardPageAccess[id] !== false,
+    actionEnabled: (id: string) => settings.dashboardActionAccess[id] !== false,
+  }
 }
 
 /**

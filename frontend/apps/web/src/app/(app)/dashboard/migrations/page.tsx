@@ -12,6 +12,8 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { useDeleteMigration, useMigrations, type Migration } from "@/features/migrations/migrations"
 import { errorMessage } from "@/lib/errors"
 import { notifyError } from "@/lib/notify-error"
+import { useDashboardAccess } from "@/features/settings/public-settings"
+import { AccessNotice } from "@/components/shared/access-notice"
 
 function formatDate(iso?: string | null) {
   if (!iso) return "—"
@@ -30,6 +32,7 @@ function progressFor(migration: Migration) {
 }
 
 export default function MigrationsPage() {
+  const access = useDashboardAccess()
   const { data, isPending, isError, error, refetch } = useMigrations()
   const deleteMigration = useDeleteMigration()
   const [pendingDelete, setPendingDelete] = React.useState<Migration | null>(null)
@@ -50,10 +53,11 @@ export default function MigrationsPage() {
 
   return (
     <Page>
+      {!access.actionEnabled("migrations.create") && <AccessNotice>Creating migrations is unavailable because an administrator temporarily disabled it.</AccessNotice>}
       <PageHeader
         title="Migrations"
         description="Move a server into NairaCloud. We connect over SSH, take a read-only inventory, show you exactly what will move, and only cut over when you confirm."
-        actions={<LinkButton href="/dashboard/migrations/new">New migration</LinkButton>}
+        actions={access.actionEnabled("migrations.create") ? <LinkButton href="/dashboard/migrations/new">New migration</LinkButton> : undefined}
       />
 
       {isPending ? (

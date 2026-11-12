@@ -78,6 +78,10 @@ export default function SettingsPage() {
     typeof settings.provisioning_notice_deadline === "string"
       ? toDatetimeLocal(settings.provisioning_notice_deadline)
       : "";
+  const pageAccess = (settings.dashboard_page_access as Record<string, boolean>) ?? {};
+  const actionAccess = (settings.dashboard_action_access as Record<string, boolean>) ?? {};
+  const pages = [["overview", "Overview"], ["instances", "Instances"], ["instances.create", "Create instance"], ["migrations", "Migrations"], ["ssh-keys", "SSH keys"], ["api-keys", "API keys"], ["billing", "Billing"], ["support", "Support"], ["referrals", "Referrals"], ["usage", "Usage"], ["settings", "Settings"]] as const;
+  const actions = [["instances.create", "Create instance"], ["migrations.create", "Create migration"], ["ssh-keys.create", "Add SSH key"], ["api-keys.create", "Create API key"], ["billing.top-up", "Top up wallet"], ["support.create", "Create support ticket"]] as const;
 
   const [maintenanceMsg, setMaintenanceMsg] = useState(maintenanceMessage);
   const [reservePct, setReservePct] = useState(capacityReservePct);
@@ -123,6 +127,10 @@ export default function SettingsPage() {
       },
       enabled ? "Provisioning notice saved" : "Provisioning notice removed"
     );
+  };
+
+  const saveAccess = (key: "dashboard_page_access" | "dashboard_action_access", id: string, enabled: boolean) => {
+    void savePatch({ [key]: { ...((settings[key] as Record<string, boolean>) ?? {}), [id]: enabled } }, "Dashboard access updated");
   };
 
   return (
@@ -306,6 +314,15 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+        </section>
+
+        <section aria-label="Dashboard access controls" className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm">
+          <h2 className="mb-1 font-bold text-text text-base">Customer Dashboard Access</h2>
+          <p className="mb-5 text-xs text-text-muted">Disable a page to hide it from navigation and block customer access. Disable an action to remove its primary button.</p>
+          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-text-muted">Pages</h3>
+          <div className="grid gap-2 sm:grid-cols-2">{pages.map(([id, label]) => <label key={id} className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2 text-sm"><span>{label}</span><input type="checkbox" aria-label={`${label} page enabled`} checked={pageAccess[id] !== false} onChange={(e) => saveAccess("dashboard_page_access", id, e.target.checked)} /></label>)}</div>
+          <h3 className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider text-text-muted">Primary actions</h3>
+          <div className="grid gap-2 sm:grid-cols-2">{actions.map(([id, label]) => <label key={id} className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2 text-sm"><span>{label}</span><input type="checkbox" aria-label={`${label} enabled`} checked={actionAccess[id] !== false} onChange={(e) => saveAccess("dashboard_action_access", id, e.target.checked)} /></label>)}</div>
         </section>
 
         {/* Free Tier Switch */}
