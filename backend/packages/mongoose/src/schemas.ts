@@ -181,11 +181,10 @@ const planSchema = new Schema(
     perExtraRamGbNgn: { type: Number, default: 0 },
     perExtraStorageGbNgn: { type: Number, default: 0 },
     /**
-     * Per-region USD prices keyed by node region (e.g. "eu-central").
+     * Per-region NGN prices keyed by node region (e.g. "eu-central").
      * Resolved at read time: a region with no entry falls back to `priceNgn`,
-     * which is the base/default price. (Values are USD/month; the `priceNgn`
-     * name is retained for schema/DB compatibility — the UI formats with
-     * formatUsd.)
+     * which is the base/default price. (Values are naira/month; format with
+     * formatNaira.)
      */
     regionPrices: { type: Map, of: Number, default: {} },
 

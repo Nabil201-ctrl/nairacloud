@@ -274,8 +274,8 @@ const APPS = [
 
 // Prices are naira/month for the open-source hosting product (naira is the
 // anchor per PRD v2 §4; USD is derived at the documented rate). The plan
-// schema stores the value in `priceNgn`. The UI formats with formatUsd / naira
-// as appropriate. Keep these in sync with the live catalog
+// schema stores the value in `priceNgn`. The UI formats with formatNaira.
+// Keep these in sync with the live catalog
 // (free/starter/basic/standard/pro).
 // Every tier ships two ways: a shared cluster plan (node's public IPv4,
 // host-port networking, minimal caps — no nested Docker) and a dedicated node
@@ -338,7 +338,7 @@ const PLANS = [
     cpu: 2,
     ramMb: 2048,
     storageGb: 40,
-    priceNgn: 7000, // ₦/month — shared cluster
+    priceNgn: 6000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
     capSet: "minimal",
@@ -350,7 +350,7 @@ const PLANS = [
     cpu: 2,
     ramMb: 2048,
     storageGb: 40,
-    priceNgn: 8000, // ₦/month — dedicated node premium
+    priceNgn: 7000, // ₦/month — dedicated node premium
     networkMode: "routed",
     dedicated: true,
     capSet: "full",
@@ -362,7 +362,7 @@ const PLANS = [
     cpu: 4,
     ramMb: 4096,
     storageGb: 80,
-    priceNgn: 14000, // ₦/month — shared cluster
+    priceNgn: 13000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
     capSet: "minimal",
@@ -374,7 +374,7 @@ const PLANS = [
     cpu: 4,
     ramMb: 4096,
     storageGb: 80,
-    priceNgn: 15000, // ₦/month — dedicated node premium
+    priceNgn: 14000, // ₦/month — dedicated node premium
     networkMode: "routed",
     dedicated: true,
     capSet: "full",
@@ -386,7 +386,7 @@ const PLANS = [
     cpu: 4,
     ramMb: 8192,
     storageGb: 100,
-    priceNgn: 28000, // ₦/month — shared cluster
+    priceNgn: 19000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
     capSet: "minimal",
@@ -398,7 +398,7 @@ const PLANS = [
     cpu: 4,
     ramMb: 8192,
     storageGb: 100,
-    priceNgn: 29000, // ₦/month — dedicated node premium
+    priceNgn: 20000, // ₦/month — dedicated node premium
     networkMode: "routed",
     dedicated: true,
     capSet: "full",
@@ -445,7 +445,7 @@ async function main() {
           },
           { upsert: true, new: true },
         );
-        console.log(`Seeded plan: ${plan.name} (${plan.slug}) — $${plan.priceNgn}/mo`);
+        console.log(`Seeded plan: ${plan.name} (${plan.slug}) — ₦${plan.priceNgn}/mo`);
       }
     } else {
       console.log("Skipping plans (set SEED_PLANS=1 to update plan documents).");

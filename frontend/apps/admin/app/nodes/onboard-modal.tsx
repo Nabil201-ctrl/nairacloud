@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { formatUsd } from "@nairacloud/ui";
+import { formatNaira } from "@nairacloud/ui";
 import { Modal } from "@/components/modal";
 import { ProbeAgentConsole } from "@/components/probe-agent-console";
 import { api } from "@/lib/api";
@@ -512,7 +512,7 @@ export function OnboardModal({
                       <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <span className="text-sm font-semibold text-text">{p.name}</span>
                         <span className="font-mono text-[11px] text-text-muted">{p.slug}</span>
-                        <span className="font-mono text-[11px] text-text">{p.priceNgn === 0 ? "Free" : `${formatUsd(p.priceNgn)}/mo`}</span>
+                        <span className="font-mono text-[11px] text-text">{p.priceNgn === 0 ? "Free" : `${formatNaira(p.priceNgn)}/mo`}</span>
                       </span>
                       <span className="mt-0.5 block font-mono text-xs text-text-muted">
                         {p.cpu}vCPU · {p.ramMb}MB · {p.storageGb}GB

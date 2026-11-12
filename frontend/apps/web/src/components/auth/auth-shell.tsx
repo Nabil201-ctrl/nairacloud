@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { formatNaira } from "@nairacloud/ui";
+import { PLAN_NAIRA } from "@/lib/plans";
 
 export function Logo() {
   return (
@@ -21,7 +23,7 @@ export function Logo() {
 }
 
 const STEPS = [
-  { label: "Plan · Starter · ₦4,000/mo", meta: "paid", done: true },
+  { label: `Plan · Starter · ${formatNaira(PLAN_NAIRA.starter)}/mo`, meta: "paid", done: true },
   { label: "Image · Ubuntu 24.04 LTS", meta: "ok", done: true },
   { label: "SSH key authorized", meta: "ok", done: true },
   { label: "Provisioning cluster…", meta: "live", done: false },

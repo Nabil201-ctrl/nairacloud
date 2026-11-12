@@ -46,10 +46,10 @@ watch when comparing plans.
 ### Worked example
 
 Take a plan at ₦3,500 with 25 active users, 100 GB traffic, 1 vCPU, 1 GB RAM
-and 25 GB storage included, plus these rates: ₦50/extra user, ₦20/extra GB,
+and 20 GB storage included, plus these rates: ₦50/extra user, ₦20/extra GB,
 ₦1,000/extra vCPU, ₦500/extra GB RAM, ₦50/extra GB storage.
 
-A workload with **30 users, 120 GB traffic, 1.5 vCPU, 1.5 GB RAM and 30 GB
+A workload with **30 users, 120 GB traffic, 1.5 vCPU, 1.5 GB RAM and 25 GB
 storage** prices as:
 
 | Line | Calculation | Amount |
@@ -179,13 +179,13 @@ plan includes.
 
 Preview: `GET /v1/usage/billing-estimate`.
 
-### Example (STARTER ₦4,000 · 1 vCPU / 1 GB / 20 GB)
+### Example (STARTER ₦3,500 · 1 vCPU / 1 GB / 20 GB)
 
 Rates: ₦2,000/extra vCPU, ₦1,500/extra GB RAM, ₦50/extra GB disk.
 
 Rank up to 2 vCPU + 2 GB RAM + 40 GB disk → overage 1 + 1 + 20 →
-₦2,000 + ₦1,500 + ₦1,000 = **₦4,500** on top of the ₦4,000 base
-(**₦8,500** total) without leaving STARTER.
+₦2,000 + ₦1,500 + ₦1,000 = **₦4,500** on top of the ₦3,500 base
+(**₦8,000** total) without leaving STARTER.
 
 ## Scope
 

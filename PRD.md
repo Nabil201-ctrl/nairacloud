@@ -216,9 +216,9 @@ direction only.
 |------|---------------|-------------|
 | Free | ₦0 | $0.00 |
 | Starter | ₦3,500 | $2.63 |
-| Basic | ₦7,000 | $5.26 |
-| Standard | ₦14,000 | $10.51 |
-| Pro | ₦28,000 | $21.02 |
+| Basic | ₦6,000 | $4.50 |
+| Standard | ₦13,000 | $9.76 |
+| Pro | ₦19,000 | $14.26 |
 
 USD is `naira / 1,332`, rounded to the cent. The rate was checked 2026-10-18 against two
 independent sources (exchangerate-api 1332.35, fawazahmed0 1331.90). Do not set the two
@@ -233,7 +233,7 @@ is what is still open._
 
 **Pricing & money**
 
-- [ ] Naira is the anchor (₦3,500 / ₦7,000 / ₦14,000 / ₦28,000); USD is derived at a single
+- [ ] Naira is the anchor (₦3,500 / ₦6,000 / ₦13,000 / ₦19,000); USD is derived at a single
       documented rate (₦1,332 = $1). Today that rate lives only in this document — move it into
       one constant so nothing has to be recomputed by hand.
 - [ ] `backend/scripts/seed-paas.ts` still hardcodes the old USD ladder ($5 / $10 / $20 / $40).

@@ -16,7 +16,7 @@ import {
   ArrowLeft,
   Coins,
 } from "@phosphor-icons/react";
-import { formatUsd } from "@nairacloud/ui";
+import { formatNaira } from "@nairacloud/ui";
 import { PageHead, Pill, Meter, CopyBadge, LivePulse, TableSkeleton, EmptyState, btnGhost, btnPrimary, btnDanger } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { api } from "@/lib/api";
@@ -263,7 +263,7 @@ export default function InstanceDetailPage() {
           <>
             <span className="text-text-muted/40">|</span>
             <span className="text-text-muted">Plan:</span>
-            <span className="text-accent font-bold">{formatUsd(inst.plan.priceNgn)}/mo</span>
+            <span className="text-accent font-bold">{formatNaira(inst.plan.priceNgn)}/mo</span>
           </>
         ) : null}
       </div>

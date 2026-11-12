@@ -183,7 +183,7 @@ export default function SettingsPage() {
               {!freeTierSignup && <Pill tone="warn">DISABLED</Pill>}
             </div>
             <p className="max-w-2xl text-xs text-text-muted leading-relaxed">
-              When toggled off, new user signups only present paid plans (Starter, Pro, Ultra). Existing free tier
+              When toggled off, new user signups only present paid plans (Starter, Basic, Standard, Pro). Existing free tier
               instances will remain online.
             </p>
           </div>

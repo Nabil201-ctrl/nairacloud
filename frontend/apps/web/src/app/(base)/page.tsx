@@ -15,7 +15,7 @@ import {
   RocketLaunch,
   TerminalWindow,
 } from "@phosphor-icons/react/dist/ssr";
-import { Button, cn, formatUsd } from "@nairacloud/ui";
+import { Button, cn } from "@nairacloud/ui";
 import { Faq } from "@/components/faq";
 import { HeroBackground } from "@/components/hero-background";
 import { CodeTabs } from "@/components/marketing/code-tabs";
@@ -29,6 +29,7 @@ import { FadeIn, Stagger, StaggerItem } from "@/components/marketing/motion";
 import { NairaCompare } from "@/components/marketing/naira-compare";
 import { FrameSection, SectionHeading, SectionLabel } from "@/components/marketing/primitives";
 import { PricingGrid } from "@/components/marketing/pricing-grid";
+import { FirstUsersBanner } from "@/components/marketing/first-users-banner";
 import { DISTROS } from "@/lib/catalog";
 import { getPlans, getPublicStats, type Plan } from "@/lib/public";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
@@ -391,6 +392,7 @@ export default async function Home() {
             />
           </FadeIn>
           <FadeIn delay={0.1} className="mt-12 md:mt-14">
+            <FirstUsersBanner className="mb-6" />
             <PricingGrid plans={plans} compact limit={4} />
           </FadeIn>
           <FadeIn delay={0.16} className="mt-8 flex justify-center">

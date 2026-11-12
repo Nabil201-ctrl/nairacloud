@@ -336,8 +336,8 @@ export const DISTROS: Distro[] = [
 ];
 
 export const PAYMENT = {
-  currency: "USD",
-  symbol: "$",
+  currency: "NGN",
+  symbol: "₦",
 } as const;
 
 export function platformBySlug(slug: string): Platform | undefined {

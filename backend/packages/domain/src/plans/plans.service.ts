@@ -69,7 +69,7 @@ export class PlansService {
     const locations = (regions as string[]).filter(Boolean).sort();
     return {
       billingCycle: 'monthly' as const,
-      currency: 'USD' as const,
+      currency: 'NGN' as const,
       bandwidth: 'unmetered' as const,
       osOptions: [...ALLOWED_IMAGES],
       locations: locations.length ? locations : ['eu-central'],

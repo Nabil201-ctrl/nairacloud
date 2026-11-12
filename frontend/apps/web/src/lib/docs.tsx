@@ -196,7 +196,7 @@ export const DOCS: DocSection[] = [
         <ul>
           <li>A public SSH endpoint on the node IP and a public HTTPS website URL.</li>
           <li>Root access with your key.</li>
-          <li>SSD storage from 10GB on FREE up to 160GB on PRO, depending on plan.</li>
+          <li>SSD storage from 10GB on FREE up to 100GB on PRO, depending on plan.</li>
           <li>Per-instance ext4 disk image (isolated, sized to plan).</li>
         </ul>
         <h2>Start, stop, rebuild, delete</h2>
@@ -705,7 +705,7 @@ export const DOCS: DocSection[] = [
             <li className="pl-2">Or move the subscription to BASIC on Billing - Subscriptions if you prefer a larger included plan.</li>
             <li className="pl-2">Delete the server and billing ends.</li>
           </ol>
-          <TerminalPreview showLineNumbers language="text" title="invoice" lines={["Invoice NC-2026-00042", "STARTER base              N4,000.00", "Extra vCPU · 1             N700.00", "Extra RAM · 1 GB           N700.00", "Total                      N5,400.00", "Paid on 12 Jun 2026"]} />
+          <TerminalPreview showLineNumbers language="text" title="invoice" lines={["Invoice NC-2026-00042", "STARTER base              N3,500.00", "Extra vCPU · 1             N700.00", "Extra RAM · 1 GB           N700.00", "Total                      N4,900.00", "Paid on 12 Jun 2026"]} />
           <p>Every step shows up in email and in Billing - Invoices, so you always know where your naira went.</p>
         </TryIt>
       </>
