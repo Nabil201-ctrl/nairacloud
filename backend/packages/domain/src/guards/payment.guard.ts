@@ -2,12 +2,7 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { REQUIRE_PAYMENT_KEY } from '@nairacloud/common';
 import { AppError } from '@nairacloud/common';
-import {
-  InstanceModel,
-  PaymentModel,
-  PaymentStatus,
-  PlanModel,
-} from '@nairacloud/mongoose';
+import { InstanceModel, PaymentModel, PaymentStatus, PlanModel } from '@nairacloud/mongoose';
 
 @Injectable()
 export class PaymentGuard implements CanActivate {

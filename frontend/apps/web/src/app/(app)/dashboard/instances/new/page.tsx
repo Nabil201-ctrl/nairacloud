@@ -24,6 +24,7 @@ import { useCheckout } from "@/features/billing/billing"
 import { ApiError } from "@/lib/api-client"
 import { notifyError } from "@/lib/notify-error"
 import { usePlans, type Plan } from "@/features/plans/plans"
+import { useProvisioningNotice, provisioningPausedMessage } from "@/features/settings/public-settings"
 import { useSshKeys, type SshKey, useCreateSshKey } from "@/features/ssh-keys/ssh-keys"
 import { ngn } from "@/lib/plans"
 import { Icon } from "@/components/shared/icon"
@@ -65,6 +66,7 @@ export default function NewInstancePage() {
   const addSshKey = useCreateSshKey()
   const { data: plans = [] } = usePlans()
   const { data: sshKeys = [] } = useSshKeys()
+  const { paused } = useProvisioningNotice()
 
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
   const [selectedImage, setSelectedImage] = useState("ubuntu-24.04")
@@ -219,6 +221,7 @@ export default function NewInstancePage() {
   }
 
   const canCreate =
+    !paused &&
     Boolean(selectedPlanId) &&
     !(isSshKey && !sshKeySelected) &&
     !createInstance.isPending &&
@@ -228,6 +231,19 @@ export default function NewInstancePage() {
   return (
     <Page width="wide" className="pb-28 lg:pb-8">
       <PageHeader title="Create instance" description="Launch a new virtual private server." />
+      {paused && (
+        <div className="rounded-xl border border-warning/35 bg-warning/[0.07] px-4 py-3 mb-6">
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+            <Icon name="clock" size="sm" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">Instance provisioning is paused</p>
+            <p className="text-xs leading-relaxed text-muted-foreground mt-0.5">
+              {provisioningPausedMessage}
+            </p>
+          </div>
+        </div>
+      )}
       <form
         onSubmit={form.handleSubmit(onSubmit)}
         className="grid gap-6 md:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] lg:items-start lg:gap-10 xl:gap-14"

@@ -107,7 +107,8 @@ export class BillingController {
   @Public()
   @SkipCsrf()
   @Idempotent({
-    keyGenerator: (req) => `webhook:${req.headers['x-paystack-signature']}:${JSON.stringify(req.body?.data?.reference)}`,
+    keyGenerator: (req) =>
+      `webhook:${req.headers['x-paystack-signature']}:${JSON.stringify(req.body?.data?.reference)}`,
     ttlSeconds: 3600,
   })
   @Post('webhooks/paystack')

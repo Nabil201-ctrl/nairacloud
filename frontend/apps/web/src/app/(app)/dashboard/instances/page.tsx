@@ -15,6 +15,7 @@ import { useInstances, useInstanceAction, useInstanceStart, useInstanceStop, use
 import { errorMessage } from "@/lib/errors"
 import { notifyError } from "@/lib/notify-error"
 import { useDashboardAccess } from "@/features/settings/public-settings"
+import { useProvisioningNotice } from "@/features/settings/public-settings"
 import { AccessNotice } from "@/components/shared/access-notice"
 
 const STATUS_FILTERS = ["All", "Running", "Creating", "Degraded", "Stopped", "Error", "Suspended"] as const
@@ -48,6 +49,7 @@ export default function InstancesPage() {
   const deleteInstance = useDeleteInstance()
 
   const instances: Instance[] = data?.items ?? []
+  const { paused } = useProvisioningNotice()
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("All")
   const [q, setQ] = useState("")
   const [sort, setSort] = useState<"created" | "name">("created")
@@ -111,7 +113,7 @@ export default function InstancesPage() {
         title="Instances"
         description="Every virtual private server in your workspace. Open one to connect, inspect usage, or change its configuration."
         actions={access.actionEnabled("instances.create") ? (
-          <LinkButton href="/dashboard/instances/new">
+          <LinkButton href="/dashboard/instances/new" disabled={paused}>
             Create instance
           </LinkButton>
         ) : undefined}
@@ -132,7 +134,7 @@ export default function InstancesPage() {
         <EmptyState
           title="No instances deployed"
           body="Create a server and it will appear here with its address, status, and plan."
-          action={access.actionEnabled("instances.create") ? <LinkButton href="/dashboard/instances/new">Create instance</LinkButton> : undefined}
+          action={access.actionEnabled("instances.create") ? <LinkButton href="/dashboard/instances/new" disabled={paused}>Create instance</LinkButton> : undefined}
         />
       ) : (
         <>

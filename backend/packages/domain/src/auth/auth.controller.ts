@@ -135,8 +135,9 @@ export class AuthController {
   @Get('google/callback')
   @ApiOperation({ summary: 'Google OAuth callback — exchanges code and starts a session' })
   async googleCallback(@Req() req: Request, @Res() res: Response) {
-    const frontendBase =
-      (this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001').trim().replace(/\/+$/, '');
+    const frontendBase = (this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001')
+      .trim()
+      .replace(/\/+$/, '');
     const code = req.query.code as string | undefined;
     const error = req.query.error as string | undefined;
     const state = req.query.state as string | undefined;

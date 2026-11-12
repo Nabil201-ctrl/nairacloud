@@ -773,8 +773,9 @@ export class AuthService {
     const token = randomToken(32);
     await this.redis.set(REDIS_KEYS.emailVerify(token), email, 'EX', OTP_TTL_SECONDS);
     await this.redis.del(REDIS_KEYS.emailVerifyAttempts(email));
-    const frontendBase =
-      (this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001').trim().replace(/\/+$/, '');
+    const frontendBase = (this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:3001')
+      .trim()
+      .replace(/\/+$/, '');
     const verifyUrl = `${frontendBase}/verify-email?token=${token}`;
     const tpl = verifyEmailUrl(name, token, verifyUrl);
     const send = this.mail.send({ to: email, ...tpl });

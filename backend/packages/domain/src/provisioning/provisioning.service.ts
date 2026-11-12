@@ -129,7 +129,12 @@ export class ProvisioningService {
 
     // Dedicated / manual plans wait for an operator to pick the cluster.
     if (isManualAllocation(plan) && !opts?.nodeId) {
-      await this.waitlistInstance(instance, plan, 'MANUAL_ALLOCATION', 'Awaiting manual cluster allocation');
+      await this.waitlistInstance(
+        instance,
+        plan,
+        'MANUAL_ALLOCATION',
+        'Awaiting manual cluster allocation',
+      );
       return;
     }
 
@@ -143,13 +148,16 @@ export class ProvisioningService {
       }
       // Private/dedicated hosts: ensure the customer can land here again later.
       if ((node as { isPrivate?: boolean }).isPrivate) {
-        const allow = (((node as { privateAllowUserIds?: string[] }).privateAllowUserIds ?? []) as string[]).map(
-          String,
-        );
+        const allow = (
+          ((node as { privateAllowUserIds?: string[] }).privateAllowUserIds ?? []) as string[]
+        ).map(String);
         if (!allow.includes(instance.userId)) {
           await NodeModel.updateOne(
             { _id: node.id },
-            { $addToSet: { privateAllowUserIds: instance.userId }, $set: { updatedAt: new Date() } },
+            {
+              $addToSet: { privateAllowUserIds: instance.userId },
+              $set: { updatedAt: new Date() },
+            },
           );
         }
       }
@@ -185,7 +193,9 @@ export class ProvisioningService {
           },
           $or: [{ nodeId: null }, { nodeId: { $exists: false } }, { nodeId: '' }],
         },
-        { $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING, updatedAt: new Date() } },
+        {
+          $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING, updatedAt: new Date() },
+        },
         { new: true },
       );
       if (!claimed) {
@@ -201,13 +211,22 @@ export class ProvisioningService {
             409,
           );
         }
-        if (current?.status === InstanceStatus.BOOTING || current?.status === InstanceStatus.RUNNING) {
+        if (
+          current?.status === InstanceStatus.BOOTING ||
+          current?.status === InstanceStatus.RUNNING
+        ) {
           throw new AppError('ALREADY_ALLOCATED', 'Provisioning already in progress', 409);
         }
         // Fallback for non-waitlist paths that already had a nodeId (rebuild/retry).
         await InstanceModel.updateOne(
           { _id: instance.id },
-          { $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING, updatedAt: new Date() } },
+          {
+            $set: {
+              nodeId: selectedNode.id,
+              status: InstanceStatus.BOOTING,
+              updatedAt: new Date(),
+            },
+          },
         );
       }
       await this.progress(instance.id, instance.userId, 'creating-runtime');
@@ -1117,7 +1136,11 @@ export class ProvisioningService {
   }
 
   /** Run a shell script inside the guest via node SSH + docker exec. */
-  private async execInGuest(node: NodeSshRecord, instanceId: string, script: string): Promise<void> {
+  private async execInGuest(
+    node: NodeSshRecord,
+    instanceId: string,
+    script: string,
+  ): Promise<void> {
     const container = `nc-${instanceId}`;
     await this.execOnNode(node, `docker exec ${shQuote(container)} sh -c ${shQuote(script)}`);
   }

@@ -36,9 +36,7 @@ export class SettingsService {
 
     const enabledValue = values.get('provisioning_notice_enabled');
     const enabled =
-      enabledValue === undefined
-        ? true
-        : enabledValue !== false && enabledValue !== 'false';
+      enabledValue === undefined ? true : enabledValue !== false && enabledValue !== 'false';
 
     const titleValue = values.get('provisioning_notice_title');
     const messageValue = values.get('provisioning_notice_message');
