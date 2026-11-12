@@ -20,6 +20,15 @@ function normalizeSettings(data: unknown): Record<string, unknown> {
   return data as Record<string, unknown>;
 }
 
+/** ISO timestamp → the local value a datetime-local input expects. */
+function toDatetimeLocal(iso: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export default function SettingsPage() {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
@@ -53,9 +62,28 @@ export default function SettingsPage() {
       : true;
   const capacityReservePct =
     Number(settings.capacityReservePct ?? settings.capacity_reserve_pct ?? 10);
+  const noticeEnabled =
+    settings.provisioning_notice_enabled !== undefined
+      ? Boolean(settings.provisioning_notice_enabled)
+      : true;
+  const noticeTitle =
+    typeof settings.provisioning_notice_title === "string"
+      ? settings.provisioning_notice_title
+      : "Infrastructure is being prepared";
+  const noticeMessage =
+    typeof settings.provisioning_notice_message === "string"
+      ? settings.provisioning_notice_message
+      : "We'll notify you when instance provisioning opens.";
+  const noticeDeadline =
+    typeof settings.provisioning_notice_deadline === "string"
+      ? toDatetimeLocal(settings.provisioning_notice_deadline)
+      : "";
 
   const [maintenanceMsg, setMaintenanceMsg] = useState(maintenanceMessage);
   const [reservePct, setReservePct] = useState(capacityReservePct);
+  const [noticeTitleInput, setNoticeTitleInput] = useState(noticeTitle);
+  const [noticeMessageInput, setNoticeMessageInput] = useState(noticeMessage);
+  const [noticeDeadlineInput, setNoticeDeadlineInput] = useState(noticeDeadline);
 
   useEffect(() => {
     setMaintenanceMsg(maintenanceMessage);
@@ -64,6 +92,12 @@ export default function SettingsPage() {
   useEffect(() => {
     setReservePct(capacityReservePct);
   }, [capacityReservePct]);
+
+  useEffect(() => {
+    setNoticeTitleInput(noticeTitle);
+    setNoticeMessageInput(noticeMessage);
+    setNoticeDeadlineInput(noticeDeadline);
+  }, [noticeTitle, noticeMessage, noticeDeadline]);
 
   const savePatch = async (patch: Record<string, unknown>, label: string) => {
     try {
@@ -75,6 +109,20 @@ export default function SettingsPage() {
     } catch (err) {
       toast.error("Failed to save configuration switch");
     }
+  };
+
+  const saveNotice = (enabled: boolean) => {
+    const parsed = noticeDeadlineInput ? new Date(noticeDeadlineInput) : null;
+    const deadline = parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : "";
+    void savePatch(
+      {
+        provisioning_notice_enabled: enabled,
+        provisioning_notice_title: noticeTitleInput,
+        provisioning_notice_message: noticeMessageInput,
+        provisioning_notice_deadline: deadline,
+      },
+      enabled ? "Provisioning notice saved" : "Provisioning notice removed"
+    );
   };
 
   return (
@@ -168,6 +216,94 @@ export default function SettingsPage() {
               >
                 Save Announcement
               </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Provisioning Notice */}
+        <section
+          aria-label="Provisioning notice"
+          className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/50 pb-5 mb-5">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <h2 className="font-bold text-text text-base">Provisioning Notice</h2>
+                {!noticeEnabled && <Pill tone="warn">HIDDEN</Pill>}
+              </div>
+              <p className="max-w-2xl text-xs text-text-muted leading-relaxed">
+                Shown on every customer page while provisioning is paused. Change the copy, add an
+                optional countdown deadline, or remove it when provisioning opens.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={noticeEnabled}
+              onClick={() => saveNotice(!noticeEnabled)}
+              className={`press relative h-6 w-11 rounded-full transition-colors shadow-inner cursor-pointer ${
+                noticeEnabled ? "bg-accent" : "bg-border/80"
+              }`}
+            >
+              <span
+                aria-hidden
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-bg shadow-sm transition-transform ${
+                  noticeEnabled ? "translate-x-[22px]" : "translate-x-0.5"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="grid gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                  Notice title
+                </label>
+                <input
+                  value={noticeTitleInput}
+                  onChange={(e) => setNoticeTitleInput(e.target.value)}
+                  placeholder="Infrastructure is being prepared"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                  Notice message
+                </label>
+                <input
+                  value={noticeMessageInput}
+                  onChange={(e) => setNoticeMessageInput(e.target.value)}
+                  placeholder="We'll notify you when instance provisioning opens."
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+              <div>
+                <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
+                  Countdown deadline (optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={noticeDeadlineInput}
+                  onChange={(e) => setNoticeDeadlineInput(e.target.value)}
+                  className={inputCls}
+                />
+                <p className="mt-1.5 text-[11px] text-text-muted">
+                  Leave empty to hide the countdown. The banner itself stays until you remove it.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <button type="button" onClick={() => saveNotice(true)} className={btnPrimary}>
+                  Save Notice
+                </button>
+                <button type="button" onClick={() => saveNotice(false)} className={btnGhost}>
+                  Remove
+                </button>
+              </div>
             </div>
           </div>
         </section>

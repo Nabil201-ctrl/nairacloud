@@ -14,6 +14,7 @@ const PUBLIC_SETTING_KEYS = [
   'provisioning_notice_enabled',
   'provisioning_notice_title',
   'provisioning_notice_message',
+  'provisioning_notice_deadline',
 ] as const;
 
 @Injectable()
@@ -39,6 +40,7 @@ export class SettingsService {
 
     const titleValue = values.get('provisioning_notice_title');
     const messageValue = values.get('provisioning_notice_message');
+    const deadlineValue = values.get('provisioning_notice_deadline');
 
     return {
       provisioningNoticeEnabled: enabled,
@@ -46,6 +48,7 @@ export class SettingsService {
         typeof titleValue === 'string' ? titleValue : PROVISIONING_NOTICE_DEFAULT_TITLE,
       provisioningNoticeMessage:
         typeof messageValue === 'string' ? messageValue : PROVISIONING_NOTICE_DEFAULT_MESSAGE,
+      provisioningNoticeDeadline: typeof deadlineValue === 'string' ? deadlineValue : '',
     };
   }
 

@@ -1,5 +1,7 @@
 "use client"
 
+import { useEffect, useState } from "react"
+
 import { Icon } from "@/components/shared/icon"
 import { cn } from "@/lib/utils"
 import { useProvisioningNotice } from "@/features/settings/public-settings"
@@ -11,14 +13,44 @@ type ProvisioningNoticeProps = {
   containerClassName?: string
 }
 
+function formatRemaining(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000))
+  const days = Math.floor(totalSeconds / 86400)
+  const hours = Math.floor((totalSeconds % 86400) / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  if (days > 0) return `${days}d ${hours}h ${minutes}m`
+  if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`
+  return `${minutes}m ${seconds}s`
+}
+
 /**
  * Admin-controlled launch banner. It is rendered by every customer page group
  * (dashboard, auth and marketing). While enabled it also pauses provisioning.
  */
 export function ProvisioningNotice({ className, containerClassName }: ProvisioningNoticeProps) {
-  const { show, title, message } = useProvisioningNotice()
+  const { show, title, message, deadline } = useProvisioningNotice()
+  const [remaining, setRemaining] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!deadline) {
+      setRemaining(null)
+      return
+    }
+    const target = new Date(deadline).getTime()
+    if (Number.isNaN(target)) {
+      setRemaining(null)
+      return
+    }
+    const tick = () => setRemaining(target - Date.now())
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [deadline])
 
   if (!show) return null
+
+  const countdown = remaining !== null && remaining > 0 ? formatRemaining(remaining) : null
 
   return (
     <div className={containerClassName}>
@@ -38,6 +70,11 @@ export function ProvisioningNotice({ className, containerClassName }: Provisioni
           {message ? (
             <p className={cn("text-xs leading-relaxed text-muted-foreground", title && "mt-0.5")}>
               {message}
+            </p>
+          ) : null}
+          {countdown ? (
+            <p className={cn("text-xs font-medium text-warning", (title || message) && "mt-1")}>
+              Provisioning opens in {countdown}.
             </p>
           ) : null}
         </div>

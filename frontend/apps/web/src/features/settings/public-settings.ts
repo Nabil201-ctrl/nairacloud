@@ -14,12 +14,14 @@ export const defaultProvisioningNotice = {
   provisioningNoticeEnabled: true,
   provisioningNoticeTitle: "Infrastructure is being prepared",
   provisioningNoticeMessage: "We'll notify you when instance provisioning opens.",
+  provisioningNoticeDeadline: "",
 } as const
 
 export const publicSettingsSchema = z.object({
   provisioningNoticeEnabled: z.boolean().default(true),
   provisioningNoticeTitle: z.string().default(defaultProvisioningNotice.provisioningNoticeTitle),
   provisioningNoticeMessage: z.string().default(defaultProvisioningNotice.provisioningNoticeMessage),
+  provisioningNoticeDeadline: z.string().default(defaultProvisioningNotice.provisioningNoticeDeadline),
 })
 
 export type PublicSettings = z.infer<typeof publicSettingsSchema>
@@ -59,6 +61,7 @@ export function useProvisioningNotice() {
   const settings = query.data ?? defaultProvisioningNotice
   const title = settings.provisioningNoticeTitle.trim()
   const message = settings.provisioningNoticeMessage.trim()
+  const deadline = settings.provisioningNoticeDeadline.trim()
 
   return {
     ...query,
@@ -66,6 +69,7 @@ export function useProvisioningNotice() {
     paused: settings.provisioningNoticeEnabled,
     title,
     message,
+    deadline,
     show: settings.provisioningNoticeEnabled && Boolean(title || message),
   }
 }

@@ -32,6 +32,7 @@ import { QueueModule } from './queues/queue.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
+import { SettingsModule } from './settings/settings.module';
 import { SshKeysModule } from './ssh-keys/ssh-keys.module';
 import { StatusPageModule } from './status-page/status-page.module';
 import { SupportModule } from './support/support.module';
@@ -103,6 +104,7 @@ import { SecurityModule } from './security/security.module';
     NotificationsModule,
     AbuseModule,
     SecurityModule,
+    SettingsModule,
 
     LegalModule,
     LegalAcceptanceModule,
