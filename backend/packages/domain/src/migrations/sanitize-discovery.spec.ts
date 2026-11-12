@@ -18,7 +18,9 @@ describe('sanitizeDiscoveryText', () => {
   });
 
   it('redacts bearer tokens and truncates long strings', () => {
-    const out = sanitizeDiscoveryText(`Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${'a'.repeat(40)}.${'b'.repeat(40)} ${'x'.repeat(600)}`);
+    const out = sanitizeDiscoveryText(
+      `Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${'a'.repeat(40)}.${'b'.repeat(40)} ${'x'.repeat(600)}`,
+    );
     expect(out).toContain('[REDACTED]');
     expect(out.length).toBeLessThanOrEqual(501);
   });

@@ -76,9 +76,7 @@ describe('enrichManifestWithAi', () => {
                 highlights: ['Node app on port env'],
                 risks: ['Confirm DATABASE_URL'],
                 nextSteps: ['Assess against a running instance'],
-                applications: [
-                  { id: 'app-1', kind: 'node', notes: ['Looks like Express'] },
-                ],
+                applications: [{ id: 'app-1', kind: 'node', notes: ['Looks like Express'] }],
                 databases: [{ id: 'db-1', notes: ['Dump with pg_dump'] }],
               }),
             },

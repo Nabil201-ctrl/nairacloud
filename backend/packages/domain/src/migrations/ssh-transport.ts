@@ -214,8 +214,11 @@ export class SshTransport {
       let settled = false;
       let handledPrompts = 0;
       let lastHoldKey = '';
-      let streamRef: { close?: () => void; destroy?: () => void; write?: (s: string) => void } | null =
-        null;
+      let streamRef: {
+        close?: () => void;
+        destroy?: () => void;
+        write?: (s: string) => void;
+      } | null = null;
 
       const stopTimers = () => {
         if (promptTimer) clearTimeout(promptTimer);

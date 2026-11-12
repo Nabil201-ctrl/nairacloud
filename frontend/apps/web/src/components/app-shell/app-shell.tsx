@@ -8,6 +8,7 @@ import { NavigationProgress } from "@/components/app-shell/navigation-progress"
 import { PageScrollbar } from "@/components/app-shell/page-scrollbar"
 import { CommandPaletteProvider } from "@/components/command-palette/command-palette-provider"
 import { ConfirmProvider } from "@/components/feedback/confirm"
+import { ProvisioningNotice } from "@/components/shared/provisioning-notice"
 
 /**
  * The Galley frame: navigation progress, command palette (⌘K), sidebar, header and page.
@@ -38,7 +39,10 @@ export async function AppShell({ children, sidebarFooter }: { children: ReactNod
                 aria-hidden
                 className="pointer-events-none sticky top-14 z-20 -mb-4 h-4 shrink-0 rounded-t-2xl border-x border-t border-border/60 shadow-[0_-16px_0_16px_var(--app-frame)]"
               />
-              <div className="flex-1 rounded-t-2xl border-x border-border/60 bg-app-panel">{children}</div>
+              <div className="flex-1 rounded-t-2xl border-x border-border/60 bg-app-panel">
+                <ProvisioningNotice containerClassName="mx-auto w-full max-w-[96rem] px-4 pt-4 sm:px-6 lg:px-8" />
+                {children}
+              </div>
             </div>
           </SidebarAutohideInset>
           <PageScrollbar />

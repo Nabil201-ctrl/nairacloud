@@ -9,6 +9,6 @@ import { MigrationExecutor } from './migration.executor';
   imports: [SchedulerModule],
   controllers: [MigrationsController],
   providers: [MigrationsService, MigrationCompatibilityService, MigrationExecutor],
-  exports: [MigrationsService],
+  exports: [MigrationsService, MigrationExecutor],
 })
 export class MigrationsModule {}

@@ -3,6 +3,7 @@ import localFont from "next/font/local"
 import { SiteNav } from "@/components/site-nav"
 import { SiteFooter } from "@/components/site-footer"
 import { MotionProvider } from "@/components/marketing/motion"
+import { ProvisioningNotice } from "@/components/shared/provisioning-notice"
 
 const hostGrotesk = localFont({
   src: "./fonts/HostGrotesk-Variable.woff2",
@@ -19,6 +20,7 @@ export default function BaseLayout({ children }: { children: ReactNode }) {
     >
       <MotionProvider>
         <SiteNav />
+        <ProvisioningNotice containerClassName="mx-auto w-full max-w-[1320px] px-5 pt-4 sm:px-8 lg:px-10" />
         {children}
         <SiteFooter />
       </MotionProvider>

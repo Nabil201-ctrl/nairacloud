@@ -1390,7 +1390,11 @@ const migrationLogSchema = new Schema(
     migrationId: { type: String, required: true, index: true },
     userId: { type: String, required: true, index: true },
     stage: { type: String },
-    level: { type: String, enum: Object.values(MigrationLogLevel), default: MigrationLogLevel.INFO },
+    level: {
+      type: String,
+      enum: Object.values(MigrationLogLevel),
+      default: MigrationLogLevel.INFO,
+    },
     message: { type: String, maxlength: 4000 },
     createdAt: { type: Date, default: Date.now },
   },

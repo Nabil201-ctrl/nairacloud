@@ -59,7 +59,9 @@ export class NodeGuest {
         pty: false,
       });
       if (r.code !== 0) {
-        throw new Error(`node command failed (${r.code}): ${(r.out || 'no output').slice(0, 1000)}`);
+        throw new Error(
+          `node command failed (${r.code}): ${(r.out || 'no output').slice(0, 1000)}`,
+        );
       }
       return r.out;
     } finally {
@@ -92,11 +94,10 @@ export class NodeGuest {
       // Use streamExec-like write: ssh2 exec with stdin — fall back to printf chunks via exec.
       const chunkSize = 30_000;
       if (b64.length <= chunkSize) {
-        const r = await s.exec(
-          `printf '%s' ${shQuote(b64)} | ${remote}`,
-          60_000,
-          { enableGroqObserver: false, pty: false },
-        );
+        const r = await s.exec(`printf '%s' ${shQuote(b64)} | ${remote}`, 60_000, {
+          enableGroqObserver: false,
+          pty: false,
+        });
         if (r.code !== 0) throw new Error((r.out || 'write failed').slice(0, 1000));
         return;
       }
@@ -171,9 +172,13 @@ export class NodeGuest {
     let prefix: string[] = [];
     const env = { ...process.env };
     if (this.creds.privateKey) {
-      writeFileSync(keyPath, this.creds.privateKey.endsWith('\n') ? this.creds.privateKey : `${this.creds.privateKey}\n`, {
-        mode: 0o600,
-      });
+      writeFileSync(
+        keyPath,
+        this.creds.privateKey.endsWith('\n') ? this.creds.privateKey : `${this.creds.privateKey}\n`,
+        {
+          mode: 0o600,
+        },
+      );
       opts.push('-i', keyPath, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes');
       if (this.creds.passphrase) {
         // Encrypted keys: fall back to loading into ssh2 is not available for stdin pipe;

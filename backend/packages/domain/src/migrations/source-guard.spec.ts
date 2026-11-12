@@ -11,7 +11,9 @@ describe('source-guard', () => {
 
   it('rejects reserved hostnames', async () => {
     await expect(resolveSafeSourceHost('localhost')).rejects.toBeInstanceOf(AppError);
-    await expect(resolveSafeSourceHost('metadata.google.internal')).rejects.toBeInstanceOf(AppError);
+    await expect(resolveSafeSourceHost('metadata.google.internal')).rejects.toBeInstanceOf(
+      AppError,
+    );
   });
 
   it('pins a public IP literal as the dial address', async () => {

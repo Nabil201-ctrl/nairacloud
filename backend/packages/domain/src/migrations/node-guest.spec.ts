@@ -22,7 +22,10 @@ describe('NodeGuest', () => {
       {
         id: 'n1',
         ip: '1.2.3.4',
-        sshKeyPrivateEnc: aes256GcmEncrypt('-----BEGIN OPENSSH PRIVATE KEY-----\nxxx\n-----END OPENSSH PRIVATE KEY-----', encKey),
+        sshKeyPrivateEnc: aes256GcmEncrypt(
+          '-----BEGIN OPENSSH PRIVATE KEY-----\nxxx\n-----END OPENSSH PRIVATE KEY-----',
+          encKey,
+        ),
         sshKeyPublic: 'ssh-ed25519 AAAAC3 nairacloud',
       },
       'i1',

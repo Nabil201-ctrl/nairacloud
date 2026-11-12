@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, type AuthenticatedUser, RolesGuard } from '@nairacloud/common';
+import { CurrentUser, type AuthenticatedUser, Public, RolesGuard } from '@nairacloud/common';
 import { SettingsService } from './settings.service';
 import { UseGuards } from '@nestjs/common';
 
@@ -10,6 +10,13 @@ import { UseGuards } from '@nestjs/common';
 @Controller('settings')
 export class SettingsController {
   constructor(private readonly settings: SettingsService) {}
+
+  /** Public customer-facing switches (provisioning notice). No auth required. */
+  @Public()
+  @Get('public')
+  publicSettings() {
+    return this.settings.public();
+  }
 
   @Get()
   all(@CurrentUser() user: AuthenticatedUser) {

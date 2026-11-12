@@ -53,8 +53,13 @@ function cleanLines(values: unknown, max = 8): string[] {
     .slice(0, max);
 }
 
-function sanitizeKind(value: unknown, current: DiscoveredApplicationKind): DiscoveredApplicationKind {
-  const kind = String(value ?? '').trim().toLowerCase() as DiscoveredApplicationKind;
+function sanitizeKind(
+  value: unknown,
+  current: DiscoveredApplicationKind,
+): DiscoveredApplicationKind {
+  const kind = String(value ?? '')
+    .trim()
+    .toLowerCase() as DiscoveredApplicationKind;
   if (!KINDS.has(kind)) return current;
   // Never promote unknown → docker/privileged paths from the model alone.
   if (current !== 'unknown') return current;
@@ -217,7 +222,10 @@ export async function enrichManifestWithAi(
     );
 
     const insights: MigrationAiInsights = {
-      summary: String(parsed.summary ?? '').trim().slice(0, 800) || 'AI reviewed the inventory.',
+      summary:
+        String(parsed.summary ?? '')
+          .trim()
+          .slice(0, 800) || 'AI reviewed the inventory.',
       highlights: cleanLines(parsed.highlights),
       risks: cleanLines(parsed.risks),
       nextSteps: cleanLines(parsed.nextSteps),

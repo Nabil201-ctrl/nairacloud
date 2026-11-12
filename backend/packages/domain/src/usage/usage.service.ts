@@ -795,7 +795,9 @@ export class UsageService {
       day.setUTCHours(0, 0, 0, 0);
       const key = `${row.instanceId}|${day.toISOString().slice(0, 10)}`;
       const bucket = byInstanceDay.get(key) ?? { samples: [], network: [] };
-      bucket.samples.push(row as { cpuPct?: number | null; ramMb?: number | null; diskGb?: number | null });
+      bucket.samples.push(
+        row as { cpuPct?: number | null; ramMb?: number | null; diskGb?: number | null },
+      );
       bucket.network.push(row as { networkMb?: number | null });
       byInstanceDay.set(key, bucket);
     }
@@ -880,7 +882,9 @@ export class UsageService {
         baseNgn += plan.priceNgn / 30;
 
         const bucket = byInstanceDay.get(`${instance.id}|${dateKey}`);
-        const peak = bucket ? peaksFromSamples(bucket.samples, allocCpu) : { cpu: 0, ramGb: 0, storageGb: 0, samples: 0 };
+        const peak = bucket
+          ? peaksFromSamples(bucket.samples, allocCpu)
+          : { cpu: 0, ramGb: 0, storageGb: 0, samples: 0 };
         const billable = billableResources({
           planCpu,
           planRamGb,
@@ -892,7 +896,8 @@ export class UsageService {
         const extraRamGb = Math.max(0, billable.ramGb - planRamGb);
 
         overageNgn += extraCpu * rates.perExtraCpuNgn + extraRamGb * rates.perExtraRamGbNgn;
-        overageNgn += (instanceEgressShare.get(instance.id)?.get(dateKey) ?? 0) * rates.perTrafficGbNgn;
+        overageNgn +=
+          (instanceEgressShare.get(instance.id)?.get(dateKey) ?? 0) * rates.perTrafficGbNgn;
       }
 
       points.push({

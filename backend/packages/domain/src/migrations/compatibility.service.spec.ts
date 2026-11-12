@@ -4,14 +4,16 @@ import { MigrationCompatibilityService } from './compatibility.service';
 
 const MigrationCompatibilityEnum = MigrationCompatibility as Record<string, string>;
 
-function node(overrides: Partial<{
-  id: string;
-  name: string;
-  runtime: string;
-  allowsContainerization: boolean | null;
-  status: string;
-  region: string;
-}> = {}) {
+function node(
+  overrides: Partial<{
+    id: string;
+    name: string;
+    runtime: string;
+    allowsContainerization: boolean | null;
+    status: string;
+    region: string;
+  }> = {},
+) {
   return {
     id: overrides.id ?? 'n1',
     name: overrides.name ?? 'NODE-01',
@@ -35,7 +37,19 @@ function instance(overrides: Partial<{ id: string; nodeId: string | null; userId
 function manifest(needsDocker: boolean) {
   return {
     requirements: { needsDocker },
-    applications: [{ id: 'app-1', name: 'app', kind: 'node', rootPath: '/srv/app', migratable: true, databaseIds: [], notes: [], requiresPrivileged: false, requiresDocker: false }],
+    applications: [
+      {
+        id: 'app-1',
+        name: 'app',
+        kind: 'node',
+        rootPath: '/srv/app',
+        migratable: true,
+        databaseIds: [],
+        notes: [],
+        requiresPrivileged: false,
+        requiresDocker: false,
+      },
+    ],
     databases: [],
     warnings: [],
   } as any;
@@ -100,7 +114,7 @@ describe('MigrationCompatibilityService', () => {
     expect(report.blockers.some((b) => b.includes('No destination node'))).toBe(true);
   });
 
-  it('forbids assessing another user\'s destination instance', async () => {
+  it("forbids assessing another user's destination instance", async () => {
     const svc = makeSvc(() => ({ ok: true, node: node() }));
     (InstanceModel.findOne as any).mockResolvedValue(instance({ userId: 'other' }));
     await expect(svc.assess('u1', manifest(false), 'inst-1')).rejects.toMatchObject({

@@ -1,9 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import {
-  InstanceModel,
-  PlanModel,
-  UsageMetricModel,
-} from '@nairacloud/mongoose';
+import { InstanceModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
 import { UsageService } from './usage.service';
 
 const NOW = new Date('2026-04-01T00:00:00Z');
@@ -127,9 +123,7 @@ describe('paygCostSeries', () => {
       expect(point.overageNgn).toBe(0);
     }
     // Sum of the daily base equals the full monthly price.
-    expect(
-      result.points.reduce((s, p) => s + p.baseNgn, 0),
-    ).toBeCloseTo(3000, 2);
+    expect(result.points.reduce((s, p) => s + p.baseNgn, 0)).toBeCloseTo(3000, 2);
     expect(result.points.reduce((s, p) => s + p.totalNgn, 0)).toBeCloseTo(3000, 2);
   });
 
@@ -137,9 +131,7 @@ describe('paygCostSeries', () => {
     const svc = makeSvc();
     // Created on day 10 of the 30-day window.
     const created = dayDate(10);
-    instanceFind.mockResolvedValue([
-      instance('i1', { createdAt: created, deletedAt: null }),
-    ]);
+    instanceFind.mockResolvedValue([instance('i1', { createdAt: created, deletedAt: null })]);
     planFind.mockResolvedValue([plan('p1', 3000)]);
 
     const result = await svc.paygCostSeries('u1', 30);
@@ -163,9 +155,7 @@ describe('paygCostSeries', () => {
     const svc = makeSvc();
     // Deleted at the start of day 20; alive days 0..19.
     const deleted = dayDate(20);
-    instanceFind.mockResolvedValue([
-      instance('i1', { createdAt: null, deletedAt: deleted }),
-    ]);
+    instanceFind.mockResolvedValue([instance('i1', { createdAt: null, deletedAt: deleted })]);
     planFind.mockResolvedValue([plan('p1', 3000)]);
 
     const result = await svc.paygCostSeries('u1', 30);
@@ -185,9 +175,7 @@ describe('paygCostSeries', () => {
   it('matches daily egress accumulation to the renewal formula', async () => {
     const svc = makeSvc({ USAGE_INCLUDED_EGRESS_GB: 2 });
     // Alive the whole window. 5 GB on day 0, 5 GB on day 1 → 10 GB total.
-    instanceFind.mockResolvedValue([
-      instance('i1', { createdAt: null, deletedAt: null }),
-    ]);
+    instanceFind.mockResolvedValue([instance('i1', { createdAt: null, deletedAt: null })]);
     planFind.mockResolvedValue([plan('p1', 3000)]);
     metricSpy.withResults([
       // Cumulative counters: delta within each day = 5 GB.
@@ -210,9 +198,7 @@ describe('paygCostSeries', () => {
 
   it('charges nothing for an instance with no paid plan', async () => {
     const svc = makeSvc();
-    instanceFind.mockResolvedValue([
-      instance('i1', { createdAt: null, deletedAt: null }),
-    ]);
+    instanceFind.mockResolvedValue([instance('i1', { createdAt: null, deletedAt: null })]);
     planFind.mockResolvedValue([plan('p1', 0)]);
 
     const result = await svc.paygCostSeries('u1', 30);
@@ -224,9 +210,7 @@ describe('paygCostSeries', () => {
     // Created after the window ends.
     const created = new Date(endOfWindow());
     created.setUTCDate(created.getUTCDate() + 5);
-    instanceFind.mockResolvedValue([
-      instance('i1', { createdAt: created, deletedAt: null }),
-    ]);
+    instanceFind.mockResolvedValue([instance('i1', { createdAt: created, deletedAt: null })]);
     planFind.mockResolvedValue([plan('p1', 3000)]);
 
     const result = await svc.paygCostSeries('u1', 30);

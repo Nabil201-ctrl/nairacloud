@@ -3,11 +3,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { AppError } from '@nairacloud/common';
-import {
-  assertKeyPairMatch,
-  derivePublicKeyFromPrivate,
-  normalizePublicKey,
-} from './ssh-keys';
+import { assertKeyPairMatch, derivePublicKeyFromPrivate, normalizePublicKey } from './ssh-keys';
 
 function makeOpenSshEd25519Pair(): { privateKey: string; publicKey: string } {
   const dir = mkdtempSync(join(tmpdir(), 'nc-test-key-'));

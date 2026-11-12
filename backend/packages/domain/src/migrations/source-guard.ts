@@ -111,10 +111,18 @@ export async function resolveSafeSourceHost(
   if (!opts.allowPrivate) {
     for (const entry of addresses) {
       if (entry.family === 4 && isBlockedV4(entry.address)) {
-        throw new AppError('MIGRATION_UNSAFE_HOST', 'Source host resolves to a private address', 400);
+        throw new AppError(
+          'MIGRATION_UNSAFE_HOST',
+          'Source host resolves to a private address',
+          400,
+        );
       }
       if (entry.family === 6 && isBlockedV6(entry.address)) {
-        throw new AppError('MIGRATION_UNSAFE_HOST', 'Source host resolves to a private address', 400);
+        throw new AppError(
+          'MIGRATION_UNSAFE_HOST',
+          'Source host resolves to a private address',
+          400,
+        );
       }
     }
   }

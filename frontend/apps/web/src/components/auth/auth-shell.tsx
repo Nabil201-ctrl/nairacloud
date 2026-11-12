@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatNaira } from "@nairacloud/ui";
 import { PLAN_NAIRA } from "@/lib/plans";
+import { ProvisioningNotice } from "@/components/shared/provisioning-notice";
 
 export function Logo() {
   return (
@@ -136,6 +137,7 @@ export function AuthShell({
         </header>
 
         <div className="relative mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-12">
+          <ProvisioningNotice className="mb-6" />
           <h1 className="text-[2rem] font-semibold leading-tight tracking-tight sm:text-4xl">
             {title}
           </h1>

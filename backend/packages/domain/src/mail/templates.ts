@@ -272,9 +272,7 @@ export function orderReadyEmail(input: {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-  const safeUrl = input.dashboardUrl
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;');
+  const safeUrl = input.dashboardUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   return {
     subject: `Your order is ready — ${input.hostname}`,
     text: `Hi ${greeting},\n\nGood news — your order for ${input.hostname} (${input.planName}) has been processed and the instance is ready to use.\n\nOpen it here: ${input.dashboardUrl}\n\nNairaCloud — https://${domain}`,

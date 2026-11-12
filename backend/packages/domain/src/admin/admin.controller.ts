@@ -489,7 +489,10 @@ export class AdminController {
       ? aes256GcmDecrypt(node.sshKeyPrivateEnc, encKey)
       : undefined;
     const passphrase = (node as { sshKeyPassphraseEnc?: string | null }).sshKeyPassphraseEnc
-      ? aes256GcmDecrypt(String((node as { sshKeyPassphraseEnc: string }).sshKeyPassphraseEnc), encKey)
+      ? aes256GcmDecrypt(
+          String((node as { sshKeyPassphraseEnc: string }).sshKeyPassphraseEnc),
+          encKey,
+        )
       : undefined;
     const session = new SshSession();
     try {
@@ -1050,7 +1053,9 @@ export class AdminController {
   })
   async provisionInstance(@Param('id') id: string, @Body() dto?: AllocateInstanceDto) {
     await this.provisioning.provision(id, dto?.nodeId ? { nodeId: dto.nodeId } : undefined);
-    return { message: dto?.nodeId ? 'Allocated to node — provisioning started' : 'Provisioning triggered' };
+    return {
+      message: dto?.nodeId ? 'Allocated to node — provisioning started' : 'Provisioning triggered',
+    };
   }
 
   @Post('instances/:id/allocate')
