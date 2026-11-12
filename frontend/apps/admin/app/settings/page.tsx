@@ -220,20 +220,20 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* Provisioning Notice */}
+        {/* Dashboard Banner */}
         <section
-          aria-label="Provisioning notice"
+          aria-label="Dashboard banner"
           className="rounded-xl border border-border/80 bg-[linear-gradient(145deg,var(--surface)_0%,var(--bg)_100%)] p-6 shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/50 pb-5 mb-5">
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <h2 className="font-bold text-text text-base">Provisioning Notice</h2>
+                <h2 className="font-bold text-text text-base">Dashboard Banner</h2>
                 {!noticeEnabled && <Pill tone="warn">HIDDEN</Pill>}
               </div>
               <p className="max-w-2xl text-xs text-text-muted leading-relaxed">
-                Shown on every customer page while provisioning is paused. Change the copy, add an
-                optional countdown deadline, or remove it when provisioning opens.
+                Add, edit, or remove the banner shown on every customer dashboard page. The optional
+                deadline adds a live countdown.
               </p>
             </div>
 
@@ -259,7 +259,7 @@ export default function SettingsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
-                  Notice title
+                  Banner title
                 </label>
                 <input
                   value={noticeTitleInput}
@@ -270,7 +270,7 @@ export default function SettingsPage() {
               </div>
               <div>
                 <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-text-muted mb-1.5">
-                  Notice message
+                  Banner message
                 </label>
                 <input
                   value={noticeMessageInput}
@@ -298,10 +298,10 @@ export default function SettingsPage() {
               </div>
               <div className="flex flex-wrap items-end gap-2">
                 <button type="button" onClick={() => saveNotice(true)} className={btnPrimary}>
-                  Save Notice
+                  Save Banner
                 </button>
                 <button type="button" onClick={() => saveNotice(false)} className={btnGhost}>
-                  Remove
+                  Remove Banner
                 </button>
               </div>
             </div>
