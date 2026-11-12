@@ -565,7 +565,7 @@ export default function PlansPage() {
                   onChange={(e) =>
                     setDraft({
                       ...draft,
-                      allocationMode: e.target.value as Plan["allocationMode"],
+                      allocationMode: e.target.value as NonNullable<Plan["allocationMode"]>,
                     })
                   }
                   className={selectCls}
