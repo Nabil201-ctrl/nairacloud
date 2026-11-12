@@ -20,7 +20,7 @@ export default function BaseLayout({ children }: { children: ReactNode }) {
     >
       <MotionProvider>
         <SiteNav />
-        <ProvisioningNotice containerClassName="mx-auto w-full max-w-[1320px] px-5 pt-4 sm:px-8 lg:px-10" />
+        <ProvisioningNotice hideOnLanding containerClassName="mx-auto w-full max-w-[1320px] px-5 pt-4 sm:px-8 lg:px-10" />
         {children}
         <SiteFooter />
       </MotionProvider>

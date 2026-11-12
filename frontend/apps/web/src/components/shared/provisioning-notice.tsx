@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { usePathname } from "next/navigation"
 
 import { Icon } from "@/components/shared/icon"
 import { cn } from "@/lib/utils"
@@ -11,6 +12,8 @@ type ProvisioningNoticeProps = {
   className?: string
   /** Optional outer layout (width, padding) — collapses with the notice. */
   containerClassName?: string
+  /** Keep the marketing landing page clear of the notice. */
+  hideOnLanding?: boolean
 }
 
 function formatRemaining(ms: number): string {
@@ -28,7 +31,8 @@ function formatRemaining(ms: number): string {
  * Admin-controlled launch banner. It is rendered by every customer page group
  * (dashboard, auth and marketing). While enabled it also pauses provisioning.
  */
-export function ProvisioningNotice({ className, containerClassName }: ProvisioningNoticeProps) {
+export function ProvisioningNotice({ className, containerClassName, hideOnLanding = false }: ProvisioningNoticeProps) {
+  const pathname = usePathname()
   const { show, title, message, deadline } = useProvisioningNotice()
   const [remaining, setRemaining] = useState<number | null>(null)
 
@@ -48,7 +52,7 @@ export function ProvisioningNotice({ className, containerClassName }: Provisioni
     return () => clearInterval(id)
   }, [deadline])
 
-  if (!show) return null
+  if (!show || (hideOnLanding && pathname === "/")) return null
 
   const countdown = remaining !== null && remaining > 0 ? formatRemaining(remaining) : null
 

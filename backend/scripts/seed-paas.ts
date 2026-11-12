@@ -314,7 +314,7 @@ const PLANS = [
     cpu: 1,
     ramMb: 1024,
     storageGb: 20,
-    priceNgn: 3500, // ₦/month — shared cluster
+    priceNgn: 4000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
     capSet: "minimal",

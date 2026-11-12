@@ -11,7 +11,7 @@
  */
 export const PLAN_CATALOG = {
   free: { name: "FREE", priceNgn: 0, cpu: 0.5, ramMb: 512, storageGb: 10 },
-  starter: { name: "STARTER", priceNgn: 3_500, cpu: 1, ramMb: 1_024, storageGb: 20 },
+  starter: { name: "STARTER", priceNgn: 4_000, cpu: 1, ramMb: 1_024, storageGb: 20 },
   basic: { name: "BASIC", priceNgn: 6_000, cpu: 2, ramMb: 2_048, storageGb: 40 },
   standard: { name: "STANDARD", priceNgn: 13_000, cpu: 4, ramMb: 4_096, storageGb: 80 },
   pro: { name: "PRO", priceNgn: 19_000, cpu: 4, ramMb: 8_192, storageGb: 100 },
