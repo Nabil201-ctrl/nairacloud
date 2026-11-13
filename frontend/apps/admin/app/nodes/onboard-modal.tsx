@@ -272,7 +272,15 @@ export function OnboardModal({
       footer={
         <>
           <button type="button" onClick={onClose} className="press rounded-sm border border-border px-4 py-2 text-sm hover:border-border-hover">Cancel</button>
-          <button type="button" onClick={onboard} disabled={busy || !probe || selectedPlanIds.length === 0} className="press rounded-sm bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover">Onboard</button>
+          <button
+            type="button"
+            onClick={onboard}
+            disabled={busy || !probe}
+            title={!probe ? "Probe the host first" : selectedPlanIds.length === 0 ? "Select at least one catalog plan below" : undefined}
+            className="press rounded-sm bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Onboard
+          </button>
         </>
       }
     >
@@ -523,6 +531,9 @@ export function OnboardModal({
                   </label>
                 );
               })
+            )}
+            {probe && catalogRows.some((r) => r.fits && r.maxInstances >= 1) && selectedPlanIds.length === 0 && (
+              <p className="text-sm text-warning">Tick at least one plan above to enable onboarding. A host with no selected plans cannot sell anything.</p>
             )}
             {catalogRows.some((r) => r.fits && r.maxInstances >= 1) === false && catalogRows.length > 0 && (
               <p className="text-sm text-warning">No catalog plan fits this floor/ceiling. Lower the floor, raise the ceiling, or add a smaller plan in Plan Matrix.</p>
