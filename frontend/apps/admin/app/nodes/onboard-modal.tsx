@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { formatNaira } from "@nairacloud/ui";
 import { Modal } from "@/components/modal";
@@ -196,12 +196,11 @@ export function OnboardModal({
     setBusy(false);
   };
 
-  const onboard = async () => {
+  const onboard = useCallback(async () => {
     if (!probe) return;
     if (selectedPlanIds.length === 0) return toast.error("Select at least one catalog plan this node can sell");
     const chosen = catalog.filter((p) => selectedPlanIds.includes(p.id));
     const nodeName = (name || `box-${ip.replace(/[^a-zA-Z0-9]/g, "-")}`).slice(0, 64);
-    // Clear the live feed so the new onboard shows fresh events
     clearProbeProgress();
     setBusy(true);
     setOnboardError(null);
@@ -257,12 +256,14 @@ export function OnboardModal({
       onDone();
     } catch (err) {
       const message = err instanceof Error && err.message ? err.message : "Onboard failed";
+      console.error("Onboard failed:", err);
       setOnboardError(message);
       setShowLog(true);
       toast.error(message);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
-  };
+  }, [probe, selectedPlanIds, catalog, name, ip, port, user, authMethod, password, privateKey, publicKey, passphrase, runtime, purpose, allowsContainerization, floor, ceiling, clearProbeProgress, onClose, onDone]);
 
   return (
     <Modal
@@ -279,8 +280,13 @@ export function OnboardModal({
             title={!probe ? "Probe the host first" : selectedPlanIds.length === 0 ? "Select at least one catalog plan below" : undefined}
             className="press rounded-sm bg-accent px-4 py-2 text-sm font-semibold text-accent-fg hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Onboard
+            Onboard{busy ? "ing…" : ""}
           </button>
+          {!probe && !busy && (
+            <span className="text-[11px] text-text-muted ml-2 flex items-center gap-1">
+              Probe the host first — click “Probe box (detect specs)” above.
+            </span>
+          )}
         </>
       }
     >
