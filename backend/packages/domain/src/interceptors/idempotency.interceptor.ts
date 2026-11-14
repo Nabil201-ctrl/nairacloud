@@ -6,11 +6,10 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { from, Observable, of } from 'rxjs';
-import { switchMap, finalize } from 'rxjs/operators';
+import { map, switchMap, finalize } from 'rxjs/operators';
 import { Reflector } from '@nestjs/core';
 import { IDEMPOTENT_KEY, type IdempotentOptions } from '@nairacloud/common';
 import { injectRedis } from '../redis/redis.module';
-import { Inject } from '@nestjs/common';
 import Redis from 'ioredis';
 
 @Injectable()
@@ -46,16 +45,34 @@ export class IdempotencyInterceptor implements NestInterceptor {
     const lockKey = `${redisKey}:lock`;
     const ttlSeconds = options.ttlSeconds ?? 24 * 3600;
 
+    // IMPORTANT: Do not make the switchMap callback async and return an
+    // Observable from it. That creates Observable<Observable<T>>, causing
+    // Nest's response interceptor to serialize an Observable instead of the
+    // controller result (checkout fields then appear as undefined).
     return from(this.redis.get(redisKey)).pipe(
-      switchMap(async (cached) => {
+      switchMap((cached) => {
         if (cached) {
           try {
             return of(JSON.parse(cached));
           } catch {
-            await this.redis.del(redisKey);
+            return from(this.redis.del(redisKey)).pipe(
+              switchMap(() => this.acquireAndRun(lockKey, redisKey, ttlSeconds, next)),
+            );
           }
         }
-        const acquired = await this.redis.set(lockKey, '1', 'EX', 120, 'NX');
+        return this.acquireAndRun(lockKey, redisKey, ttlSeconds, next);
+      }),
+    );
+  }
+
+  private acquireAndRun(
+    lockKey: string,
+    redisKey: string,
+    ttlSeconds: number,
+    next: CallHandler,
+  ): Observable<any> {
+    return from(this.redis.set(lockKey, '1', 'EX', 120, 'NX')).pipe(
+      switchMap((acquired) => {
         // Redis is deliberately optional in local/degraded deployments.
         if (acquired === null) return next.handle();
         if (!acquired) {
@@ -64,12 +81,13 @@ export class IdempotencyInterceptor implements NestInterceptor {
         return next.handle().pipe(
           switchMap((result) =>
             from(this.redis.set(redisKey, JSON.stringify(result), 'EX', ttlSeconds)).pipe(
-              switchMap(() => from(this.redis.del(lockKey))),
-              switchMap(() => of(result)),
+              map(() => result),
             ),
           ),
           // Failed requests must remain retryable and must not be cached.
-          finalize(() => this.redis.del(lockKey).catch(() => undefined)),
+          finalize(() => {
+            void this.redis.del(lockKey).catch(() => undefined);
+          }),
         );
       }),
     );
