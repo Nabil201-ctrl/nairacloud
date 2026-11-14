@@ -12,7 +12,7 @@ export type CheckoutInput = z.infer<typeof checkoutSchema>
 
 export const checkoutResponseSchema = z.object({
   authorization_url: z.string(),
-  access_code: z.string(),
+  access_code: z.string().optional(),
   reference: z.string(),
   publicKey: z.string().nullable().optional(),
 })

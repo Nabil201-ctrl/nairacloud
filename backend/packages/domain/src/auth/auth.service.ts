@@ -12,7 +12,6 @@ import {
   REDIS_KEYS,
   generateMfaSecret,
   mfaOtpAuthUri,
-  randomOtp,
   randomToken,
   sha256,
   verifyTotpCode,
@@ -160,50 +159,23 @@ export class AuthService {
     return { message: 'Check your email for a verification code.' };
   }
 
-  async verifyEmail(
-    input: { token?: string; email?: string; otp?: string },
-    ip: string,
-    userAgent?: string,
-  ) {
-    let email: string;
-    const keysToDelete: string[] = [];
-
-    if (input.token) {
-      // Link flow: the token maps back to the address it was issued for.
-      const key = REDIS_KEYS.emailVerify(input.token);
-      const stored = await this.redis.get(key);
-      if (!stored) {
-        throw new AppError(
-          'OTP_EXPIRED',
-          'Verification link expired or invalid. Request a new one.',
-          400,
-        );
-      }
-      email = stored;
-      keysToDelete.push(key);
-    } else {
-      // Code flow (older deployments email a 6-digit OTP).
-      email = (input.email ?? '').toLowerCase().trim();
-      const otp = input.otp ?? '';
-      if (!email || !otp) {
-        throw new AppError('OTP_INVALID', 'Email and verification code are required', 400);
-      }
-      const key = REDIS_KEYS.emailOtp(email);
-      const attemptsKey = REDIS_KEYS.emailOtpAttempts(email);
-      const stored = await this.redis.get(key);
-      if (!stored) {
-        throw new AppError('OTP_EXPIRED', 'Verification code expired. Request a new one.', 400);
-      }
-      const attempts = await this.redis.incr(attemptsKey);
-      if (attempts === 1) await this.redis.expire(attemptsKey, OTP_TTL_SECONDS);
-      if (attempts > OTP_MAX_ATTEMPTS) {
-        throw new AppError('OTP_LOCKED', 'Too many attempts. Request a new code.', 429);
-      }
-      if (stored !== otp) {
-        throw new AppError('OTP_INVALID', 'Invalid verification code', 400);
-      }
-      keysToDelete.push(key, attemptsKey);
+  async verifyEmail(input: { token?: string }, ip: string, userAgent?: string) {
+    if (!input.token) {
+      throw new AppError('OTP_INVALID', 'Verification token is required', 400);
     }
+
+    // Link flow: the token maps back to the address it was issued for.
+    const key = REDIS_KEYS.emailVerify(input.token);
+    const stored = await this.redis.get(key);
+    if (!stored) {
+      throw new AppError(
+        'OTP_EXPIRED',
+        'Verification link expired or invalid. Request a new one.',
+        400,
+      );
+    }
+    const email = stored;
+    const keysToDelete: string[] = [key];
 
     const user = await UserModel.findOne({ email });
     if (!user) throw new AppError('NOT_FOUND', 'Account not found', 404);

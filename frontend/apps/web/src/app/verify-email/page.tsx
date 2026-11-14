@@ -13,11 +13,10 @@ export const metadata = createMetadata({
 export default async function VerifyEmailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string; email?: string }>;
+  searchParams: Promise<{ token?: string }>;
 }) {
   const params = await searchParams;
   const initialToken = params.token ?? undefined;
-  const initialEmail = params.email ?? undefined;
 
   return (
     <AuthShell
@@ -32,7 +31,7 @@ export default async function VerifyEmailPage({
         </>
       }
     >
-      <VerifyEmailForm initialToken={initialToken} initialEmail={initialEmail} />
+      <VerifyEmailForm initialToken={initialToken} />
     </AuthShell>
   );
 }

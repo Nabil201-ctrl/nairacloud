@@ -91,10 +91,9 @@ export function verifyEmailUrl(
 ): { subject: string; html: string; text: string } {
   const greeting = name ?? 'there';
   const safeUrl = verifyUrl.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const safeToken = token.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return {
     subject: 'Verify your NairaCloud email',
-    text: `Hi ${greeting},\n\nWelcome to NairaCloud. Click the link below to verify your email address and complete your account setup.\n\n${safeUrl}\n\nOr paste this token: ${safeToken}\n\nThis link expires in 10 minutes. If you did not request this, you can safely ignore this email.\n\nNairaCloud — https://${domain}`,
+    text: `Hi ${greeting},\n\nWelcome to NairaCloud. Click the link below to verify your email address and complete your account setup.\n\n${safeUrl}\n\nThis link expires in 10 minutes. If you did not request this, you can safely ignore this email.\n\nNairaCloud — https://${domain}`,
     html: wrap(
       'Verify your email',
       `<p>Hi ${greeting},</p>
