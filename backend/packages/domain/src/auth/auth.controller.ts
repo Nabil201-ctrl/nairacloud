@@ -40,7 +40,7 @@ export class AuthController {
   @SkipCsrf()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('signup')
-  @ApiOperation({ summary: 'Create an account and send a 6-digit email OTP' })
+  @ApiOperation({ summary: 'Create an account and send a verification link by email' })
   async signup(@Body() dto: SignupDto, @Req() req: Request) {
     return this.auth.signup(dto, clientIp(req), dto.legalAcceptances);
   }
@@ -49,7 +49,7 @@ export class AuthController {
   @SkipCsrf()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('verify-email')
-  @ApiOperation({ summary: 'Verify email with the 6-digit OTP and start a session' })
+  @ApiOperation({ summary: 'Verify email with the verification link token and start a session' })
   async verifyEmail(
     @Body() dto: VerifyEmailDto,
     @Req() req: Request,
@@ -73,7 +73,7 @@ export class AuthController {
   @SkipCsrf()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('resend-verification')
-  @ApiOperation({ summary: 'Resend the email verification OTP' })
+  @ApiOperation({ summary: 'Resend the email verification link' })
   resend(@Body() dto: ResendVerificationDto) {
     return this.auth.resendVerification(dto.email);
   }

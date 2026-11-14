@@ -156,7 +156,7 @@ export class AuthService {
       });
     }
 
-    return { message: 'Check your email for a verification code.' };
+    return { message: 'Check your email for a verification link.' };
   }
 
   async verifyEmail(input: { token?: string }, ip: string, userAgent?: string) {
