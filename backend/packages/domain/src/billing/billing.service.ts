@@ -86,7 +86,8 @@ export class BillingService {
       throw new AppError('ALREADY_PAID', 'This instance is already paid', 409);
     }
 
-    const reference = `nc_${randomToken(12)}`;
+    // Paystack references allow only alphanumeric characters and - . = (no underscores).
+    const reference = `nc-${randomToken(12)}`;
     await PaymentModel.create({
       userId,
       instanceId,
