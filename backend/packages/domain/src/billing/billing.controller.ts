@@ -61,6 +61,7 @@ export class BillingController {
 
   @Post('checkout')
   @ApiCookieAuth('access-cookie')
+  @SkipCsrf()
   @Idempotent({
     keyGenerator: (req, body) => `checkout:${req.user?.id}:${body?.instanceId}`,
     ttlSeconds: 24 * 3600,
