@@ -151,11 +151,32 @@ export async function apiFetch<T>(path: string, { schema, json, headers, ...init
     if (envelope && envelope.success) {
       try {
         return schema.parse(envelope.data)
-      } catch {
+      } catch (error) {
+        // Keep the response body out of logs/errors (it may contain user data),
+        // but expose Zod's field-level validation issues so API/frontend
+        // contract drift can be diagnosed instead of showing a generic error.
+        const issues =
+          error instanceof z.ZodError
+            ? error.issues.map((issue) => ({
+                path: issue.path.join(".") || "response",
+                message: issue.message,
+              }))
+            : []
+        const detail = issues.length
+          ? issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")
+          : "The API returned data that does not match the expected schema"
+
         throw new ApiError(
           res.status,
-          { error: { code: "validation_error", message: "Invalid response format" }, requestId: envelope.requestId },
-          "Invalid response format",
+          {
+            error: {
+              code: "validation_error",
+              message: "Invalid response format",
+              details: issues,
+            },
+            requestId: envelope.requestId,
+          },
+          `Invalid response format — ${detail}`,
         )
       }
     }
