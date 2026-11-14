@@ -29,7 +29,7 @@ export default function OnboardingPage() {
   const router = useRouter()
   const { data: viewer } = useViewer()
   const [step, setStep] = useState<Step>("purpose")
-  const [purpose, setPurpose] = useState<string | null>("")
+  const [purposes, setPurposes] = useState<string[]>([])
 
   useEffect(() => {
     if (viewer?.status === "PENDING_VERIFICATION") router.replace("/verify-email")
@@ -53,20 +53,20 @@ export default function OnboardingPage() {
         <form onSubmit={(e) => { e.preventDefault(); setStep("keys") }} className="grid gap-4">
           <div className="grid gap-2">
             <label className="text-sm font-medium text-text">What are you building?</label>
-            <Select value={purpose} onValueChange={(value: string | null) => setPurpose(value)}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Choose one" />
-              </SelectTrigger>
-              <SelectContent>
-                {PURPOSES.map((p) => (
-                  <SelectItem key={p.value} value={p.value}>
-                    {p.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Select value={purposes} multiple onValueChange={(value: string[] | null) => setPurposes(value ?? [])}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Choose one or more" />
+            </SelectTrigger>
+            <SelectContent>
+              {PURPOSES.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  {p.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           </div>
-          <Button type="submit" disabled={!purpose} className="w-full">
+          <Button type="submit" disabled={purposes.length === 0} className="w-full">
             Continue
           </Button>
         </form>
