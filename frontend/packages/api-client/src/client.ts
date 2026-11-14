@@ -42,22 +42,44 @@ function redirectToLogin(): void {
   window.location.assign(`/login?next=${encodeURIComponent(path)}`);
 }
 
+/** Reject if `promise` has not settled within `ms`. */
+function timeoutAfter<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 /**
  * Gzip-compress a JSON string when worthwhile and supported.
  * Always returns a buffered body (Blob/string) with a known length — never a
  * live ReadableStream. Streaming POST bodies without duplex/Content-Length
  * hung session restore on Vercel→API (`Restoring session…` forever).
+ *
+ * Pipe the source through CompressionStream instead of writing into the
+ * writable side manually: `writer.write()` applies backpressure until the
+ * readable side is consumed, so awaiting it before reading the output
+ * deadlocks for any body above the stream's buffer. That left large requests
+ * (node onboarding, plan edits) stuck on "Onboarding…" with no network call.
+ * Compression is only an optimisation, so fall back to the raw JSON on any
+ * error or if it takes too long.
  */
 async function gzipBody(json: string): Promise<{ body: BodyInit; contentEncoding?: string }> {
   if (json.length < 512 || typeof CompressionStream === "undefined") {
     return { body: json };
   }
   try {
-    const stream = new CompressionStream("gzip");
-    const writer = stream.writable.getWriter();
-    await writer.write(new TextEncoder().encode(json));
-    await writer.close();
-    const compressed = await new Response(stream.readable).arrayBuffer();
+    const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"));
+    const compressed = await timeoutAfter(new Response(stream).arrayBuffer(), 5_000);
     return { body: new Blob([compressed]), contentEncoding: "gzip" };
   } catch {
     return { body: json };
