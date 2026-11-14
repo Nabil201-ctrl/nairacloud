@@ -38,7 +38,7 @@ describe('PaystackClient.initialize', () => {
   const params = {
     email: 'payer@example.com',
     amountKobo: 350_000,
-    reference: 'nc_test_ref',
+    reference: 'nc-test-ref',
   };
 
   it('returns PAYMENTS_NOT_CONFIGURED instead of calling Paystack with the placeholder key', async () => {
