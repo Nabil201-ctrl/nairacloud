@@ -10,12 +10,27 @@ export const checkoutSchema = z.object({
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>
 
-export const checkoutResponseSchema = z.object({
-  authorization_url: z.string(),
-  access_code: z.string().nullable().optional(),
-  reference: z.string(),
-  publicKey: z.string().nullable().optional(),
-})
+// Accept both the current Paystack field and the legacy wallet/API alias.
+// Normalize at the boundary so checkout pages always receive authorization_url.
+export const checkoutResponseSchema = z.preprocess(
+  (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value
+    const response = value as Record<string, unknown>
+    return {
+      ...response,
+      authorization_url:
+        response.authorization_url ??
+        response.authorizationUrl ??
+        response.checkoutUrl,
+    }
+  },
+  z.object({
+    authorization_url: z.string().url(),
+    access_code: z.string().nullable().optional(),
+    reference: z.string().min(1),
+    publicKey: z.string().nullable().optional(),
+  }),
+)
 
 export type CheckoutResponse = z.infer<typeof checkoutResponseSchema>
 
