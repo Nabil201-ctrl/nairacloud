@@ -96,12 +96,32 @@ export async function ensureFreshSession(): Promise<boolean> {
   }
 }
 
-function parseEnvelope(body: unknown): { success: boolean; data?: unknown; error?: { code: string; message: string; details?: unknown }; requestId?: string } | null {
-  try {
-    return body as { success: boolean; data?: unknown; error?: { code: string; message: string; details?: unknown }; requestId?: string }
-  } catch {
-    return null
+type ApiEnvelope = {
+  success: boolean
+  data?: unknown
+  error?: { code: string; message: string; details?: unknown }
+  requestId?: string
+}
+
+function parseEnvelope(body: unknown): ApiEnvelope | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null
+  const candidate = body as Partial<ApiEnvelope>
+  return typeof candidate.success === "boolean" ? candidate as ApiEnvelope : null
+}
+
+/**
+ * Idempotency middleware can replay a previously enveloped response after a
+ * deployment/interceptor-order change. Unwrap nested success envelopes before
+ * applying endpoint schemas, while preserving the outer request ID.
+ */
+function unwrapResponseData(envelope: ApiEnvelope): unknown {
+  let data = envelope.data
+  for (let depth = 0; depth < 3; depth += 1) {
+    const nested = parseEnvelope(data)
+    if (!nested?.success) break
+    data = nested.data
   }
+  return data
 }
 
 type ApiFetchOptions<T> = Omit<RequestInit, "body"> & {
@@ -150,7 +170,7 @@ export async function apiFetch<T>(path: string, { schema, json, headers, ...init
 
     if (envelope && envelope.success) {
       try {
-        return schema.parse(envelope.data)
+        return schema.parse(unwrapResponseData(envelope))
       } catch (error) {
         // Keep the response body out of logs/errors (it may contain user data),
         // but expose Zod's field-level validation issues so API/frontend
