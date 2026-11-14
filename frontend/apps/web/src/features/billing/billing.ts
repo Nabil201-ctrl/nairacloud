@@ -16,12 +16,18 @@ export const checkoutResponseSchema = z.preprocess(
   (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return value
     const response = value as Record<string, unknown>
+    // Accept a nested `{ data: {...} }` envelope as well as flat fields.
+    const nested =
+      response.data && typeof response.data === "object" && !Array.isArray(response.data)
+        ? { ...(response.data as Record<string, unknown>), ...response }
+        : response
     return {
-      ...response,
+      ...nested,
       authorization_url:
-        response.authorization_url ??
-        response.authorizationUrl ??
-        response.checkoutUrl,
+        nested.authorization_url ??
+        nested.authorizationUrl ??
+        nested.checkoutUrl,
+      reference: nested.reference ?? nested.trxref,
     }
   },
   z.object({

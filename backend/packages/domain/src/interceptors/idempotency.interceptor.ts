@@ -53,7 +53,20 @@ export class IdempotencyInterceptor implements NestInterceptor {
       switchMap((cached) => {
         if (cached) {
           try {
-            return of(JSON.parse(cached));
+            const parsed = JSON.parse(cached);
+            // Never replay a poisoned cache entry (e.g. a serialized Observable
+            // that was stored as `{}`); treat it as a miss and rebuild it.
+            const empty =
+              parsed === null ||
+              (typeof parsed === 'object' &&
+                !Array.isArray(parsed) &&
+                Object.keys(parsed).length === 0);
+            if (empty) {
+              return from(this.redis.del(redisKey)).pipe(
+                switchMap(() => this.acquireAndRun(lockKey, redisKey, ttlSeconds, next)),
+              );
+            }
+            return of(parsed);
           } catch {
             return from(this.redis.del(redisKey)).pipe(
               switchMap(() => this.acquireAndRun(lockKey, redisKey, ttlSeconds, next)),

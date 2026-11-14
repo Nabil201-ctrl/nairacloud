@@ -66,7 +66,7 @@ export class BillingController {
     // Version the key so cached responses from older checkout/envelope
     // implementations cannot be replayed to the current frontend contract.
     // Keep a short retry window to avoid reusing expired Paystack sessions.
-    keyGenerator: (req, body) => `checkout:v2:${req.user?.id}:${body?.instanceId}`,
+    keyGenerator: (req, body) => `checkout:v3:${req.user?.id}:${body?.instanceId}`,
     ttlSeconds: 10 * 60,
   })
   @ApiOperation({
