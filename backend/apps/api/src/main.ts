@@ -82,7 +82,7 @@ async function bootstrap() {
       res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email',
+        'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email,Content-Encoding',
       );
       res.setHeader('Access-Control-Max-Age', '86400');
       res.setHeader('Vary', 'Origin');
