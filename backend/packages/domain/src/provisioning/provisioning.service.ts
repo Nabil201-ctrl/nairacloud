@@ -35,6 +35,9 @@ import { isManualAllocation } from '../plans/allocation-mode';
 import { SshSession } from '../nodes/onboarding/ssh-executor';
 import { resolveNodeSshCreds, type NodeSshRecord } from '../nodes/node-ssh-creds';
 
+/** A BOOTING instance older than this is assumed abandoned and may retry. */
+const PROVISIONING_STUCK_MS = 10 * 60 * 1000;
+
 function shQuote(value: string): string {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
@@ -215,7 +218,25 @@ export class ProvisioningService {
           current?.status === InstanceStatus.BOOTING ||
           current?.status === InstanceStatus.RUNNING
         ) {
-          throw new AppError('ALREADY_ALLOCATED', 'Provisioning already in progress', 409);
+          // A duplicate (or retried) job raced the in-flight one. A failure
+          // here used to flip the instance to ERROR and release the real
+          // job's capacity, leaving orders stuck between BOOTING and ERROR.
+          // Only skip while the original attempt is still fresh; allow a
+          // retry if it looks abandoned.
+          const updatedAt = (instance as unknown as { updatedAt?: Date }).updatedAt;
+          const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Infinity;
+          if (
+            current.status === InstanceStatus.RUNNING ||
+            ageMs < PROVISIONING_STUCK_MS
+          ) {
+            this.logger.warn(
+              `provision ${instance.id}: already ${current.status} on node ${current.nodeId ?? 'unknown'} — skipping duplicate job`,
+            );
+            return;
+          }
+          this.logger.warn(
+            `provision ${instance.id}: stale BOOTING for ${Math.round(ageMs / 60_000)}m — retrying`,
+          );
         }
         // Fallback for non-waitlist paths that already had a nodeId (rebuild/retry).
         await InstanceModel.updateOne(

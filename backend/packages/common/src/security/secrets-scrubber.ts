@@ -67,6 +67,41 @@ const SCRUB_PATTERNS: ScrubPattern[] = [
   { pattern: /(password|pwd|secret)=[^;&\s]+/gi, replacement: '$1=***REDACTED***' },
 ];
 
+/** Stop descending after this many levels; error objects can be very deep. */
+const MAX_SCRUB_DEPTH = 8;
+
+/** Key fragments that mark a value as sensitive; matched against lowercased keys. */
+const SENSITIVE_KEYS = [
+  'password',
+  'pwd',
+  'secret',
+  'token',
+  'apikey',
+  'hmac',
+  'signature',
+  'privatekey',
+  'private_key',
+  'accesstoken',
+  'access_token',
+  'refreshtoken',
+  'refresh_token',
+  'authorization',
+  'cookie',
+  'session',
+  'jwt',
+  'bearer',
+  'creditcard',
+  'credit_card',
+  'cardnumber',
+  'card_number',
+  'cvv',
+  'ssn',
+  'databaseurl',
+  'database_url',
+  'connectionstring',
+  'connection_string',
+];
+
 @Injectable()
 export class SecretsScrubber {
   private readonly logger = new NestLogger(SecretsScrubber.name);
@@ -89,66 +124,52 @@ export class SecretsScrubber {
 
   /**
    * Scrub an object recursively (for structured logging).
+   *
+   * Error objects (Axios errors, driver errors) commonly carry circular
+   * references (`err.config.request`, `err.response.request`, …). Without
+   * cycle/depth guards this recursed until the stack overflowed, which both
+   * crashed the logger and masked the real error behind a `RangeError`.
+   *
    * @param obj The object to scrub
    * @returns Scrubbed object (new object, original not mutated)
    */
   scrubObject<T>(obj: T): T {
-    if (obj === null || obj === undefined) {
-      return obj;
+    return this.scrubValue(obj, new WeakSet<object>(), 0) as T;
+  }
+
+  private scrubValue(value: unknown, seen: WeakSet<object>, depth: number): unknown {
+    if (value === null || value === undefined) {
+      return value;
     }
-    if (typeof obj === 'string') {
-      return this.scrub(obj) as T;
+    if (typeof value === 'string') {
+      return this.scrub(value);
     }
-    if (Array.isArray(obj)) {
-      return obj.map((item) => this.scrubObject(item)) as T;
+    if (typeof value !== 'object') {
+      return value;
     }
-    if (typeof obj === 'object') {
-      const scrubbed: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(obj)) {
-        // Keys that commonly contain secrets - scrub the entire value
-        const sensitiveKeys = [
-          'password',
-          'pwd',
-          'secret',
-          'token',
-          'apiKey',
-          'apikey',
-          'hmac',
-          'signature',
-          'privateKey',
-          'private_key',
-          'accessToken',
-          'access_token',
-          'refreshToken',
-          'refresh_token',
-          'authorization',
-          'cookie',
-          'session',
-          'jwt',
-          'bearer',
-          'creditCard',
-          'credit_card',
-          'cardNumber',
-          'card_number',
-          'cvv',
-          'ssn',
-          'databaseUrl',
-          'database_url',
-          'connectionString',
-          'connection_string',
-        ];
-        const isSensitiveKey = sensitiveKeys.some((k) =>
-          key.toLowerCase().includes(k.toLowerCase()),
-        );
-        if (isSensitiveKey && typeof value === 'string' && value.length > 0) {
-          scrubbed[key] = '***REDACTED***';
-        } else {
-          scrubbed[key] = this.scrubObject(value);
-        }
+    if (seen.has(value as object)) {
+      return '[Circular]';
+    }
+    if (depth >= MAX_SCRUB_DEPTH) {
+      return '[Truncated]';
+    }
+    seen.add(value as object);
+
+    if (Array.isArray(value)) {
+      return value.map((item) => this.scrubValue(item, seen, depth + 1));
+    }
+
+    const scrubbed: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      // Keys that commonly contain secrets - scrub the entire value
+      const isSensitiveKey = SENSITIVE_KEYS.some((k) => key.toLowerCase().includes(k));
+      if (isSensitiveKey && typeof item === 'string' && item.length > 0) {
+        scrubbed[key] = '***REDACTED***';
+      } else {
+        scrubbed[key] = this.scrubValue(item, seen, depth + 1);
       }
-      return scrubbed as T;
     }
-    return obj;
+    return scrubbed;
   }
 }
 

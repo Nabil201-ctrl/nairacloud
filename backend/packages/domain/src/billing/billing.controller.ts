@@ -102,7 +102,13 @@ export class BillingController {
       {
         attempts: 5,
         backoff: { type: 'exponential', delay: 2000 },
-        jobId: `verify:${dto.reference}`,
+        // BullMQ reserves `:` as its key separator; a custom id containing it
+        // throws "Custom Id cannot contain :", which surfaced as a 500 right
+        // after payment. Keep the reference but use a safe separator, and
+        // don't retain the job so a failed verify can be re-queued.
+        jobId: `verify-${dto.reference}`,
+        removeOnComplete: true,
+        removeOnFail: true,
       },
     );
     return { queued: true, reference: dto.reference };

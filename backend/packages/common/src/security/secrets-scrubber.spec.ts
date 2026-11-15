@@ -96,6 +96,26 @@ MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQD...
     expect(scrubbed[0].password).toBe('***REDACTED***');
     expect(scrubbed[1].token).toBe('***REDACTED***');
   });
+
+  it('handles circular references without overflowing the stack', () => {
+    const err: Record<string, unknown> = { message: 'boom', password: 'secret1' };
+    err.self = err;
+    err.parent = { child: err };
+
+    const scrubbed = scrubber.scrubObject(err) as Record<string, any>;
+    expect(scrubbed.message).toBe('boom');
+    expect(scrubbed.password).toBe('***REDACTED***');
+    expect(scrubbed.self).toBe('[Circular]');
+    expect(scrubbed.parent.child).toBe('[Circular]');
+  });
+
+  it('truncates very deeply nested objects', () => {
+    let deep: Record<string, unknown> = { value: 'bottom' };
+    for (let i = 0; i < 50; i += 1) deep = { next: deep };
+
+    expect(() => scrubber.scrubObject(deep)).not.toThrow();
+    expect(JSON.stringify(scrubber.scrubObject(deep))).toContain('[Truncated]');
+  });
 });
 
 describe('ScrubbingLogger', () => {

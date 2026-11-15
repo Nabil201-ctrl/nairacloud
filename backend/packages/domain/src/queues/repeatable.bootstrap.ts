@@ -18,6 +18,16 @@ export class RepeatableJobsBootstrap implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // Remove repeatable billing jobs left behind by older releases. Keeping
+    // an obsolete repeatable around causes the billing worker to log an
+    // "unknown billing job" warning every time it fires.
+    const supportedBillingRepeatables = new Set<string>([JOBS.PAYMENT_RECONCILE]);
+    for (const repeatable of await this.billing.getRepeatableJobs()) {
+      if (!supportedBillingRepeatables.has(repeatable.name)) {
+        await this.billing.removeRepeatableByKey(repeatable.key);
+        this.logger.warn(`Removed obsolete billing repeatable job ${repeatable.name}`);
+      }
+    }
     await this.subCron.add(
       JOBS.LIFECYCLE_SWEEP,
       {},
