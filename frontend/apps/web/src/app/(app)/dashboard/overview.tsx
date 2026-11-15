@@ -162,7 +162,13 @@ export function Overview() {
           <CardContent>
             <div className="flex items-baseline gap-x-2 gap-y-1">
               <span className="text-2xl font-medium tracking-tight tabular-nums">
-                {formatCompact(instances.reduce((s: number, i: Instance) => s + (i.allocatedStorageGb ?? 0), 0))}
+                {formatCompact(
+                  instances.reduce(
+                    (s: number, i: Instance) =>
+                      s + (i.allocatedStorageGb ?? i.plan?.storageGb ?? 0),
+                    0,
+                  ),
+                )}
               </span>
               <span className="text-sm text-muted-foreground tabular-nums">GB</span>
             </div>

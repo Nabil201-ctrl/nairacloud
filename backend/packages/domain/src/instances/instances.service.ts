@@ -417,6 +417,9 @@ export class InstancesService {
         rootPasswordEnc,
         ...envFields,
         ...installedAppFields,
+        allocatedCpu: plan.cpu,
+        allocatedRamMb: plan.ramMb,
+        allocatedStorageGb: plan.storageGb,
         status: InstanceStatus.CREATING,
       });
       await this.provisioning.add(
@@ -449,6 +452,9 @@ export class InstancesService {
         rootPasswordEnc,
         ...envFields,
         ...installedAppFields,
+        allocatedCpu: plan.cpu,
+        allocatedRamMb: plan.ramMb,
+        allocatedStorageGb: plan.storageGb,
         status: InstanceStatus.CREATING,
       });
       await this.provisioning.add(
@@ -474,6 +480,9 @@ export class InstancesService {
         rootPasswordEnc,
         ...envFields,
         ...installedAppFields,
+        allocatedCpu: plan.cpu,
+        allocatedRamMb: plan.ramMb,
+        allocatedStorageGb: plan.storageGb,
         status: InstanceStatus.CREATING,
       });
       return {
