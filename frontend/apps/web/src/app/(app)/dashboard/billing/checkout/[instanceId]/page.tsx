@@ -6,18 +6,20 @@ import { useParams } from "next/navigation"
 import { toast } from "sonner"
 
 import { Page, PageHeader } from "@/components/app-shell/page"
-import { useCheckout, type CheckoutInput } from "@/features/billing/billing"
+import { useCheckout } from "@/features/billing/billing"
 
 export default function CheckoutPage() {
   const { instanceId } = useParams<{ instanceId: string }>()
   const router = useRouter()
-  const checkout = useCheckout()
+  // `mutateAsync` is stable between renders. Depending on the whole mutation
+  // result object re-ran this effect on every render and fired duplicate
+  // checkout requests for the same instance.
+  const { mutateAsync: startCheckout } = useCheckout()
 
   useEffect(() => {
     if (!instanceId) return
     let cancelled = false
-    checkout
-      .mutateAsync({ instanceId } as CheckoutInput)
+    startCheckout({ instanceId })
       .then((res: { authorization_url?: string }) => {
         if (cancelled) return
         if (res.authorization_url) {
@@ -35,7 +37,7 @@ export default function CheckoutPage() {
     return () => {
       cancelled = true
     }
-  }, [instanceId, checkout, router])
+  }, [instanceId, startCheckout, router])
 
   return (
     <Page width="wide">
