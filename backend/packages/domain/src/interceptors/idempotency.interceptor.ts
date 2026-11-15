@@ -12,6 +12,27 @@ import { IDEMPOTENT_KEY, type IdempotentOptions } from '@nairacloud/common';
 import { injectRedis } from '../redis/redis.module';
 import Redis from 'ioredis';
 
+/**
+ * Cache entries are wrapped in a versioned envelope.
+ *
+ * Older releases wrote the raw handler result (and, before the Observable
+ * flattening fix, occasionally a serialized Observable) straight to Redis.
+ * Requiring the envelope means those legacy/poisoned values are treated as a
+ * miss instead of being replayed to the client.
+ */
+const CACHE_VERSION = 2;
+type CacheEntry = { v: typeof CACHE_VERSION; data: unknown };
+
+function isCacheEntry(value: unknown): value is CacheEntry {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    (value as Partial<CacheEntry>).v === CACHE_VERSION &&
+    Object.prototype.hasOwnProperty.call(value, 'data')
+  );
+}
+
 @Injectable()
 export class IdempotencyInterceptor implements NestInterceptor {
   constructor(
@@ -53,20 +74,16 @@ export class IdempotencyInterceptor implements NestInterceptor {
       switchMap((cached) => {
         if (cached) {
           try {
-            const parsed = JSON.parse(cached);
-            // Never replay a poisoned cache entry (e.g. a serialized Observable
-            // that was stored as `{}`); treat it as a miss and rebuild it.
-            const empty =
-              parsed === null ||
-              (typeof parsed === 'object' &&
-                !Array.isArray(parsed) &&
-                Object.keys(parsed).length === 0);
-            if (empty) {
-              return from(this.redis.del(redisKey)).pipe(
-                switchMap(() => this.acquireAndRun(lockKey, redisKey, ttlSeconds, next)),
-              );
+            const parsed: unknown = JSON.parse(cached);
+            // Only replay entries written by this version. Anything else
+            // (raw handler results, serialized Observables, `{}`) is stale
+            // and must be rebuilt.
+            if (isCacheEntry(parsed)) {
+              return of(parsed.data);
             }
-            return of(parsed);
+            return from(this.redis.del(redisKey)).pipe(
+              switchMap(() => this.acquireAndRun(lockKey, redisKey, ttlSeconds, next)),
+            );
           } catch {
             return from(this.redis.del(redisKey)).pipe(
               switchMap(() => this.acquireAndRun(lockKey, redisKey, ttlSeconds, next)),
@@ -92,11 +109,24 @@ export class IdempotencyInterceptor implements NestInterceptor {
           throw new ConflictException('A request with this idempotency key is already in progress');
         }
         return next.handle().pipe(
-          switchMap((result) =>
-            from(this.redis.set(redisKey, JSON.stringify(result), 'EX', ttlSeconds)).pipe(
+          switchMap((result) => {
+            let serialized: string | null = null;
+            try {
+              // `undefined` cannot be represented in JSON; do not cache
+              // endpoints that return no body.
+              serialized =
+                result === undefined
+                  ? null
+                  : JSON.stringify({ v: CACHE_VERSION, data: result } satisfies CacheEntry);
+            } catch {
+              // Circular/Buffer payloads are valid responses but not cacheable.
+              serialized = null;
+            }
+            if (serialized === null) return of(result);
+            return from(this.redis.set(redisKey, serialized, 'EX', ttlSeconds)).pipe(
               map(() => result),
-            ),
-          ),
+            );
+          }),
           // Failed requests must remain retryable and must not be cached.
           finalize(() => {
             void this.redis.del(lockKey).catch(() => undefined);

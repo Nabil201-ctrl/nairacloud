@@ -10,24 +10,79 @@ export const checkoutSchema = z.object({
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>
 
-// Accept both the current Paystack field and the legacy wallet/API alias.
-// Normalize at the boundary so checkout pages always receive authorization_url.
+/**
+ * Checkout responses have appeared in several shapes over time: the flat
+ * Paystack payload, an additional `{ data: ... }` envelope (sometimes nested
+ * twice by the idempotency cache), and legacy aliases such as `checkoutUrl`.
+ * Every payment entry point uses this schema, so normalize all known variants
+ * here instead of in each page.
+ */
+const CHECKOUT_CONTAINERS = ["data", "checkout", "payment", "transaction", "result"] as const
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function collectCheckoutRecords(value: unknown, depth = 0, acc: Record<string, unknown>[] = []) {
+  if (depth > 4) return acc
+
+  if (typeof value === "string") {
+    try {
+      return collectCheckoutRecords(JSON.parse(value), depth + 1, acc)
+    } catch {
+      return acc
+    }
+  }
+
+  const record = asRecord(value)
+  if (!record) return acc
+  acc.push(record)
+
+  for (const key of CHECKOUT_CONTAINERS) {
+    if (record[key] !== undefined) collectCheckoutRecords(record[key], depth + 1, acc)
+  }
+  return acc
+}
+
+function firstString(records: Record<string, unknown>[], keys: string[]): string | undefined {
+  for (const record of records) {
+    for (const key of keys) {
+      const value = record[key]
+      if (typeof value === "string" && value.length > 0) return value
+    }
+  }
+  return undefined
+}
+
 export const checkoutResponseSchema = z.preprocess(
   (value) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return value
-    const response = value as Record<string, unknown>
-    // Accept a nested `{ data: {...} }` envelope as well as flat fields.
-    const nested =
-      response.data && typeof response.data === "object" && !Array.isArray(response.data)
-        ? { ...(response.data as Record<string, unknown>), ...response }
-        : response
+    const records = collectCheckoutRecords(value)
+    if (records.length === 0) return value
+
+    const authorization_url = firstString(records, [
+      "authorization_url",
+      "authorizationUrl",
+      "checkoutUrl",
+      "checkout_url",
+      "paymentUrl",
+      "url",
+    ])
+    const reference = firstString(records, [
+      "reference",
+      "trxref",
+      "txref",
+      "paymentReference",
+      "transactionReference",
+    ])
+    const access_code = firstString(records, ["access_code", "accessCode"])
+
     return {
-      ...nested,
-      authorization_url:
-        nested.authorization_url ??
-        nested.authorizationUrl ??
-        nested.checkoutUrl,
-      reference: nested.reference ?? nested.trxref,
+      ...records[0],
+      authorization_url,
+      reference,
+      access_code,
     }
   },
   z.object({

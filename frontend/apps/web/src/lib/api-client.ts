@@ -125,8 +125,9 @@ function unwrapResponseData(envelope: ApiEnvelope): unknown {
 }
 
 type ApiFetchOptions<T> = Omit<RequestInit, "body"> & {
-  /** Validates the response envelope's `data` field. */
-  schema: z.ZodType<T>
+  /** Validates the response envelope's `data` field. Accepts schemas with a
+   *  transformed input (e.g. `z.preprocess`), whose input type is `unknown`. */
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>
   /** Sent as JSON. */
   json?: unknown
 }
