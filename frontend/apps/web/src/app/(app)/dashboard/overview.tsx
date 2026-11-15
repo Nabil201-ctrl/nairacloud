@@ -10,7 +10,7 @@ import { SegmentedMeter } from "@/components/charts/meters"
 import { DotProgressList } from "@/components/charts/meters"
 import { TickGauge } from "@/components/charts/tick-gauge"
 import { UsageMeter } from "@/components/charts/meters"
-import { formatCompact, formatStorageGB } from "@/lib/format"
+import { formatCompact, formatStorageGB, formatMemoryMB, formatNetworkMB } from "@/lib/format"
 import { useUsageSummary, type UsageSummary } from "@/features/usage/usage"
 import { useUsageSeries, type UsageSeries } from "@/features/usage/usage"
 import { useUsageHealth, type UsageHealth } from "@/features/usage/usage"
@@ -147,8 +147,9 @@ export function Overview() {
           </CardHeader>
           <CardContent>
             <div className="flex items-baseline gap-x-2 gap-y-1">
-              <span className="text-2xl font-medium tracking-tight tabular-nums">{Math.round(avgRam)}</span>
-              <span className="text-sm text-muted-foreground tabular-nums">MB</span>
+              <span className="text-2xl font-medium tracking-tight tabular-nums">
+                {formatMemoryMB(avgRam)}
+              </span>
             </div>
             <UsageMeter used={avgRam} limit={1024} label="Of 1 GB plan" />
           </CardContent>
@@ -183,9 +184,8 @@ export function Overview() {
           <CardContent>
             <div className="flex items-baseline gap-x-2 gap-y-1">
               <span className="text-2xl font-medium tracking-tight tabular-nums">
-                {formatCompact(instances.reduce((s: number, i: Instance) => s + ((i.usage?.bandwidth ?? 0) / 1024), 0))}
+                {formatNetworkMB(instances.reduce((s: number, i: Instance) => s + (i.usage?.bandwidth ?? 0), 0))}
               </span>
-              <span className="text-sm text-muted-foreground tabular-nums">GB</span>
             </div>
           </CardContent>
         </Card>

@@ -9,7 +9,7 @@ import { toast } from "sonner"
 import { Page, PageHeader } from "@/components/app-shell/page"
 import { ErrorState } from "@/components/app-shell/error-state"
 import { AreaTimeSeries, BarTimeSeries, ChartCard, TickGauge } from "@/components/charts"
-import { formatStorageGB } from "@/lib/format"
+import { formatStorageGB, formatMemoryMB, formatNetworkMB } from "@/lib/format"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { CopyField } from "@/components/shared/copy-field"
 import { Icon, type IconName } from "@/components/shared/icon"
@@ -61,9 +61,9 @@ type Tab = (typeof TABS)[number]["id"]
 type MetricRange = "1h" | "24h" | "7d"
 
 const cpuSeries = [{ key: "cpuPct", label: "CPU %", color: "chart-1" as const }]
-const ramSeries = [{ key: "ramMb", label: "RAM MB", color: "chart-2" as const }]
+const ramSeries = [{ key: "ramMb", label: "RAM", color: "chart-2" as const }]
 const diskSeries = [{ key: "diskGb", label: "Disk", color: "chart-3" as const }]
-const networkSeries = [{ key: "networkMb", label: "Network MB", color: "chart-4" as const }]
+const networkSeries = [{ key: "networkMb", label: "Network", color: "chart-4" as const }]
 
 function isRunningStatus(status: string | null | undefined): boolean {
   const key = (status ?? "").trim().toUpperCase()
@@ -949,13 +949,13 @@ function MetricsTab({ id, instance }: { id: string; instance: Instance }) {
             <AreaTimeSeries data={data} series={cpuSeries} height={170} />
           </ChartCard>
           <ChartCard title="Memory usage" icon="activity" loading={metrics.isPending} error={metrics.error} onRetry={() => void metrics.refetch()}>
-            <AreaTimeSeries data={data} series={ramSeries} height={170} />
+            <AreaTimeSeries data={data} series={ramSeries} height={170} format={formatMemoryMB} />
           </ChartCard>
           <ChartCard title="Disk usage" icon="database" loading={metrics.isPending} error={metrics.error} onRetry={() => void metrics.refetch()}>
             <BarTimeSeries data={data} series={diskSeries} height={170} format={formatStorageGB} />
           </ChartCard>
           <ChartCard title="Network traffic" icon="network" loading={metrics.isPending} error={metrics.error} onRetry={() => void metrics.refetch()}>
-            <BarTimeSeries data={data} series={networkSeries} height={170} />
+            <BarTimeSeries data={data} series={networkSeries} height={170} format={formatNetworkMB} />
           </ChartCard>
         </div>
       )}

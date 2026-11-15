@@ -70,6 +70,21 @@ export function formatStorageGB(gb: number, fractionDigits = 1): string {
   return `${Number(gb.toFixed(fractionDigits))} GB`
 }
 
+/** Take MB and auto-format: <1024 MB → MB, else GB. For memory usage. */
+export function formatMemoryMB(mb: number, fractionDigits = 1): string {
+  if (!Number.isFinite(mb) || mb < 0) return "—"
+  if (mb < 1024) return `${Number(mb.toFixed(fractionDigits))} MB`
+  return `${Number((mb / 1024).toFixed(fractionDigits))} GB`
+}
+
+/** Take MB and auto-format: <1 MB → KB, <1 GB → MB, else GB. For network traffic. */
+export function formatNetworkMB(mb: number, fractionDigits = 1): string {
+  if (!Number.isFinite(mb) || mb < 0) return "—"
+  if (mb < 1) return `${Number((mb * 1024).toFixed(fractionDigits))} KB`
+  if (mb < 1024) return `${Number(mb.toFixed(fractionDigits))} MB`
+  return `${Number((mb / 1024).toFixed(fractionDigits))} GB`
+}
+
 /** 0.0731 → "7.3%". */
 export function formatPercent(ratio: number, fractionDigits = 1): string {
   return `${Number((ratio * 100).toFixed(fractionDigits))}%`

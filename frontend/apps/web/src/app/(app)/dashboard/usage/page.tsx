@@ -22,7 +22,7 @@ import {
   useUsageSummary,
   type UsageHistory,
 } from "@/features/usage/usage"
-import { formatStorageGB } from "@/lib/format"
+import { formatStorageGB, formatMemoryMB, formatNetworkMB } from "@/lib/format"
 
 const cpuSeries = [
   { key: "value", label: "CPU %", color: "chart-1" as const },
@@ -178,7 +178,7 @@ export default function UsagePage() {
       <StatGroup>
         <Stat label="Instances" value={instanceCount} unit={running + " running"} />
         <Stat label="CPU" value={latestCpu.toFixed(0)} unit="%" />
-        <Stat label="RAM" value={latestRamGb.toFixed(1)} unit="GB" />
+        <Stat label="RAM" value={formatMemoryMB(fleetRamMb ?? ramData[ramData.length - 1]?.value ?? 0)} />
         <Stat label="Samples (24h)" value={summary?.last24h.length ?? 0} />
       </StatGroup>
 
@@ -348,13 +348,13 @@ export default function UsagePage() {
           <AreaTimeSeries data={cpuData} series={cpuSeries} height={240} />
         </ChartCard>
         <ChartCard title="RAM usage">
-          <AreaTimeSeries data={ramData} series={ramSeries} height={240} />
+          <AreaTimeSeries data={ramData} series={ramSeries} height={240} format={formatMemoryMB} />
         </ChartCard>
         <ChartCard title="Disk usage">
           <BarTimeSeries data={diskData} series={diskSeries} height={240} format={formatStorageGB} />
         </ChartCard>
         <ChartCard title="Network">
-          <BarTimeSeries data={networkData} series={networkSeries} height={240} />
+          <BarTimeSeries data={networkData} series={networkSeries} height={240} format={formatNetworkMB} />
         </ChartCard>
       </div>
 
@@ -389,7 +389,7 @@ export default function UsagePage() {
           <div className="mt-2 h-4 w-full rounded-full bg-border/50 overflow-hidden">
             <span className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, latestRamGb * 100)}%` }} />
           </div>
-          <p className="mt-1 text-xs text-text">{latestRamGb.toFixed(1)} GB</p>
+          <p className="mt-1 text-xs text-text">{formatMemoryMB(fleetRamMb ?? ramData[ramData.length - 1]?.value ?? 0)}</p>
         </div>
         <div className="rounded-lg border border-border-subtle bg-card p-5">
           <p className="text-xs font-medium text-text-muted">Instances</p>
