@@ -23,7 +23,7 @@ function isActive(status: string | null): boolean {
   return ["RUNNING", "CREATING", "BOOTING", "RESTARTING", "REBUILDING", "WAITLISTED"].includes(key)
 }
 
-function toCpuSeries(series: UsageSeries | null) {
+function toCpuSeries(series: UsageSeries | null | undefined) {
   if (!series) return []
   const byLabel = new Map<string, number>()
   for (const p of series.points) {
@@ -33,7 +33,7 @@ function toCpuSeries(series: UsageSeries | null) {
   return Array.from(byLabel.entries()).map(([label, cpuPct]) => ({ date: label, cpu: cpuPct }))
 }
 
-function toRamSeries(series: UsageSeries | null) {
+function toRamSeries(series: UsageSeries | null | undefined) {
   if (!series) return []
   const byLabel = new Map<string, number>()
   for (const p of series.points) {
@@ -61,15 +61,16 @@ export function Overview() {
   const instances = instanceList?.items ?? []
   const running = instances.filter((i: Instance) => isActive(i.status)).length
   const total = instances.length
+  const summaryPoints = summary?.last24h ?? []
   const avgCpu =
-    summary?.last24h.reduce((s: number, r: { _avg: { cpuPct: number } }) => s + (r._avg.cpuPct ?? 0), 0) /
-    Math.max(1, summary?.last24h.length ?? 0)
+    summaryPoints.reduce((s: number, r: { _avg: { cpuPct: number } }) => s + (r._avg.cpuPct ?? 0), 0) /
+    Math.max(1, summaryPoints.length)
   const avgRam =
-    summary?.last24h.reduce((s: number, r: { _avg: { ramMb: number } }) => s + (r._avg.ramMb ?? 0), 0) /
-    Math.max(1, summary?.last24h.length ?? 0)
+    summaryPoints.reduce((s: number, r: { _avg: { ramMb: number } }) => s + (r._avg.ramMb ?? 0), 0) /
+    Math.max(1, summaryPoints.length)
   const counts = statusCounts(instances)
-  const cpuPoints = toCpuSeries(series)
-  const ramPoints = toRamSeries(series)
+  const cpuPoints = toCpuSeries(series ?? undefined)
+  const ramPoints = toRamSeries(series ?? undefined)
 
   const loading = summaryPending || seriesPending || healthPending || instancesPending
   if (loading && !summary && !series && !health && !instanceList) {
@@ -283,7 +284,7 @@ export function Overview() {
             items={summary.last24h.map((r: { instanceId: string; _avg: { cpuPct: number } }) => ({
               key: r.instanceId,
               label:
-                summary.instances.find((i: { instanceId: string; hostname: string }) => i.instanceId === r.instanceId)?.hostname ||
+                summary.instances.find((i) => i.instanceId === r.instanceId)?.hostname ||
                 r.instanceId.slice(0, 8),
               value: r._avg.cpuPct ?? 0,
             }))}

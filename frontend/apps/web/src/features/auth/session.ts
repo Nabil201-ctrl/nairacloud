@@ -34,7 +34,7 @@ export const sessionKeys = {
 
 /** The signed-in user, or null when signed out (401). */
 export const viewerQuery = () =>
-  queryOptions({
+  queryOptions<Viewer | null, Error, Viewer | null, readonly ["session", "viewer"]>({
     queryKey: sessionKeys.viewer,
     queryFn: async () => {
       try {
@@ -50,7 +50,7 @@ export const viewerQuery = () =>
   })
 
 export function useViewer() {
-  return useQuery(viewerQuery())
+  return useQuery<Viewer | null>(viewerQuery())
 }
 
 export type SignInInput = { email: string; password: string }

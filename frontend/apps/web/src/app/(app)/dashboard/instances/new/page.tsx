@@ -85,7 +85,7 @@ export default function NewInstancePage() {
   })
 
   const form = useForm<z.infer<typeof createInstanceSchema>>({
-    resolver: zodResolver(createInstanceSchema),
+    resolver: zodResolver(createInstanceSchema) as any,
     defaultValues: {
       planId: "",
       hostname: "",

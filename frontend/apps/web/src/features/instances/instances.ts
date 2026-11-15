@@ -836,7 +836,7 @@ export type Backup = z.infer<typeof backupSchema>
 export const backupListSchema = z.array(backupSchema)
 
 export function useInstanceBackups(instanceId: string) {
-  return useQuery({
+  return useQuery<Backup[]>({
     queryKey: ["instances", instanceId, "backups"],
     queryFn: () =>
       apiFetch(`/v1/instances/${instanceId}/backups`, { schema: backupListSchema }),

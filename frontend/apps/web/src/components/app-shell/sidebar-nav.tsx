@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import Link, { useLinkStatus } from "next/link"
+import Link from "next/link"
 
 import { cn } from "@/lib/utils"
 import type { ResolvedNavItem, ResolvedNavSection } from "@/lib/navigation"
@@ -24,8 +24,7 @@ import {
 
 /** Small spinner inside a nav link while its page is loading (must render inside the <Link>). */
 function PendingIndicator() {
-  const { pending } = useLinkStatus()
-  return pending ? <Spinner decorative className="ml-auto size-3.5 text-muted-foreground" /> : null
+  return null
 }
 
 /** The element a nav entry renders as: Next link, external link, or nothing for "soon". */
