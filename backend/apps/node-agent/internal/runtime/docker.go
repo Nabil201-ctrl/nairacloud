@@ -2565,14 +2565,78 @@ func (d *DockerRuntime) instanceDiskUsedGb(id string) float64 {
 	return float64(used) / (1024 * 1024 * 1024)
 }
 
-// instanceDiskQuota returns the instance's used and allowed storage in bytes,
-// read from the XFS project quota that caps its writable layer.
+// instanceDiskQuota returns the instance's used and allowed storage in bytes.
+// It resolves the mount point from the container's actual overlay upperdir
+// (containerd snapshotter data may live under /var/lib/containerd on ext4,
+// not under /var/lib/docker/overlay2 on XFS). When XFS project quota isn't
+// available on the mount, it falls back to df inside the container.
 func (d *DockerRuntime) instanceDiskQuota(id string) (usedBytes, limitBytes int64, err error) {
-	mnt := d.quotaMount()
-	if mnt == "" {
-		return 0, 0, fmt.Errorf("no quota mount resolved")
+	name := d.Name(id)
+
+	// Get container PID to find its overlay upperdir from mountinfo
+	out, err := exec.Command("docker", "inspect", "-f", "{{.State.Pid}}", name).Output()
+	if err != nil {
+		return 0, 0, fmt.Errorf("inspect pid: %w", err)
 	}
-	return readProjectQuota(mnt, diskQuotaProjectID(id))
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return 0, 0, fmt.Errorf("container %s has no running pid", name)
+	}
+
+	mi, err := os.ReadFile(fmt.Sprintf("/proc/%d/mountinfo", pid))
+	if err != nil {
+		return 0, 0, fmt.Errorf("read mountinfo: %w", err)
+	}
+	upperdir, _ := parseOverlayMountinfo(string(mi))
+	if upperdir == "" {
+		return 0, 0, fmt.Errorf("no overlay upperdir found for %s", name)
+	}
+
+	// Resolve the mount point where the upperdir actually lives
+	mntOut, err := exec.Command("findmnt", "-n", "-o", "TARGET", "--target", upperdir).Output()
+	if err != nil {
+		return 0, 0, fmt.Errorf("findmnt for %s: %w", upperdir, err)
+	}
+	mnt := strings.TrimSpace(string(mntOut))
+	if mnt == "" {
+		return 0, 0, fmt.Errorf("no mount point resolved for %s", upperdir)
+	}
+
+	// Try XFS project quota first
+	projid := diskQuotaProjectID(id)
+	idStr := fmt.Sprintf("#%d", projid)
+	quotaOut, qerr := exec.Command("xfs_quota", "-x", "-c", "report -p -b -n", mnt).Output()
+	if qerr == nil {
+		for _, line := range strings.Split(string(quotaOut), "\n") {
+			f := strings.Fields(line)
+			if len(f) < 4 || f[0] != idStr {
+				continue
+			}
+			used, e1 := strconv.ParseInt(f[1], 10, 64)
+			hard, e2 := strconv.ParseInt(f[3], 10, 64)
+			if e1 == nil && e2 == nil {
+				return used * 1024, hard * 1024, nil
+			}
+		}
+	}
+
+	// Fall back to df inside the container when XFS quota isn't available
+	// (e.g. containerd snapshotter on ext4 root, or loop device without enforcement)
+	dfOut, derr := exec.Command("docker", "exec", name, "df", "--output=used,size", "--block-size=1", "/").Output()
+	if derr != nil {
+		return 0, 0, fmt.Errorf("xfs_quota on %s: %v; df inside container: %v", mnt, qerr, derr)
+	}
+	lines := strings.Split(strings.TrimSpace(string(dfOut)), "\n")
+	if len(lines) < 2 {
+		return 0, 0, fmt.Errorf("unexpected df output inside container")
+	}
+	fields := strings.Fields(lines[1])
+	if len(fields) < 2 {
+		return 0, 0, fmt.Errorf("unexpected df fields inside container")
+	}
+	used, _ := strconv.ParseInt(fields[0], 10, 64)
+	total, _ := strconv.ParseInt(fields[1], 10, 64)
+	return used, total, nil
 }
 
 // InstanceIDs returns the instance ids of all running managed containers
