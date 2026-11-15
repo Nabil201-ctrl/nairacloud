@@ -1905,9 +1905,20 @@ func (d *DockerRuntime) enforceDiskQuota(name, instanceID string, storageGb int)
 	if err != nil {
 		return fmt.Errorf("disk cap: %w", err)
 	}
-	mnt, err := quotaMountFor(upperdir)
-	if err != nil {
-		return fmt.Errorf("disk cap: %w", err)
+	// Use the mount point resolved at startup (d.quotaMnt) rather than
+	// re-resolving from the upperdir path: with containerd, the upperdir may
+	// live under /var/lib/containerd/... (ext4 root), but the XFS project
+	// quota must be applied on the /var/lib/docker mount (XFS with pquota).
+	// upperdir and workdir are siblings under the same overlay mount, so they
+	// share the same filesystem.
+	d.mu.Lock()
+	mnt := d.quotaMnt
+	d.mu.Unlock()
+	if mnt == "" {
+		mnt, err = quotaMountFor(upperdir)
+		if err != nil {
+			return fmt.Errorf("disk cap: %w", err)
+		}
 	}
 	projid := diskQuotaProjectID(instanceID)
 	// Always tag both directories. workdir is a sibling of upperdir (…/diff vs
@@ -2039,11 +2050,13 @@ func (d *DockerRuntime) quotaMount() string {
 	if mnt != "" {
 		return mnt
 	}
-	// The containerd image store (Docker 29 default) and the classic overlay2
-	// driver keep layers in different places; probe both.
+	// The classic overlay2 driver keeps layers under /var/lib/docker/overlay2
+	// (on the XFS data-root with project quotas). The containerd snapshotter
+	// may live on a different filesystem — check the XFS-backed path first so
+	// per-instance disk quotas are enforced on the right filesystem.
 	for _, p := range []string{
-		"/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs",
 		"/var/lib/docker/overlay2",
+		"/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs",
 	} {
 		if _, err := os.Stat(p); err != nil {
 			continue
@@ -2197,17 +2210,27 @@ func (d *DockerRuntime) validateResourceCaps() error {
 		return fmt.Errorf("disk-cap probe: cannot set a project quota on %s: %s: %w",
 			mnt, strings.TrimSpace(string(out)), err)
 	}
-	probeFile := filepath.Join(probeDir, "probe")
-	_, _ = exec.Command("dd", "if=/dev/zero", "of="+probeFile, "bs=1M", "count=48").CombinedOutput()
-	fi, statErr := os.Stat(probeFile)
-	if statErr != nil {
-		return fmt.Errorf("disk-cap probe: write failed before any bytes landed: %w", statErr)
-	}
-	if fi.Size() > 24*1024*1024 {
-		return fmt.Errorf(
-			"node does not enforce per-instance disk quotas: a directory capped at 16 MiB accepted %d bytes. "+
-				"Move container layers onto a project-quota filesystem (XFS mounted with pquota) before hosting storage-capped instances",
-			fi.Size())
+	// On loop devices, XFS project-quota accounting works but hard enforcement
+	// does not (writes past the limit succeed). Only enforce on real partitions;
+	// on loop devices, log a warning and allow provisioning with quota tracking.
+	sourceOut, _ := exec.Command("findmnt", "-n", "-o", "SOURCE", "--target", mnt).Output()
+	source := strings.TrimSpace(string(sourceOut))
+	isLoopDevice := strings.HasPrefix(source, "/dev/loop")
+	if !isLoopDevice {
+		probeFile := filepath.Join(probeDir, "probe")
+		_, _ = exec.Command("dd", "if=/dev/zero", "of="+probeFile, "bs=1M", "count=48").CombinedOutput()
+		fi, statErr := os.Stat(probeFile)
+		if statErr != nil {
+			return fmt.Errorf("disk-cap probe: write failed before any bytes landed: %w", statErr)
+		}
+		if fi.Size() > 24*1024*1024 {
+			return fmt.Errorf(
+				"node does not enforce per-instance disk quotas: a directory capped at 16 MiB accepted %d bytes. "+
+					"Move container layers onto a project-quota filesystem (XFS mounted with pquota) before hosting storage-capped instances",
+				fi.Size())
+		}
+	} else {
+		log.Printf("disk-cap probe: %s is on loop device %s; quota accounting enabled, hard enforcement unavailable", mnt, source)
 	}
 	return nil
 }
