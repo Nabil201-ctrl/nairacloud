@@ -167,13 +167,10 @@ func TestRenderCaddyfileOnDemandAskOnly(t *testing.T) {
 	if !strings.Contains(body, "ask http://127.0.0.1:2020/tls-ask") {
 		t.Fatal("on_demand_tls must keep the ask endpoint")
 	}
-	// Global edge rate limit protects all tenants on the node.
-	if !strings.Contains(body, "ratelimit") {
-		t.Fatal("global ratelimit missing from Caddyfile")
-	}
-	if !strings.Contains(body, "key {remote_host}") {
-		t.Fatal("ratelimit must key on remote_host")
-	}
+	// The stock Caddy binary does not include the third-party ratelimit
+	// module. Rate limiting is therefore emitted only in tenant routes, where
+	// it is keyed by the Host header below; requiring a global remote_host
+	// block would generate a Caddyfile that cannot validate or reload.
 	// Per-site body size cap.
 	if !strings.Contains(body, "max_size 16MB") {
 		t.Fatal("per-site request_body max_size missing")
