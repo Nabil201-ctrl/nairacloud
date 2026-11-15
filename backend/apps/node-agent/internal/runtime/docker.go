@@ -2620,23 +2620,23 @@ func (d *DockerRuntime) instanceDiskQuota(id string) (usedBytes, limitBytes int6
 		}
 	}
 
-	// Fall back to df inside the container when XFS quota isn't available
-	// (e.g. containerd snapshotter on ext4 root, or loop device without enforcement)
-	dfOut, derr := exec.Command("docker", "exec", name, "df", "--output=used,size", "--block-size=1", "/").Output()
+	// Fall back to measuring the container's writable upperdir on the host
+	// when XFS quota isn't available (containerd snapshotter on ext4 root,
+	// or loop device without enforcement). du on upperdir gives per-container
+	// usage: only this instance's own writes, not shared base-image layers.
+	duOut, derr := exec.Command("du", "-sb", upperdir).Output()
 	if derr != nil {
-		return 0, 0, fmt.Errorf("xfs_quota on %s: %v; df inside container: %v", mnt, qerr, derr)
+		return 0, 0, fmt.Errorf("xfs_quota on %s: %v; du on upperdir: %v", mnt, qerr, derr)
 	}
-	lines := strings.Split(strings.TrimSpace(string(dfOut)), "\n")
-	if len(lines) < 2 {
-		return 0, 0, fmt.Errorf("unexpected df output inside container")
+	duLine := strings.TrimSpace(string(duOut))
+	duFields := strings.Fields(duLine)
+	if len(duFields) < 1 {
+		return 0, 0, fmt.Errorf("unexpected du output for upperdir %q: %q", upperdir, duLine)
 	}
-	fields := strings.Fields(lines[1])
-	if len(fields) < 2 {
-		return 0, 0, fmt.Errorf("unexpected df fields inside container")
-	}
-	used, _ := strconv.ParseInt(fields[0], 10, 64)
-	total, _ := strconv.ParseInt(fields[1], 10, 64)
-	return used, total, nil
+	used, _ := strconv.ParseInt(duFields[0], 10, 64)
+	// du gives used bytes; there's no per-container total without quota, so
+	// report used as both used and limit so the dashboard shows usage correctly.
+	return used, used, nil
 }
 
 // InstanceIDs returns the instance ids of all running managed containers
