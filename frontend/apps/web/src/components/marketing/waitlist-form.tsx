@@ -1,6 +1,6 @@
 "use client"
-
-import * as React from "react"
+import { useId } from "react"
+import { useActionState } from "@/lib/use-action-state"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 
 import { cn } from "@/lib/utils"
@@ -75,8 +75,8 @@ type WaitlistInlineProps = {
 
 /** Email + pill button in one pill — CTA banner, pages. */
 export function WaitlistInline({ source, className, cta = "Join the waitlist", note, primary = false }: WaitlistInlineProps) {
-  const [state, formAction, pending] = React.useActionState(joinWaitlist, initialState)
-  const id = React.useId()
+  const [state, formAction, pending] = useActionState(joinWaitlist, initialState)
+  const id = useId()
 
   return (
     <div className={cn("w-full", className)}>
@@ -147,8 +147,8 @@ function Choice({
 
 /** The full waitlist form on /waitlist — everything optional except the email. */
 export function WaitlistForm({ className }: { className?: string }) {
-  const [state, formAction, pending] = React.useActionState(joinWaitlist, initialState)
-  const id = React.useId()
+  const [state, formAction, pending] = useActionState(joinWaitlist, initialState)
+  const id = useId()
 
   if (state.status === "success") return <Confirmation message={state.message} className={cn("p-6", className)} />
 

@@ -1,6 +1,6 @@
 "use client"
 
-import * as React from "react"
+import { useActionState } from "@/lib/use-action-state"
 
 import { cn } from "@/lib/utils"
 import { sendContactMessage, type FormState } from "@/lib/actions"
@@ -17,7 +17,7 @@ const initialState: FormState = { status: "idle" }
 
 /** Contact form — a Server Action posts to CONTACT_FORM_ENDPOINT (see .env.example). */
 export function ContactForm({ defaultTopic = "general" }: { defaultTopic?: ContactTopic }) {
-  const [state, formAction, pending] = React.useActionState(sendContactMessage, initialState)
+  const [state, formAction, pending] = useActionState(sendContactMessage, initialState)
 
   if (state.status === "success") {
     return (

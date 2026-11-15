@@ -7,7 +7,7 @@ export const themeColors = {
   /** `--brand` at 16% — the OG card's corner wash. */
   brandWash: "rgba(134, 239, 172, 0.16)",
   brandForeground: "#0a0a0a",
-  background: "#000000",
+  background: "rgb(0, 0, 0)",
   card: "#0a0a0a",
   foreground: "#fafafa",
   mutedForeground: "#a4a4a4",

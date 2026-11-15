@@ -45,7 +45,7 @@ export function OgCard({
         flexDirection: "column",
         justifyContent: "space-between",
         padding: 72,
-        background: `radial-gradient(60% 70% at 85% 0%, ${themeColors.brandWash}, transparent 70%), ${themeColors.background}`,
+        backgroundColor: themeColors.background,
         color: themeColors.foreground,
         fontFamily: "Host Grotesk",
       }}
