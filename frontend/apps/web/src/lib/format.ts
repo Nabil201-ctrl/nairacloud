@@ -62,6 +62,14 @@ export function formatBytes(bytes: number, fractionDigits = 1): string {
   return `${unit === 0 ? value : Number(value.toFixed(fractionDigits))} ${units[unit]}`
 }
 
+/** Take GB (fractional like 0.44) and auto-format: <1 GB → MB, else GB.
+ * Makes small disk usage readable: 0.44 GB → "450.6 MB", 10 GB → "10.0 GB". */
+export function formatStorageGB(gb: number, fractionDigits = 1): string {
+  if (!Number.isFinite(gb) || gb < 0) return "—"
+  if (gb < 1) return `${Number((gb * 1024).toFixed(fractionDigits))} MB`
+  return `${Number(gb.toFixed(fractionDigits))} GB`
+}
+
 /** 0.0731 → "7.3%". */
 export function formatPercent(ratio: number, fractionDigits = 1): string {
   return `${Number((ratio * 100).toFixed(fractionDigits))}%`

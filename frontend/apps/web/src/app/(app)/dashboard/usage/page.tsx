@@ -22,6 +22,7 @@ import {
   useUsageSummary,
   type UsageHistory,
 } from "@/features/usage/usage"
+import { formatStorageGB } from "@/lib/format"
 
 const cpuSeries = [
   { key: "value", label: "CPU %", color: "chart-1" as const },
@@ -30,7 +31,7 @@ const ramSeries = [
   { key: "value", label: "RAM MB", color: "chart-2" as const },
 ]
 const diskSeries = [
-  { key: "value", label: "Disk GB", color: "chart-3" as const },
+  { key: "value", label: "Disk", color: "chart-3" as const },
 ]
 const networkSeries = [
   { key: "value", label: "Network MB", color: "chart-4" as const },
@@ -350,7 +351,7 @@ export default function UsagePage() {
           <AreaTimeSeries data={ramData} series={ramSeries} height={240} />
         </ChartCard>
         <ChartCard title="Disk usage">
-          <BarTimeSeries data={diskData} series={diskSeries} height={240} />
+          <BarTimeSeries data={diskData} series={diskSeries} height={240} format={formatStorageGB} />
         </ChartCard>
         <ChartCard title="Network">
           <BarTimeSeries data={networkData} series={networkSeries} height={240} />

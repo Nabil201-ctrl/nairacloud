@@ -10,7 +10,7 @@ import { SegmentedMeter } from "@/components/charts/meters"
 import { DotProgressList } from "@/components/charts/meters"
 import { TickGauge } from "@/components/charts/tick-gauge"
 import { UsageMeter } from "@/components/charts/meters"
-import { formatCompact } from "@/lib/format"
+import { formatCompact, formatStorageGB } from "@/lib/format"
 import { useUsageSummary, type UsageSummary } from "@/features/usage/usage"
 import { useUsageSeries, type UsageSeries } from "@/features/usage/usage"
 import { useUsageHealth, type UsageHealth } from "@/features/usage/usage"
@@ -162,7 +162,7 @@ export function Overview() {
           <CardContent>
             <div className="flex items-baseline gap-x-2 gap-y-1">
               <span className="text-2xl font-medium tracking-tight tabular-nums">
-                {formatCompact(
+                {formatStorageGB(
                   instances.reduce(
                     (s: number, i: Instance) =>
                       s + (i.allocatedStorageGb ?? i.plan?.storageGb ?? 0),
