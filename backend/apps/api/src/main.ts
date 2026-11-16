@@ -69,14 +69,38 @@ async function bootstrap() {
   // (gzip decompress errors, body parser). Otherwise Firefox reports
   // "CORS request did not succeed" with status null on those 400s.
   const allowedOrigins = corsOrigins(config.get('CORS_ORIGINS', ''));
+  // Include the configured browser application URL as a first-class origin.
+  // Historically only APP_URL (the API's own URL) was added automatically,
+  // which meant a valid frontend could receive HTTP 200 without CORS headers
+  // whenever CORS_ORIGINS was missing or stale in the production environment.
+  const configuredFrontendUrl = config.get('FRONTEND_URL', '');
   const apiUrl = config.get('APP_URL', '');
-  if (apiUrl && !allowedOrigins.includes(apiUrl)) {
-    allowedOrigins.push(apiUrl);
+  for (const url of [configuredFrontendUrl, apiUrl]) {
+    if (url && !allowedOrigins.includes(url)) allowedOrigins.push(url);
   }
+
+  const isAllowedOrigin = (origin: string) => {
+    if (allowedOrigins.includes(origin)) return true;
+
+    // NairaCloud's customer, admin, and dashboard frontends are hosted on
+    // HTTPS subdomains of nairacloud.xyz. Allow only that owned domain family;
+    // never reflect arbitrary origins when credentialed cookies are enabled.
+    try {
+      const parsed = new URL(origin);
+      const hostname = parsed.hostname.toLowerCase();
+      return (
+        parsed.protocol === 'https:' &&
+        (hostname === 'nairacloud.xyz' || hostname.endsWith('.nairacloud.xyz')) &&
+        parsed.port === ''
+      );
+    } catch {
+      return false;
+    }
+  };
 
   const applyCors = (req: any, res: any) => {
     const origin = req.headers.origin;
-    if (origin && allowedOrigins.includes(origin)) {
+    if (origin && isAllowedOrigin(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
