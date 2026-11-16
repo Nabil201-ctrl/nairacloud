@@ -145,13 +145,27 @@ function formatDate(iso: string | null | undefined): string {
 }
 
 function routesOf(instance: Instance): SiteRoute[] {
-  if (instance.routes && instance.routes.length > 0) return instance.routes
+  if (instance.routes && instance.routes.length > 0) {
+    return instance.routes.map((route) => ({
+      ...route,
+      hostname:
+        route.hostname ||
+        (instance.hostname
+          ? `${route.label === "web" ? instance.hostname : `${route.label}-${instance.hostname}`}.nairacloud.xyz`
+          : ""),
+      url:
+        route.url ||
+        (instance.hostname
+          ? `https://${route.label === "web" ? instance.hostname : `${route.label}-${instance.hostname}`}.nairacloud.xyz`
+          : ""),
+    }))
+  }
   return [
     {
       label: "web",
       originPort: instance.webOriginPort ?? 80,
       hostname: instance.hostname ? `${instance.hostname}.nairacloud.xyz` : "",
-      url: instance.websiteUrl ?? "",
+      url: instance.websiteUrl || (instance.hostname ? `https://${instance.hostname}.nairacloud.xyz` : ""),
       sslipHostname: null,
       sslipUrl: null,
       customDomains: instance.customDomains ?? [],
