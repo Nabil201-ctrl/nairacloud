@@ -1124,7 +1124,11 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
 
         <ul className="mt-4 space-y-4">
           {routes.map((route) => {
-            const primary = route.url || instance.websiteUrl || route.sslipUrl || "—"
+            const primary =
+              route.url ||
+              instance.websiteUrl ||
+              route.sslipUrl ||
+              (instance.hostname ? `https://${instance.hostname}.nairacloud.xyz` : "")
             const fallback = route.sslipUrl && route.sslipUrl !== primary ? route.sslipUrl : null
             return (
               <li key={route.label}>
