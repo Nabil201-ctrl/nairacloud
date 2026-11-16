@@ -11,7 +11,7 @@ import { apiFetch } from "@/lib/api-client"
  * can edit the copy or remove the notice from Admin → Global Settings.
  */
 export const defaultProvisioningNotice = {
-  provisioningNoticeEnabled: true,
+  provisioningNoticeEnabled: false,
   provisioningNoticeTitle: "Infrastructure is being prepared",
   provisioningNoticeMessage: "We'll notify you when instance provisioning opens.",
   provisioningNoticeDeadline: "",
@@ -20,7 +20,7 @@ export const defaultProvisioningNotice = {
 } as const
 
 export const publicSettingsSchema = z.object({
-  provisioningNoticeEnabled: z.boolean().default(true),
+  provisioningNoticeEnabled: z.boolean().default(false),
   provisioningNoticeTitle: z.string().default(defaultProvisioningNotice.provisioningNoticeTitle),
   provisioningNoticeMessage: z.string().default(defaultProvisioningNotice.provisioningNoticeMessage),
   provisioningNoticeDeadline: z.string().default(defaultProvisioningNotice.provisioningNoticeDeadline),
@@ -43,8 +43,8 @@ export const publicSettingsQuery = () =>
           schema: publicSettingsSchema,
         })
       } catch {
-        // Never let a settings outage hide a launch notice or re-enable
-        // provisioning prematurely. Defaults are the safe state.
+        // Do not flash a launch notice while public settings are unavailable.
+        // The API remains authoritative for whether provisioning is actually paused.
         return { ...defaultProvisioningNotice }
       }
     },
@@ -84,7 +84,7 @@ export function useProvisioningNotice() {
     title,
     message,
     deadline,
-    show: settings.provisioningNoticeEnabled && Boolean(title || message),
+    show: query.isSuccess && !query.isPending && settings.provisioningNoticeEnabled && Boolean(title || message),
   }
 }
 
