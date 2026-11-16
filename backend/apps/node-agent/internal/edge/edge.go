@@ -409,12 +409,6 @@ func writeHTTPSite(b *strings.Builder, matcher, upstream string, proxy bool) {
 	b.WriteString(matcher + " {\n")
 	if proxy && upstream != "" {
 		b.WriteString("	reverse_proxy " + upstream + "\n")
-		// Per-tenant rate limit: per Host header, sustained + burst.
-		b.WriteString("	ratelimit {\n")
-		b.WriteString("		interval 1s\n")
-		b.WriteString("		burst 400\n")
-		b.WriteString("		key {http.request.host}\n")
-		b.WriteString("	}\n")
 		// Body size cap: 16MB default.
 		b.WriteString("	request_body {\n")
 		b.WriteString("		max_size 16MB\n")
