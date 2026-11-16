@@ -60,6 +60,10 @@ type Runtime interface {
 	// HealSwap applies the 2GiB instance swap budget on every running guest
 	// (docker update --memory-swap / cgroup memory.swap.max).
 	HealSwap()
+	// EnforceDiskLimits stops any running instance whose measured disk usage
+	// exceeds its plan allocation (StorageGb). Runs on hosts where XFS project
+	// quotas are unavailable so --storage-opt size= cannot enforce the cap.
+	EnforceDiskLimits()
 	// HealCredentials strips ROOT_PASSWORD from the guest-visible
 	// credentials.conf (password stays in the API/DB and a host-only secret).
 	HealCredentials()

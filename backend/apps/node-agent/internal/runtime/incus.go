@@ -687,6 +687,7 @@ func (r *IncusRuntime) HealSwap() {
 		_ = exec.Command("incus", "config", "set", name, "limits.memory.swap", fmt.Sprintf("%dMB", swapMB)).Run()
 	}
 }
+func (r *IncusRuntime) EnforceDiskLimits() {}
 func (r *IncusRuntime) HealCredentials()                       {}
 func (r *IncusRuntime) HealEdge()                              {}
 func (r *IncusRuntime) SetDomains(string, []string, int) error { return nil }

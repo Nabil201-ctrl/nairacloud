@@ -41,6 +41,9 @@ func Loop(cfg config.Config, nodeID string, rt runtime.Runtime, breakoutStop cha
 			updater.ConfirmReady()
 		}
 		reportInstanceMetrics(client, cfg, nodeID, rt)
+		if rt != nil {
+			rt.EnforceDiskLimits()
+		}
 		time.Sleep(cfg.HeartbeatEvery)
 	}
 }

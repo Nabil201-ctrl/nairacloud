@@ -2639,6 +2639,36 @@ func (d *DockerRuntime) instanceDiskQuota(id string) (usedBytes, limitBytes int6
 	return used, used, nil
 }
 
+// EnforceDiskLimits checks every running nairacloud-managed container and
+// stops any whose measured disk usage exceeds its plan allocation
+// (spec.StorageGb). It runs on hosts where XFS project quotas are not
+// available (loop devices, ext4 root) so --storage-opt size= cannot enforce
+// the cap itself. Without this, a tenant could fill the host disk.
+// StorageGb == 0 means no cap was sold; skip enforcement for those.
+func (d *DockerRuntime) EnforceDiskLimits() {
+	cs, err := d.List()
+	if err != nil {
+		log.Printf("disk-limit enforcement: cannot list containers: %v", err)
+		return
+	}
+	for _, c := range cs {
+		if c.StorageGb <= 0 {
+			continue
+		}
+		usedGb := d.instanceDiskUsedGb(c.ID)
+		if usedGb == 0 {
+			continue
+		}
+		if usedGb > float64(c.StorageGb) {
+			log.Printf("disk-limit: instance %s (%s) used %.2f GB, exceeds %d GB cap; stopping",
+				c.ID, c.Name, usedGb, c.StorageGb)
+			if err := exec.Command("docker", "stop", c.Name).Run(); err != nil {
+				log.Printf("disk-limit: cannot stop %s (%s): %v", c.ID, c.Name, err)
+			}
+		}
+	}
+}
+
 // InstanceIDs returns the instance ids of all running managed containers
 // (labelled nairacloud.instance), used by the heartbeat loop to push per-
 // instance usage samples for capacity and abuse monitoring.
