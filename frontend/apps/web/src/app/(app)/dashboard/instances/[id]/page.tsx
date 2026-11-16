@@ -1622,9 +1622,7 @@ function SettingsTab({ instance, onRequestRebuild, onRequestDestroy }: { instanc
               App ({instance.installedApp.name || instance.installedApp.slug}) id <span className="font-mono text-brand-ink">{instance.installedApp.installId || instance.installedApp.routeLabel}</span>
               {instance.appUrl ? <> → <span className="font-mono text-foreground">{instance.appUrl}</span></> : null}
             </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">Empty cluster — install an app from the marketplace when you are ready.</p>
-          )}
+          ) : null}
         </Panel>
       </section>
 
