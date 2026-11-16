@@ -1,36 +1,33 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 
-/** Auth is cookie-based (nc_access / nc_refresh / nc_csrf) owned by the backend.
- *  Dashboard routes require a session — redirect unauthenticated requests to /login
- *  before any server component calls the API and crashes into the error boundary.
+/**
+ * Auth is cookie-based (nc_access / nc_refresh / nc_csrf) and owned by the
+ * backend. Middleware can only check whether the browser sent session cookies;
+ * it cannot verify their signatures, expiry, revocation, or account status.
  *
- *  Require both access + refresh to treat the browser as signed in. Access alone
- *  can be a dead JWT (cookie maxAge tracks the 7d refresh session while the JWT
- *  inside expires in 15m); bouncing /login → /dashboard on access alone traps
- *  users in a shell that 401s every /v1/instances call.
+ * Protected pages perform the authoritative check in requireActiveSession().
+ * Do not redirect /login to /dashboard merely because cookies exist: stale or
+ * expired cookies would then cause /dashboard -> /login -> /dashboard loops.
  */
 export function middleware(request: NextRequest) {
   const accessToken = request.cookies.get("nc_access")?.value
   const refreshToken = request.cookies.get("nc_refresh")?.value
-  const hasSession = Boolean(accessToken && refreshToken)
+  const hasSessionCookies = Boolean(accessToken && refreshToken)
   const isProtected =
     request.nextUrl.pathname.startsWith("/dashboard") ||
     request.nextUrl.pathname.startsWith("/onboarding")
-  const isAuthPage =
-    request.nextUrl.pathname === "/login" ||
-    request.nextUrl.pathname === "/signup" ||
-    request.nextUrl.pathname === "/signin"
 
-  if (!hasSession && isProtected) {
+  // This is only an early presence check. The server-side session gate verifies
+  // the actual session and redirects invalid/stale sessions to /login.
+  if (!hasSessionCookies && isProtected) {
     const login = new URL("/login", request.url)
     login.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search)
     return NextResponse.redirect(login)
   }
 
-  if (hasSession && isAuthPage) {
-    return NextResponse.redirect(new URL("/dashboard", request.url))
-  }
+  // Intentionally do not redirect auth pages based on cookie presence alone.
+  // /login must remain reachable so users with stale cookies can sign in again.
 
   return NextResponse.next()
 }
