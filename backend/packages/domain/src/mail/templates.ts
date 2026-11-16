@@ -1179,7 +1179,81 @@ export function planUpgradeEmail(input: {
 
        <p style="margin:0;">Thank you,</p>
        <p style="margin:0;">Your NairaCloud Team</p>`,
-      `You upgraded your plan from ${input.oldPlanName} to ${input.newPlanName}.`,
+       `You upgraded your plan from ${input.oldPlanName} to ${input.newPlanName}.`,
+    ),
+  };
+}
+
+/**
+ * Node onboarded email — tells the admin a new node has joined the fleet
+ * and lists its capacity and location.
+ */
+export function nodeOnboardedAdminEmail(input: {
+  nodeId: string;
+  nodeName: string;
+  nodeIp: string | null;
+  totalCpu: number | null;
+  totalRamMb: number | null;
+  totalStorageGb: number | null;
+  agentVersion: string | null;
+  sshPort: number | null;
+  onboardedAt: Date | null;
+}): { subject: string; html: string; text: string } {
+  const {
+    nodeId,
+    nodeName,
+    nodeIp,
+    totalCpu,
+    totalRamMb,
+    totalStorageGb,
+    agentVersion,
+    sshPort,
+    onboardedAt,
+  } = input;
+
+  const ramGb = totalRamMb ? (totalRamMb / 1024).toFixed(1) : '—';
+
+  return {
+    subject: `New node online: ${nodeName}`,
+    text:
+      `A new compute node has been onboarded to NairaCloud.\n\n` +
+      `Node: ${nodeName} (ID: ${nodeId})\n` +
+      `IP: ${nodeIp ?? '—'}\n` +
+      `SSH port: ${sshPort ?? '—'}\n` +
+      `Capacity: ${totalCpu ?? '—'} vCPU / ${ramGb} GB RAM / ${totalStorageGb ?? '—'} GB storage\n` +
+      `Agent: ${agentVersion ?? '—'}\n` +
+      `Onboarded: ${onboardedAt ? onboardedAt.toISOString() : '—'}\n\n` +
+      `View and manage nodes in the dashboard.\n\n` +
+      `NairaCloud — https://${domain}\n${supportEmail}`,
+    html: wrap(
+      'Node onboarded',
+      `       <p style="font-size:15px;color:#A1A1AA;">Hi, an automated notification from NairaCloud.</p>
+       <p style="font-size:18px;color:#F4F4F6;"><strong>A new compute node has been onboarded.</strong></p>
+
+       <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
+         <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#00D9A0;">Node details</p>
+         <p style="margin:0 0 6px 0;font-size:14px;color:#A1A1AA;"><strong>Name:</strong> ${nodeName}</p>
+         <p style="margin:0 0 6px 0;font-size:14px;color:#A1A1AA;"><strong>Node ID:</strong> ${nodeId}</p>
+         <p style="margin:0 0 6px 0;font-size:14px;color:#A1A1AA;"><strong>IP address:</strong> ${nodeIp ?? '—'}</p>
+         <p style="margin:0 0 6px 0;font-size:14px;color:#A1A1AA;"><strong>SSH port:</strong> ${sshPort ?? '—'}</p>
+         <p style="margin:0;font-size:14px;color:#A1A1AA;"><strong>Capacity:</strong> ${totalCpu ?? '—'} vCPU / ${ramGb} GB RAM / ${totalStorageGb ?? '—'} GB storage</p>
+         <p style="margin:0 0 6px 0;font-size:14px;color:#A1A1AA;"><strong>Agent version:</strong> ${agentVersion ?? '—'}</p>
+         <p style="margin:0;font-size:14px;color:#A1A1AA;"><strong>Onboarded:</strong> ${onboardedAt ? onboardedAt.toISOString() : '—'}</p>
+       </div>
+
+       <div style="background:#1A1A1E;border:1px solid #27272A;border-radius:10px;padding:18px;margin:16px 0;">
+         <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#00D9A0;">What happens next</p>
+         <ul style="margin:0;padding-left:18px;">
+           <li style="margin:6px 0;color:#A1A1AA;">The node runs the NairaCloud agent and reports heartbeats every 15 seconds</li>
+           <li style="margin:6px 0;color:#A1A1AA;">Falco + watchdog are installed for breakout detection and auto-quarantine</li>
+           <li style="margin:6px 0;color:#A1A1AA;">Instances can now be provisioned onto this node</li>
+           <li style="margin:6px 0;color:#A1A1AA;">Capacity alerts will fire if CPU, RAM, or storage exceed 80% / 95%</li>
+         </ul>
+       </div>
+
+       <p style="margin:0;">Thank you,</p>
+       <p style="margin:0;">Your NairaCloud Team</p>`,
+      `New node ${nodeName} (${nodeId}) onboarded at ${nodeIp ?? '—'} with ${totalCpu ?? '—'} vCPU / ${ramGb} GB RAM / ${totalStorageGb ?? '—'} GB storage.`,
     ),
   };
 }

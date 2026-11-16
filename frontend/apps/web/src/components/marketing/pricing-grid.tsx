@@ -1,6 +1,7 @@
 import { Check } from "@phosphor-icons/react/dist/ssr";
 import { Button, cn } from "@nairacloud/ui";
 import { groupPlansByTier, type Plan, type PlanTier } from "@/lib/public";
+import { ngn } from "@/lib/plans";
 import { SIGNUP_URL } from "@/lib/site";
 
 export function isFeaturedPlan(p: Plan): boolean {
@@ -8,10 +9,6 @@ export function isFeaturedPlan(p: Plan): boolean {
 }
 
 const ram = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB` : `${mb} MB`);
-
-function formatNgn(value: number) {
-  return `₦${Math.round(value).toLocaleString("en-NG")}`;
-}
 
 function tierSpecs(tier: PlanTier): string[] {
   return [
@@ -102,7 +99,7 @@ export function PricingGrid({
                     <p className="text-[11px] text-text-muted">Shared IP · minimal caps</p>
                   </div>
                   <p className="shrink-0 font-mono text-xl font-medium tabular-nums text-text sm:text-2xl">
-                    {formatNgn(tier.shared.priceNgn)}
+                    {ngn(tier.shared.priceNgn)}
                     <span className="text-xs font-normal text-text-muted">/mo</span>
                   </p>
                 </div>
@@ -114,7 +111,7 @@ export function PricingGrid({
                     <p className="text-[11px] text-text-muted">Own IP · full caps</p>
                   </div>
                   <p className="shrink-0 font-mono text-xl font-medium tabular-nums text-text sm:text-2xl">
-                    {formatNgn(tier.dedicated.priceNgn)}
+                    {ngn(tier.dedicated.priceNgn)}
                     <span className="text-xs font-normal text-text-muted">/mo</span>
                   </p>
                 </div>
@@ -183,10 +180,10 @@ export function SharedDedicatedTable({ plans }: { plans: Plan[] }) {
                   </span>
                 </td>
                 <td className="p-4 font-mono tabular-nums">
-                  {tier.shared ? `${formatNgn(tier.shared.priceNgn)} / month` : "—"}
+                  {tier.shared ? `${ngn(tier.shared.priceNgn)} / month` : "—"}
                 </td>
                 <td className="p-4 font-mono tabular-nums">
-                  {tier.dedicated ? `${formatNgn(tier.dedicated.priceNgn)} / month` : "—"}
+                  {tier.dedicated ? `${ngn(tier.dedicated.priceNgn)} / month` : "—"}
                 </td>
               </tr>
             ))}

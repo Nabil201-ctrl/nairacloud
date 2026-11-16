@@ -882,6 +882,17 @@ export class NodeOnboardingProcessor extends WorkerHost {
         sshPort: node.sshPort,
         commandLog: pushCommandLog(node.commandLog, ...log).slice(-50),
       });
+      await this.alerts.nodeOnboardedAdmin({
+        nodeId: node.id,
+        nodeName: node.name,
+        nodeIp: node.ip,
+        totalCpu: node.totalCpu,
+        totalRamMb: node.totalRamMb,
+        totalStorageGb: node.totalStorageGb,
+        agentVersion: AGENT_VERSION,
+        sshPort: node.sshPort,
+        onboardedAt: new Date(),
+      });
       this.logger.log(`node ${node.name} online. health=${health.slice(0, 120)}`);
 
       return { ok: true, ip: host };

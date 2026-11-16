@@ -4,7 +4,7 @@ import { AlertEmailCooldownModel, NotificationModel, UserModel } from '@nairaclo
 import { MailService } from '../mail/mail.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { AiChatService } from '../support/ai-chat.service';
-import { nodeStatusAdminEmail } from '../mail/templates';
+import { nodeOnboardedAdminEmail, nodeStatusAdminEmail } from '../mail/templates';
 
 /**
  * Email cadence for a single alert episode: the first mail goes out
@@ -271,6 +271,72 @@ export class AlertsService {
       alertType: m.nodeStatus === 'OFFLINE' ? 'node.offline' : 'node.offline.backup',
       ...m,
     });
+  }
+
+  /**
+   * Admin notification when a new node has been onboarded. Sends an email to
+   * ADMIN_ALERT_EMAIL with node capacity, IP, SSH port, and agent version.
+   * Respects the same per-type email cooldown as other admin alerts.
+   */
+  async nodeOnboardedAdmin(
+    metadata: {
+      nodeId: string;
+      nodeName: string;
+      nodeIp: string | null;
+      totalCpu: number | null;
+      totalRamMb: number | null;
+      totalStorageGb: number | null;
+      agentVersion: string | null;
+      sshPort: number | null;
+      onboardedAt: Date | null;
+    },
+  ) {
+    // Don't spam the admin: respect the same cooldown as regular admin alerts.
+    if (!(await this.emailDue('node.onboarded', metadata))) return;
+
+    const admins = await UserModel.find({ role: 'ADMIN', status: 'ACTIVE' });
+    if (!admins.length) return;
+
+    await this.realtime.alert('admin', { type: 'node.onboarded', metadata });
+    for (const admin of admins) {
+      await NotificationModel.create({
+        userId: admin.id,
+        type: 'node.onboarded',
+        title: `New node online: ${metadata.nodeName}`,
+        body: `New node ${metadata.nodeName} (${metadata.nodeId}) onboarded at ${metadata.nodeIp ?? '—'}`,
+        metadata: metadata as object,
+      });
+    }
+
+    const override = this.config.get<string>('ADMIN_ALERT_EMAIL');
+    const recipients = override ? [override] : admins.map((a) => a.email);
+
+    const email = nodeOnboardedAdminEmail({
+      nodeId: metadata.nodeId,
+      nodeName: metadata.nodeName,
+      nodeIp: metadata.nodeIp,
+      totalCpu: metadata.totalCpu,
+      totalRamMb: metadata.totalRamMb,
+      totalStorageGb: metadata.totalStorageGb,
+      agentVersion: metadata.agentVersion,
+      sshPort: metadata.sshPort,
+      onboardedAt: metadata.onboardedAt,
+    });
+
+    for (const emailAddr of recipients) {
+      try {
+        await this.mail.send({
+          to: emailAddr,
+          subject: email.subject,
+          html: email.html,
+          text: email.text,
+        });
+      } catch (err) {
+        this.logger.error(
+          `Failed to send node.onboarded admin email to ${emailAddr}: ${(err as Error).message}`,
+        );
+      }
+    }
   }
 
   async resolved(type: string, metadata?: object) {
