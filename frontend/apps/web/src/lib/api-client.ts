@@ -46,19 +46,10 @@ function redirectToLogin(): void {
   if (typeof window === "undefined") return
   const path = window.location.pathname + window.location.search
   if (path.startsWith("/login")) return
-  // Clear client-readable auth cookies so the Next middleware doesn't
-  // immediately bounce us back to /dashboard on an expired/invalid session.
-  clearAuthCookiesClient()
+  // nc_access / nc_refresh are httpOnly, so JS cannot clear them. /login
+  // validates the pair server-side (Next middleware) and expires a dead
+  // session before rendering, which breaks the login <-> dashboard loop.
   window.location.assign(`/login?next=${encodeURIComponent(path)}`)
-}
-
-function clearAuthCookiesClient(): void {
-  if (typeof document === "undefined") return
-  const domain = `domain=${window.location.hostname.includes('.') ? window.location.hostname.split('.').slice(-2).join('.') : window.location.hostname}; `
-  for (const name of ["nc_access", "nc_refresh", "nc_csrf"]) {
-    document.cookie = `${name}=; Max-Age=0; path=/; ${domain}secure; samesite=lax`
-    document.cookie = `${name}=; Max-Age=0; path=/; ${domain}`
-  }
 }
 
 async function doRefresh(base: string): Promise<void> {
