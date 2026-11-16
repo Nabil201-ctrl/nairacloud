@@ -203,17 +203,15 @@ export class NodesService {
     // Reconcile allocated_* from DB plans only (not orphan host containers).
     await this.reconcileCapacity(id, snapshot);
     await this.reconcileInstanceIdentity(id, snapshot.instances);
-    const ramOver85 = !!(
-      platformCount > 0 &&
-      snapshot.ramUsedMb &&
-      node.totalRamMb &&
-      snapshot.ramUsedMb / node.totalRamMb > 0.85
-    );
-    if (ramOver85) {
-      // Node RAM above 85% is an infrastructure concern; alert the admin
-      // team. Per-user near-limit alerts are handled separately by the
-      // usage-threshold check on each instance's own quota, not by node load.
-      await this.alerts.admin('node.ram_high', `Node ${node.name} RAM > 85%`, {
+    // Node capacity alerts: warning at 80%, critical at 95% for CPU, RAM, storage.
+    if (platformCount > 0 && node.totalCpu && node.totalRamMb && node.totalStorageGb) {
+      const usedCpu = snapshot.usedCpu ?? 0;
+      const usedRamMb = snapshot.usedRamMb ?? 0;
+      const usedStorageGb = snapshot.usedStorageGb ?? 0;
+      const cpuPct = usedCpu / node.totalCpu;
+      const ramPct = usedRamMb / node.totalRamMb;
+      const diskPct = usedStorageGb / node.totalStorageGb;
+      const baseMeta = {
         nodeId: id,
         snapshot: {
           cpuPct: snapshot.cpuPct,
@@ -221,9 +219,9 @@ export class NodesService {
           diskUsedGb: snapshot.diskUsedGb,
           networkMbps: snapshot.networkMbps,
           instanceCount: snapshot.instanceCount,
-          usedCpu: snapshot.usedCpu,
-          usedRamMb: snapshot.usedRamMb,
-          usedStorageGb: snapshot.usedStorageGb,
+          usedCpu,
+          usedRamMb,
+          usedStorageGb,
           agentVersion: snapshot.agentVersion,
         },
         node: {
@@ -234,9 +232,70 @@ export class NodesService {
           totalRamMb: node.totalRamMb,
           totalStorageGb: node.totalStorageGb,
         },
-      });
-    } else {
-      await this.alerts.resolved('node.ram_high', { nodeId: id });
+      };
+      // CPU
+      if (cpuPct > 0.95) {
+        await this.alerts.admin('node.cpu_critical', `Node ${node.name} CPU > 95%`, {
+          ...baseMeta,
+          resource: 'cpu',
+          pct: Math.round(cpuPct * 100),
+          used: usedCpu,
+          total: node.totalCpu,
+        });
+      } else if (cpuPct > 0.80) {
+        await this.alerts.admin('node.cpu_high', `Node ${node.name} CPU > 80%`, {
+          ...baseMeta,
+          resource: 'cpu',
+          pct: Math.round(cpuPct * 100),
+          used: usedCpu,
+          total: node.totalCpu,
+        });
+      } else {
+        await this.alerts.resolved('node.cpu_high', { nodeId: id });
+        await this.alerts.resolved('node.cpu_critical', { nodeId: id });
+      }
+      // RAM
+      if (ramPct > 0.95) {
+        await this.alerts.admin('node.ram_critical', `Node ${node.name} RAM > 95%`, {
+          ...baseMeta,
+          resource: 'ram',
+          pct: Math.round(ramPct * 100),
+          used: usedRamMb,
+          total: node.totalRamMb,
+        });
+      } else if (ramPct > 0.80) {
+        await this.alerts.admin('node.ram_high', `Node ${node.name} RAM > 80%`, {
+          ...baseMeta,
+          resource: 'ram',
+          pct: Math.round(ramPct * 100),
+          used: usedRamMb,
+          total: node.totalRamMb,
+        });
+      } else {
+        await this.alerts.resolved('node.ram_high', { nodeId: id });
+        await this.alerts.resolved('node.ram_critical', { nodeId: id });
+      }
+      // Storage
+      if (diskPct > 0.95) {
+        await this.alerts.admin('node.disk_critical', `Node ${node.name} disk > 95%`, {
+          ...baseMeta,
+          resource: 'disk',
+          pct: Math.round(diskPct * 100),
+          used: usedStorageGb,
+          total: node.totalStorageGb,
+        });
+      } else if (diskPct > 0.80) {
+        await this.alerts.admin('node.disk_high', `Node ${node.name} disk > 80%`, {
+          ...baseMeta,
+          resource: 'disk',
+          pct: Math.round(diskPct * 100),
+          used: usedStorageGb,
+          total: node.totalStorageGb,
+        });
+      } else {
+        await this.alerts.resolved('node.disk_high', { nodeId: id });
+        await this.alerts.resolved('node.disk_critical', { nodeId: id });
+      }
     }
     return this.toSafe(updated);
   }

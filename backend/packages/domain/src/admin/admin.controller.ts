@@ -370,6 +370,55 @@ export class AdminController {
     return this.nodes.list();
   }
 
+  @Get('nodes/capacity')
+  @Roles('ADMIN', 'SUPPORT')
+  @Audit({ action: 'admin.nodes.capacity', resource: 'Node' })
+  @ApiOperation({ summary: 'Node capacity usage and alerts for all nodes' })
+  async nodesCapacity() {
+    const nodes = await NodeModel.find().sort({ name: 1 }).lean();
+    const result = [];
+    for (const n of nodes as any[]) {
+      const totalCpu = n.totalCpu ?? 0;
+      const totalRamMb = n.totalRamMb ?? 0;
+      const totalStorageGb = n.totalStorageGb ?? 0;
+      const meta = (n.lastHeartbeatMeta as { usedCpu?: number; usedRamMb?: number; usedStorageGb?: number; lastHeartbeatAt?: string } | null) ?? null;
+      const usedCpu = meta?.usedCpu ?? 0;
+      const usedRamMb = meta?.usedRamMb ?? 0;
+      const usedStorageGb = meta?.usedStorageGb ?? 0;
+      const cpuPct = totalCpu > 0 ? (usedCpu / totalCpu) * 100 : 0;
+      const ramPct = totalRamMb > 0 ? (usedRamMb / totalRamMb) * 100 : 0;
+      const diskPct = totalStorageGb > 0 ? (usedStorageGb / totalStorageGb) * 100 : 0;
+      const alerts: string[] = [];
+      if (cpuPct >= 95) alerts.push('cpu_critical');
+      else if (cpuPct >= 80) alerts.push('cpu_high');
+      if (ramPct >= 95) alerts.push('ram_critical');
+      else if (ramPct >= 80) alerts.push('ram_high');
+      if (diskPct >= 95) alerts.push('disk_critical');
+      else if (diskPct >= 80) alerts.push('disk_high');
+      result.push({
+        id: n._id,
+        name: n.name,
+        ip: n.ip,
+        status: n.status,
+        agentVersion: n.agentVersion,
+        lastHeartbeatAt: meta?.lastHeartbeatAt ?? null,
+        totalCpu,
+        totalRamMb,
+        totalStorageGb,
+        usedCpu,
+        usedRamMb,
+        usedStorageGb,
+        cpuPct: Math.round(cpuPct * 10) / 10,
+        ramPct: Math.round(ramPct * 10) / 10,
+        diskPct: Math.round(diskPct * 10) / 10,
+        alerts,
+        critical: alerts.some((a) => a.endsWith('_critical')),
+        warning: alerts.some((a) => a.endsWith('_high')),
+      });
+    }
+    return { nodes: result };
+  }
+
   @Post('nodes/onboard')
   @Audit({ action: 'node.onboard', resource: 'Node' })
   @ApiOperation({
