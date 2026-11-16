@@ -677,6 +677,7 @@ export const domainRequestResponseSchema = z.object({
   instanceId: z.string(),
   hostname: z.string(),
   requestedDomains: z.array(z.string()),
+  amount: z.number().int().min(1).max(10).default(1),
   reason: z.string().nullable(),
   status: z.enum(["pending", "approved", "rejected"]),
   reviewedBy: z.string().nullable(),
@@ -691,10 +692,10 @@ export type DomainRequest = z.infer<typeof domainRequestResponseSchema>;
 export function useDomainRequest(instanceId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ domain }: { domain: string }) =>
+    mutationFn: ({ domain, amount }: { domain: string; amount?: number }) =>
       apiFetch<DomainRequest>(`/v1/instances/${instanceId}/domain-request`, {
         method: "POST",
-        json: { domain },
+        json: { domain, amount },
         schema: domainRequestResponseSchema,
       }),
     onSuccess: () => {
@@ -712,6 +713,36 @@ export function useDomainRequestsList(status?: string) {
         { schema: z.object({ items: z.array(domainRequestResponseSchema), meta: z.any() }) },
       ),
     enabled: false,
+  })
+}
+
+export function useApproveDomainRequest() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, note }: { id: string; note?: string }) =>
+      apiFetch<DomainRequest>(`/v1/admin/domain-requests/${id}/approve`, {
+        method: "POST",
+        json: { note },
+        schema: domainRequestResponseSchema,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["domain-requests"] })
+    },
+  })
+}
+
+export function useRejectDomainRequest() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, note }: { id: string; note?: string }) =>
+      apiFetch<DomainRequest>(`/v1/admin/domain-requests/${id}/reject`, {
+        method: "POST",
+        json: { note },
+        schema: domainRequestResponseSchema,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["domain-requests"] })
+    },
   })
 }
 

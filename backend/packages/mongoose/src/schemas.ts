@@ -870,6 +870,7 @@ const domainRequestSchema = new Schema(
     instanceId: { type: String, required: true, index: true },
     hostname: { type: String, required: true }, // instance hostname for context
     requestedDomains: { type: [String], default: [] }, // domains the customer wants to attach
+    amount: { type: Number, default: 1 }, // how many additional domains the customer wants
     reason: { type: String },
     status: {
       type: String,

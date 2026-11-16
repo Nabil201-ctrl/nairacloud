@@ -16,6 +16,7 @@ export const viewerSchema = z
     status: z.string().optional(),
     emailVerifiedAt: z.string().nullable().optional(),
     onboardingComplete: z.boolean().optional(),
+    role: z.string().optional(),
   })
   .passthrough()
 

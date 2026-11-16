@@ -1656,6 +1656,7 @@ export class InstancesService {
     domain: string,
     role?: string,
     routeLabel = 'web',
+    amount?: number,
   ) {
     const instance = await this.requireRunningCapable(userId, id, role, [InstanceStatus.RUNNING]);
     const host = domain.trim().toLowerCase().replace(/\.$/, '');
@@ -1687,6 +1688,7 @@ export class InstancesService {
           instanceId: instance.id,
           hostname: instance.hostname ?? '',
           requestedDomains: [host],
+          amount: amount ?? 1,
           reason: 'Customer requested more than 3 custom domains per instance',
           status: DomainRequestStatus.PENDING,
         });

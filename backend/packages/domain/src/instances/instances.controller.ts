@@ -380,7 +380,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() dto: AttachDomainDto,
   ) {
-    return this.instances.attachDomain(user.id, id, dto.domain, user.role, dto.routeLabel ?? 'web');
+    return this.instances.attachDomain(user.id, id, dto.domain, user.role, dto.routeLabel ?? 'web', dto.amount);
   }
 
   @Delete(':id/domains/:domain')

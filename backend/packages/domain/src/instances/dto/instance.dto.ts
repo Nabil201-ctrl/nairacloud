@@ -229,6 +229,16 @@ export class AttachDomainDto {
   @MinLength(1)
   @MaxLength(32)
   routeLabel?: string;
+
+  @ApiPropertyOptional({
+    example: 2,
+    description: 'How many additional domains you want (only when at the 3-domain cap)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  amount?: number;
 }
 
 export class PublishPortDto {

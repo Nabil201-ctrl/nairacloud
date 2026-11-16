@@ -987,6 +987,7 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
   const [domainRoute, setDomainRoute] = useState(routes[0]?.label ?? "web")
   const [newLabel, setNewLabel] = useState("")
   const [newOrigin, setNewOrigin] = useState("3000")
+  const [requestAmount, setRequestAmount] = useState(1)
   const [originDrafts, setOriginDrafts] = useState<Record<string, string>>({})
 
   const updateRoute = useUpdateRoute()
@@ -1067,9 +1068,10 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
     if (atDomainCap) {
       // Already at the 3-domain limit — ask the customer to request more.
       try {
-        await requestMoreDomains.mutateAsync({ domain: hostname })
-        toast.success("Domain increase requested. An admin will review it shortly.")
+        await requestMoreDomains.mutateAsync({ domain: hostname, amount: requestAmount })
+        toast.success(`Requested ${requestAmount} more domain(s). An admin will review it shortly.`)
         setDomain("")
+        setRequestAmount(1)
         onRefresh()
       } catch (error) {
         notifyError(error, "We couldn't submit your domain increase request.")
@@ -1086,9 +1088,10 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
       // and creates a pending review request automatically.
       if (error?.status === 403 || error?.message?.includes("limit")) {
         try {
-          await requestMoreDomains.mutateAsync({ domain: hostname })
-          toast.success("You've reached the 3-domain limit. A review request has been created — an admin will review it shortly.")
+          await requestMoreDomains.mutateAsync({ domain: hostname, amount: requestAmount })
+          toast.success(`You've reached the 3-domain limit. Requested ${requestAmount} more — an admin will review it shortly.`)
           setDomain("")
+          setRequestAmount(1)
           onRefresh()
         } catch (err) {
           notifyError(err, "We couldn't submit your domain increase request.")
@@ -1257,17 +1260,37 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
             <FieldLabel>Hostname</FieldLabel>
             <Input value={domain} onChange={(event) => setDomain(event.target.value.toLowerCase())} disabled={busy || !running || atDomainCap} className="w-full min-w-0 font-mono" placeholder="app.example.com" />
           </label>
-          <label className="min-w-0">
-            <FieldLabel>Site</FieldLabel>
-            <select
-              value={activeDomainRoute}
-              onChange={(event) => setDomainRoute(event.target.value)}
-              disabled={busy || !running || atDomainCap}
-              className="h-9 w-36 rounded-md border border-input bg-transparent px-2.5 font-mono text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
-            >
-              {routes.map((route) => <option key={route.label} value={route.label}>{route.label}</option>)}
-            </select>
-          </label>
+          {atDomainCap ? (
+            <>
+              <label className="min-w-0 w-32">
+                <FieldLabel>How many more</FieldLabel>
+                <Input type="number" min={1} max={10} value={requestAmount} onChange={(event) => setRequestAmount(Number(event.target.value))} disabled={busy || !running} className="w-full font-mono" />
+              </label>
+              <label className="min-w-0">
+                <FieldLabel>Site</FieldLabel>
+                <select
+                  value={activeDomainRoute}
+                  onChange={(event) => setDomainRoute(event.target.value)}
+                  disabled={busy || !running || atDomainCap}
+                  className="h-9 w-36 rounded-md border border-input bg-transparent px-2.5 font-mono text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+                >
+                  {routes.map((route) => <option key={route.label} value={route.label}>{route.label}</option>)}
+                </select>
+              </label>
+            </>
+          ) : (
+            <label className="min-w-0">
+              <FieldLabel>Site</FieldLabel>
+              <select
+                value={activeDomainRoute}
+                onChange={(event) => setDomainRoute(event.target.value)}
+                disabled={busy || !running || atDomainCap}
+                className="h-9 w-36 rounded-md border border-input bg-transparent px-2.5 font-mono text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+              >
+                {routes.map((route) => <option key={route.label} value={route.label}>{route.label}</option>)}
+              </select>
+            </label>
+          )}
           <Button size="sm" onClick={() => void attach()} disabled={busy || !running || domain.trim().length < 4 || atDomainCap} className="shrink-0">
             {atDomainCap ? "Limit reached — request more" : "Attach"}
           </Button>
