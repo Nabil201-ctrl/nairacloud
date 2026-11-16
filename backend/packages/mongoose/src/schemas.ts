@@ -5,6 +5,7 @@ import {
   AgentJobStatus,
   BackupStatus,
   ClusterStatus,
+  DomainRequestStatus,
   InstanceStatus,
   InvoiceStatus,
   MigrationCredentialKind,
@@ -858,6 +859,33 @@ const supportMacroSchema = new Schema(
   baseOpts,
 );
 
+/**
+ * Customer request to raise the custom-domain cap on an instance beyond the
+ * default MAX_DOMAINS_PER_INSTANCE. Reviewed by admins in the admin dashboard.
+ */
+const domainRequestSchema = new Schema(
+  {
+    _id: stringId,
+    userId: { type: String, required: true, index: true },
+    instanceId: { type: String, required: true, index: true },
+    hostname: { type: String, required: true }, // instance hostname for context
+    requestedDomains: { type: [String], default: [] }, // domains the customer wants to attach
+    reason: { type: String },
+    status: {
+      type: String,
+      enum: Object.values(DomainRequestStatus),
+      default: DomainRequestStatus.PENDING,
+      index: true,
+    },
+    reviewedBy: { type: String },
+    reviewedAt: { type: Date },
+    reviewNote: { type: String },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+
 const incidentSchema = new Schema(
   {
     _id: stringId,
@@ -1471,6 +1499,7 @@ const MigrationManifestModel = getModel('MigrationManifest', migrationManifestSc
 const MigrationTaskModel = getModel('MigrationTask', migrationTaskSchema);
 const MigrationCredentialModel = getModel('MigrationCredential', migrationCredentialSchema);
 const MigrationLogModel = getModel('MigrationLog', migrationLogSchema);
+const DomainRequestModel = getModel('DomainRequest', domainRequestSchema);
 
 // ── App Marketplace (PRD v2) ─────────────────────────────────────────────
 
@@ -1601,6 +1630,7 @@ export {
   BuildJobModel,
   CookieConsentModel,
   DataSubjectRequestModel,
+  DomainRequestModel,
   IdentityVerificationSessionModel,
   IncidentModel,
   InstanceModel,
@@ -1678,3 +1708,4 @@ export type MigrationTaskDocument = typeof MigrationTaskModel extends Model<infe
 export type MigrationCredentialDocument =
   typeof MigrationCredentialModel extends Model<infer D> ? D : never;
 export type MigrationLogDocument = typeof MigrationLogModel extends Model<infer D> ? D : never;
+export type DomainRequestDocument = typeof DomainRequestModel extends Model<infer D> ? D : never;

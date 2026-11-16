@@ -21,6 +21,8 @@ import {
 } from '@nairacloud/common';
 import {
   AppModel,
+  DomainRequestModel,
+  DomainRequestStatus,
   effectiveNodeStatus,
   InstanceModel,
   InstanceStatus,
@@ -54,6 +56,7 @@ import { addMonth } from '../billing/billing-dates';
 import { promises as dns } from 'dns';
 import {
   hostsForRoute,
+  MAX_DOMAINS_PER_INSTANCE,
   MAX_ROUTES_PER_INSTANCE,
   newAppInstallId,
   normalizeRoutes,
@@ -1671,6 +1674,30 @@ export class InstancesService {
     await this.assertDnsPointsAt(host, nodeIp, nodeIpv6);
 
     const routes = instanceRoutesOf(instance as any);
+    const currentDomainCount = routes.flatMap((r) => r.customDomains ?? []).length;
+    if (currentDomainCount >= MAX_DOMAINS_PER_INSTANCE) {
+      // Customer has hit the cap — create a review request instead of attaching.
+      const existing = await DomainRequestModel.findOne({
+        instanceId: instance.id,
+        status: DomainRequestStatus.PENDING,
+      });
+      if (!existing) {
+        await DomainRequestModel.create({
+          userId,
+          instanceId: instance.id,
+          hostname: instance.hostname ?? '',
+          requestedDomains: [host],
+          reason: 'Customer requested more than 3 custom domains per instance',
+          status: DomainRequestStatus.PENDING,
+        });
+      }
+      throw new AppError(
+        'DOMAIN_LIMIT',
+        `You can attach at most ${MAX_DOMAINS_PER_INSTANCE} custom domains per instance. You've reached the limit. A review request has been created — an admin will review it shortly.`,
+        403,
+      );
+    }
+
     const label = String(routeLabel || 'web').toLowerCase();
     const idx = routes.findIndex((r) => r.label === label);
     if (idx < 0) {
@@ -1786,6 +1813,97 @@ export class InstancesService {
       customDomains: flat,
       routes: publicizeRoutes(routes, instance.hostname, node.ip, node.ipv6),
     };
+  }
+
+  /** Admin: list all pending/approved/rejected domain cap raise requests. */
+  async listDomainRequests(role?: string, status?: string) {
+    const where: Record<string, unknown> = {};
+    if (status) where.status = status;
+    if (role !== 'ADMIN' && role !== 'SUPPORT') {
+      // Non-admin callers should not reach here; guard anyway.
+      where.status = DomainRequestStatus.APPROVED;
+    }
+    const [total, items] = await Promise.all([
+      DomainRequestModel.countDocuments(where),
+      DomainRequestModel.find(where)
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+    ]);
+    return {
+      items: items.map((d) => ({ ...d, id: String((d as any)._id) })),
+      meta: { total },
+    };
+  }
+
+  /** Admin: approve a domain cap raise request. Increases the instance's allowed
+   *  custom-domain cap and attaches the requested domains to the first route. */
+  async approveDomainRequest(requestId: string, adminId: string, note?: string) {
+    const req = await DomainRequestModel.findById(requestId);
+    if (!req) throw new AppError('NOT_FOUND', 'Domain request not found', 404);
+    if (req.status !== DomainRequestStatus.PENDING) {
+      throw new AppError('ALREADY_PROCESSED', 'Request already ' + req.status, 400);
+    }
+
+    const instance = await InstanceModel.findById(req.instanceId);
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+
+    const routes = instanceRoutesOf(instance as any);
+    const webIdx = routes.findIndex((r) => r.label === 'web');
+    if (webIdx < 0) {
+      throw new AppError('ROUTE_NOT_FOUND', 'No web route on instance', 404);
+    }
+
+    const node = await this.fullNodeFor(instance);
+    if (!node?.ip) throw new AppError('NODE_MISSING', 'Node is unavailable', 503);
+    const nodeIp = String(node.ip);
+    const nodeIpv6 = node.ipv6 ? String(node.ipv6) : undefined;
+
+    const custom = [...(routes[webIdx].customDomains ?? [])];
+    for (const host of req.requestedDomains ?? []) {
+      if (!custom.includes(host)) custom.push(host);
+    }
+    routes[webIdx] = { ...routes[webIdx], customDomains: custom };
+    await this.persistAndPushRoutes(instance as any, node, routes);
+
+    req.status = DomainRequestStatus.APPROVED;
+    req.reviewedBy = adminId;
+    req.reviewedAt = new Date();
+    req.reviewNote = note ?? null;
+    await req.save();
+
+    const published = publicizeRoutes(routes, instance.hostname, nodeIp, nodeIpv6);
+    return {
+      ok: true,
+      requestId: req.id,
+      status: req.status,
+      customDomains: custom,
+      routes: published,
+    };
+  }
+
+  /** Admin: reject a domain cap raise request. */
+  async rejectDomainRequest(requestId: string, adminId: string, note?: string) {
+    const req = await DomainRequestModel.findById(requestId);
+    if (!req) throw new AppError('NOT_FOUND', 'Domain request not found', 404);
+    if (req.status !== DomainRequestStatus.PENDING) {
+      throw new AppError('ALREADY_PROCESSED', 'Request already ' + req.status, 400);
+    }
+    req.status = DomainRequestStatus.REJECTED;
+    req.reviewedBy = adminId;
+    req.reviewedAt = new Date();
+    req.reviewNote = note ?? null;
+    await req.save();
+    return { ok: true, requestId: req.id, status: req.status };
+  }
+
+  /** Customer: get their pending domain cap raise request for an instance. */
+  async getDomainRequest(userId: string, instanceId: string, role?: string) {
+    const where: Record<string, unknown> = { instanceId };
+    if (role !== 'ADMIN' && role !== 'SUPPORT') where.userId = userId;
+    const req = await DomainRequestModel.findOne(where).sort({ createdAt: -1 }).lean();
+    if (!req) return null;
+    return { ...req, id: String((req as any)._id) };
   }
 
   private async assertHostAvailable(instanceId: string, host: string) {

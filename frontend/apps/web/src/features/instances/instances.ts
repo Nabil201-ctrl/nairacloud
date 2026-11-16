@@ -669,6 +669,52 @@ export function useRemoveDomain() {
   })
 }
 
+export const MAX_DOMAINS_PER_INSTANCE = 3;
+
+export const domainRequestResponseSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  instanceId: z.string(),
+  hostname: z.string(),
+  requestedDomains: z.array(z.string()),
+  reason: z.string().nullable(),
+  status: z.enum(["pending", "approved", "rejected"]),
+  reviewedBy: z.string().nullable(),
+  reviewedAt: z.string().nullable(),
+  reviewNote: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type DomainRequest = z.infer<typeof domainRequestResponseSchema>;
+
+export function useDomainRequest(instanceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ domain }: { domain: string }) =>
+      apiFetch<DomainRequest>(`/v1/instances/${instanceId}/domain-request`, {
+        method: "POST",
+        json: { domain },
+        schema: domainRequestResponseSchema,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: instanceKeys.detail(instanceId) })
+    },
+  })
+}
+
+export function useDomainRequestsList(status?: string) {
+  return useQuery<{ items: DomainRequest[]; meta: { total: number } }>({
+    queryKey: ["domain-requests", status],
+    queryFn: () =>
+      apiFetch<{ items: DomainRequest[]; meta: { total: number } }>(
+        `/v1/admin/domain-requests?status=${encodeURIComponent(status ?? "pending")}`,
+        { schema: z.object({ items: z.array(domainRequestResponseSchema), meta: z.any() }) },
+      ),
+    enabled: false,
+  })
+}
+
 export const routesResponseSchema = z.object({
   ok: z.boolean(),
   routes: z.array(siteRouteSchema),

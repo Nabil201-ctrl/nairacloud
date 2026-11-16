@@ -5,6 +5,9 @@ export const PLATFORM_SITE_ZONE = 'nairacloud.xyz';
 
 export const MAX_ROUTES_PER_INSTANCE = 10;
 
+/** Max custom domains a customer may attach per instance without an admin review. */
+export const MAX_DOMAINS_PER_INSTANCE = 3;
+
 const LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
 
 /** Labels that must not be used as route prefixes (platform / confusing). */

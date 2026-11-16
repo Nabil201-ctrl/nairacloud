@@ -396,6 +396,17 @@ export class InstancesController {
     return this.instances.detachDomain(user.id, id, domain, user.role);
   }
 
+  @Get(':id/domain-request')
+  @RequirePayment()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Get the customer\'s pending domain cap raise request for this instance' })
+  domainRequest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.instances.getDomainRequest(user.id, id, user.role);
+  }
+
   @Post(':id/routes')
   @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })

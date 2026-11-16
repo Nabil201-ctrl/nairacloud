@@ -1497,6 +1497,38 @@ export class AdminController {
   revokeCsAgentKey(@Param('id') id: string) {
     return this.csAgentKeys.revoke(id);
   }
+
+  @Get('domain-requests')
+  @Roles('ADMIN', 'SUPPORT')
+  @Audit({ action: 'admin.domain_requests.list', resource: 'DomainRequest' })
+  @ApiOperation({ summary: 'List domain cap raise requests (admin/support)' })
+  async listDomainRequests(@Query() q: PaginationQueryDto, @Query('status') status?: string) {
+    return this.instances.listDomainRequests(undefined, status);
+  }
+
+  @Post('domain-requests/:id/approve')
+  @Roles('ADMIN')
+  @Audit({ action: 'admin.domain_requests.approve', resource: 'DomainRequest' })
+  @ApiOperation({ summary: 'Approve a domain cap raise request' })
+  async approveDomainRequest(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body('note') note?: string,
+  ) {
+    return this.instances.approveDomainRequest(id, user.id, note);
+  }
+
+  @Post('domain-requests/:id/reject')
+  @Roles('ADMIN')
+  @Audit({ action: 'admin.domain_requests.reject', resource: 'DomainRequest' })
+  @ApiOperation({ summary: 'Reject a domain cap raise request' })
+  async rejectDomainRequest(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body('note') note?: string,
+  ) {
+    return this.instances.rejectDomainRequest(id, user.id, note);
+  }
 }
 
 const PENDING_ORDER_STATUSES: InstanceStatus[] = [

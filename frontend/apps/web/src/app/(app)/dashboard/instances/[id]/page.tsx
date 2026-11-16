@@ -33,14 +33,16 @@ import {
   useRebuildInstance,
   useRemoveDomain,
   useRemovePort,
+  useSetPayAsYouGo,
+  useSetAutoBackup,
   useUpdateInstance,
   useUpdateRoute,
+  useDomainRequest,
+  MAX_DOMAINS_PER_INSTANCE,
   useInstanceBackups,
   useCreateBackup,
   useDeleteBackup,
   useRestoreBackup,
-  useSetPayAsYouGo,
-  useSetAutoBackup,
   type Instance,
   type SiteRoute,
 } from "@/features/instances/instances"
@@ -994,14 +996,20 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
   const removeDomain = useRemoveDomain()
   const publishPort = usePublishPort()
   const removePort = useRemovePort()
+  const requestMoreDomains = useDomainRequest(instance.id)
 
   const host = publicHost(instance)
   const running = isRunningStatus(instance.status)
   const servicePorts = (instance.portMappings ?? []).filter((mapping) => mapping.containerPort !== 22)
   const atCap = (instance.portMappings?.length ?? 1) >= 10
   const atSiteCap = routes.length >= 10
+
+  const allCustomDomains = routes.flatMap((r) => r.customDomains ?? [])
+  const domainCount = allCustomDomains.length
+  const atDomainCap = domainCount >= MAX_DOMAINS_PER_INSTANCE
+
   const activeDomainRoute = routes.some((route) => route.label === domainRoute) ? domainRoute : routes[0]?.label ?? "web"
-  const busy = updateRoute.isPending || createRoute.isPending || deleteRoute.isPending || attachDomain.isPending || removeDomain.isPending || publishPort.isPending || removePort.isPending
+  const busy = updateRoute.isPending || createRoute.isPending || deleteRoute.isPending || attachDomain.isPending || removeDomain.isPending || publishPort.isPending || removePort.isPending || requestMoreDomains.isPending
 
   const saveOrigin = async (label: string) => {
     const originPort = Number(originDrafts[label] ?? "")
@@ -1056,13 +1064,38 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
       toast.error("Enter a hostname like app.example.com")
       return
     }
+    if (atDomainCap) {
+      // Already at the 3-domain limit — ask the customer to request more.
+      try {
+        await requestMoreDomains.mutateAsync({ domain: hostname })
+        toast.success("Domain increase requested. An admin will review it shortly.")
+        setDomain("")
+        onRefresh()
+      } catch (error) {
+        notifyError(error, "We couldn't submit your domain increase request.")
+      }
+      return
+    }
     try {
       await attachDomain.mutateAsync({ id: instance.id, domain: hostname, routeLabel: activeDomainRoute })
       toast.success(`Attached ${hostname} → ${activeDomainRoute}`)
       setDomain("")
       onRefresh()
-    } catch (error) {
-      notifyError(error, "We couldn't attach that domain.")
+    } catch (error: any) {
+      // Backend returns 403 DOMAIN_LIMIT when the instance already has 3 domains
+      // and creates a pending review request automatically.
+      if (error?.status === 403 || error?.message?.includes("limit")) {
+        try {
+          await requestMoreDomains.mutateAsync({ domain: hostname })
+          toast.success("You've reached the 3-domain limit. A review request has been created — an admin will review it shortly.")
+          setDomain("")
+          onRefresh()
+        } catch (err) {
+          notifyError(err, "We couldn't submit your domain increase request.")
+        }
+      } else {
+        notifyError(error, "We couldn't attach that domain.")
+      }
     }
   }
 
@@ -1214,24 +1247,41 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
         <p className="mt-1 text-sm text-muted-foreground">
           Point an A record at <span className="font-mono">{host || "the public IP"}</span>{instance.node?.ipv6 ? <>, or an AAAA record at <span className="font-mono">{instance.node.ipv6}</span></> : null}, then attach the hostname to one of the sites above. Keep the record DNS-only if your provider offers a proxy.
         </p>
+        <div className="mt-2 min-w-0">
+          <p className="text-xs font-medium text-muted-foreground">
+            {domainCount} of {MAX_DOMAINS_PER_INSTANCE} custom domains used
+          </p>
+        </div>
         <div className="mt-3 flex min-w-0 flex-wrap items-end gap-3">
           <label className="min-w-0 flex-1">
             <FieldLabel>Hostname</FieldLabel>
-            <Input value={domain} onChange={(event) => setDomain(event.target.value.toLowerCase())} disabled={busy || !running} className="w-full min-w-0 font-mono" placeholder="app.example.com" />
+            <Input value={domain} onChange={(event) => setDomain(event.target.value.toLowerCase())} disabled={busy || !running || atDomainCap} className="w-full min-w-0 font-mono" placeholder="app.example.com" />
           </label>
           <label className="min-w-0">
             <FieldLabel>Site</FieldLabel>
             <select
               value={activeDomainRoute}
               onChange={(event) => setDomainRoute(event.target.value)}
-              disabled={busy || !running}
+              disabled={busy || !running || atDomainCap}
               className="h-9 w-36 rounded-md border border-input bg-transparent px-2.5 font-mono text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
             >
               {routes.map((route) => <option key={route.label} value={route.label}>{route.label}</option>)}
             </select>
           </label>
-          <Button size="sm" onClick={() => void attach()} disabled={busy || !running || domain.trim().length < 4} className="shrink-0">Attach</Button>
+          <Button size="sm" onClick={() => void attach()} disabled={busy || !running || domain.trim().length < 4 || atDomainCap} className="shrink-0">
+            {atDomainCap ? "Limit reached — request more" : "Attach"}
+          </Button>
+          {atDomainCap ? (
+            <Button size="sm" variant="outline" onClick={() => void attach()} disabled={busy || !running} className="shrink-0">
+              {requestMoreDomains.isPending ? "Requesting…" : "Request more domains"}
+            </Button>
+          ) : null}
         </div>
+        {atDomainCap && (
+          <p className="mt-2 text-xs text-warning">
+            You&rsquo;ve reached the {MAX_DOMAINS_PER_INSTANCE}-domain limit per instance. Click &ldquo;Request more domains&rdquo; to ask an admin for an increase.
+          </p>
+        )}
       </section>
 
       <Panel className="border-warning/30 bg-warning/5 p-4">
