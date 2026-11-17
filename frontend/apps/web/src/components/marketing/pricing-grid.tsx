@@ -111,8 +111,7 @@ export function PricingGrid({
                     <p className="text-[11px] text-text-muted">Own IP · full caps</p>
                   </div>
                   <p className="shrink-0 font-mono text-xl font-medium tabular-nums text-text sm:text-2xl">
-                    {ngn(tier.dedicated.priceNgn)}
-                    <span className="text-xs font-normal text-text-muted">/mo</span>
+                    Contact us
                   </p>
                 </div>
               )}
@@ -183,7 +182,7 @@ export function SharedDedicatedTable({ plans }: { plans: Plan[] }) {
                   {tier.shared ? `${ngn(tier.shared.priceNgn)} / month` : "—"}
                 </td>
                 <td className="p-4 font-mono tabular-nums">
-                  {tier.dedicated ? `${ngn(tier.dedicated.priceNgn)} / month` : "—"}
+                  {tier.dedicated ? "Contact us" : "—"}
                 </td>
               </tr>
             ))}
