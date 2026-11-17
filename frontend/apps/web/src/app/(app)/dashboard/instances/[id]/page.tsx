@@ -715,12 +715,6 @@ function OverviewTab({ instance, connection, website, onManageNetworking }: { in
               <FieldLabel>SSH port</FieldLabel>
               <CopyField value={String(instance.actualSshPort ?? instance.sshPort ?? 22)} label="SSH port" />
             </div>
-            {instance.node?.ipv6 ? (
-              <div className="sm:col-span-2">
-                <FieldLabel>IPv6 address</FieldLabel>
-                <CopyField value={instance.node.ipv6} label="IPv6 address" />
-              </div>
-            ) : null}
             <details className="sm:col-span-2 rounded-lg border border-border/70 bg-card">
               <summary className="cursor-pointer px-3 py-2.5 text-xs font-medium text-muted-foreground">
                 More connection options
@@ -1137,12 +1131,6 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
           <FieldLabel>Public IP address</FieldLabel>
           <CopyField value={host || "—"} label="Public IP address" />
         </div>
-        {instance.node?.ipv6 ? (
-          <div>
-            <FieldLabel>IPv6 address</FieldLabel>
-            <CopyField value={instance.node.ipv6} label="IPv6 address" />
-          </div>
-        ) : null}
       </div>
 
       <section>
@@ -1241,7 +1229,7 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
       <section>
         <h2 className="text-sm font-medium text-foreground">Custom domain</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Point an A record at <span className="font-mono">{host || "the public IP"}</span>{instance.node?.ipv6 ? <>, or an AAAA record at <span className="font-mono">{instance.node.ipv6}</span></> : null}, then attach the hostname to one of the sites above. Keep the record DNS-only if your provider offers a proxy.
+          Point an A record at <span className="font-mono">{host || "the public IP"}</span>, then attach the hostname to one of the sites above. Keep the record DNS-only if your provider offers a proxy.
         </p>
         <div className="mt-2 min-w-0">
           <p className="text-xs font-medium text-muted-foreground">

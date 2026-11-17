@@ -370,7 +370,7 @@ export default function MigrationDetailPage() {
           <h2 className="text-lg font-medium">3. Review compatibility</h2>
           <p className="mt-1 text-sm text-text-muted">
             {report.ready ? "Everything selected can be migrated automatically." : "Some items need manual work before they can be migrated."}
-            {report.destinationNodeName ? ` Target node: ${report.destinationNodeName} (${report.targetCluster?.runtime ?? "runtime"}).` : ""}
+
           </p>
 
           {report.blockers.length > 0 && (
