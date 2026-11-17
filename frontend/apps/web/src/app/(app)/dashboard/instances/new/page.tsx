@@ -109,6 +109,7 @@ export default function NewInstancePage() {
     if (dockerFilter === "no-docker") return !supportsDocker(p)
     return true
   })
+  const dedicatedPlans = filteredPlans.filter((p: Plan) => p.dedicated)
 
   if (selectedPlanId && !filteredPlans.some((p) => p.id === selectedPlanId)) {
     setSelectedPlanId(null)
@@ -323,6 +324,20 @@ export default function NewInstancePage() {
 
         {/* ── Plan cards ─────────────────────────────────────── */}
         <div className="flex flex-col gap-3">
+          {dedicatedPlans.length > 0 && (
+            <div className="rounded-xl border border-warning/35 bg-warning/[0.07] px-4 py-3 mb-6">
+              <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+                <Icon name="clock" size="sm" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-warning">Dedicated nodes are not available yet</p>
+                <p className="text-xs leading-relaxed text-warning">
+                  Our dedicated server fleet is still being set up. We&rsquo;re working on it — check back soon for
+                  dedicated node availability. Shared cluster plans are available to use now.
+                </p>
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-baseline gap-2">
               <label className="text-sm font-medium text-text">Plan</label>

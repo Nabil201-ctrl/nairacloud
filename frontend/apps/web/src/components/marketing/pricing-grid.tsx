@@ -1,4 +1,5 @@
 import { Check } from "@phosphor-icons/react/dist/ssr";
+import { Icon } from "@/components/shared/icon";
 import { Button, cn } from "@nairacloud/ui";
 import { groupPlansByTier, type Plan, type PlanTier } from "@/lib/public";
 import { ngn } from "@/lib/plans";
@@ -35,6 +36,7 @@ export function PricingGrid({
   limit?: number;
 }) {
   const tiers = groupPlansByTier(plans).slice(0, limit ?? undefined);
+  const hasDedicated = tiers.some((tier) => tier.dedicated);
 
   return (
     <div
@@ -45,6 +47,20 @@ export function PricingGrid({
         tiers.length === 2 && "mx-auto max-w-3xl lg:grid-cols-2",
       )}
     >
+      {hasDedicated && (
+        <div className="rounded-xl border border-warning/35 bg-warning/[0.07] px-4 py-3 mb-6 w-full">
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+            <Icon name="clock" size="sm" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-warning">Dedicated nodes are not available yet</p>
+            <p className="text-xs leading-relaxed text-warning">
+              Our dedicated server fleet is still being set up. We&rsquo;re working on it — check back soon for
+              dedicated node availability. Shared cluster plans are available to use now.
+            </p>
+          </div>
+        </div>
+      )}
       {tiers.map((tier) => {
         const primary = tier.shared ?? tier.dedicated!;
         const featured = Boolean(tier.shared && isFeaturedPlan(tier.shared));
