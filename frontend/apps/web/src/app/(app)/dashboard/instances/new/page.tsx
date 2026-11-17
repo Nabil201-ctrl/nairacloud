@@ -131,9 +131,13 @@ export default function NewInstancePage() {
     queueIfUnavailable = false,
   ): CreateInstanceInput => {
     // Omit null/empty optionals — Nest forbidNonWhitelisted + IsString reject `null`.
+    const hostname = (values.hostname ?? "").trim().toLowerCase()
+    if (!hostname) {
+      throw new Error("Hostname is required")
+    }
     return {
       planId: selectedPlanId ?? values.planId,
-      hostname: values.hostname.trim().toLowerCase(),
+      hostname,
       image: (selectedImage as CreateInstanceInput["image"]) || values.image,
       imageType,
       authMethod,
@@ -197,6 +201,12 @@ export default function NewInstancePage() {
   }
 
   const onSubmit = async (values: z.infer<typeof createInstanceSchema>) => {
+    // Defensive check: zodResolver should validate, but guard against undefined
+    // hostname slipping through (e.g. resolver not wired due to type cast).
+    if (!values.hostname || values.hostname.trim().length < 3) {
+      toast.error("Please enter a valid hostname (at least 3 characters)")
+      return
+    }
     await submitInstance(buildPayload(values))
   }
 
