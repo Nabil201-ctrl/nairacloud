@@ -370,10 +370,12 @@ export default function NewInstancePage() {
                       <CardTitle className="min-w-0 truncate text-sm font-medium text-text" title={p.name}>
                         {p.name}
                       </CardTitle>
-                      <span className="shrink-0 text-sm font-medium tabular-nums text-text">
-                        {ngn(p.priceNgn)}
-                        <span className="text-xs font-normal text-text-muted">/mo</span>
-                      </span>
+                      {!p.dedicated && (
+                        <span className="shrink-0 text-sm font-medium tabular-nums text-text">
+                          {ngn(p.priceNgn)}
+                          <span className="text-xs font-normal text-text-muted">/mo</span>
+                        </span>
+                      )}
                     </div>
                     <div className="grid gap-1.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
@@ -605,9 +607,11 @@ export default function NewInstancePage() {
                 </div>
                 <div className="mt-1 flex justify-between border-t border-border pt-2">
                   <span className="font-medium text-text">Monthly</span>
-                  <span className="font-medium tabular-nums text-text">{ngn(selectedPlan.priceNgn)}/mo</span>
+                  {!selectedPlan.dedicated && (
+                    <span className="font-medium tabular-nums text-text">{ngn(selectedPlan.priceNgn)}/mo</span>
+                  )}
                 </div>
-                {selectedPlan.priceNgn === 0 && (
+                {selectedPlan.priceNgn === 0 && !selectedPlan.dedicated && (
                   <div className="flex justify-between text-xs text-success">
                     <span>Free plan</span>
                     <span>No checkout required</span>
@@ -636,9 +640,11 @@ export default function NewInstancePage() {
               </p>
             </div>
             <div className="shrink-0 text-right">
-              <p className="text-sm font-medium tabular-nums text-text">
-                {selectedPlan ? `${ngn(selectedPlan.priceNgn)}/mo` : "—"}
-              </p>
+              {selectedPlan && !selectedPlan.dedicated && (
+                <p className="text-sm font-medium tabular-nums text-text">
+                  {selectedPlan ? `${ngn(selectedPlan.priceNgn)}/mo` : "—"}
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -652,7 +658,11 @@ export default function NewInstancePage() {
                 {selectedPlan ? selectedPlan.name : "Select a plan to continue"}
               </p>
               <p className="truncate text-xs text-text-muted">
-                {selectedPlan ? `${ngn(selectedPlan.priceNgn)}/mo · Paystack checkout` : "Order summary updates as you choose"}
+                {selectedPlan && !selectedPlan.dedicated
+                  ? `${ngn(selectedPlan.priceNgn)}/mo · Paystack checkout`
+                  : selectedPlan
+                  ? "Contact us for pricing"
+                  : "Order summary updates as you choose"}
               </p>
             </div>
             <Button type="submit" disabled={!canCreate} className="shrink-0">
@@ -685,7 +695,7 @@ export default function NewInstancePage() {
             >
               Wait for capacity
             </Button>
-            {selectedPlan?.priceNgn ? (
+            {selectedPlan?.priceNgn && !selectedPlan.dedicated ? (
               <Button type="button" onClick={() => void continueWithPayment()} disabled={createInstance.isPending}>
                 {createInstance.isPending ? "Starting checkout…" : "Pay and queue instance"}
               </Button>
