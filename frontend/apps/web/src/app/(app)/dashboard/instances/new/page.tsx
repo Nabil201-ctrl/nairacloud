@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { useForm } from "react-hook-form"
+import { useForm, Controller } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { toast } from "sonner"
@@ -262,7 +262,13 @@ export default function NewInstancePage() {
           {/* ── Hostname ───────────────────────────────────────── */}
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-text">Hostname</label>
-          <Input {...form.register("hostname")} placeholder="web-01" className="max-w-xl" />
+          <Controller
+            control={form.control}
+            name="hostname"
+            render={({ field }) => (
+              <Input {...field} placeholder="web-01" className="max-w-xl" />
+            )}
+          />
           {form.formState.errors.hostname && (
             <span className="text-xs text-destructive">{form.formState.errors.hostname.message}</span>
           )}

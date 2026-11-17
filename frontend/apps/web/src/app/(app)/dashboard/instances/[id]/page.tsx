@@ -404,29 +404,26 @@ export default function InstanceDetailPage() {
                 {detail.isFetching ? "Checking…" : "Check status"}
               </Button>
             )}
-            <Link href="/dashboard/support" className="text-xs text-brand-ink underline underline-offset-4 hover:text-brand-ink/80">
-              Need help? Contact support
-            </Link>
+            </div>
           </div>
-        </div>
-      </Page>
-    )
-  }
+        </Page>
+      )
+    }
 
-  return (
-    <Page width="wide">
-      {instance.quarantine?.active ? (
-        <div className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4">
-          <Icon name="circle-alert" size="md" className="mt-0.5 shrink-0 text-destructive" />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-destructive">This instance has been quarantined</p>
-            {instance.quarantine.reason ? <p className="mt-1 text-sm text-muted-foreground">Reason: {instance.quarantine.reason}</p> : null}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {instance.quarantine.appealDeadline
-                ? `You can appeal by ${formatDate(instance.quarantine.appealDeadline)}. Contact support to appeal.`
-                : "Contact support to appeal."}
-            </p>
-          </div>
+    return (
+      <Page width="wide">
+        {instance.quarantine?.active ? (
+          <div className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4">
+            <Icon name="circle-alert" size="md" className="mt-0.5 shrink-0 text-destructive" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-destructive">This instance has been quarantined</p>
+              {instance.quarantine.reason ? <p className="mt-1 text-sm text-muted-foreground">Reason: {instance.quarantine.reason}</p> : null}
+              <p className="mt-1 text-xs text-muted-foreground">
+                {instance.quarantine.appealDeadline
+                  ? `You can appeal by ${formatDate(instance.quarantine.appealDeadline)}.`
+                  : "Contact support to appeal."}
+              </p>
+            </div>
         </div>
       ) : null}
 
@@ -448,11 +445,7 @@ export default function InstanceDetailPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {paused ? (
-              <Link href="/dashboard/billing" className={buttonVariants({ variant: "default", size: "sm" })}>
-                Renew subscription
-              </Link>
-            ) : running ? (
+            {running ? (
               <Button variant="outline" size="sm" onClick={() => void runAction("STOP")} disabled={acting}>
                 <Icon name="minus" size="xs" />
                 {stopInstance.isPending ? "Stopping…" : "Stop"}

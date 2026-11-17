@@ -9,7 +9,6 @@ const routes: [string, string][] = [
   ["/dashboard/instances/new", "instances.create"],
   ["/dashboard/instances", "instances"], ["/dashboard/migrations", "migrations"],
   ["/dashboard/ssh-keys", "ssh-keys"], ["/dashboard/api-keys", "api-keys"],
-  ["/dashboard/billing", "billing"], ["/dashboard/support", "support"],
   ["/dashboard/referrals", "referrals"], ["/dashboard/usage", "usage"],
   ["/dashboard/settings", "settings"],
 ]
