@@ -71,7 +71,9 @@ async function doRefresh(base: string): Promise<void> {
  *  "Invalid email or password". */
 function shouldAttemptRefresh(path: string): boolean {
   if (path.includes("/auth/refresh")) return false
-  return !/\/auth\/(login|logout|signup|forgot-password|reset-password|resend-verification|verify-email|mfa\/challenge|google)/.test(
+  // /auth/me is an optional session probe used on public pages. A signed-out
+  // visitor must be allowed to remain on the page; viewerQuery handles its 401.
+  return !/\/auth\/(me|login|logout|signup|forgot-password|reset-password|resend-verification|verify-email|mfa\/challenge|google)/.test(
     path,
   )
 }
