@@ -6,11 +6,11 @@
 export const homeCopy = {
   hero: {
     announcement: {
-      label: "NairaCloud — Ship in minutes. Pay in naira.",
+      label: "NairaCloud — Build, deploy and run your apps on one lightweight developer cloud.",
       cta: "Create an instance",
       href: "/dashboard/instances/new",
     },
-    headline: "Ship in minutes.",
+    headline: "Build, deploy and run your apps on one lightweight developer cloud.",
     description:
       "Linux instances priced in naira — or migrate a server you already run. Pay with Paystack, SSH in, attach a domain.",
     points: ["Ship fast", "Migrate in", "NGN billing"],
