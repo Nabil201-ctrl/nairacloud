@@ -9,7 +9,7 @@ export const siteConfig = {
   /** The company NairaCloud operates under. */
   operator: "NairaCloud",
   /** Hero line — the brand personality. */
-  tagline: "Ship in minutes. Pay in naira.",
+  tagline: "Build, deploy and run your apps on one lightweight developer cloud.",
   positioning: "Linux instances for builders, priced in naira",
   description:
     "Launch Linux instances in minutes, or migrate an existing server onto NairaCloud. SSH in, attach a domain, pay in NGN with Paystack.",
