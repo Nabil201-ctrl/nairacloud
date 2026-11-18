@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, List, X } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
@@ -31,12 +32,30 @@ export function SiteNav() {
   }, [onDocs]);
 
   useEffect(() => {
-    if (onDocs) return;
-    document.body.style.overflow = open ? "hidden" : "";
-    return () => {
-      document.body.style.overflow = "";
+    if (!open) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
     };
-  }, [open, onDocs]);
+    const closeOnDesktop = () => {
+      if (window.innerWidth >= 768) setOpen(false);
+    };
+
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", closeOnDesktop);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", closeOnDesktop);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
 
   // DocsShell owns its header — skip the marketing nav there.
   if (onDocs) return null;
@@ -89,43 +108,49 @@ export function SiteNav() {
       </nav>
 
       {open && (
-        <div id="mobile-menu" className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto border-t border-border bg-bg md:hidden">
+        <div
+          id="mobile-menu"
+          className="absolute inset-x-0 top-full z-[60] max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-border bg-bg shadow-xl md:hidden"
+        >
           <ul className="flex flex-col px-5 pt-4">
             {LINKS.map((l) => (
               <li key={l.href}>
-                <a
+                <Link
                   href={l.href}
                   className="flex items-center justify-between border-b border-border-subtle py-4 text-lg text-text"
                   onClick={() => setOpen(false)}
                 >
                   {l.label}
                   <ArrowRight className="h-4 w-4 text-text-muted" />
-                </a>
+                </Link>
               </li>
             ))}
           </ul>
           <div className="flex flex-col gap-2 px-5 pt-8" onClick={() => setOpen(false)}>
             {viewer ? (
-              <a
+              <Link
                 href="/dashboard"
+                onClick={() => setOpen(false)}
                 className="flex h-11 items-center justify-center rounded-full bg-accent px-6 text-sm font-medium text-black"
               >
                 Dashboard
-              </a>
+              </Link>
             ) : (
               <>
-                <a
+                <Link
                   href={LOGIN_URL}
+                  onClick={() => setOpen(false)}
                   className="flex h-11 items-center justify-center rounded-full border border-border px-6 text-sm font-medium text-text"
                 >
                   Login
-                </a>
-                <a
+                </Link>
+                <Link
                   href={SIGNUP_URL}
+                  onClick={() => setOpen(false)}
                   className="flex h-11 items-center justify-center rounded-full bg-accent px-6 text-sm font-medium text-black"
                 >
                   Sign up
-                </a>
+                </Link>
               </>
             )}
           </div>
