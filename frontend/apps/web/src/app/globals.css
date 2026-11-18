@@ -343,7 +343,7 @@
   --app-panel: oklch(1 0 0);
 }
 .dark {
-  --app-frame: oklch(0.15 0 0);
+  --app-frame: oklch(0 0 0);
   --app-panel: oklch(0.225 0 0);
 }
 html:has([data-app]) {
