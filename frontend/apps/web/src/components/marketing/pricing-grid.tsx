@@ -15,8 +15,6 @@ function tierSpecs(tier: PlanTier): string[] {
     `${tier.cpu} vCPU`,
     `${ram(tier.ramMb)} RAM`,
     `${tier.storageGb} GB storage`,
-    "Guest SSH + browser console",
-    "Domains & HTTPS",
   ];
 }
 
@@ -96,7 +94,7 @@ export function PricingGrid({
                 <div className="flex items-baseline justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-text-muted">Shared cluster</p>
-                    <p className="text-[11px] text-text-muted">Shared IP · minimal caps</p>
+                    <p className="text-[11px] text-text-muted">Shared hosting</p>
                   </div>
                   <p className="shrink-0 font-mono text-xl font-medium tabular-nums text-text sm:text-2xl">
                     {ngn(tier.shared.priceNgn)}
@@ -108,7 +106,7 @@ export function PricingGrid({
                 <div className="flex items-baseline justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-text-muted">Dedicated node</p>
-                    <p className="text-[11px] text-text-muted">Own IP · full caps</p>
+                    <p className="text-[11px] text-text-muted">Single-tenant hosting</p>
                   </div>
                   <p className="shrink-0 font-mono text-xl font-medium tabular-nums text-text sm:text-2xl">
                     Contact us
@@ -117,10 +115,13 @@ export function PricingGrid({
               )}
             </div>
 
-            {!compact && (
-              <ul className="mt-5 space-y-2.5">
+            <details className="mt-5 group rounded-lg border border-border bg-surface">
+              <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-text-muted hover:bg-accent/5">
+                What&rsquo;s included
+              </summary>
+              <ul className="mt-3 space-y-2">
                 {specs.map((s) => (
-                  <li key={s} className="flex items-start gap-2.5 text-sm text-text-secondary">
+                  <li key={s} className="flex items-start gap-2 text-sm text-text-secondary">
                     <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-surface">
                       <Check weight="bold" className="h-2.5 w-2.5 text-accent" aria-hidden />
                     </span>
@@ -128,7 +129,7 @@ export function PricingGrid({
                   </li>
                 ))}
               </ul>
-            )}
+            </details>
 
             <div className="mt-auto flex flex-col gap-2 pt-6">
               {tier.shared && (
@@ -140,8 +141,8 @@ export function PricingGrid({
               )}
               {tier.dedicated && (
                 <Button asChild variant="outline" className="w-full">
-                  <a href={limited ? "/contact" : SIGNUP_URL}>
-                    {free ? "Start free dedicated" : "Get dedicated"}
+                  <a href="/contact">
+                    Coming soon
                   </a>
                 </Button>
               )}
@@ -188,24 +189,6 @@ export function SharedDedicatedTable({ plans }: { plans: Plan[] }) {
             ))}
           </tbody>
         </table>
-      </div>
-      <div className="border-t border-border bg-card p-4 sm:p-5">
-        <p className="mb-2 text-xs font-medium text-text">What differs between shared and dedicated</p>
-        <ul className="list-disc space-y-1 pl-5 text-xs text-text-secondary">
-          <li>
-            <strong>RAM, vCPU and disk</strong> are identical within a tier.
-          </li>
-          <li>
-            <strong>Shared cluster:</strong> node&apos;s public IPv4 shared with other instances, SSH on a unique host
-            port, websites hostname-routed via the node edge, read-only rootfs, multi-tenant (
-            <code className="font-mono">minimal</code> caps).
-          </li>
-          <li>
-            <strong>Dedicated node:</strong> your own routed public IPv4, SSH on port 22, websites direct on your IP
-            (80/443), privileged workloads allowed, single-tenant (
-            <code className="font-mono">full</code> caps).
-          </li>
-        </ul>
       </div>
     </div>
   );
