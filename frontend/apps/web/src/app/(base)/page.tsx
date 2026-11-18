@@ -157,7 +157,7 @@ export default async function Home() {
       {/* ── Hero ───────────────────────────────────────────────────────── */}
       <FrameSection innerClassName="relative isolate overflow-hidden pb-20 pt-16 sm:pt-24 md:pb-24">
         <HeroBackground />
-        <div className="mx-auto flex max-w-4xl flex-col items-center text-center">
+        <div className="mx-auto flex max-w-6xl flex-col items-center text-center">
           <FadeIn>
             <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Button asChild size="sm" variant="outline">
@@ -170,7 +170,7 @@ export default async function Home() {
           </FadeIn>
 
           <FadeIn delay={0.08}>
-            <h1 className="mt-8 text-5xl font-semibold leading-[1] tracking-[-0.03em] text-text sm:text-7xl lg:text-[5.25rem]">
+            <h1 className="mt-8 max-w-[68rem] text-4xl font-semibold leading-[1.12] tracking-[-0.055em] text-text sm:text-5xl lg:text-6xl xl:text-[4rem]">
               Build, deploy and run your apps on one lightweight developer cloud.
             </h1>
           </FadeIn>
