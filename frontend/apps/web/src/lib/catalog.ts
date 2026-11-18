@@ -14,9 +14,9 @@ export type PlatformCategory = "support" | "dev-tool" | "ai" | "website";
 /**
  * A service an app needs beyond its own containers — usually a database
  * (PostgreSQL, MySQL) or a cache (Redis). The deploy wizard asks the customer
- * for each one: they either supply the connection string themselves
- * (`envKey`), or let NairaCloud host it for `managedPriceUsd`/month.
- * Mirrors AppDependency in backend packages/mongoose/src/types.ts.
+ * to supply the connection string themselves (`envKey`). Managed hosting of
+ * these services (we run Redis/Postgres/MySQL for you) is not available yet —
+ * it is on the roadmap. `managed` is always `false` for now.
  */
 export type PlatformDependency = {
   key: string;
@@ -24,10 +24,11 @@ export type PlatformDependency = {
   envKey: string;
   required: boolean;
   managed: boolean;
+  /** Not yet available — reserved for when managed add-ons ship. */
   managedPriceUsd?: number;
-  hint?: string;
   /** Input placeholder shown in the deploy wizard. */
   placeholder?: string;
+  hint?: string;
 };
 
 export type PlatformEnvVar = {
@@ -93,18 +94,18 @@ export function requiredServicesLabel(
 
 /**
  * Shared service definitions. `envKey` is the variable NairaCloud injects into
- * the app's stack; the customer either supplies its value or pays the monthly
- * managed fee for us to run the service. Keep these in sync with the
- * `dependencies` in backend/scripts/seed-paas.ts.
+ * the app's stack; the customer supplies its value. Managed hosting of these
+ * services (we run Redis/Postgres/MySQL for you) is not available yet — it is
+ * on the roadmap. Keep these in sync with the `dependencies` in
+ * backend/scripts/seed-paas.ts.
  */
 const POSTGRES_DEP: PlatformDependency = {
   key: "postgres",
   label: "PostgreSQL 16",
   envKey: "DATABASE_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 5,
-  hint: "Your own Postgres connection string, or let us run one for you.",
+  managed: false,
+  hint: "Bring your own PostgreSQL connection string. Managed PostgreSQL (we run it for you) is coming soon.",
 };
 
 const MYSQL_DEP: PlatformDependency = {
@@ -112,9 +113,8 @@ const MYSQL_DEP: PlatformDependency = {
   label: "MySQL 8",
   envKey: "MYSQL_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 5,
-  hint: "Your own MySQL connection string, or let us run one for you.",
+  managed: false,
+  hint: "Bring your own MySQL connection string. Managed MySQL (we run it for you) is coming soon.",
 };
 
 const MARIADB_DEP: PlatformDependency = {
@@ -122,9 +122,8 @@ const MARIADB_DEP: PlatformDependency = {
   label: "MariaDB 10",
   envKey: "MARIADB_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 5,
-  hint: "Your own MariaDB connection string, or let us run one for you.",
+  managed: false,
+  hint: "Bring your own MariaDB connection string. Managed MariaDB (we run it for you) is coming soon.",
 };
 
 const REDIS_DEP: PlatformDependency = {
@@ -132,9 +131,8 @@ const REDIS_DEP: PlatformDependency = {
   label: "Redis 7",
   envKey: "REDIS_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 3,
-  hint: "Your own Redis URL, or let us run one for you.",
+  managed: false,
+  hint: "Bring your own Redis URL. Managed Redis (we run it for you) is coming soon.",
 };
 
 /**

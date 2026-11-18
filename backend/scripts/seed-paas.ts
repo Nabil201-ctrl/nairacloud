@@ -11,10 +11,11 @@ import { AppModel, PlanModel, PlanStatus } from "@nairacloud/mongoose";
 
 /**
  * Extra services an app needs beyond its own containers. The deploy wizard
- * shows each one and the customer either supplies the connection string
- * (`envKey`, stored encrypted) or asks us to host the service for
- * `managedPriceUsd`/month. Keep these in sync with the constants in
- * frontend/apps/web/lib/catalog.ts.
+ * shows each one and the customer supplies the connection string
+ * (`envKey`, stored encrypted). Managed hosting of these services (we run
+ * Redis/Postgres/MySQL for you) is not available yet — `managed` is always
+ * `false` and `managedPriceUsd` is unused. Keep these in sync with the
+ * constants in frontend/apps/web/lib/catalog.ts.
  *
  * These declarations are the source of truth for the deploy prompt. Several of
  * the `dockerCompose` strings below still bundle their own database/cache from
@@ -27,9 +28,9 @@ const POSTGRES_DEP = {
   label: "PostgreSQL 16",
   envKey: "DATABASE_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 5,
-  hint: "Your own Postgres connection string, or let us run one for you.",
+  managed: false,
+  managedPriceUsd: undefined,
+  hint: "Bring your own PostgreSQL connection string. Managed PostgreSQL is coming soon.",
 } as const;
 
 const MYSQL_DEP = {
@@ -37,9 +38,9 @@ const MYSQL_DEP = {
   label: "MySQL 8",
   envKey: "MYSQL_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 5,
-  hint: "Your own MySQL connection string, or let us run one for you.",
+  managed: false,
+  managedPriceUsd: undefined,
+  hint: "Bring your own MySQL connection string. Managed MySQL is coming soon.",
 } as const;
 
 const MARIADB_DEP = {
@@ -47,9 +48,9 @@ const MARIADB_DEP = {
   label: "MariaDB 10",
   envKey: "MARIADB_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 5,
-  hint: "Your own MariaDB connection string, or let us run one for you.",
+  managed: false,
+  managedPriceUsd: undefined,
+  hint: "Bring your own MariaDB connection string. Managed MariaDB is coming soon.",
 } as const;
 
 const REDIS_DEP = {
@@ -57,9 +58,9 @@ const REDIS_DEP = {
   label: "Redis 7",
   envKey: "REDIS_URL",
   required: true,
-  managed: true,
-  managedPriceUsd: 3,
-  hint: "Your own Redis URL, or let us run one for you.",
+  managed: false,
+  managedPriceUsd: undefined,
+  hint: "Bring your own Redis URL. Managed Redis is coming soon.",
 } as const;
 
 /**
