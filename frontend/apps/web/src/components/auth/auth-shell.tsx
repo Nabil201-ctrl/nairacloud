@@ -41,7 +41,7 @@ function Showcase() {
           Priced in naira
         </span>
         <h2 className="mt-6 max-w-md text-4xl font-semibold leading-[1.08] tracking-tight text-neutral-950 xl:text-5xl">
-          Ship in minutes.
+          Build, deploy and run your apps on one lightweight developer cloud.
         </h2>
         <p className="mt-4 max-w-sm text-base leading-relaxed text-neutral-800">
           Pick a plan or migrate an existing server. Pay with Paystack, SSH in —
