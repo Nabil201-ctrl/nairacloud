@@ -387,8 +387,8 @@ export default async function Home() {
           <FadeIn>
             <SectionHeading
               align="center"
-              title="Simple plans. Naira prices."
-              description="Every size ships shared or dedicated. Flat monthly NGN — SSH, domains, and a dashboard included."
+              title="Find the right instance size."
+              description="Choose a shared Linux instance with clear monthly pricing in naira. SSH, domains, and a dashboard included."
             />
           </FadeIn>
           <FadeIn delay={0.1} className="mt-12 md:mt-14">

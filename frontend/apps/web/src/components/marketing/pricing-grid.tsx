@@ -1,4 +1,3 @@
-import { Check } from "@phosphor-icons/react/dist/ssr";
 import { Button, cn } from "@nairacloud/ui";
 import { groupPlansByTier, type Plan, type PlanTier } from "@/lib/public";
 import { ngn } from "@/lib/plans";
@@ -18,10 +17,7 @@ function tierSpecs(tier: PlanTier): string[] {
   ];
 }
 
-/**
- * Pricing cards use the same compact, information-first visual language as
- * the plan cards in the instance order flow.
- */
+/** Compact, information-first plan cards matching the instance order flow. */
 export function PricingGrid({
   plans,
   compact = false,
@@ -32,7 +28,11 @@ export function PricingGrid({
   /** Cap how many tiers to show (home teaser). */
   limit?: number;
 }) {
-  const tiers = groupPlansByTier(plans).slice(0, limit ?? undefined);
+  // Only show plans customers can order today. Dedicated-only tiers are
+  // intentionally omitted until dedicated provisioning is available.
+  const tiers = groupPlansByTier(plans)
+    .filter((tier) => Boolean(tier.shared))
+    .slice(0, limit ?? undefined);
 
   return (
     <div
@@ -44,10 +44,10 @@ export function PricingGrid({
       )}
     >
       {tiers.map((tier) => {
-        const primary = tier.shared ?? tier.dedicated!;
-        const featured = Boolean(tier.shared && isFeaturedPlan(tier.shared));
-        const limited = primary.status === "LIMITED" || tier.dedicated?.status === "LIMITED";
-        const free = (tier.shared?.priceNgn ?? tier.dedicated?.priceNgn ?? 0) === 0;
+        const plan = tier.shared!;
+        const featured = isFeaturedPlan(plan);
+        const limited = plan.status === "LIMITED";
+        const free = plan.priceNgn === 0;
         const specs = tierSpecs(tier);
 
         return (
@@ -55,9 +55,7 @@ export function PricingGrid({
             key={tier.key}
             className={cn(
               "flex h-full min-w-0 flex-col rounded-xl border bg-card p-4 transition-colors",
-              featured
-                ? "border-brand/50"
-                : "border-border-subtle hover:border-border/70",
+              featured ? "border-brand/50" : "border-border-subtle hover:border-border/70",
               limited && "opacity-90",
             )}
           >
@@ -83,18 +81,13 @@ export function PricingGrid({
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-text-muted">Monthly plan</p>
+                <p className="mt-1 text-xs text-text-muted">Shared instance · Monthly</p>
               </div>
               <div className="shrink-0 text-right">
-                {tier.shared && (
-                  <p className="text-sm font-medium tabular-nums text-text">
-                    {ngn(tier.shared.priceNgn)}
-                    <span className="text-xs font-normal text-text-muted">/mo</span>
-                  </p>
-                )}
-                {tier.dedicated && (
-                  <p className="text-sm font-medium text-text">Contact us</p>
-                )}
+                <p className="text-sm font-medium tabular-nums text-text">
+                  {ngn(plan.priceNgn)}
+                  <span className="text-xs font-normal text-text-muted">/mo</span>
+                </p>
               </div>
             </header>
 
@@ -109,32 +102,12 @@ export function PricingGrid({
               ))}
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {tier.shared && (
-                <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-text-muted">
-                  Shared cluster
-                </span>
-              )}
-              {tier.dedicated && (
-                <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-text-muted">
-                  Dedicated node
-                </span>
-              )}
-            </div>
-
-            <div className="mt-auto flex flex-col gap-2 pt-4">
-              {tier.shared && (
-                <Button asChild variant={featured && !limited ? "default" : "secondary"} className="w-full">
-                  <a href={limited ? "/contact" : SIGNUP_URL}>
-                    {limited ? "Ask for capacity" : free ? "Start free" : "Get shared"}
-                  </a>
-                </Button>
-              )}
-              {tier.dedicated && (
-                <Button asChild variant="outline" className="w-full">
-                  <a href="/contact">Coming soon</a>
-                </Button>
-              )}
+            <div className="mt-auto pt-4">
+              <Button asChild variant={featured && !limited ? "default" : "secondary"} className="w-full">
+                <a href={limited ? "/contact" : SIGNUP_URL}>
+                  {limited ? "Ask for capacity" : free ? "Start free" : "Choose plan"}
+                </a>
+              </Button>
             </div>
           </article>
         );
@@ -143,7 +116,7 @@ export function PricingGrid({
   );
 }
 
-/** Live shared vs dedicated comparison table built from the plan catalog. */
+/** Shared vs dedicated comparison table retained for future availability. */
 export function SharedDedicatedTable({ plans }: { plans: Plan[] }) {
   const tiers = groupPlansByTier(plans);
   if (tiers.length === 0) return null;

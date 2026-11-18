@@ -7,9 +7,8 @@ import { CtaOrbit } from "@/components/marketing/cta-orbit";
 import { FAQ_ITEMS } from "@/components/marketing/faq-data";
 import { FadeIn, Stagger, StaggerItem } from "@/components/marketing/motion";
 import {
-  Container,
-  Eyebrow,
   SectionHeading,
+  Eyebrow,
   FrameSection,
   SectionLabel,
 } from "@/components/marketing/primitives";
@@ -20,7 +19,7 @@ import { SIGNUP_URL } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Pricing",
   description:
-    "NairaCloud shared and dedicated plans priced in naira. Guest SSH, console, and invoices in naira included.",
+    "NairaCloud shared Linux instance plans priced in naira. Guest SSH, console, and invoices in naira included.",
   alternates: { canonical: "/pricing" },
 };
 
@@ -39,21 +38,19 @@ export default async function PricingPage() {
   const plans = await getPlans();
   return (
     <>
-      {/* Hero Section */}
-      <FrameSection innerClassName="relative isolate overflow-hidden pt-24 pb-32">
+      <FrameSection innerClassName="relative isolate overflow-hidden pt-24 pb-24">
         <HeroBackground />
-        <FadeIn className="max-w-4xl mx-auto text-center">
+        <FadeIn className="mx-auto max-w-4xl text-center">
           <Eyebrow>Pricing</Eyebrow>
           <h1 className="text-[3rem] font-semibold tracking-[-0.02em] text-text sm:text-5xl">
-            Simple plans. Naira prices.
+            Choose the resources you need.
           </h1>
-          <p className="mt-5 max-w-xl mx-auto text-lg text-text-secondary">
-            Every tier ships two ways — shared cluster or dedicated node.
-            Guest SSH, console, and invoices in naira included.
+          <p className="mx-auto mt-5 max-w-xl text-lg text-text-secondary">
+            Straightforward monthly plans, priced in naira. SSH, browser console, and invoices are included.
           </p>
         </FadeIn>
 
-        <FadeIn delay={0.1} className="mt-12 md:mt-20">
+        <FadeIn delay={0.1} className="mt-12 md:mt-16">
           {plans ? (
             <PricingGrid plans={plans} />
           ) : (
@@ -68,8 +65,7 @@ export default async function PricingPage() {
         </FadeIn>
       </FrameSection>
 
-      {/* Included Features */}
-      <FrameSection label={<SectionLabel n={1} total={3}>Every plan</SectionLabel>}>
+      <FrameSection label={<SectionLabel n={1} total={2}>Every plan</SectionLabel>}>
         <FadeIn>
           <SectionHeading
             title="Included in every plan"
@@ -87,39 +83,15 @@ export default async function PricingPage() {
         </Stagger>
       </FrameSection>
 
-      {/* Shared vs Dedicated */}
-      <FrameSection label={<SectionLabel n={2} total={3}>Shared vs dedicated</SectionLabel>}>
-        <FadeIn>
-          <SectionHeading
-            title="Shared vs dedicated"
-            description="Every tier ships two ways: a shared cluster plan and a dedicated node plan."
-            align="center"
-          />
-        </FadeIn>
-        <div className="mt-12">
-          {plans ? (
-            <Container>
-              <PricingGrid plans={plans} />
-            </Container>
-          ) : (
-            <p className="rounded-xl border border-border bg-card p-6 text-sm text-text-muted">
-              Live plan catalog is unreachable right now.
-            </p>
-          )}
-        </div>
-      </FrameSection>
-
-      {/* FAQ */}
-      <FrameSection label={<SectionLabel n={3} total={3}>FAQ</SectionLabel>}>
-        <FadeIn className="max-w-3xl mx-auto text-center">
+      <FrameSection label={<SectionLabel n={2} total={2}>FAQ</SectionLabel>}>
+        <FadeIn className="mx-auto max-w-3xl text-center">
           <SectionHeading title="Questions, answered" />
         </FadeIn>
-        <FadeIn delay={0.1} className="max-w-3xl mx-auto">
+        <FadeIn delay={0.1} className="mx-auto max-w-3xl">
           <Faq items={FAQ_ITEMS} />
         </FadeIn>
       </FrameSection>
 
-      {/* CTA */}
       <FrameSection innerClassName="relative isolate overflow-hidden py-28 text-center md:py-36">
         <CtaOrbit />
         <FadeIn>
