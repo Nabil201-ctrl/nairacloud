@@ -35,7 +35,7 @@ import { getPlans, getPublicStats, type Plan } from "@/lib/public";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "NairaCloud — Ship in minutes",
+  title: "NairaCloud — Lightweight developer cloud",
   description:
     "Launch Linux instances in minutes, or migrate an existing server onto NairaCloud. SSH in, attach a domain, pay in naira with Paystack.",
   alternates: { canonical: "/" },
@@ -171,7 +171,7 @@ export default async function Home() {
 
           <FadeIn delay={0.08}>
             <h1 className="mt-8 text-5xl font-semibold leading-[1] tracking-[-0.03em] text-text sm:text-7xl lg:text-[5.25rem]">
-              Ship in minutes.
+              Build, deploy and run your apps on one lightweight developer cloud.
             </h1>
           </FadeIn>
 
