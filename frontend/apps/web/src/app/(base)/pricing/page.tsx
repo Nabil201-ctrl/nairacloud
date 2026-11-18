@@ -8,6 +8,7 @@ import { FAQ_ITEMS } from "@/components/marketing/faq-data";
 import { FadeIn, Stagger, StaggerItem } from "@/components/marketing/motion";
 import {
   SectionHeading,
+  Eyebrow,
   FrameSection,
   SectionLabel,
 } from "@/components/marketing/primitives";
