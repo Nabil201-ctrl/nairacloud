@@ -4,10 +4,10 @@
  */
 :root {
   /* Paper and surfaces — dark, tinted toward the signal green. */
-  --bg: oklch(15.5% 0.008 170);
-  --sidebar: oklch(13% 0.01 170);
-  --topnav: oklch(13.5% 0.009 170);
-  --main: oklch(19.5% 0.01 170);
+  --bg: #000000;
+  --sidebar: #000000;
+  --topnav: #000000;
+  --main: #000000;
   --card: oklch(18% 0.009 170);
   --surface: oklch(21% 0.011 170);
   --surface-secondary: oklch(21% 0.011 170);
@@ -19,7 +19,7 @@
   --segment: oklch(17% 0.008 170);
   --segment-active: oklch(25% 0.034 170);
   --ring-track: oklch(30% 0.012 170);
-  --mobile-nav: oklch(17% 0.009 170);
+  --mobile-nav: #000000;
 
   /* Rules — hairlines, not boxes. */
   --border: oklch(72% 0.012 170 / 0.16);

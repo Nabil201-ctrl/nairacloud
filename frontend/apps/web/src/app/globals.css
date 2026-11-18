@@ -344,7 +344,7 @@
 }
 .dark {
   --app-frame: oklch(0 0 0);
-  --app-panel: oklch(0.225 0 0);
+  --app-panel: #000000;
 }
 html:has([data-app]) {
   --sidebar: var(--app-frame);
