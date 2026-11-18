@@ -19,8 +19,8 @@ function tierSpecs(tier: PlanTier): string[] {
 }
 
 /**
- * Pricing cards grouped by size tier. Each card shows shared (default) and
- * dedicated prices from the live catalog — every tier ships both ways.
+ * Pricing cards use the same compact, information-first visual language as
+ * the plan cards in the instance order flow.
  */
 export function PricingGrid({
   plans,
@@ -37,7 +37,7 @@ export function PricingGrid({
   return (
     <div
       className={cn(
-        "grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5",
+        "grid grid-cols-1 gap-3 sm:grid-cols-2",
         tiers.length >= 4 ? "xl:grid-cols-4" : "lg:grid-cols-3",
         tiers.length === 1 && "mx-auto max-w-md lg:grid-cols-1",
         tiers.length === 2 && "mx-auto max-w-3xl lg:grid-cols-2",
@@ -54,84 +54,75 @@ export function PricingGrid({
           <article
             key={tier.key}
             className={cn(
-              "relative flex h-full flex-col overflow-hidden rounded-2xl border bg-card p-5 transition-shadow sm:p-6",
+              "flex h-full min-w-0 flex-col rounded-xl border bg-card p-4 transition-colors",
               featured
-                ? "border-accent/50 bg-main ring-1 ring-accent/25 lg:-translate-y-1 lg:shadow-lg"
-                : "border-border hover:border-border/80",
+                ? "border-brand/50"
+                : "border-border-subtle hover:border-border/70",
               limited && "opacity-90",
             )}
           >
-            {featured && <span className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden />}
-
-            <header className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="truncate text-base font-medium tracking-tight text-text sm:text-lg">
-                  {tier.label}
-                </h3>
-                {featured && (
-                  <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent">
-                    Popular
-                  </span>
-                )}
-                {limited && (
-                  <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
-                    Limited
-                  </span>
-                )}
-                {free && (
-                  <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-text-muted">
-                    Free
-                  </span>
-                )}
+            <header className="flex min-w-0 items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="truncate text-sm font-medium text-text" title={tier.label}>
+                    {tier.label}
+                  </h3>
+                  {featured && (
+                    <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-medium text-brand">
+                      Popular
+                    </span>
+                  )}
+                  {limited && (
+                    <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning">
+                      Limited
+                    </span>
+                  )}
+                  {free && (
+                    <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-text-muted">
+                      Free
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-text-muted">Monthly plan</p>
               </div>
-              <p className="mt-2 text-xs text-text-muted">
-                {ram(tier.ramMb)} · {tier.cpu} vCPU · {tier.storageGb} GB
-              </p>
-            </header>
-
-            <div className="mt-5 space-y-3 border-t border-border pt-5">
-              {tier.shared && (
-                <div className="flex items-baseline justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-text-muted">Shared cluster</p>
-                    <p className="text-[11px] text-text-muted">Shared hosting</p>
-                  </div>
-                  <p className="shrink-0 font-mono text-xl font-medium tabular-nums text-text sm:text-2xl">
+              <div className="shrink-0 text-right">
+                {tier.shared && (
+                  <p className="text-sm font-medium tabular-nums text-text">
                     {ngn(tier.shared.priceNgn)}
                     <span className="text-xs font-normal text-text-muted">/mo</span>
                   </p>
+                )}
+                {tier.dedicated && (
+                  <p className="text-sm font-medium text-text">Contact us</p>
+                )}
+              </div>
+            </header>
+
+            <div className="mt-4 grid gap-2 border-t border-border-subtle pt-3 text-xs">
+              {specs.map((spec, index) => (
+                <div key={spec} className="flex items-center justify-between gap-3">
+                  <span className="text-text-muted">
+                    {index === 0 ? "CPU" : index === 1 ? "RAM" : "Storage"}
+                  </span>
+                  <span className="tabular-nums text-text">{spec}</span>
                 </div>
+              ))}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {tier.shared && (
+                <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-text-muted">
+                  Shared cluster
+                </span>
               )}
               {tier.dedicated && (
-                <div className="flex items-baseline justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-text-muted">Dedicated node</p>
-                    <p className="text-[11px] text-text-muted">Single-tenant hosting</p>
-                  </div>
-                  <p className="shrink-0 font-mono text-xl font-medium tabular-nums text-text sm:text-2xl">
-                    Contact us
-                  </p>
-                </div>
+                <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-text-muted">
+                  Dedicated node
+                </span>
               )}
             </div>
 
-            <details className="mt-5 group rounded-lg border border-border bg-surface">
-              <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-text-muted hover:bg-accent/5">
-                What&rsquo;s included
-              </summary>
-              <ul className="mt-3 space-y-2">
-                {specs.map((s) => (
-                  <li key={s} className="flex items-start gap-2 text-sm text-text-secondary">
-                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-surface">
-                      <Check weight="bold" className="h-2.5 w-2.5 text-accent" aria-hidden />
-                    </span>
-                    <span className="min-w-0 leading-snug">{s}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-
-            <div className="mt-auto flex flex-col gap-2 pt-6">
+            <div className="mt-auto flex flex-col gap-2 pt-4">
               {tier.shared && (
                 <Button asChild variant={featured && !limited ? "default" : "secondary"} className="w-full">
                   <a href={limited ? "/contact" : SIGNUP_URL}>
@@ -141,9 +132,7 @@ export function PricingGrid({
               )}
               {tier.dedicated && (
                 <Button asChild variant="outline" className="w-full">
-                  <a href="/contact">
-                    Coming soon
-                  </a>
+                  <a href="/contact">Coming soon</a>
                 </Button>
               )}
             </div>
