@@ -3,6 +3,7 @@
  * Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, the old shell repeated a generic admin template; the ledger now leads with the customer's actual fleet
  */
 :root {
+  color-scheme: dark;
   /* Paper and surfaces — dark, tinted toward the signal green. */
   --bg: #000000;
   --sidebar: #000000;
