@@ -91,7 +91,8 @@ export function AccountMenu() {
             signOut.mutate(undefined, {
               onSuccess: () => {
                 startNavigationProgress()
-                router.push("/")
+                router.replace("/login")
+                router.refresh()
               },
             })
           }
