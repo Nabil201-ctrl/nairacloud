@@ -133,7 +133,7 @@ export function AuthShell({
           <ThemeToggle />
           <Link
             href="/"
-            className="text-sm text-white/50 transition hover:text-white"
+            className="text-sm text-muted-foreground transition hover:text-foreground"
           >
             ← Back to home
           </Link>
