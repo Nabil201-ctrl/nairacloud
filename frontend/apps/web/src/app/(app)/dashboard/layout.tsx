@@ -13,8 +13,8 @@ export const metadata: Metadata = {
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   await requireActiveSession()
   return (
-    <AppShell>
-      <SessionWarmup>{children}</SessionWarmup>
-    </AppShell>
+    <SessionWarmup>
+      <AppShell>{children}</AppShell>
+    </SessionWarmup>
   )
 }
