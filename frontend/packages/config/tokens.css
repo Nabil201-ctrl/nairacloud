@@ -109,6 +109,72 @@
   --shadow-pop: 0 12px 32px oklch(8% 0.01 170 / 0.38);
 }
 
+
+/* Light appearance — shared by the marketing site, customer dashboard and admin console. */
+.light {
+  color-scheme: light;
+  --bg: #f5f7f6;
+  --sidebar: #ffffff;
+  --topnav: #ffffff;
+  --main: #f5f7f6;
+  --card: #ffffff;
+  --surface: #ffffff;
+  --surface-secondary: #f8faf9;
+  --surface-hover: #eef2ef;
+  --nav-active: #e8f5ed;
+  --nav-hover: #f1f5f2;
+  --control: #ffffff;
+  --control-active: #edf3ef;
+  --segment: #f1f4f2;
+  --segment-active: #e4f2e9;
+  --ring-track: #dce5df;
+  --mobile-nav: #ffffff;
+
+  --border: #dce4de;
+  --border-hover: #c4d1c8;
+  --border-subtle: #e7ece8;
+  --border-faint: #eef2ef;
+  --border-control: #cbd6ce;
+  --border-segment: #d3ddd6;
+  --border-secondary: #dce4de;
+
+  --text: #17221b;
+  --text-secondary: #425148;
+  --text-muted: #64736a;
+  --muted: #64736a;
+  --text-disabled: #9aa69e;
+  --text-axis: #7b8980;
+  --text-hover: #101a14;
+
+  --accent: #16834a;
+  --accent-hover: #116b3b;
+  --accent-fg: #ffffff;
+  --accent-ink: #116b3b;
+
+  --danger: #c43d42;
+  --warning: #9a650c;
+  --info: #2563a6;
+  --success: #16834a;
+
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card-foreground: var(--text);
+  --popover: #ffffff;
+  --popover-foreground: var(--text);
+  --primary: var(--text);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface);
+  --secondary-foreground: var(--text);
+  --muted-foreground: var(--text-muted);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --input: var(--border-control);
+  --ring: var(--accent);
+
+  --shadow-raised: 0 1px 3px rgb(20 40 28 / 0.08);
+  --shadow-pop: 0 12px 32px rgb(20 40 28 / 0.14);
+}
+
 /* The customer app and marketing share one palette. */
 .marketing,
 .dashboard {
