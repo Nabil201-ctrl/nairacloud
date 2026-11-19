@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Toaster } from "sonner";
 import { AdminShell } from "@/components/admin-shell";
 import { Providers } from "@/components/providers";
 import { SentryNextJsErrorBoundary, SentryClientComponentBoundary } from "./components/sentry-boundary";
@@ -9,7 +8,7 @@ export const metadata: Metadata = { title: "Admin · NairaCloud", robots: { inde
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className="font-sans">
         <a href="#main" className="sr-only">Skip to content</a>
         <SentryNextJsErrorBoundary>
@@ -18,7 +17,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <AdminShell>
                 {children}
               </AdminShell>
-              <Toaster position="bottom-right" theme="dark" toastOptions={{ style: { background: "var(--surface-hover)", border: "1px solid var(--border-hover)", color: "var(--text)" } }} />
             </Providers>
           </SentryClientComponentBoundary>
         </SentryNextJsErrorBoundary>
