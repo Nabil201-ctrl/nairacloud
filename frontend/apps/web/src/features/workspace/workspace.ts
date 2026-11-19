@@ -8,7 +8,7 @@ export const accountSchema = z.object({
   id: z.string(),
   name: z.string().nullable(),
   email: z.string(),
-  image: z.string().nullable(),
+  image: z.string().nullable().optional(),
 })
 
 export type Account = z.infer<typeof accountSchema>
