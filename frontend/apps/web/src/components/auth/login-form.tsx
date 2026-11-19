@@ -61,7 +61,7 @@ export function LoginForm() {
           labelAside={
             <Link
               href="/forgot-password"
-              className="text-xs text-white/50 transition hover:text-[#86efac]"
+              className="text-xs text-muted-foreground transition hover:text-foreground"
             >
               Forgot password?
             </Link>
