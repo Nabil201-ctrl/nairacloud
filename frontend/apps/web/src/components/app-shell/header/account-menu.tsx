@@ -31,10 +31,11 @@ function initials(value: string) {
 /** The signed-in user's menu. The session comes from the Deplogram backend (see features/auth). */
 export function AccountMenu() {
   const router = useRouter()
-  const { data: viewer, isPending } = useViewer()
+  const { data: viewer, isPending, isError } = useViewer()
   const signOut = useSignOut()
 
-  if (isPending) return <Skeleton className="size-8 rounded-full" />
+  // A failed identity lookup is not proof that the user is signed out.
+  if (isPending || isError) return <Skeleton className="size-8 rounded-full" />
 
   if (!viewer) {
     return (
