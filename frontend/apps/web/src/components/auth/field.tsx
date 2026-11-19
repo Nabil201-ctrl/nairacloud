@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 
 const inputClass =
-  "h-12 w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 text-[15px] text-white placeholder:text-white/30 outline-none transition focus:border-[#86efac]/70 focus:bg-white/[0.05] focus:ring-4 focus:ring-[#86efac]/15 aria-[invalid=true]:border-red-500/60";
+  "h-12 w-full rounded-xl border border-border bg-card px-4 text-[15px] text-foreground placeholder:text-muted-foreground outline-none transition focus:border-ring focus:bg-muted focus:ring-4 focus:ring-[#86efac]/15 aria-[invalid=true]:border-red-500/60";
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
@@ -18,7 +18,7 @@ export function Field({ label, error, labelAside, ...props }: FieldProps) {
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-white/80">
+        <label htmlFor={id} className="text-sm font-medium text-foreground/80">
           {label}
         </label>
         {labelAside}
@@ -40,7 +40,7 @@ export function PasswordField({ label, error, labelAside, ...props }: FieldProps
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-white/80">
+        <label htmlFor={id} className="text-sm font-medium text-foreground/80">
           {label}
         </label>
         {labelAside}
@@ -57,7 +57,7 @@ export function PasswordField({ label, error, labelAside, ...props }: FieldProps
           type="button"
           onClick={() => setShow((s) => !s)}
           aria-label={show ? "Hide password" : "Show password"}
-          className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-white/40 transition hover:text-white"
+          className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted-foreground transition hover:text-foreground"
         >
           {show ? (
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -87,7 +87,7 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={loading}
-      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-white text-[15px] font-semibold text-black shadow-[0_1px_0_rgba(255,255,255,0.6)_inset,0_8px_24px_-8px_rgba(134,239,172,0.45)] transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#86efac]/30 disabled:cursor-not-allowed disabled:opacity-70"
+      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground shadow-[0_1px_0_rgba(255,255,255,0.6)_inset,0_8px_24px_-8px_rgba(134,239,172,0.45)] transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#86efac]/30 disabled:cursor-not-allowed disabled:opacity-70"
     >
       {loading ? (
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-black/20 border-t-black" />
