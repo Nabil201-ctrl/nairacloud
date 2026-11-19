@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { formatNaira } from "@nairacloud/ui";
 import { PLAN_NAIRA } from "@/lib/plans";
 import { ProvisioningNotice } from "@/components/shared/provisioning-notice";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 
 export function Logo() {
   return (
@@ -16,7 +17,7 @@ export function Logo() {
         priority
         className="size-7 object-contain"
       />
-      <span className="text-xl font-semibold tracking-tight text-white">
+      <span className="text-xl font-semibold tracking-tight text-foreground">
         NairaCloud
       </span>
     </Link>
@@ -121,19 +122,22 @@ export function AuthShell({
   footer: ReactNode;
 }) {
   return (
-    <main className="relative min-h-screen bg-black text-white lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-4 lg:p-4">
+    <main className="relative min-h-screen bg-background text-foreground lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-4 lg:p-4">
       <section className="relative flex min-h-screen flex-col overflow-hidden px-6 py-8 sm:px-10 lg:min-h-0 lg:px-14">
         {/* ambient green glow, same tone as the landing page header */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(60%_100%_at_50%_0%,rgba(134,239,172,0.16),transparent)]" />
 
         <header className="relative flex items-center justify-between">
           <Logo />
+          <div className="flex items-center gap-3">
+          <ThemeToggle />
           <Link
             href="/"
             className="text-sm text-white/50 transition hover:text-white"
           >
             ← Back to home
           </Link>
+          </div>
         </header>
 
         <div className="relative mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-12">
@@ -141,16 +145,16 @@ export function AuthShell({
           <h1 className="text-[2rem] font-semibold leading-tight tracking-tight sm:text-4xl">
             {title}
           </h1>
-          <p className="mt-2.5 text-[15px] leading-relaxed text-white/55">
+          <p className="mt-2.5 text-[15px] leading-relaxed text-muted-foreground">
             {subtitle}
           </p>
 
           <div className="mt-8">{children}</div>
 
-          <p className="mt-8 text-center text-sm text-white/50">{footer}</p>
+          <p className="mt-8 text-center text-sm text-muted-foreground">{footer}</p>
         </div>
 
-        <p className="relative text-center text-xs text-white/30">
+        <p className="relative text-center text-xs text-muted-foreground">
           © 2026 NairaCloud. All rights reserved.
         </p>
       </section>
