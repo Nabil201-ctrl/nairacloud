@@ -7,6 +7,7 @@ import { ArrowRight, List, X } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@nairacloud/ui";
 import { Logo } from "./logo";
 import { MarketingAuthActions } from "@/components/marketing/auth-actions";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { useViewer } from "@/features/auth/session";
 import { LOGIN_URL, SIGNUP_URL } from "@/lib/site";
 
@@ -93,8 +94,13 @@ export function SiteNav() {
           </ul>
         </div>
 
-        <MarketingAuthActions className="hidden md:flex" />
+        <div className="hidden items-center gap-3 md:flex">
+          <ThemeToggle />
+          <MarketingAuthActions />
+        </div>
 
+        <div className="flex items-center gap-1 md:hidden">
+        <ThemeToggle />
         <button
           type="button"
           className="-mr-2 flex h-11 w-11 items-center justify-center rounded-md text-text-secondary transition-colors hover:text-text md:hidden"
@@ -105,6 +111,7 @@ export function SiteNav() {
         >
           {open ? <X size={20} /> : <List size={20} />}
         </button>
+        </div>
       </nav>
 
       {open && (
