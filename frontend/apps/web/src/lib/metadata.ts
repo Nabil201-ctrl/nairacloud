@@ -15,8 +15,8 @@ type CreateMetadataInput = {
 /** Shared social images (the root `opengraph-image` / `twitter-image` routes). A page that sets
  * `openGraph` / `twitter` replaces the parent objects, so every page re-attaches them. */
 export const socialImages = {
-  openGraph: [{ url: "/opengraph-image", width: 1200, height: 630, alt: `${siteConfig.name} — ${siteConfig.positioning}` }],
-  twitter: ["/twitter-image"],
+  openGraph: [{ url: "/opengraph-image?v=2", width: 1200, height: 630, alt: `${siteConfig.name} — ${siteConfig.positioning}` }],
+  twitter: ["/twitter-image?v=2"],
 }
 
 /** Per-page metadata with canonical + Open Graph URL. Title is templated by the root layout as `%s — NairaCloud`. */
