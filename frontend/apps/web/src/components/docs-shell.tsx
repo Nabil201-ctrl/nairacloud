@@ -8,6 +8,7 @@ import { cn } from "@nairacloud/ui";
 import { Logo } from "@/components/logo";
 import { SidebarNavigation } from "@/components/sidebar-navigation";
 import { MarketingAuthActions } from "@/components/marketing/auth-actions";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 
 export function DocsShell({
   children,
@@ -31,18 +32,18 @@ export function DocsShell({
     cn(
       "transition-colors",
       pathname === href || (href !== "/docs" && pathname.startsWith(href))
-        ? "text-white font-semibold"
-        : "text-neutral-400 hover:text-white",
+        ? "text-text font-semibold"
+        : "text-text-secondary hover:text-text",
     );
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      <header className="sticky top-0 z-40 border-b border-neutral-800/80 bg-black/90 backdrop-blur-xl">
+    <div className="min-h-screen bg-bg text-text">
+      <header className="sticky top-0 z-40 border-b border-border bg-bg/90 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-[90rem] items-center gap-4 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-900 hover:text-white lg:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted hover:bg-surface-hover hover:text-text lg:hidden"
               aria-label="Open documentation menu"
               aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(true)}
@@ -68,7 +69,10 @@ export function DocsShell({
             </Link>
           </nav>
 
-          <MarketingAuthActions tone="docs" className="ml-auto" />
+          <div className="ml-auto flex items-center gap-3">
+            <ThemeToggle />
+            <MarketingAuthActions tone="docs" />
+          </div>
         </div>
       </header>
 
@@ -76,20 +80,20 @@ export function DocsShell({
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Documentation menu">
           <button
             type="button"
-            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             aria-label="Close documentation menu"
             onClick={() => setSidebarOpen(false)}
           />
           <aside
-            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-neutral-800 bg-black shadow-2xl"
+            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-border bg-bg shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex h-14 items-center justify-between border-b border-neutral-800 px-4">
+            <div className="flex h-14 items-center justify-between border-b border-border px-4">
               <Logo size="sm" />
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-900 hover:text-white"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted hover:bg-surface-hover hover:text-text"
                 aria-label="Close documentation menu"
               >
                 <X size={18} />
@@ -104,7 +108,7 @@ export function DocsShell({
         <aside
           className={cn(
             "hidden lg:flex sticky top-14 h-[calc(100vh-3.5rem)] w-64 shrink-0 flex-col",
-            "border-r border-neutral-800/80 bg-black"
+            "border-r border-border bg-bg"
           )}
         >
           <SidebarNavigation />
