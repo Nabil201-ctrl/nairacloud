@@ -13,6 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iptables \
     iproute2 \
     iputils-ping \
+    python3-pip \
+    libatomic1 \
+    build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 # Configure sshd defaults. entrypoint.sh rewrites PasswordAuthentication /

@@ -33,7 +33,7 @@ log "OS: $PRETTY_NAME ($(uname -r))"
 # ---------------------------------------------------------------------------
 log "Installing standard toolkit..."
 DEBIAN_FRONTEND=noninteractive apt-get update -qq 2>&1 | tail -1
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo nodejs python3 golang-go curl ca-certificates 2>&1 | tail -3
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo nodejs python3 python3-pip golang-go curl ca-certificates libatomic1 build-essential 2>&1 | tail -3
 log "Toolkit: $(command -v sudo) $(command -v node) $(command -v python3) $(command -v go) $(command -v curl)"
 
 # ---------------------------------------------------------------------------

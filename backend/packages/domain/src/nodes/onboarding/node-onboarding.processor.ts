@@ -1174,7 +1174,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
   /** Standard toolkit installed on every onboarded host so operators and the
    *  node agent never depend on a minimal base image missing basic tools:
    *  sudo (privilege delegation), nodejs (JS tooling), python3 (scripting),
-   *  golang (Go toolchain), curl (HTTP probes / downloads).
+   *  golang (Go toolchain), curl (HTTP probes / downloads), python3-pip
+   *  (Python package manager), libatomic1 (required by Node.js runtimes),
+   *  build-essential (C/C++ compiler toolchain for native modules).
    *  Idempotent — re-running is a no-op when packages are already present.
    */
   private async installStandardToolkit(
@@ -1183,8 +1185,8 @@ export class NodeOnboardingProcessor extends WorkerHost {
     isDnf: boolean,
   ): Promise<void> {
     const pkgs = isDnf
-      ? 'sudo nodejs python3 golang curl'
-      : 'sudo nodejs python3 golang-go curl ca-certificates';
+      ? 'sudo nodejs python3 python3-pip golang curl libatomic'
+      : 'sudo nodejs python3 python3-pip golang-go curl ca-certificates libatomic1 build-essential';
     const installCmd = isDnf
       ? `dnf -y install ${pkgs}`
       : `apt-get update -qq || true && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs} || DEBIAN_FRONTEND=noninteractive apt-get install -f -y || true`;

@@ -75,7 +75,7 @@ if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ] && [ ! -x /usr/b
     if command -v apk >/dev/null 2>&1; then
         apk add --no-cache openssh openssh-server openssh-keygen || apk add --no-cache openssh
     elif command -v apt-get >/dev/null 2>&1; then
-        apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssh-server
+        apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssh-server python3-pip libatomic1 build-essential
     elif command -v dnf >/dev/null 2>&1; then
         dnf -y install openssh-server
     elif command -v yum >/dev/null 2>&1; then
