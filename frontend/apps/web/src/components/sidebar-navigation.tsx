@@ -53,13 +53,13 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
       <div className="px-0.5">
         <Link
           href="/docs"
-          className="group flex items-center justify-between rounded-xl border border-neutral-800 bg-[#121212] px-3 py-2 text-[13px] text-neutral-400 transition-colors hover:border-neutral-700 hover:text-neutral-200"
+          className="group flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2 text-[13px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
         >
           <div className="flex items-center gap-2">
-            <MagnifyingGlass size={14} weight="bold" className="shrink-0 text-neutral-500" />
+            <MagnifyingGlass size={14} weight="bold" className="shrink-0 text-muted-foreground" />
             <span>Search...</span>
           </div>
-          <span className="font-mono text-[10px] text-neutral-500 bg-neutral-900 border border-neutral-800 px-1.5 py-0.5 rounded">
+          <span className="font-mono text-[10px] text-muted-foreground bg-muted border border-border px-1.5 py-0.5 rounded">
             Ctrl K
           </span>
         </Link>
@@ -72,8 +72,8 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
           className={cn(
             "flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-[13px] font-medium transition-colors",
             pathname === "/docs"
-              ? "bg-[#1f1f1f] text-white shadow-sm"
-              : "text-neutral-400 hover:text-white hover:bg-neutral-900/60"
+              ? "bg-muted text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted"
           )}
           {...(pathname === "/docs" ? { "aria-current": "page" as const } : {})}
         >
@@ -86,7 +86,7 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
             <button
               type="button"
               onClick={() => toggleSection(sectionIndex)}
-              className="flex items-center justify-between w-full px-3 py-1 text-[11px] font-semibold tracking-tight text-neutral-500 hover:text-neutral-300 transition-colors"
+              className="flex items-center justify-between w-full px-3 py-1 text-[11px] font-semibold tracking-tight text-muted-foreground hover:text-neutral-300 transition-colors"
               aria-expanded={expandedSections.includes(`section-${sectionIndex}`)}
             >
               <span>{section.label}</span>
@@ -94,7 +94,7 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
                 size={11}
                 weight="bold"
                 className={cn(
-                  "transition-transform text-neutral-500",
+                  "transition-transform text-muted-foreground",
                   expandedSections.includes(`section-${sectionIndex}`) && "rotate-180"
                 )}
               />
@@ -117,12 +117,12 @@ export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
                       className={cn(
                         "flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-[13px] font-medium transition-colors",
                         active
-                          ? "bg-[#1f1f1f] text-white shadow-sm"
-                          : "text-neutral-400 hover:text-white hover:bg-neutral-900/40"
+                          ? "bg-muted text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted/70"
                       )}
                       {...(active ? { "aria-current": "page" as const } : {})}
                     >
-                      <span className={cn("shrink-0", active ? "text-white" : "text-neutral-500")}>
+                      <span className={cn("shrink-0", active ? "text-white" : "text-muted-foreground")}>
                         {ICONS[item.slug]}
                       </span>
                       <span className="truncate">{item.title}</span>
