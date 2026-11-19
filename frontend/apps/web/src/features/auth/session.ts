@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { z } from "zod"
 
-import { apiFetch } from "@/lib/api-client"
+import { ApiError, apiFetch } from "@/lib/api-client"
 
 /**
  * Authentication is owned by the nairacloud backend (nc_access / nc_refresh cookies). The frontend
@@ -40,10 +40,11 @@ export const viewerQuery = () =>
     queryFn: async () => {
       try {
         return await apiFetch("/v1/auth/me", { schema: viewerSchema })
-      } catch {
-        // If we can't determine the viewer (401, Zod validation error, network, etc.),
-        // treat the user as not signed in rather than crashing the app.
-        return null
+      } catch (error) {
+        // Only an explicit unauthorized response means the user is signed out.
+        // Network, server, and response-contract errors must not masquerade as logout.
+        if (error instanceof ApiError && error.status === 401) return null
+        throw error
       }
     },
     staleTime: 5 * 60_000,
