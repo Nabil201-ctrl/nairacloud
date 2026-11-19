@@ -107,12 +107,12 @@ export function SignupForm({
                   <span
                     key={i}
                     className={`h-1 flex-1 rounded-full transition-colors ${
-                      i <= score ? "bg-[#86efac]" : "bg-white/10"
+                      i <= score ? "bg-[#16834a]" : "bg-border"
                     }`}
                   />
                 ))}
               </div>
-              <span className="w-16 text-right text-xs text-white/50">
+              <span className="w-16 text-right text-xs text-muted-foreground">
                 {LABELS[score]}
               </span>
             </div>
@@ -135,13 +135,13 @@ export function SignupForm({
           <SubmitButton loading={loading || signUp.isPending}>Create account</SubmitButton>
         </div>
 
-        <p className="text-center text-xs leading-relaxed text-white/40">
+        <p className="text-center text-xs leading-relaxed text-muted-foreground">
           By continuing you agree to our{" "}
-          <Link href="/terms" className="text-white/70 underline-offset-2 hover:underline">
+          <Link href="/terms" className="text-foreground/80 underline-offset-2 hover:underline">
             Terms
           </Link>{" "}
           and{" "}
-          <Link href="/privacy" className="text-white/70 underline-offset-2 hover:underline">
+          <Link href="/privacy" className="text-foreground/80 underline-offset-2 hover:underline">
             Privacy Policy
           </Link>
           .
