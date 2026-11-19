@@ -26,11 +26,14 @@ import {
   Package,
   CloudArrowUp,
   BookOpen,
+  Sun,
+  Moon,
 } from "@phosphor-icons/react";
 import { cn } from "@nairacloud/ui";
 import { SecurityBadge } from "./ui";
 import { GroqAgent } from "./groq-chat";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useTheme } from "next-themes";
 
 type Item = { href: string; label: string; icon: any; badge?: string };
 type NavGroup = { group: string; items: Item[] };
@@ -81,6 +84,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const { isConnected } = useRealtime();
+  const { resolvedTheme, setTheme } = useTheme();
   const closeMenuBtnRef = useRef<HTMLButtonElement>(null);
   const hamburgerRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLElement>(null);
@@ -412,6 +416,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               <span className="sr-only sm:hidden">{isConnected ? "WebSocket live" : "Polling"}</span>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setTheme(resolvedTheme === "light" ? "dark" : "light")}
+              aria-label={resolvedTheme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+              title={resolvedTheme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+              className="press rounded-md border border-border/70 bg-surface/60 p-2 text-text-muted transition-colors hover:bg-surface hover:text-text"
+            >
+              {resolvedTheme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+            </button>
             <SecurityBadge level="9" label="ADMIN" className="hidden sm:inline-flex" />
             <SecurityBadge level="9" label="ADMIN" compact className="sm:hidden" />
           </div>
