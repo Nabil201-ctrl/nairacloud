@@ -466,6 +466,9 @@ export function useVerifyInstancePayment() {
 
 export const rebuildSchema = z.object({
   image: z.string(),
+  authMethod: z.enum(["ssh-key", "password"]).optional(),
+  rootPassword: z.string().optional(),
+  sshKeyId: z.string().optional(),
 })
 
 export type RebuildInput = z.infer<typeof rebuildSchema>
@@ -478,10 +481,10 @@ export const rebuildResponseSchema = z.object({
 export function useRebuildInstance() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, image }: { id: string; image: string }) =>
+    mutationFn: ({ id, ...data }: { id: string } & RebuildInput) =>
       apiFetch<{ message: string; id: string }>(`/v1/instances/${id}/rebuild`, {
         method: "POST",
-        json: { image },
+        json: data,
         schema: rebuildResponseSchema,
       }),
     onSuccess: (_, { id }) => {

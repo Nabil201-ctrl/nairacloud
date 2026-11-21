@@ -47,6 +47,7 @@ import {
   type SiteRoute,
 } from "@/features/instances/instances"
 import { useCheckout } from "@/features/billing/billing"
+import { useSshKeys } from "@/features/ssh-keys/ssh-keys"
 import { notifyError } from "@/lib/notify-error"
 import { cn } from "@/lib/utils"
 
@@ -233,10 +234,14 @@ export default function InstanceDetailPage() {
   const deleteInstance = useDeleteInstance()
   const rebuildInstance = useRebuildInstance()
   const checkout = useCheckout()
+  const { data: sshKeys = [] } = useSshKeys()
 
   const [tab, setTab] = useState<Tab>("Overview")
   const [confirm, setConfirm] = useState<"rebuild" | "destroy" | null>(null)
   const [rebuildImage, setRebuildImage] = useState("ubuntu-24.04")
+  const [rebuildAuthMethod, setRebuildAuthMethod] = useState<"ssh-key" | "password">("ssh-key")
+  const [rebuildSshKeyId, setRebuildSshKeyId] = useState<string | null>(null)
+  const [rebuildRootPassword, setRebuildRootPassword] = useState("")
 
   const instance = detail.data
   const status = instance?.status ?? ""
@@ -247,6 +252,10 @@ export default function InstanceDetailPage() {
   useEffect(() => {
     if (!instance) return
     setRebuildImage(instance.installedApp?.slug || instance.image || "ubuntu-24.04")
+    setRebuildAuthMethod(instance.authMethod ?? "ssh-key")
+    if (instance.authMethod === "ssh-key" && instance.sshKeyId) {
+      setRebuildSshKeyId(instance.sshKeyId)
+    }
   }, [instance])
 
   const runAction = async (action: "START" | "STOP" | "REBOOT") => {
@@ -262,7 +271,7 @@ export default function InstanceDetailPage() {
 
   const rebuild = async () => {
     try {
-      await rebuildInstance.mutateAsync({ id, image: rebuildImage })
+      await rebuildInstance.mutateAsync({ id, image: rebuildImage, authMethod: rebuildAuthMethod, rootPassword: rebuildAuthMethod === "password" ? rebuildRootPassword : undefined, sshKeyId: rebuildAuthMethod === "ssh-key" ? rebuildSshKeyId ?? undefined : undefined })
       toast.success("Rebuild started")
       setConfirm(null)
     } catch (error) {
@@ -517,7 +526,7 @@ export default function InstanceDetailPage() {
         title={`Rebuild ${instance.hostname}?`}
         body={
           <div className="space-y-3">
-            <p>The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible.</p>
+            <p className="text-sm text-muted-foreground">The operating system is reinstalled from the image and all data on the disk is destroyed. This action is irreversible.</p>
             <label className="grid gap-1.5">
               <span className="text-xs font-medium text-foreground">Image / app</span>
               <select
@@ -538,6 +547,66 @@ export default function InstanceDetailPage() {
                 ) : null}
               </select>
             </label>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-medium text-foreground">Authentication</span>
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-2 cursor-pointer text-sm">
+                  <input
+                    type="radio"
+                    value="ssh-key"
+                    checked={rebuildAuthMethod === "ssh-key"}
+                    onChange={() => setRebuildAuthMethod("ssh-key")}
+                    className="rounded-md border border-input text-brand bg-transparent"
+                  />
+                  SSH key
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer text-sm">
+                  <input
+                    type="radio"
+                    value="password"
+                    checked={rebuildAuthMethod === "password"}
+                    onChange={() => setRebuildAuthMethod("password")}
+                    className="rounded-md border border-input text-brand bg-transparent"
+                  />
+                  Password
+                </label>
+              </div>
+            </label>
+            {rebuildAuthMethod === "ssh-key" && (
+              <label className="grid gap-1.5">
+                <span className="text-xs font-medium text-foreground">SSH key</span>
+                <select
+                  value={rebuildSshKeyId || ""}
+                  onChange={(event) => setRebuildSshKeyId(event.target.value || null)}
+                  className="h-9 w-full rounded-md border border-input bg-transparent px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <option value="">Select an SSH key</option>
+                  {sshKeys.map((key) => (
+                    <option key={key.id} value={key.id}>
+                      {key.name} ({key.fingerprint?.slice(0, 12) ?? "—"})
+                    </option>
+                  ))}
+                </select>
+                {sshKeys.length === 0 && (
+                  <p className="text-xs text-muted-foreground">No SSH keys found. Add one at <a href="/dashboard/ssh-keys" className="text-brand underline">SSH keys</a>.</p>
+                )}
+              </label>
+            )}
+            {rebuildAuthMethod === "password" && (
+              <div className="space-y-2">
+                <label className="grid gap-1.5">
+                  <span className="text-xs font-medium text-foreground">Root password</span>
+                  <Input
+                    type="password"
+                    value={rebuildRootPassword}
+                    onChange={(event) => setRebuildRootPassword(event.target.value)}
+                    placeholder="Strong password (auto-generated if empty)"
+                    className="h-9 w-full rounded-md border border-input bg-transparent px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                  />
+                </label>
+                <p className="text-xs text-muted-foreground">Leave empty to auto-generate a strong password. It will be emailed to you after rebuild.</p>
+              </div>
+            )}
           </div>
         }
         confirmLabel="Rebuild instance"
