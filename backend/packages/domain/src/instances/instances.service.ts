@@ -276,6 +276,27 @@ export class InstancesService {
       throw new AppError('PLAN_UNAVAILABLE', 'Plan is not available', 400);
     }
 
+    // One free cluster per account rule.
+    if (plan.priceNgn === 0) {
+      const freePlanIds = await PlanModel.find({
+        priceNgn: 0,
+        status: { $ne: PlanStatus.DISABLED },
+      }).distinct('_id');
+      const existingFreeCount = await InstanceModel.countDocuments({
+        userId,
+        planId: { $in: freePlanIds },
+        deletedAt: null,
+        status: { $ne: InstanceStatus.DELETED },
+      });
+      if (existingFreeCount > 0) {
+        throw new AppError(
+          'FREE_CLUSTER_LIMIT',
+          'You already have a free cluster. Each account can have only one free cluster. Delete your existing free cluster first.',
+          409,
+        );
+      }
+    }
+
     // Marketplace apps may declare dependencies + env secrets; resolve before create.
     const appDoc =
       dto.imageType === 'app'
