@@ -30,6 +30,7 @@ import {
   useInstanceStart,
   useInstanceStop,
   usePublishPort,
+  usePublishedPorts,
   useRebuildInstance,
   useRemoveDomain,
   useRemovePort,
@@ -235,6 +236,7 @@ export default function InstanceDetailPage() {
   const rebuildInstance = useRebuildInstance()
   const checkout = useCheckout()
   const { data: sshKeys = [] } = useSshKeys()
+  const { data: publishedPorts = [] } = usePublishedPorts()
 
   const [tab, setTab] = useState<Tab>("Overview")
   const [confirm, setConfirm] = useState<"rebuild" | "destroy" | null>(null)
@@ -248,6 +250,12 @@ export default function InstanceDetailPage() {
   const running = isRunningStatus(status)
   const paused = status === "Paused" || status === "PAUSED" || status === "SUSPENDED"
   const acting = startInstance.isPending || stopInstance.isPending || restartInstance.isPending || deleteInstance.isPending
+
+  const nodePorts = instance?.nodeId
+    ? publishedPorts
+        .filter((p) => p.nodeId === instance?.nodeId)
+        .flatMap((p) => p.portMappings.map((m) => m.hostPort))
+    : []
 
   useEffect(() => {
     if (!instance) return
@@ -1360,6 +1368,25 @@ function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh:
       <Panel className="border-warning/30 bg-warning/5 p-4">
         <p className="text-sm text-foreground">Publish a TCP port only for databases, games, MQTT, or other non-HTTP traffic. Websites use the HTTPS URLs above — they do not need a public host port.</p>
       </Panel>
+
+      <section>
+        <h2 className="text-sm font-medium text-foreground">Ports in use on this node</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Published ports are tied to the node IP. Ports shown below are already assigned on
+          <span className="font-mono">{instance?.nodeId}</span> and cannot be reused by another instance on the same node.
+        </p>
+        {nodePorts.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No ports in use yet.</p>
+        ) : (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {nodePorts.map((port) => (
+              <span key={port} className="px-2 py-1 rounded-md border border-border/60 text-xs font-mono text-text-muted bg-muted/50">
+                :{port}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
 
       <section>
         <h2 className="text-sm font-medium text-foreground">Publish a TCP port</h2>

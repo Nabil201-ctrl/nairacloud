@@ -27,6 +27,7 @@ export const REDIS_KEYS = {
   adminOverview: 'cache:admin:overview',
   csrf: (userId: string) => `csrf:${userId}`,
   instanceUsageAlert: (userId: string) => `usage:alert:${userId}`,
+  port: (hostPort: string) => `port:${hostPort}`,
 } as const;
 
 export const QUEUES = {

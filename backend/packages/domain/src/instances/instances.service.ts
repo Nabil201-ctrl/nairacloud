@@ -1573,6 +1573,33 @@ export class InstancesService {
       throw new AppError('PORT_PUBLISH_FAILED', msg.slice(0, 300), 502);
     }
 
+    // Register the allocated host port in Redis so it cannot be reused
+    // by another instance on the same node. Prevents cross-instance port
+    // collisions while allowing the same host port on different nodes.
+    const portKey = REDIS_KEYS.port(`${node.id}:${mapping.hostPort}`);
+    try {
+      const existing = await this.redis.get(portKey);
+      if (existing && existing !== instance.id) {
+        // Another instance already owns this port on this node — release
+        // what we just allocated and tell the caller.
+        try {
+          await adapter.unpublishPort(ref, mapping.hostPort);
+        } catch {
+          // best effort cleanup
+        }
+        throw new AppError(
+          'PORT_TAKEN',
+          `Port ${mapping.hostPort} is already in use on this node`,
+          409,
+        );
+      }
+      await this.redis.set(portKey, instance.id, 'EX', 86400 * 30);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      // Redis failure should not block port publishing; log and continue.
+      this.logger.warn(`Port registry check failed for port ${mapping.hostPort}: ${err}`);
+    }
+
     const sshEntry =
       current.find((m) => m.containerPort === 22) ??
       ((instance as any).sshPort
@@ -1647,7 +1674,56 @@ export class InstancesService {
 
     const nextMappings = current.filter((m) => m.hostPort !== hostPort);
     await InstanceModel.updateOne({ _id: instance.id }, { $set: { portMappings: nextMappings } });
+
+    // Release the Redis port registration so another instance can use it.
+    try {
+      const node = await this.fullNodeFor(instance);
+      if (node) {
+        await this.redis.del(REDIS_KEYS.port(`${node.id}:${hostPort}`));
+      }
+    } catch {
+      // best effort cleanup
+    }
+
     return { ok: true, portMappings: nextMappings };
+  }
+
+  /** Return all published ports for a user's instances, grouped by node.
+   * Used by the dashboard to show which host ports are in use.
+   */
+  async getPublishedPorts(userId: string, role?: string) {
+    const instances = await InstanceModel.find({
+      userId,
+      status: { $ne: 'DELETED' },
+    }).lean();
+
+    const result: Array<{
+      instanceId: string;
+      instanceHostname: string;
+      nodeId: string;
+      nodeIp: string | null;
+      portMappings: Array<{ hostPort: number; containerPort: number }>;
+    }> = [];
+
+    for (const inst of instances) {
+      const instAny = inst as any;
+      const mappings = Array.isArray(instAny.portMappings) ? instAny.portMappings : [];
+      if (mappings.length === 0) continue;
+
+      const node = (await NodeModel.findById(instAny.nodeId).lean()) as { _id: string; ip?: string } | null;
+      result.push({
+        instanceId: String(instAny._id),
+        instanceHostname: instAny.hostname,
+        nodeId: String(instAny.nodeId),
+        nodeIp: node?.ip ?? null,
+        portMappings: mappings.map((m: any) => ({
+          hostPort: m.hostPort,
+          containerPort: m.containerPort,
+        })),
+      });
+    }
+
+    return result;
   }
 
   async attachDomain(

@@ -370,6 +370,15 @@ export class InstancesController {
     return this.instances.unpublishPort(user.id, id, Number(hostPort), user.role);
   }
 
+  @Get('ports')
+  @RequirePayment()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Audit({ action: 'instance.ports.list', resource: 'Instance' })
+  @ApiOperation({ summary: 'List all published ports for a user\'s instances' })
+  listPublishedPorts(@CurrentUser() user: AuthenticatedUser, @CurrentUser() role: string) {
+    return this.instances.getPublishedPorts(user.id, user.role);
+  }
+
   @Post(':id/domains')
   @RequirePayment()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })

@@ -1048,3 +1048,27 @@ export function useSetAutoBackup() {
     },
   })
 }
+
+export const publishedPortSchema = z.object({
+  instanceId: z.string(),
+  instanceHostname: z.string(),
+  nodeId: z.string(),
+  nodeIp: z.string().nullable(),
+  portMappings: z.array(z.object({
+    hostPort: z.number(),
+    containerPort: z.number(),
+  })),
+})
+
+export type PublishedPort = z.infer<typeof publishedPortSchema>
+
+export function usePublishedPorts() {
+  return useQuery<PublishedPort[]>({
+    queryKey: ["published-ports"],
+    queryFn: () =>
+      apiFetch<PublishedPort[]>("/v1/instances/ports", {
+        schema: z.array(publishedPortSchema),
+      }),
+    refetchInterval: 30_000,
+  })
+}
