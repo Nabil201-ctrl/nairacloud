@@ -21,6 +21,7 @@ import { BackupProcessor } from './processors/backup.processor';
 import { BackupsModule } from '../backups/backups.module';
 import { MigrationsModule } from '../migrations/migrations.module';
 import { MigrationProcessor } from './processors/migration.processor';
+import { NamespaceCleanupProcessor } from './processors/namespace-cleanup.processor';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { MigrationProcessor } from './processors/migration.processor';
     ClusterProcessor,
     BackupProcessor,
     MigrationProcessor,
+    NamespaceCleanupProcessor,
   ],
 })
 export class ProcessorsModule {}
