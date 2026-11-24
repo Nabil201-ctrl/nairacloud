@@ -63,25 +63,16 @@ export class BillingController {
   @ApiCookieAuth('access-cookie')
   @SkipCsrf()
   @Idempotent({
-    // Version the key so cached responses from older checkout/envelope
-    // implementations cannot be replayed to the current frontend contract.
-    // Keep a short retry window to avoid reusing expired Paystack sessions.
     keyGenerator: (req, body) => `checkout:v4:${req.user?.id}:${body?.instanceId}`,
     ttlSeconds: 10 * 60,
   })
   @ApiOperation({
-    summary:
-      'Create a Paystack transaction. Frontend must not treat the redirect as payment success.',
+    summary: 'Payments are currently disabled.',
   })
   checkout(@CurrentUser() user: AuthenticatedUser, @Body() dto: CheckoutDto) {
-    return this.billing.checkout(user.id, dto.instanceId);
+    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
   }
 
-  /**
-   * Verify a checkout payment immediately (instead of waiting for the Paystack
-   * webhook). Enqueues a verify-payment job so verification is retried
-   * reliably in the background; on success the job enqueues provisioning.
-   */
   @Post('checkout/verify')
   @ApiCookieAuth('access-cookie')
   @SkipCsrf()
@@ -90,28 +81,10 @@ export class BillingController {
     ttlSeconds: 3600,
   })
   @ApiOperation({
-    summary: 'Immediately verify a Paystack checkout reference and provision on success.',
+    summary: 'Payments are currently disabled.',
   })
   async verifyCheckout(@Body() dto: VerifyCheckoutDto) {
-    if (!dto.reference) {
-      throw new AppError('VALIDATION', 'reference is required', 400);
-    }
-    await this.billingQueue.add(
-      JOBS.VERIFY_PAYMENT,
-      { reference: dto.reference },
-      {
-        attempts: 5,
-        backoff: { type: 'exponential', delay: 2000 },
-        // BullMQ reserves `:` as its key separator; a custom id containing it
-        // throws "Custom Id cannot contain :", which surfaced as a 500 right
-        // after payment. Keep the reference but use a safe separator, and
-        // don't retain the job so a failed verify can be re-queued.
-        jobId: `verify-${dto.reference}`,
-        removeOnComplete: true,
-        removeOnFail: true,
-      },
-    );
-    return { queued: true, reference: dto.reference };
+    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
   }
 
   @Public()
@@ -123,13 +96,14 @@ export class BillingController {
   })
   @Post('webhooks/paystack')
   @ApiExcludeEndpoint()
-  @ApiOperation({ summary: 'Paystack webhook. Signature verified, processed asynchronously.' })
+  @ApiOperation({
+    summary: 'Payments are currently disabled.',
+  })
   webhooks(
     @Req() req: Request & { rawBody?: Buffer },
     @Headers('x-paystack-signature') signature?: string,
   ) {
-    const raw = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
-    return this.billing.enqueueWebhook(raw, signature);
+    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
   }
 
   /**
@@ -149,10 +123,7 @@ export class BillingController {
       'Re-verify a Paystack payment reference. Triggers provisioning if the payment is confirmed.',
   })
   async retryPayment(@Body('reference') reference: string) {
-    if (!reference) {
-      throw new AppError('VALIDATION', 'reference is required', 400);
-    }
-    return this.billing.retryVerification(reference);
+    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
   }
 
   @Get('subscriptions')

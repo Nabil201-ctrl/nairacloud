@@ -297,6 +297,15 @@ export class InstancesService {
       }
     }
 
+    // Payments are currently disabled. Free clusters only.
+    if (plan.priceNgn > 0) {
+      throw new AppError(
+        'PAYMENTS_DISABLED',
+        'Payments are currently disabled. Only free plans can be created.',
+        403,
+      );
+    }
+
     // Marketplace apps may declare dependencies + env secrets; resolve before create.
     const appDoc =
       dto.imageType === 'app'

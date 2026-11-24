@@ -1333,14 +1333,15 @@ export class AdminController {
   //   }
 
   @Get('payments')
+  @Audit({ action: 'admin.payments.list', resource: 'Payment' })
   payments(@Query() q: PaginationQueryDto) {
-    return this.billing.listPayments(q.page, q.limit);
+    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
   }
 
   @Post('payments/:reference/retry-verification')
   @Audit({ action: 'payment.retry_verify', resource: 'Payment' })
   retryPay(@Param('reference') reference: string) {
-    return this.billing.retryVerification(reference);
+    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
   }
 
   @Get('subscriptions')
