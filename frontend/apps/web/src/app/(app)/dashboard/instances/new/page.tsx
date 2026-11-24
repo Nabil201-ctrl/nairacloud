@@ -179,14 +179,9 @@ export default function NewInstancePage() {
     try {
       const created = await createInstance.mutateAsync(payload)
       if (created.next.action === "checkout" && created.next.instanceId) {
-        try {
-          const checkout = await startCheckout.mutateAsync({ instanceId: created.next.instanceId })
-          toast.success("Redirecting to secure checkout…")
-          window.location.assign(checkout.authorization_url)
-        } catch (err) {
-          notifyError(err, "We couldn't start payment. Your instance is saved — retry from the dashboard.")
-          router.push(`/dashboard/instances/${created.instance.id}`)
-        }
+        // Payments disabled — proceed to instance page without checkout
+        toast.success("Instance created (payments disabled).")
+        router.push(`/dashboard/instances/${created.instance.id}`)
         return
       }
       toast.success(created.next.message || "Instance creation started")
@@ -711,8 +706,8 @@ export default function NewInstancePage() {
               Wait for capacity
             </Button>
             {selectedPlan?.priceNgn && !selectedPlan.dedicated ? (
-              <Button type="button" onClick={() => void continueWithPayment()} disabled={createInstance.isPending}>
-                {createInstance.isPending ? "Starting checkout…" : "Pay and queue instance"}
+              <Button type="button" onClick={() => void continueWithPayment()} disabled={true}>
+                Payments disabled
               </Button>
             ) : null}
           </div>
