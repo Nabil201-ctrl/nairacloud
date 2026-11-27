@@ -298,8 +298,12 @@ export default function InstanceDetailPage() {
   }
 
   const completePayment = async () => {
-    // Payments disabled
-    notifyError(null, "Payments are currently disabled.")
+    try {
+      const next = await checkout.mutateAsync({ instanceId: id })
+      window.location.assign(next.authorization_url)
+    } catch (error) {
+      notifyError(error, "We couldn't start payment. Please try again.")
+    }
   }
 
   if (detail.error && !instance) {
@@ -408,8 +412,8 @@ export default function InstanceDetailPage() {
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
             {awaitingPayment ? (
-              <Button size="sm" onClick={() => void completePayment()} disabled={true}>
-                Payments disabled
+              <Button size="sm" onClick={() => void completePayment()} disabled={checkout.isPending}>
+                {checkout.isPending ? "Starting checkout…" : "Complete payment"}
               </Button>
             ) : (
               <Button variant="outline" size="sm" onClick={() => void detail.refetch()} disabled={detail.isFetching}>

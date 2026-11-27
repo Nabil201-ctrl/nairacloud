@@ -496,21 +496,24 @@ export class InstancesController {
   }
 
   /**
-   * Manual payment verification. Payments are currently disabled.
+   * Manual payment verification. When Paystack webhook is delayed/lost, the user
+   * can click "Payment verified" on the dashboard to trigger re-verification.
+   * If the payment is confirmed, provisioning starts immediately.
    */
   @Post(':id/verify-payment')
   @Audit({ action: 'instance.verify_payment', resource: 'Instance' })
   async verifyPayment(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
+    return this.instances.verifyPayment(user.id, id, user.role);
   }
 
   /**
-   * Poll payment status while instance is CREATING. Payments are disabled.
+   * Poll payment status while instance is CREATING. Frontend calls this
+   * every 5s until the instance is provisioned or payment fails.
    */
   @Get(':id/payment-status')
   @Audit({ action: 'instance.payment_status', resource: 'Instance' })
   async paymentStatus(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    throw new AppError('PAYMENTS_DISABLED', 'Payments are currently disabled.', 403);
+    return this.instances.paymentStatus(user.id, id, user.role);
   }
 
   @Delete(':id')
