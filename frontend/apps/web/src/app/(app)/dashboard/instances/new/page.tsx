@@ -111,8 +111,11 @@ export default function NewInstancePage() {
   })
   const dedicatedPlans = filteredPlans.filter((p: Plan) => p.dedicated)
 
-  if (selectedPlanId && !filteredPlans.some((p) => p.id === selectedPlanId)) {
-    setSelectedPlanId(null)
+  if (selectedPlanId) {
+    const plan = filteredPlans.find((p) => p.id === selectedPlanId)
+    // Docker-capable plans are not orderable until the dedicated pool has
+    // enough compute, so clear a stale selection if one slips through.
+    if (!plan || supportsDocker(plan)) setSelectedPlanId(null)
   }
 
   const isSshKey = authMethod === "ssh-key"
@@ -366,15 +369,24 @@ export default function NewInstancePage() {
               const docker = p.capSet === "docker" || p.capSet === "full"
               const dockerLabel = !p.capSet || p.capSet === "minimal" ? "No Docker" : p.capSet === "docker" ? "Docker" : "Docker (Full)"
               const selected = selectedPlanId === p.id
+              // Docker-capable plans need the dedicated node pool, which does
+              // not have enough compute yet. Keep the card visible so customers
+              // can see what is coming, but do not let them order it.
+              const capacityPending = docker
               return (
                 <Card
                   key={p.id}
                   onClick={() => {
+                    if (capacityPending) return
                     setSelectedPlanId(p.id)
                     syncFormSelection({ planId: p.id })
                   }}
+                  aria-disabled={capacityPending}
                   className={cn(
-                    "h-full cursor-pointer transition-colors",
+                    "h-full transition-colors",
+                    capacityPending
+                      ? "cursor-not-allowed opacity-75"
+                      : "cursor-pointer",
                     selected
                       ? "ring-2 ring-brand border-brand bg-card/50"
                       : "border-border-subtle hover:border-border/60 hover:bg-surface/50",
@@ -406,6 +418,18 @@ export default function NewInstancePage() {
                         <span className="tabular-nums text-text">{p.storageGb} GB</span>
                       </div>
                     </div>
+                    {capacityPending && (
+                      <div
+                        role="note"
+                        className="flex items-start gap-1.5 rounded-lg border border-warning/30 bg-warning/[0.06] px-2.5 py-2 text-[11px] leading-relaxed text-warning"
+                      >
+                        <Icon name="clock" size="xs" className="mt-0.5 shrink-0" />
+                        <span>
+                          Docker capacity is being expanded. This plan isn&rsquo;t available to order
+                          yet &mdash; coming soon.
+                        </span>
+                      </div>
+                    )}
                     <div className="mt-auto pt-1">
                       <span
                         className={cn(

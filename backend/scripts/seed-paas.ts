@@ -406,6 +406,11 @@ const PLANS = [
   },
 ];
 
+// Plans we catalogue but cannot sell yet: the fleet has no node with enough
+// RAM to guarantee an 8 GB instance. Keep the definitions so prices/specs stay
+// in one place, but never seed them as ACTIVE.
+const DISABLED_PLAN_SLUGS = new Set(["pro", "pro-dedicated"]);
+
 // Base region of the current fleet. Per-region overrides that are absent fall
 // back to `priceNgn`; keep this in sync with the regions nodes actually report.
 const BASE_REGION = "eu-central";
@@ -430,8 +435,9 @@ async function main() {
     }
 
     // Seed plans — opt-in only. The live catalog already has plan documents
-    // (free/starter/basic/standard/pro); overwriting their prices is a billing
-    // decision, not a catalog sync. Set SEED_PLANS=1 to touch plans.
+    // (free/starter/basic/standard, with pro/pro-dedicated disabled); overwriting
+    // their prices is a billing decision, not a catalog sync. Set SEED_PLANS=1
+    // to touch plans.
     if (process.env.SEED_PLANS === "1") {
       for (const plan of PLANS) {
         await PlanModel.findOneAndUpdate(
@@ -440,7 +446,9 @@ async function main() {
             $set: {
               ...plan,
               regionPrices: { [BASE_REGION]: plan.priceNgn },
-              status: PlanStatus.ACTIVE,
+              status: DISABLED_PLAN_SLUGS.has(plan.slug)
+                ? PlanStatus.DISABLED
+                : PlanStatus.ACTIVE,
               updatedAt: new Date(),
             },
           },
