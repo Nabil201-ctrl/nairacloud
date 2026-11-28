@@ -324,14 +324,17 @@ export class SchedulerService {
   }
 
   /**
-   * Hard pool split: Docker/DinD clusters only on allowsContainerization
-   * nodes; minimal (no nested Docker) clusters only on the other pool.
-   * Legacy nodes with the flag unset treat purpose=dedicated as Docker pool.
+   * Elevated Docker/DinD profiles require both an enabled Docker pool and an
+   * explicitly dedicated node. The pool flag alone is not a tenant boundary.
+   * Minimal workloads may still use shared Docker-pool capacity safely.
    */
   private containerizationCompatible(n: Node, opts?: ScheduleOpts): boolean {
     const capSet = (opts?.capSet || 'minimal').toLowerCase();
     const needsDocker = capSet === 'docker' || capSet === 'full';
-    return needsDocker === this.nodeAllowsContainerization(n);
+    const dedicated = ((n as { purpose?: string }).purpose || 'public') === 'dedicated';
+    const dockerPool = this.nodeAllowsContainerization(n);
+    if (needsDocker) return dedicated && dockerPool;
+    return !(dedicated && dockerPool);
   }
 
   private nodeAllowsContainerization(n: Node): boolean {
