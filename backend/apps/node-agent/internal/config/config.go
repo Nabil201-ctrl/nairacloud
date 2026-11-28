@@ -48,8 +48,9 @@ type Config struct {
 	// profiles; on a shared node those are clamped to "minimal" so a tenant is
 	// never handed kernel-level capabilities alongside other tenants.
 	Dedicated bool
-	// AllowsContainerization marks a Docker/DinD pool node. When true (or when
-	// Dedicated is true), docker/full profiles are not clamped to minimal.
+	// AllowsContainerization marks a node that can host Docker/DinD workloads.
+	// It does not imply single tenancy and must never authorize elevated host
+	// capabilities by itself. docker/full profiles require Dedicated=true.
 	AllowsContainerization bool
 	// Runtime selects the compute backend: "docker" (default) or "incus"
 	// (secure controlled system containers on Ubuntu LTS hosts).
