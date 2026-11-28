@@ -49,6 +49,12 @@ export class AgentHmacGuard implements CanActivate {
       throw new AppError('AGENT_AUTH', 'Agent replay protection is unavailable', 503);
     }
     if (stored !== 'OK') {
+      // The Redis module's degraded no-op client also returns null. Do not
+      // misreport an unavailable replay store as a replay, and never accept
+      // requests when replay protection cannot be guaranteed.
+      if (this.redis.status !== 'ready') {
+        throw new AppError('AGENT_AUTH', 'Agent replay protection is unavailable', 503);
+      }
       throw new AppError('AGENT_AUTH', 'Replayed agent request', 401);
     }
 
