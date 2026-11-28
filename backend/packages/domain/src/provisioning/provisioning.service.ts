@@ -48,14 +48,18 @@ function sshEnabledFor(image: string): boolean {
   return !isMarketplaceAppImage(String(image));
 }
 
-/** Guest capability profile. Docker-pool nodes always get docker|full so
- * leftovers on allowsContainerization hosts pick up DinD on rebuild/create. */
+/** Elevated guest profiles are only valid on explicitly dedicated nodes
+ * in the Docker pool. Keep shared Docker-pool workloads on the minimal profile. */
 function resolveCapSet(
   planCap: string | undefined,
-  node: { allowsContainerization?: boolean },
+  node: { allowsContainerization?: boolean; purpose?: string },
 ): NonNullable<InstanceSpec['capSet']> {
   const plan = (planCap || 'minimal').toLowerCase();
-  if (node.allowsContainerization === true) {
+  const dedicated = node.purpose === 'dedicated';
+  const dockerPool =
+    node.allowsContainerization === true ||
+    (node.allowsContainerization == null && dedicated);
+  if (dedicated && dockerPool) {
     return plan === 'full' ? 'full' : 'docker';
   }
   return 'minimal';
@@ -289,7 +293,7 @@ export class ProvisioningService {
         // "minimal" (legacy leftovers / single-pool fleets).
         capSet: resolveCapSet(
           (plan as any).capSet,
-          selectedNode as { allowsContainerization?: boolean },
+          selectedNode as { allowsContainerization?: boolean; purpose?: string },
         ),
         // Pass explicit port mappings from the plan for services-only
         // deployments (e.g. hosting API backends on ports 80, 443, 3000).
@@ -869,7 +873,7 @@ export class ProvisioningService {
     }
     const capSet = resolveCapSet(
       (plan as { capSet?: string } | null)?.capSet,
-      node as { allowsContainerization?: boolean },
+      node as { allowsContainerization?: boolean; purpose?: string },
     );
     const nodePublicIp = (node as { ip?: string }).ip;
     const nodeName = (node as { name?: string }).name;
