@@ -63,7 +63,14 @@ describe('AgentHmacGuard', () => {
 
   it('fails closed when Redis is unavailable', async () => {
     const { guard, context, redis } = setup();
-    (redis.set as jest.Mock).mockRejectedValue(new Error('Redis unavailable'));
+    (redis.set as unknown as jest.Mock).mockRejectedValue(new Error('Redis unavailable'));
+
+    await expect(guard.canActivate(context)).rejects.toThrow('Agent replay protection is unavailable');
+  });
+
+  it('fails closed when the degraded Redis client cannot store replay keys', async () => {
+    const { guard, context, redis } = setup(null);
+    (redis as any).status = 'end';
 
     await expect(guard.canActivate(context)).rejects.toThrow('Agent replay protection is unavailable');
   });
