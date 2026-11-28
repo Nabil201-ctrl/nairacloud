@@ -384,9 +384,11 @@ curl -s -b "$JAR" -H "x-csrf-token: $CSRF" -X POST "$API/admin/nodes/<nodeId>/ma
 - `purpose` is a **label only** for tenancy/allowlist UX — the scheduler keys off `isPrivate` for
   private placement, never `purpose` alone. Setting purpose `partner` on a node and expecting partner
   traffic to land there does nothing on its own; set the allowlist.
-- `allowsContainerization` is the **Docker vs no-Docker pool** switch. Docker (`capSet=docker|full`)
-  and no-Docker (`capSet=minimal`) clusters **never share a node**. Set it at onboard or via
-  `PATCH /admin/nodes/:id/containerization`. Incus nodes stay no-Docker.
+- `allowsContainerization` is a **runtime capability/pool flag, not a tenancy boundary**. `docker` and
+  `full` profiles (which grant `SYS_ADMIN`/`NET_ADMIN` or `--privileged`) are eligible only on nodes
+  with `purpose=dedicated` **and** Docker-pool support enabled. Shared Docker-pool nodes run only
+  `minimal` workloads. Set the pool flag at onboard or via `PATCH /admin/nodes/:id/containerization`.
+  Incus nodes stay no-Docker.
 
 ### 5.4 Per-instance fate from the Instances page
 
@@ -586,11 +588,11 @@ Verified against the code at the time of writing. Rows 1–3 were fixed on `main
 > `NairaCloud Sensitive Mount Detected` already is — the genuinely escape-only signals
 > (kernel module load, `/dev/mem`, KVM/GPU devices, raw I/O) keep enforcing quarantine.
 
-> **Docker-in-Docker is opt-in per node pool.** Mark a host with `allowsContainerization: true`
-> (`PATCH /admin/nodes/:id/containerization` or the onboard checkbox). That node then accepts **only**
-> `docker`/`full` plans. Nodes with the flag off accept **only** `minimal` (no nested Docker) plans.
-> The two pools never mix. Legacy: if the flag is unset, `purpose=dedicated` still counts as Docker pool.
-> Existing *running* instances keep their current caps until recreated.
+> **Docker-in-Docker requires a dedicated node.** `allowsContainerization: true` only marks Docker-pool
+> support; it does not prove single tenancy. The scheduler places `docker`/`full` plans only on nodes
+> with `purpose=dedicated` and Docker-pool support enabled. Shared Docker-pool nodes can run `minimal`
+> workloads but cannot receive elevated profiles. Existing *running* instances keep their current caps
+> until they are safely recreated or migrated.
 
 ---
 
