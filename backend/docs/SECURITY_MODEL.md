@@ -94,8 +94,11 @@ Falco/watchdog stack. See [`SECURE_HOST.md`](./SECURE_HOST.md).
 
 **Restrictions:**
 - **Dedicated (single-tenant) nodes only** — `SYS_ADMIN`/`NET_ADMIN` are escape
-  and spoofing surfaces, so the scheduler pins DinD plans to `purpose=dedicated`
-  nodes and the agent clamps the profile to `minimal` on any other node.
+  and spoofing surfaces. The agent requires the node's explicit
+  `NAIRACLOUD_DEDICATED=true` setting before allowing this profile; the
+  `NAIRACLOUD_ALLOWS_CONTAINERIZATION` feature flag alone never authorizes
+  elevated capabilities. The agent clamps the profile to `minimal` on every
+  shared node, even when it belongs to the Docker/DinD pool.
 - `CAP_DAC_READ_SEARCH` is **not** granted (it bypasses file read/search
   permission checks and nested dockerd does not need it).
 - `/proc/sys` is remounted read-only at boot (see network/host hardening).
