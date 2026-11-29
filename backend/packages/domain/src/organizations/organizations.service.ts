@@ -92,6 +92,7 @@ export class OrganizationsService {
 
   async resolveWorkspaceContext(userId: string, organizationId: string, requestedWorkspaceId?: string) {
     await this.assertMember(userId, organizationId);
+    await this.ensureDefaultWorkspace(userId, organizationId);
     if (requestedWorkspaceId) {
       const workspace = await WorkspaceModel.findOne({
         _id: requestedWorkspaceId,
