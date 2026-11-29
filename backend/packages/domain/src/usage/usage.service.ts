@@ -669,7 +669,7 @@ export class UsageService {
 
     const updatedAt = new Date();
     await InstanceModel.updateOne(
-      { _id: instanceId },
+      { _id: instanceId, ...(workspaceId ? { workspaceId } : { userId }) },
       {
         $set: {
           allocatedCpu: nextCpu,
@@ -727,7 +727,7 @@ export class UsageService {
 
     const updatedAt = new Date();
     await InstanceModel.updateOne(
-      { _id: instanceId },
+      { _id: instanceId, ...(workspaceId ? { workspaceId } : { userId }) },
       { $set: { activeUsersCount: count, activeUsersUpdatedAt: updatedAt, updatedAt } },
     );
     return {
@@ -990,7 +990,7 @@ export class UsageService {
   async setPayAsYouGo(userId: string, instanceId: string, enabled: boolean, workspaceId?: string) {
     const instance = await InstanceModel.findOne({
       _id: instanceId,
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
     });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
