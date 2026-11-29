@@ -57,6 +57,7 @@ const settings: NavScope = {
       id: "settings",
       items: [
         { id: "settings-general", label: "General", href: "/dashboard/settings", icon: "user", match: "exact", keywords: ["profile", "name", "email"] },
+        { id: "settings-workspaces", label: "Workspaces", href: "/dashboard/settings/workspaces", icon: "users", keywords: ["organization", "team", "projects"] },
         { id: "settings-delete", label: "Delete account", href: "/dashboard/settings/delete", icon: "trash", keywords: ["danger", "remove"] },
       ],
     },
