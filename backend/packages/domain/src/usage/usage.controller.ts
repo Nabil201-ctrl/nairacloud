@@ -37,22 +37,22 @@ export class UsageController {
 
   @Get('summary')
   summary(@CurrentUser() user: AuthenticatedUser) {
-    return this.usage.summary(user.id);
+    return this.usage.summary(user.id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('history')
   history(@CurrentUser() user: AuthenticatedUser, @Query() q: HistoryQuery) {
-    return this.usage.history(user.id, q.months);
+    return this.usage.history(user.id, q.months, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('series')
   series(@CurrentUser() user: AuthenticatedUser, @Query() q: SeriesQuery) {
-    return this.usage.series(user.id, q.range ?? '24h');
+    return this.usage.series(user.id, q.range ?? '24h', (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('health')
   health(@CurrentUser() user: AuthenticatedUser) {
-    return this.usage.health(user.id);
+    return this.usage.health(user.id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('billing-estimate')
@@ -61,7 +61,7 @@ export class UsageController {
       'Estimate the next renewal bill from plan base plus peak CPU/RAM and egress (PAYG resource usage)',
   })
   billingEstimate(@CurrentUser() user: AuthenticatedUser) {
-    return this.usage.billingEstimate(user.id);
+    return this.usage.billingEstimate(user.id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('payg-rates')
@@ -78,6 +78,6 @@ export class UsageController {
       'Daily estimated NGN cost for PAYG instances (plan prorate + peak CPU/RAM/egress overages)',
   })
   paygCostSeries(@CurrentUser() user: AuthenticatedUser, @Query() q: PaygCostSeriesQuery) {
-    return this.usage.paygCostSeries(user.id, q.days ?? 30);
+    return this.usage.paygCostSeries(user.id, q.days ?? 30, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 }
