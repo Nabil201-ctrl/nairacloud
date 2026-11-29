@@ -278,6 +278,12 @@ export class BillingService {
         const subscription = instance
           ? await SubscriptionModel.findOne({ instanceId: instance.id }).session(tx)
           : null;
+        if (instance) {
+          await PaymentModel.updateOne(
+            { _id: payment.id },
+            { $set: { organizationId: instance.organizationId, workspaceId: instance.workspaceId } },
+          ).session(tx);
+        }
         if (instance && !subscription) {
           const sub = await SubscriptionModel.create(
             [
@@ -327,6 +333,8 @@ export class BillingService {
             { _id: subscription.id },
             {
               $set: {
+                organizationId: instance.organizationId,
+                workspaceId: instance.workspaceId,
                 status: 'ACTIVE',
                 nextBillingDate: addMonth(subscription.nextBillingDate),
                 graceEndsAt: null,
