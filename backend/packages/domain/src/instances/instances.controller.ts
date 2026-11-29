@@ -259,7 +259,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() dto: ReportActiveUsersDto,
   ) {
-    return this.usage.reportActiveUsers(user.id, id, dto.activeUsers);
+    return this.usage.reportActiveUsers(user.id, id, dto.activeUsers, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Post(':id/resources')
@@ -275,7 +275,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() dto: RankUpResourcesDto,
   ) {
-    return this.usage.rankUpResources(user.id, id, dto);
+    return this.usage.rankUpResources(user.id, id, dto, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Post(':id/pay-as-you-go')
@@ -291,7 +291,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() body: { enabled?: boolean },
   ) {
-    return this.usage.setPayAsYouGo(user.id, id, Boolean(body?.enabled));
+    return this.usage.setPayAsYouGo(user.id, id, Boolean(body?.enabled), (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Post(':id/action')
