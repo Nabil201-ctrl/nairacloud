@@ -2,7 +2,11 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 
 const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || process.env.API_URL || "https://api.nairacloud.xyz"
+  process.env.NEXT_PUBLIC_API_URL ||
+  process.env.API_URL ||
+  (process.env.NODE_ENV === "development"
+    ? ""
+    : "https://api.deplogram.app")
 
 export type SessionUser = {
   id: string

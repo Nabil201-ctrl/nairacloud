@@ -12,8 +12,8 @@ import {
   Role,
   SubStatus,
   UserStatus,
+  DeploymentState,
 } from './enums';
-
 export interface User {
   id: string;
   email: string;
@@ -518,6 +518,77 @@ export interface Cluster {
   monthlyExtraUsd?: number;
   /** Plan price + managed dependencies, USD/month. */
   monthlyTotalUsd?: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ProjectConfig {
+  buildCommand?: string | null;
+  startCommand?: string | null;
+  port?: number | null;
+  rootDirectory?: string | null;
+}
+
+export interface ProjectEnvVar {
+  key: string;
+  value: string | null;
+}
+
+export interface Project {
+  id: string;
+  organizationId: string;
+  workspaceId: string;
+  userId: string;
+  name: string;
+  slug: string;
+  repository: string;
+  branch: string;
+  runtime: string;
+  config: ProjectConfig;
+  env: ProjectEnvVar[];
+  /** NairaCloud instance this project deploys onto (buy-and-run target). */
+  targetInstanceId?: string | null;
+  /** When provisioning a new cluster as part of deploy (deploy-directly), the
+   * plan + image the customer wants us to provision. */
+  pendingPlanId?: string | null;
+  pendingImage?: string | null;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface DeploymentCommit {
+  sha: string;
+  message?: string | null;
+  branch?: string | null;
+  author?: { name?: string | null; avatarUrl?: string | null } | null;
+}
+
+export interface DeploymentConfigSnapshot {
+  runtimeVersion?: string | null;
+  buildCommand?: string | null;
+  startCommand?: string | null;
+  port?: number | null;
+}
+
+export interface Deployment {
+  id: string;
+  organizationId: string;
+  workspaceId: string;
+  userId: string;
+  projectId: string;
+  projectName: string;
+  runtime: string;
+  state: DeploymentState;
+  trigger: 'git' | 'manual' | 'redeploy' | 'rollback';
+  live: boolean;
+  commit: DeploymentCommit;
+  config: DeploymentConfigSnapshot;
+  url?: string | null;
+  /** NairaCloud instance this deployment runs on. */
+  instanceId?: string | null;
+  previousLiveId?: string | null;
+  durationSeconds?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

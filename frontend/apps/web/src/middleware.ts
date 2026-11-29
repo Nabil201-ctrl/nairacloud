@@ -19,7 +19,7 @@ import type { NextRequest } from "next/server"
 
 const API_URL = (() => {
   const configured = process.env.NEXT_PUBLIC_API_URL || process.env.API_URL || ""
-  const base = /^https?:\/\//.test(configured) ? configured : "https://api.nairacloud.xyz"
+  const base = /^https?:\/\//.test(configured) ? configured : "https://api.deplogram.app"
   return base.replace(/\/+$/, "")
 })()
 
