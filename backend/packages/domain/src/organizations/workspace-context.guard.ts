@@ -27,8 +27,9 @@ export class WorkspaceContextGuard implements CanActivate {
       if (Array.isArray(partnerWorkspaceId)) {
         throw new AppError('INVALID_WORKSPACE_CONTEXT', 'Only one X-NairaCloud-Workspace-Id may be supplied', 400);
       }
-      if (typeof partnerWorkspaceId !== 'string' || !partnerWorkspaceId.trim()) {
-        throw new AppError('WORKSPACE_CONTEXT_REQUIRED', 'Partner instance requests require X-NairaCloud-Workspace-Id', 400);
+      if (partnerWorkspaceId === undefined) return true;
+      if (typeof partnerWorkspaceId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(partnerWorkspaceId.trim())) {
+        throw new AppError('INVALID_WORKSPACE_CONTEXT', 'X-NairaCloud-Workspace-Id is invalid', 400);
       }
       const normalizedWorkspaceId = partnerWorkspaceId.trim();
       request.workspaceId = normalizedWorkspaceId;
