@@ -154,6 +154,8 @@ export class SubscriptionsService {
       const reference = `nc_renew_${randomToken(10)}`;
       await PaymentModel.create({
         userId: sub.userId,
+        organizationId: sub.organizationId,
+        workspaceId: sub.workspaceId,
         subscriptionId: sub.id,
         instanceId: sub.instanceId,
         reference,
