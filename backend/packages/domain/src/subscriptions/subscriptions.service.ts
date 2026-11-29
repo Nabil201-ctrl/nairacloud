@@ -51,8 +51,12 @@ export class SubscriptionsService {
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
   ) {}
 
-  async listForUser(userId: string) {
-    const subs = await SubscriptionModel.find({ userId }).sort({ createdAt: -1 });
+  async listForUser(userId: string, organizationId?: string, workspaceId?: string) {
+    const instanceIds = workspaceId ? await InstanceModel.find({ workspaceId }).distinct('_id') : [];
+    const where = workspaceId
+      ? { $or: [{ workspaceId }, { instanceId: { $in: instanceIds } }] }
+      : organizationId ? { organizationId } : { userId };
+    const subs = await SubscriptionModel.find(where).sort({ createdAt: -1 });
     return Promise.all(
       subs.map(async (sub) => {
         const plan = await PlanModel.findOne({ _id: sub.planId });
@@ -76,8 +80,14 @@ export class SubscriptionsService {
     userId: string,
     id: string,
     dto: { action?: 'cancel' | 'upgrade' | 'downgrade'; planId?: string },
+    organizationId?: string,
+    workspaceId?: string,
   ) {
-    const sub = await SubscriptionModel.findOne({ _id: id, userId });
+    const instanceIds = workspaceId ? await InstanceModel.find({ workspaceId }).distinct('_id') : [];
+    const where = workspaceId
+      ? { _id: id, $or: [{ workspaceId }, { instanceId: { $in: instanceIds } }] }
+      : organizationId ? { _id: id, organizationId } : { _id: id, userId };
+    const sub = await SubscriptionModel.findOne(where);
     if (!sub) throw new AppError('NOT_FOUND', 'Subscription not found', 404);
     if (dto.action === 'cancel') {
       await SubscriptionModel.updateOne(
