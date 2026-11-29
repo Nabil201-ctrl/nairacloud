@@ -5,6 +5,7 @@ import {
   OrganizationMemberModel,
   OrganizationModel,
   WorkspaceModel,
+  InstanceModel,
 } from '@nairacloud/mongoose';
 
 type WorkspaceRecord = {
@@ -114,20 +115,31 @@ export class OrganizationsService {
 
   private async ensureDefaultWorkspace(userId: string, organizationId: string) {
     const existing = await WorkspaceModel.findOne({ organizationId, isDefault: true }).lean();
-    if (existing) return existing;
+    if (existing) {
+      await InstanceModel.updateMany(
+        { organizationId, workspaceId: { $exists: false } },
+        { $set: { workspaceId: String(existing._id) } },
+      );
+      return existing;
+    }
     const organization = await OrganizationModel.findOne({ _id: organizationId }).lean();
     if (!organization) throw new AppError('NOT_FOUND', 'Organization not found', 404);
     const baseName = organization.name?.trim() || 'Default';
     const name = baseName.toLowerCase().includes('workspace') ? baseName : `${baseName} workspace`;
     const slug = `default-${this.slugify(baseName) || 'workspace'}`;
     try {
-      return await WorkspaceModel.create({
+      const created = await WorkspaceModel.create({
         organizationId,
         name,
         slug,
         createdBy: organization.ownerId || userId,
         isDefault: true,
       });
+      await InstanceModel.updateMany(
+        { organizationId, workspaceId: { $exists: false } },
+        { $set: { workspaceId: String(created._id) } },
+      );
+      return created;
     } catch {
       // A concurrent request may have created the default workspace first.
       const raced = await WorkspaceModel.findOne({ organizationId, isDefault: true }).lean();
