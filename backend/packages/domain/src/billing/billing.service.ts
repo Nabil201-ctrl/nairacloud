@@ -58,7 +58,7 @@ export class BillingService {
       ...(organizationId ? { organizationId } : {}),
     });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
-    const user = await UserModel.findOne({ _id: instance.userId });
+    const user = await UserModel.findOne({ _id: userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
     const email = user.email?.trim();
     if (!email) {
@@ -108,7 +108,13 @@ export class BillingService {
         amountKobo,
         reference,
         callbackUrl: this.frontendUrl('/billing/callback'),
-        metadata: { instanceId, userId, planId: instance.planId },
+        metadata: {
+          instanceId,
+          userId,
+          organizationId: instance.organizationId ?? organizationId,
+          workspaceId: instance.workspaceId ?? workspaceId,
+          planId: instance.planId,
+        },
       });
       return {
         authorization_url: init.authorization_url,
