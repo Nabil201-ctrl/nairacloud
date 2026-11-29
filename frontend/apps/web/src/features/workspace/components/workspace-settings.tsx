@@ -43,25 +43,29 @@ export function WorkspaceSettings() {
 
   return (
     <div className="grid gap-8">
-      <PageSection
-        title="Create a workspace"
-        description="Workspaces separate projects and infrastructure within your organization. Organization members can access its workspaces."
-        variant="card"
-      >
-        <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row">
-          <Input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. Production"
-            aria-label="Workspace name"
-            maxLength={80}
-          />
-          <Button type="submit" loading={createWorkspace.isPending} disabled={!name.trim()}>
-            <Icon name="plus" />
-            Create workspace
-          </Button>
-        </form>
-      </PageSection>
+      {organization.role === "owner" ? (
+        <PageSection
+          title="Create a workspace"
+          description="Workspaces separate projects and infrastructure within your organization. Organization members can access its workspaces."
+          variant="card"
+        >
+          <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row">
+            <Input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="e.g. Production"
+              aria-label="Workspace name"
+              maxLength={80}
+            />
+            <Button type="submit" loading={createWorkspace.isPending} disabled={!name.trim()}>
+              <Icon name="plus" />
+              Create workspace
+            </Button>
+          </form>
+        </PageSection>
+      ) : (
+        <p className="text-sm text-muted-foreground">Only organization owners can create workspaces. You can still switch between available workspaces.</p>
+      )}
 
       <PageSection title="Your workspaces" description={organization.name} variant="card">
         <div className="divide-y divide-border">
