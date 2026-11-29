@@ -39,6 +39,7 @@ import {
   UsageRollupModel,
   UserModel,
   WaitlistEntryModel,
+  WorkspaceModel,
 } from './schemas';
 
 const modelProviders: Provider[] = [
@@ -80,6 +81,7 @@ const modelProviders: Provider[] = [
   { provide: 'UsageRollupModel', useValue: UsageRollupModel },
   { provide: 'UserModel', useValue: UserModel },
   { provide: 'WaitlistEntryModel', useValue: WaitlistEntryModel },
+  { provide: 'WorkspaceModel', useValue: WorkspaceModel },
 ];
 
 @Global()
