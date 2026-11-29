@@ -109,6 +109,22 @@ const organizationMemberSchema = new Schema(
   baseOpts,
 );
 
+const workspaceSchema = new Schema(
+  {
+    _id: stringId,
+    organizationId: { type: String, required: true, index: true },
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    slug: { type: String, required: true, trim: true, lowercase: true },
+    createdBy: { type: String, required: true },
+    isDefault: { type: Boolean, default: false },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+workspaceSchema.index({ organizationId: 1, slug: 1 }, { unique: true });
+workspaceSchema.index({ organizationId: 1, createdAt: 1 });
+
 const sshKeySchema = new Schema(
   {
     _id: stringId,
@@ -1443,6 +1459,7 @@ const UserModel = getModel('User', userSchema);
 const RefreshTokenModel = getModel('RefreshToken', refreshTokenSchema);
 const OrganizationModel = getModel('Organization', organizationSchema);
 const OrganizationMemberModel = getModel('OrganizationMember', organizationMemberSchema);
+const WorkspaceModel = getModel('Workspace', workspaceSchema);
 const SshKeyModel = getModel('SshKey', sshKeySchema);
 const ApiKeyModel = getModel('ApiKey', apiKeySchema);
 const ServiceAgentKeyModel = getModel('ServiceAgentKey', serviceAgentKeySchema);
@@ -1650,6 +1667,7 @@ export {
   NotificationSettingsModel,
   OrganizationMemberModel,
   OrganizationModel,
+  WorkspaceModel,
   PaymentMethodModel,
   PaymentModel,
   PlanModel,
