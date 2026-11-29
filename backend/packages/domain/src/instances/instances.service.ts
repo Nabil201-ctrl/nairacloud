@@ -499,6 +499,7 @@ export class InstancesService {
       const instance = await InstanceModel.create({
         userId,
         organizationId: orgId,
+        ...(workspaceId ? { workspaceId } : {}),
         planId: plan.id,
         hostname,
         image: dto.image,
