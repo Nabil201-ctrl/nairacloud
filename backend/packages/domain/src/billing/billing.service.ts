@@ -51,8 +51,12 @@ export class BillingService {
     private readonly referrals: ReferralService,
   ) {}
 
-  async checkout(userId: string, instanceId: string) {
-    const instance = await InstanceModel.findOne({ _id: instanceId, userId });
+  async checkout(userId: string, instanceId: string, organizationId?: string, workspaceId?: string) {
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      ...(workspaceId ? { workspaceId } : { userId }),
+      ...(organizationId ? { organizationId } : {}),
+    });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     const user = await UserModel.findOne({ _id: instance.userId });
     if (!user) throw new AppError('NOT_FOUND', 'User not found', 404);
@@ -90,6 +94,8 @@ export class BillingService {
     const reference = `nc-${randomToken(12)}`;
     await PaymentModel.create({
       userId,
+      organizationId: instance.organizationId ?? organizationId,
+      workspaceId: instance.workspaceId ?? workspaceId,
       instanceId,
       reference,
       amountNgn,
@@ -277,6 +283,8 @@ export class BillingService {
             [
               {
                 userId: payment.userId,
+                organizationId: instance.organizationId ?? payment.organizationId,
+                workspaceId: instance.workspaceId ?? payment.workspaceId,
                 instanceId: instance.id,
                 planId: instance.planId,
                 status: 'ACTIVE',
@@ -295,6 +303,9 @@ export class BillingService {
             [
               {
                 userId: payment.userId,
+                organizationId: instance.organizationId ?? payment.organizationId,
+                workspaceId: instance.workspaceId ?? payment.workspaceId,
+                instanceId: instance.id,
                 subscriptionId: subDoc.id,
                 paymentId: payment.id,
                 amountNgn: payment.amountNgn,
