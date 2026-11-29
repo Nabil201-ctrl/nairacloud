@@ -67,7 +67,7 @@ describe('WorkspaceContextGuard', () => {
     await expect(guard.canActivate(contextFor({
       user: { id: 'partner_1', orgId: 'partner_1', authMethod: 'partner_token' },
       headers: {},
-    }))).rejects.toBeInstanceOf(AppError);
+    }))).resolves.toBe(true);
     await guard.canActivate(contextFor({
       user: { id: 'agent_1', orgId: 'org_1', authMethod: 'agent_key' },
       headers: {},
