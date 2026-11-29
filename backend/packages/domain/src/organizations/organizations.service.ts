@@ -89,6 +89,22 @@ export class OrganizationsService {
     return this.serializeWorkspace(updated as unknown as WorkspaceRecord);
   }
 
+  async resolveWorkspaceContext(userId: string, organizationId: string, requestedWorkspaceId?: string) {
+    await this.assertMember(userId, organizationId);
+    if (requestedWorkspaceId) {
+      const workspace = await WorkspaceModel.findOne({
+        _id: requestedWorkspaceId,
+        organizationId,
+      }).lean();
+      if (!workspace) throw new AppError('WORKSPACE_FORBIDDEN', 'Workspace is not part of your active organization', 403);
+      return this.serializeWorkspace(workspace as unknown as WorkspaceRecord);
+    }
+    await this.ensureDefaultWorkspace(userId, organizationId);
+    const workspace = await WorkspaceModel.findOne({ organizationId, isDefault: true }).lean();
+    if (!workspace) throw new AppError('WORKSPACE_NOT_FOUND', 'Default workspace could not be resolved', 404);
+    return this.serializeWorkspace(workspace as unknown as WorkspaceRecord);
+  }
+
   async getWorkspaceForUser(userId: string, workspaceId: string) {
     const workspace = await WorkspaceModel.findOne({ _id: workspaceId }).lean();
     if (!workspace) throw new AppError('NOT_FOUND', 'Workspace not found', 404);
