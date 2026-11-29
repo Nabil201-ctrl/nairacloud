@@ -1,8 +1,16 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
+
+function activeWorkspaceId(user: AuthenticatedUser): string | undefined {
+  const workspaceId = activeWorkspaceId(user);
+  if (user.role === 'PARTNER' && !workspaceId) {
+    throw new ForbiddenException('Partner workspace context is required');
+  }
+  return workspaceId;
+}
 import { UsageService } from './usage.service';
 
 class HistoryQuery {
