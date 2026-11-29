@@ -163,7 +163,7 @@ export class BillingController {
   @Get('subscriptions')
   @ApiCookieAuth('access-cookie')
   listSubs(@CurrentUser() user: AuthenticatedUser) {
-    return this.subscriptions.listForUser(user.id);
+    return this.subscriptions.listForUser(user.id, user.orgId, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Patch('subscriptions/:id')
@@ -173,26 +173,26 @@ export class BillingController {
     @Param('id') id: string,
     @Body() dto: UpdateSubDto,
   ) {
-    return this.subscriptions.update(user.id, id, dto);
+    return this.subscriptions.update(user.id, id, dto, user.orgId, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('invoices')
   @ApiCookieAuth('access-cookie')
   listInvoices(@CurrentUser() user: AuthenticatedUser, @Query() q: PaginationQueryDto) {
-    return this.invoices.listForUser(user.id, q.page, q.limit);
+    return this.invoices.listForUser(user.id, q.page, q.limit, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('invoices/:id')
   @ApiCookieAuth('access-cookie')
   @ApiOperation({ summary: 'Invoice details (ownership-scoped)' })
   getInvoice(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.invoices.getForUser(user.id, id);
+    return this.invoices.getForUser(user.id, id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('invoices/:id/pdf')
   @ApiCookieAuth('access-cookie')
   invoicePdf(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.invoices.pdf(user.id, id);
+    return this.invoices.pdf(user.id, id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('payment-methods')
