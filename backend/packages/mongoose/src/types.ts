@@ -60,6 +60,17 @@ export interface OrganizationMember {
   createdAt: Date;
 }
 
+export interface Workspace {
+  id: string;
+  organizationId: string;
+  name: string;
+  slug: string;
+  createdBy: string;
+  isDefault: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface SshKey {
   id: string;
   userId: string;
