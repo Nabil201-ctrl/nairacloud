@@ -33,7 +33,7 @@ export function WorkspaceSettings() {
     }
   }
 
-  if (organizationsQuery.isPending || workspacesQuery.isPending) {
+  if (organizationsQuery.isPending || (organization && workspacesQuery.isPending)) {
     return <div className="grid gap-3"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>
   }
 
