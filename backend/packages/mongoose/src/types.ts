@@ -170,6 +170,7 @@ export interface Instance {
   id: string;
   userId: string;
   organizationId: string;
+  workspaceId?: string | null;
   nodeId?: string | null;
   planId: string;
   hostname: string;
