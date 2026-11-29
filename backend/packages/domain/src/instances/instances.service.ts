@@ -652,6 +652,12 @@ export class InstancesService {
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
+  /** Enforce active-workspace ownership before any controller operation on an instance. */
+  async assertWorkspaceAccess(userId: string, id: string, role?: string, workspaceId?: string) {
+    if (!workspaceId) return;
+    await this.get(userId, id, role, { revealSecrets: false }, workspaceId);
+  }
+
   async get(
     userId: string,
     id: string,
