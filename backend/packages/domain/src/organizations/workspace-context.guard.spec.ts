@@ -51,16 +51,23 @@ describe('WorkspaceContextGuard', () => {
     expect(organizations.resolveWorkspaceContext).toHaveBeenCalledWith('user_1', 'org_1', 'w_default');
   });
 
-  it('does not apply customer workspace resolution to partner or agent principals', async () => {
+  it('accepts a trusted partner workspace header without resolving a customer organization', async () => {
     const organizations = {
       resolveWorkspaceContext: jest.fn(),
     } as unknown as OrganizationsService;
     const guard = new WorkspaceContextGuard(organizations);
 
-    await guard.canActivate(contextFor({
+    const partnerRequest = {
+      user: { id: 'partner_1', orgId: 'partner_1', authMethod: 'partner_token' },
+      headers: { 'x-nairacloud-workspace-id': 'ws_deplogram_1' },
+    };
+    await guard.canActivate(contextFor(partnerRequest));
+    expect(partnerRequest.workspaceId).toBe('ws_deplogram_1');
+    expect(partnerRequest.organizationId).toBe('partner_1');
+    await expect(guard.canActivate(contextFor({
       user: { id: 'partner_1', orgId: 'partner_1', authMethod: 'partner_token' },
       headers: {},
-    }));
+    }))).rejects.toBeInstanceOf(AppError);
     await guard.canActivate(contextFor({
       user: { id: 'agent_1', orgId: 'org_1', authMethod: 'agent_key' },
       headers: {},
