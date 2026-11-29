@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiOperation,
@@ -40,6 +40,7 @@ import {
   UpdateSiteRouteDto,
 } from './dto/instance.dto';
 import { InstancesService } from './instances.service';
+import { InstanceWorkspaceGuard } from './instance-workspace.guard';
 import { UsageService } from '../usage/usage.service';
 
 class ReportActiveUsersDto {
@@ -148,6 +149,7 @@ class PatchInstanceDto {
 @ApiTags('Instances')
 @ApiCookieAuth('access-cookie')
 @Controller('instances')
+@UseGuards(InstanceWorkspaceGuard)
 export class InstancesController {
   constructor(
     private readonly instances: InstancesService,
