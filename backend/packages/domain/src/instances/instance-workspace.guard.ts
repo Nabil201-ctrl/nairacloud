@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { InstancesService } from './instances.service';
 
 /**
@@ -19,6 +19,7 @@ export class InstanceWorkspaceGuard implements CanActivate {
         role?: string;
         workspaceId?: string;
         authMethod?: string;
+        orgId?: string;
       };
     }>();
     const id = request.params?.id;
@@ -27,8 +28,11 @@ export class InstanceWorkspaceGuard implements CanActivate {
 
     // These non-user principals are intentionally excluded from the customer
     // workspace context guard and are authorized by their dedicated credentials.
-    if (user.authMethod === 'agent_key' || user.authMethod === 'partner_token') return true;
-    if (!user.workspaceId) return true;
+    if (user.authMethod === 'agent_key' || user.authMethod === 'partner_token' || user.role === 'PARTNER') return true;
+    if (!user.workspaceId) {
+      if (user.orgId) throw new ForbiddenException('Workspace context is required for instance access');
+      return true;
+    }
 
     await this.instances.assertWorkspaceAccess(user.id, id, user.role, user.workspaceId);
     return true;
