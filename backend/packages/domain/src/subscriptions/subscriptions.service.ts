@@ -170,6 +170,9 @@ export class SubscriptionsService {
               [
                 {
                   userId: sub.userId,
+                  organizationId: sub.organizationId,
+                  workspaceId: sub.workspaceId,
+                  instanceId: sub.instanceId,
                   subscriptionId: sub.id,
                   paymentId: payment.id,
                   amountNgn,
