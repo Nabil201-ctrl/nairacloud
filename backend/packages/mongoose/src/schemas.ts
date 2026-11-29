@@ -323,6 +323,8 @@ const instanceSchema = new Schema(
     _id: stringId,
     userId: { type: String },
     organizationId: { type: String },
+    /** Organization workspace owning this instance. */
+    workspaceId: { type: String, index: true },
     partnerId: { type: String }, // partner program that this instance was provisioned for
     nodeId: { type: String },
     planId: { type: String },
