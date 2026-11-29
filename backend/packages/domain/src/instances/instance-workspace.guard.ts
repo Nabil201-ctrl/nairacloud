@@ -26,9 +26,14 @@ export class InstanceWorkspaceGuard implements CanActivate {
     const user = request.user;
     if (!id || !user?.id) return true;
 
-    // These non-user principals are intentionally excluded from the customer
-    // workspace context guard and are authorized by their dedicated credentials.
-    if (user.authMethod === 'agent_key' || user.authMethod === 'partner_token' || user.role === 'PARTNER') return true;
+    // Node agents use their dedicated HMAC identity. Partner tokens must also
+    // carry the Deplogram workspace resolved by its authenticated session.
+    if (user.authMethod === 'agent_key') return true;
+    if (user.authMethod === 'partner_token' || user.role === 'PARTNER') {
+      if (!user.workspaceId) throw new ForbiddenException('Partner workspace context is required');
+      await this.instances.assertWorkspaceAccess(user.id, id, user.role, user.workspaceId);
+      return true;
+    }
     if (!user.workspaceId) {
       if (user.orgId) throw new ForbiddenException('Workspace context is required for instance access');
       return true;
