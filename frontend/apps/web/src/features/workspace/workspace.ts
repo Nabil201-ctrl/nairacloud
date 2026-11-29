@@ -14,8 +14,8 @@ export type Account = z.infer<typeof accountSchema>
 
 export const organizationSchema = z.object({
   id: z.string(),
-  name: z.string(),
-  ownerId: z.string(),
+  name: z.string().nullish().transform((name) => name ?? "Organization"),
+  ownerId: z.string().nullish().transform((ownerId) => ownerId ?? ""),
   role: z.enum(["owner", "member"]),
   createdAt: z.coerce.date(),
 })
