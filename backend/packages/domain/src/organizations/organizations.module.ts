@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
+import { OrganizationsController } from './organizations.controller';
+import { OrganizationsService } from './organizations.service';
 
-/**
- * MVP: one user = one org, created at signup. Module is a placeholder so
- * the control plane can grow team invites without a rewrite.
- */
-@Module({})
+@Module({
+  controllers: [OrganizationsController],
+  providers: [OrganizationsService],
+  exports: [OrganizationsService],
+})
 export class OrganizationsModule {}
