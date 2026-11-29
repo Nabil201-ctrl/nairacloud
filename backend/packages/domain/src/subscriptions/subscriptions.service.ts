@@ -6,6 +6,8 @@ import { AppError, JOBS, QUEUES, randomToken } from '@nairacloud/common';
 import {
   InstanceModel,
   InstanceStatus,
+  OrganizationMemberModel,
+  OrgMemberRole,
   InvoiceModel,
   MongooseService,
   NodeModel,
@@ -89,6 +91,17 @@ export class SubscriptionsService {
       : organizationId ? { _id: id, organizationId } : { _id: id, userId };
     const sub = await SubscriptionModel.findOne(where);
     if (!sub) throw new AppError('NOT_FOUND', 'Subscription not found', 404);
+    const instance = await InstanceModel.findOne({ _id: sub.instanceId }).select({ organizationId: 1 });
+    const billingOrganizationId = organizationId ?? sub.organizationId ?? instance?.organizationId;
+    if (billingOrganizationId) {
+      const membership = await OrganizationMemberModel.findOne({
+        userId,
+        organizationId: billingOrganizationId,
+      }).lean();
+      if (!membership || membership.role !== OrgMemberRole.owner) {
+        throw new AppError('FORBIDDEN', 'Only the organization owner can change billing subscriptions', 403);
+      }
+    }
     if (dto.action === 'cancel') {
       await SubscriptionModel.updateOne(
         { _id: id },
