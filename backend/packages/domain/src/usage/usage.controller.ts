@@ -5,7 +5,7 @@ import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
 
 function activeWorkspaceId(user: AuthenticatedUser): string | undefined {
-  const workspaceId = activeWorkspaceId(user);
+  const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
   if (user.role === 'PARTNER' && !workspaceId) {
     throw new ForbiddenException('Partner workspace context is required');
   }
@@ -45,22 +45,22 @@ export class UsageController {
 
   @Get('summary')
   summary(@CurrentUser() user: AuthenticatedUser) {
-    return this.usage.summary(user.id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    return this.usage.summary(user.id, activeWorkspaceId(user));
   }
 
   @Get('history')
   history(@CurrentUser() user: AuthenticatedUser, @Query() q: HistoryQuery) {
-    return this.usage.history(user.id, q.months, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    return this.usage.history(user.id, q.months, activeWorkspaceId(user));
   }
 
   @Get('series')
   series(@CurrentUser() user: AuthenticatedUser, @Query() q: SeriesQuery) {
-    return this.usage.series(user.id, q.range ?? '24h', (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    return this.usage.series(user.id, q.range ?? '24h', activeWorkspaceId(user));
   }
 
   @Get('health')
   health(@CurrentUser() user: AuthenticatedUser) {
-    return this.usage.health(user.id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    return this.usage.health(user.id, activeWorkspaceId(user));
   }
 
   @Get('billing-estimate')
@@ -69,7 +69,7 @@ export class UsageController {
       'Estimate the next renewal bill from plan base plus peak CPU/RAM and egress (PAYG resource usage)',
   })
   billingEstimate(@CurrentUser() user: AuthenticatedUser) {
-    return this.usage.billingEstimate(user.id, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    return this.usage.billingEstimate(user.id, activeWorkspaceId(user));
   }
 
   @Get('payg-rates')
@@ -86,6 +86,6 @@ export class UsageController {
       'Daily estimated NGN cost for PAYG instances (plan prorate + peak CPU/RAM/egress overages)',
   })
   paygCostSeries(@CurrentUser() user: AuthenticatedUser, @Query() q: PaygCostSeriesQuery) {
-    return this.usage.paygCostSeries(user.id, q.days ?? 30, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    return this.usage.paygCostSeries(user.id, q.days ?? 30, activeWorkspaceId(user));
   }
 }
