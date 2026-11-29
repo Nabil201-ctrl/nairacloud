@@ -667,6 +667,9 @@ const agentJobSchema = new Schema(
 const subscriptionSchema = new Schema(
   {
     _id: stringId,
+    /** Organization is the billing principal; userId remains the initiating actor/legacy payer. */
+    organizationId: { type: String, index: true },
+    workspaceId: { type: String, index: true },
     userId: { type: String },
     instanceId: { type: String },
     planId: { type: String },
@@ -685,6 +688,8 @@ const subscriptionSchema = new Schema(
 const paymentSchema = new Schema(
   {
     _id: stringId,
+    organizationId: { type: String, index: true },
+    workspaceId: { type: String, index: true },
     userId: { type: String },
     subscriptionId: { type: String },
     instanceId: { type: String },
@@ -704,6 +709,9 @@ const paymentSchema = new Schema(
 const invoiceSchema = new Schema(
   {
     _id: stringId,
+    organizationId: { type: String, index: true },
+    workspaceId: { type: String, index: true },
+    instanceId: { type: String, index: true },
     userId: { type: String },
     partnerId: { type: String }, // partner program this invoice is billed to
     subscriptionId: { type: String },
