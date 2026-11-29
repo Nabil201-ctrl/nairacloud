@@ -1020,7 +1020,10 @@ export class UsageService {
       $set.allocatedStorageGb = plan.storageGb;
     }
 
-    await InstanceModel.updateOne({ _id: instanceId }, { $set });
+    await InstanceModel.updateOne(
+      { _id: instanceId, ...(workspaceId ? { workspaceId } : { userId }) },
+      { $set },
+    );
 
     if (!enabled) {
       try {
