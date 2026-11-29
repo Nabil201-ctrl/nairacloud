@@ -166,7 +166,13 @@ export class InstancesController {
 
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Query() q: PaginationQueryDto) {
-    return this.instances.list(user.id, q.page, q.limit, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    return this.instances.list(
+      user.id,
+      q.page,
+      q.limit,
+      (user as AuthenticatedUser & { workspaceId?: string }).workspaceId,
+      user.orgId,
+    );
   }
 
   @Get('health')
