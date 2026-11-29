@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import mongoose, { type ClientSession } from 'mongoose';
+import { WorkspaceModel } from './schemas';
 
 @Injectable()
 export class MongooseService implements OnModuleInit, OnModuleDestroy {
@@ -17,6 +18,9 @@ export class MongooseService implements OnModuleInit, OnModuleDestroy {
     if (mongoose.connection.readyState === 0) {
       await mongoose.connect(uri, { serverSelectionTimeoutMS: 15_000 });
     }
+    // This model is new to the platform. Create its declared indexes explicitly because
+    // autoIndex is disabled globally; createIndexes is additive and does not drop indexes.
+    await WorkspaceModel.createIndexes();
     this.logger.log('connected to MongoDB');
   }
 
