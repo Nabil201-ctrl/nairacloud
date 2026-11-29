@@ -1,14 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { AppError, paginationMeta } from '@nairacloud/common';
-import { InvoiceModel } from '@nairacloud/mongoose';
+import { InstanceModel, InvoiceModel, SubscriptionModel } from '@nairacloud/mongoose';
 
 @Injectable()
 export class InvoicesService {
   private async subscriptionIdsForWorkspace(workspaceId: string): Promise<string[]> {
-    const { InstanceModel, SubscriptionModel } = await import('@nairacloud/mongoose');
-    const instances = await InstanceModel.find({ workspaceId }).select({ _id: 1 });
-    return SubscriptionModel.find({ instanceId: { $in: instances.map((item) => item.id) } })
-      .distinct('_id');
+    const instanceIds = await InstanceModel.find({ workspaceId }).distinct('_id');
+    return SubscriptionModel.find({ instanceId: { $in: instanceIds } }).distinct('_id');
   }
 
   async listForUser(userId: string, page: number, limit: number, workspaceId?: string) {
