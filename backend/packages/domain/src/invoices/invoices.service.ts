@@ -4,8 +4,22 @@ import { InvoiceModel } from '@nairacloud/mongoose';
 
 @Injectable()
 export class InvoicesService {
-  async listForUser(userId: string, page: number, limit: number) {
-    const where = { userId };
+  private async subscriptionIdsForWorkspace(workspaceId: string): Promise<string[]> {
+    const { InstanceModel, SubscriptionModel } = await import('@nairacloud/mongoose');
+    const instances = await InstanceModel.find({ workspaceId }).select({ _id: 1 });
+    return SubscriptionModel.find({ instanceId: { $in: instances.map((item) => item.id) } })
+      .distinct('_id');
+  }
+
+  async listForUser(userId: string, page: number, limit: number, workspaceId?: string) {
+    const where = workspaceId
+      ? {
+          $or: [
+            { workspaceId },
+            { subscriptionId: { $in: await this.subscriptionIdsForWorkspace(workspaceId) } },
+          ],
+        }
+      : { userId };
     const [total, items] = await Promise.all([
       InvoiceModel.countDocuments(where),
       InvoiceModel.find(where)
@@ -16,14 +30,26 @@ export class InvoicesService {
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
-  async getForUser(userId: string, id: string) {
-    const invoice = await InvoiceModel.findOne({ _id: id, userId });
+  async getForUser(userId: string, id: string, workspaceId?: string) {
+    const where = workspaceId
+      ? { _id: id, $or: [
+          { workspaceId },
+          { subscriptionId: { $in: await this.subscriptionIdsForWorkspace(workspaceId) } },
+        ] }
+      : { _id: id, userId };
+    const invoice = await InvoiceModel.findOne(where);
     if (!invoice) throw new AppError('NOT_FOUND', 'Invoice not found', 404);
     return invoice;
   }
 
-  async pdf(userId: string, id: string) {
-    const invoice = await InvoiceModel.findOne({ _id: id, userId });
+  async pdf(userId: string, id: string, workspaceId?: string) {
+    const where = workspaceId
+      ? { _id: id, $or: [
+          { workspaceId },
+          { subscriptionId: { $in: await this.subscriptionIdsForWorkspace(workspaceId) } },
+        ] }
+      : { _id: id, userId };
+    const invoice = await InvoiceModel.findOne(where);
     if (!invoice) throw new AppError('NOT_FOUND', 'Invoice not found', 404);
     if (invoice.pdfUrl) return { url: invoice.pdfUrl };
 
