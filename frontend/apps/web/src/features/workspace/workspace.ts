@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query"
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { z } from "zod"
 
 import { apiFetch } from "@/lib/api-client"
@@ -80,4 +80,26 @@ export function useOrganizations() {
 
 export function useWorkspaces(organizationId: string) {
   return useQuery(workspacesQuery(organizationId))
+}
+
+export function useCreateWorkspace(organizationId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => apiFetch(
+      `/v1/organizations/${encodeURIComponent(organizationId)}/workspaces`,
+      { method: "POST", json: { name }, schema: workspaceSchema },
+    ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKeys.workspaces(organizationId) }),
+  })
+}
+
+export function useRenameWorkspace(workspaceId: string, organizationId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => apiFetch(
+      `/v1/workspaces/${encodeURIComponent(workspaceId)}`,
+      { method: "PATCH", json: { name }, schema: workspaceSchema },
+    ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKeys.workspaces(organizationId) }),
+  })
 }
