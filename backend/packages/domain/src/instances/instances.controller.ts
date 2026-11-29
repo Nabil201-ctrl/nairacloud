@@ -161,7 +161,7 @@ export class InstancesController {
     summary: 'Create an instance. Paid plans try wallet deduction; otherwise checkout.',
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateInstanceDto) {
-    return this.instances.create(user.id, user.orgId, dto);
+    return this.instances.create(user.id, user.orgId, dto, user.authMethod);
   }
 
   @Get()
