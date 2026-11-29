@@ -74,7 +74,12 @@ export class BillingController {
       'Create a Paystack transaction. Frontend must not treat the redirect as payment success.',
   })
   checkout(@CurrentUser() user: AuthenticatedUser, @Body() dto: CheckoutDto) {
-    return this.billing.checkout(user.id, dto.instanceId);
+    return this.billing.checkout(
+      user.id,
+      dto.instanceId,
+      user.orgId,
+      (user as AuthenticatedUser & { workspaceId?: string }).workspaceId,
+    );
   }
 
   /**
