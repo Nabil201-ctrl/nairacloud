@@ -167,8 +167,8 @@ export class SubscriptionsService {
       const reference = `nc_renew_${randomToken(10)}`;
       await PaymentModel.create({
         userId: sub.userId,
-        organizationId: sub.organizationId,
-        workspaceId: sub.workspaceId,
+        organizationId: sub.organizationId ?? instance.organizationId,
+        workspaceId: sub.workspaceId ?? instance.workspaceId,
         subscriptionId: sub.id,
         instanceId: sub.instanceId,
         reference,
@@ -195,8 +195,8 @@ export class SubscriptionsService {
               [
                 {
                   userId: sub.userId,
-                  organizationId: sub.organizationId,
-                  workspaceId: sub.workspaceId,
+                  organizationId: sub.organizationId ?? instance.organizationId,
+                  workspaceId: sub.workspaceId ?? instance.workspaceId,
                   instanceId: sub.instanceId,
                   subscriptionId: sub.id,
                   paymentId: payment.id,
@@ -214,6 +214,8 @@ export class SubscriptionsService {
               { _id: sub.id },
               {
                 $set: {
+                  organizationId: sub.organizationId ?? instance.organizationId,
+                  workspaceId: sub.workspaceId ?? instance.workspaceId,
                   nextBillingDate: addMonth(sub.nextBillingDate),
                   status: 'ACTIVE',
                   graceEndsAt: null,
