@@ -18,7 +18,24 @@ export class WorkspaceContextGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<WorkspaceAwareRequest>();
     const user = request.user;
-    if (!user?.id || !user.orgId || user.authMethod === 'partner_token' || user.authMethod === 'agent_key') return true;
+    if (!user?.id || !user.orgId || user.authMethod === 'agent_key') return true;
+
+    // Partner tokens are server-to-server credentials. Deplogram supplies its
+    // authenticated workspace ID; never accept this context from browser auth.
+    if (user.authMethod === 'partner_token') {
+      const partnerWorkspaceId = request.headers['x-nairacloud-workspace-id'];
+      if (Array.isArray(partnerWorkspaceId)) {
+        throw new AppError('INVALID_WORKSPACE_CONTEXT', 'Only one X-NairaCloud-Workspace-Id may be supplied', 400);
+      }
+      if (typeof partnerWorkspaceId !== 'string' || !partnerWorkspaceId.trim()) {
+        throw new AppError('WORKSPACE_CONTEXT_REQUIRED', 'Partner instance requests require X-NairaCloud-Workspace-Id', 400);
+      }
+      const normalizedWorkspaceId = partnerWorkspaceId.trim();
+      request.workspaceId = normalizedWorkspaceId;
+      request.organizationId = user.orgId;
+      (user as AuthenticatedUser & { workspaceId?: string }).workspaceId = normalizedWorkspaceId;
+      return true;
+    }
 
     const rawWorkspaceId = request.headers['x-workspace-id'];
     if (Array.isArray(rawWorkspaceId)) {
