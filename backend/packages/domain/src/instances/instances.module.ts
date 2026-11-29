@@ -7,6 +7,7 @@ import { SecurityModule } from '../security/security.module';
 import { UsageModule } from '../usage/usage.module';
 import { InstancesController } from './instances.controller';
 import { InstancesService } from './instances.service';
+import { InstanceWorkspaceGuard } from './instance-workspace.guard';
 
 @Module({
   imports: [
@@ -18,7 +19,7 @@ import { InstancesService } from './instances.service';
     SchedulerModule,
   ],
   controllers: [InstancesController],
-  providers: [InstancesService],
+  providers: [InstancesService, InstanceWorkspaceGuard],
   exports: [InstancesService],
 })
 export class InstancesModule {}
