@@ -578,10 +578,17 @@ export class InstancesService {
     };
   }
 
-  async list(userId: string, page: number, limit: number, workspaceId?: string) {
+  async list(
+    userId: string,
+    page: number,
+    limit: number,
+    workspaceId?: string,
+    organizationId?: string,
+  ) {
     const where = {
-      userId,
-      ...(workspaceId ? { workspaceId } : {}),
+      ...(workspaceId && organizationId
+        ? { organizationId, workspaceId }
+        : { userId }),
       deletedAt: null,
       status: { $ne: InstanceStatus.DELETED },
     };
@@ -657,7 +664,12 @@ export class InstancesService {
       ...(workspaceId ? { workspaceId } : {}),
     });
     if (!instance || instance.deletedAt) throw new AppError('NOT_FOUND', 'Instance not found', 404);
-    if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
+    if (
+      instance.userId !== userId &&
+      (!workspaceId || instance.workspaceId !== workspaceId) &&
+      role !== 'ADMIN' &&
+      role !== 'SUPPORT'
+    ) {
       throw new AppError('NOT_FOUND', 'Instance not found', 404);
     }
     const [plan, node, subscription, usage] = await Promise.all([
