@@ -1254,9 +1254,9 @@ export class InstancesService {
   /**
    * Fleet health for every non-deleted instance owned by the user.
    */
-  async fleetHealth(userId: string) {
+  async fleetHealth(userId: string, workspaceId?: string) {
     const instances = await InstanceModel.find({
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
       status: { $ne: InstanceStatus.DELETED },
     }).lean();
