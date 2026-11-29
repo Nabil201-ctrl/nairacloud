@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import mongoose, { type ClientSession } from 'mongoose';
-import { WorkspaceModel } from './schemas';
+import { InvoiceModel, PaymentModel, SubscriptionModel, WorkspaceModel } from './schemas';
 
 @Injectable()
 export class MongooseService implements OnModuleInit, OnModuleDestroy {
@@ -21,6 +21,22 @@ export class MongooseService implements OnModuleInit, OnModuleDestroy {
     // This model is new to the platform. Create its declared indexes explicitly because
     // autoIndex is disabled globally; createIndexes is additive and does not drop indexes.
     await WorkspaceModel.createIndexes();
+    // autoIndex is disabled globally; add only the indexes needed for the new
+    // organization/workspace billing principal without rebuilding legacy indexes.
+    await Promise.all([
+      SubscriptionModel.collection.createIndex(
+        { organizationId: 1, workspaceId: 1 },
+        { name: 'subscription_org_workspace_idx', sparse: true },
+      ),
+      PaymentModel.collection.createIndex(
+        { organizationId: 1, workspaceId: 1 },
+        { name: 'payment_org_workspace_idx', sparse: true },
+      ),
+      InvoiceModel.collection.createIndex(
+        { organizationId: 1, workspaceId: 1 },
+        { name: 'invoice_org_workspace_idx', sparse: true },
+      ),
+    ]);
     this.logger.log('connected to MongoDB');
   }
 
