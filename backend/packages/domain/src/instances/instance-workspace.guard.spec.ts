@@ -39,10 +39,13 @@ describe('InstanceWorkspaceGuard', () => {
       params: { id: 'instance_1' },
       user: { id: 'user_1', role: 'USER', orgId: 'org_1' },
     }))).rejects.toBeInstanceOf(ForbiddenException);
-    expect(instances.assertWorkspaceAccess).not.toHaveBeenCalled();
+    expect(instances.assertWorkspaceAccess).toHaveBeenCalledTimes(1);
+    expect(instances.assertWorkspaceAccess).toHaveBeenCalledWith(
+      'partner_1', 'instance_1', 'PARTNER', 'ws_deplogram_1',
+    );
   });
 
-  it('does not apply instance workspace checks to agent or partner principals', async () => {
+  it('skips agent principals but scopes partner principals to the supplied workspace', async () => {
     const instances = {
       assertWorkspaceAccess: jest.fn(),
     } as unknown as InstancesService;
@@ -54,7 +57,7 @@ describe('InstanceWorkspaceGuard', () => {
     }));
     await guard.canActivate(contextFor({
       params: { id: 'instance_1' },
-      user: { id: 'partner_1', role: 'PARTNER', orgId: 'partner_1' },
+      user: { id: 'partner_1', role: 'PARTNER', authMethod: 'partner_token', orgId: 'partner_1', workspaceId: 'ws_deplogram_1' },
     }));
 
     expect(instances.assertWorkspaceAccess).not.toHaveBeenCalled();
