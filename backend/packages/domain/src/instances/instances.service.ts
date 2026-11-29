@@ -246,6 +246,7 @@ export class InstancesService {
       env?: Record<string, string>;
       managedServices?: string[];
     },
+    workspaceId?: string,
   ) {
     if (!ALL_IMAGES.includes(dto.image as (typeof ALL_IMAGES)[number])) {
       throw new AppError('INVALID_IMAGE', 'Image is not supported', 400);
@@ -432,6 +433,7 @@ export class InstancesService {
       const instance = await InstanceModel.create({
         userId,
         organizationId: orgId,
+        ...(workspaceId ? { workspaceId } : {}),
         partnerId: orgId,
         planId: plan.id,
         hostname,
@@ -468,6 +470,7 @@ export class InstancesService {
       const instance = await InstanceModel.create({
         userId,
         organizationId: orgId,
+        ...(workspaceId ? { workspaceId } : {}),
         planId: plan.id,
         hostname,
         image: dto.image,
@@ -574,8 +577,13 @@ export class InstancesService {
     };
   }
 
-  async list(userId: string, page: number, limit: number) {
-    const where = { userId, deletedAt: null, status: { $ne: InstanceStatus.DELETED } };
+  async list(userId: string, page: number, limit: number, workspaceId?: string) {
+    const where = {
+      userId,
+      ...(workspaceId ? { workspaceId } : {}),
+      deletedAt: null,
+      status: { $ne: InstanceStatus.DELETED },
+    };
     const [total, rows] = await Promise.all([
       InstanceModel.countDocuments(where),
       InstanceModel.find(where)
@@ -636,8 +644,17 @@ export class InstancesService {
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
-  async get(userId: string, id: string, role?: string, opts?: { revealSecrets?: boolean }) {
-    const instance = await InstanceModel.findOne({ _id: id });
+  async get(
+    userId: string,
+    id: string,
+    role?: string,
+    opts?: { revealSecrets?: boolean },
+    workspaceId?: string,
+  ) {
+    const instance = await InstanceModel.findOne({
+      _id: id,
+      ...(workspaceId ? { workspaceId } : {}),
+    });
     if (!instance || instance.deletedAt) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     if (instance.userId !== userId && role !== 'ADMIN' && role !== 'SUPPORT') {
       throw new AppError('NOT_FOUND', 'Instance not found', 404);
