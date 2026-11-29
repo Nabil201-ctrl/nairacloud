@@ -161,12 +161,12 @@ export class InstancesController {
     summary: 'Create an instance. Paid plans try wallet deduction; otherwise checkout.',
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateInstanceDto) {
-    return this.instances.create(user.id, user.orgId, dto);
+    return this.instances.create(user.id, user.orgId, dto, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Query() q: PaginationQueryDto) {
-    return this.instances.list(user.id, q.page, q.limit);
+    return this.instances.list(user.id, q.page, q.limit, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get('health')
@@ -202,7 +202,7 @@ export class InstancesController {
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.get(user.id, id, user.role, {
       revealSecrets: user.authMethod !== 'agent_key',
-    });
+    }, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get(':id/health')
