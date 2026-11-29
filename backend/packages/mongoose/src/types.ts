@@ -247,6 +247,8 @@ export interface AgentJob {
 
 export interface Subscription {
   id: string;
+  organizationId?: string | null;
+  workspaceId?: string | null;
   userId: string;
   instanceId: string;
   planId: string;
@@ -262,6 +264,8 @@ export interface Subscription {
 
 export interface Payment {
   id: string;
+  organizationId?: string | null;
+  workspaceId?: string | null;
   userId: string;
   subscriptionId?: string | null;
   instanceId?: string | null;
@@ -278,6 +282,9 @@ export interface Payment {
 
 export interface Invoice {
   id: string;
+  organizationId?: string | null;
+  workspaceId?: string | null;
+  instanceId?: string | null;
   userId: string;
   subscriptionId?: string | null;
   paymentId?: string | null;
