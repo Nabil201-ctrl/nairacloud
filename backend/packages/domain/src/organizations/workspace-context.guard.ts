@@ -33,6 +33,7 @@ export class WorkspaceContextGuard implements CanActivate {
     request.workspace = workspace;
     request.workspaceId = workspace.id;
     request.organizationId = workspace.organizationId;
+    (user as AuthenticatedUser & { workspaceId?: string }).workspaceId = workspace.id;
     return true;
   }
 }
