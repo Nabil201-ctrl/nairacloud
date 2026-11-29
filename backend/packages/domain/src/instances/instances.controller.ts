@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiOperation,
@@ -163,16 +163,20 @@ export class InstancesController {
     summary: 'Create an instance. Paid plans try wallet deduction; otherwise checkout.',
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateInstanceDto) {
-    return this.instances.create(user.id, user.orgId, dto, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
+    const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
+    if (user.role === 'PARTNER' && !workspaceId) throw new ForbiddenException('Partner workspace context is required');
+    return this.instances.create(user.id, user.orgId, dto, workspaceId);
   }
 
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Query() q: PaginationQueryDto) {
+    const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
+    if (user.role === 'PARTNER' && !workspaceId) throw new ForbiddenException('Partner workspace context is required');
     return this.instances.list(
       user.id,
       q.page,
       q.limit,
-      (user as AuthenticatedUser & { workspaceId?: string }).workspaceId,
+      workspaceId,
       user.orgId,
     );
   }
@@ -180,7 +184,9 @@ export class InstancesController {
   @Get('health')
   @ApiOperation({ summary: 'Fleet health: instance + nested service status for the account' })
   fleetHealth(@CurrentUser() user: AuthenticatedUser) {
-    return this.instances.fleetHealth(user.id);
+    const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
+    if (user.role === 'PARTNER' && !workspaceId) throw new ForbiddenException('Partner workspace context is required');
+    return this.instances.fleetHealth(user.id, workspaceId);
   }
 
   @Get('hostname/:hostname/available')
