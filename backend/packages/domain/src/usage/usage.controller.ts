@@ -3,6 +3,7 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
+import { UsageService } from './usage.service';
 
 function activeWorkspaceId(user: AuthenticatedUser): string | undefined {
   const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
@@ -11,7 +12,6 @@ function activeWorkspaceId(user: AuthenticatedUser): string | undefined {
   }
   return workspaceId;
 }
-import { UsageService } from './usage.service';
 
 class HistoryQuery {
   @IsOptional()
