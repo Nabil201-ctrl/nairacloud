@@ -94,10 +94,10 @@ export class SubscriptionsService {
     const instance = await InstanceModel.findOne({ _id: sub.instanceId }).select({ organizationId: 1 });
     const billingOrganizationId = organizationId ?? sub.organizationId ?? instance?.organizationId;
     if (billingOrganizationId) {
-      const membership = await OrganizationMemberModel.findOne({
+      const membership = (await OrganizationMemberModel.findOne({
         userId,
         organizationId: billingOrganizationId,
-      }).lean();
+      }).lean()) as any;
       if (!membership || membership.role !== OrgMemberRole.owner) {
         throw new AppError('FORBIDDEN', 'Only the organization owner can change billing subscriptions', 403);
       }

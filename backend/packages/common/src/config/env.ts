@@ -5,7 +5,7 @@ export const envSchema = z.object({
   APP_NAME: z.string().default('nairacloud'),
   APP_URL: z.string().default('http://localhost:3000'),
   FRONTEND_URL: z.string().default('http://localhost:3001'),
-  CORS_ORIGINS: z.string().default('http://localhost:3001,http://localhost:3003'),
+  CORS_ORIGINS: z.string().default('http://localhost:3001,http://localhost:3003,https://console.deplogram.app'),
 
   API_PORT: z.coerce.number().default(3000),
   WS_PORT: z.coerce.number().default(3002),

@@ -202,7 +202,7 @@ export type LegalDocument = {
 };
 
 function base(): string {
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
+  return process.env.NEXT_PUBLIC_API_URL ?? "https://api.deplogram.app";
 }
 
 async function getJSON<T>(path: string, revalidate: number): Promise<T | null> {

@@ -21,6 +21,7 @@ import {
   Role,
   SubStatus,
   UserStatus,
+  DeploymentState,
 } from './enums';
 
 const mixed = Schema.Types.Mixed;
@@ -1611,6 +1612,87 @@ const clusterSchema = new Schema(
 const AppModel = getModel('App', appSchema);
 const ClusterModel = getModel('Cluster', clusterSchema);
 
+// ── Project + Deployment (unified Deplogram) ───────────────────────────────
+
+const projectSchema = new Schema(
+  {
+    _id: stringId,
+    organizationId: { type: String, required: true, index: true },
+    workspaceId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    slug: { type: String, required: true, trim: true, lowercase: true, index: true },
+    repository: { type: String, required: true },
+    branch: { type: String, required: true },
+    runtime: { type: String, required: true },
+    config: {
+      buildCommand: { type: String },
+      startCommand: { type: String },
+      port: { type: Number },
+      rootDirectory: { type: String },
+    },
+    env: { type: mixed, default: [] },
+    /** NairaCloud instance this project deploys onto (buy-and-run target). */
+    targetInstanceId: { type: String, index: true },
+    /** When provisioning a new cluster as part of deploy (deploy-directly), the
+     * plan + image the customer wants us to provision. Populated until a
+     * targetInstanceId is linked. */
+    pendingPlanId: { type: String, index: true },
+    pendingImage: { type: String },
+    status: { type: String, default: 'ACTIVE', index: true },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+projectSchema.index({ organizationId: 1, workspaceId: 1, slug: 1 }, { unique: true });
+projectSchema.index({ userId: 1, createdAt: -1 });
+
+const deploymentSchema = new Schema(
+  {
+    _id: stringId,
+    organizationId: { type: String, required: true, index: true },
+    workspaceId: { type: String, required: true, index: true },
+    userId: { type: String, required: true, index: true },
+    projectId: { type: String, required: true, index: true },
+    projectName: { type: String, required: true },
+    runtime: { type: String, required: true },
+    state: {
+      type: String,
+      enum: Object.values(DeploymentState),
+      default: DeploymentState.QUEUED,
+      index: true,
+    },
+    trigger: { type: String, enum: ['git', 'manual', 'redeploy', 'rollback'], default: 'git' },
+    live: { type: Boolean, default: false },
+    commit: {
+      sha: { type: String, required: true },
+      message: { type: String },
+      branch: { type: String },
+      author: { type: mixed },
+    },
+    config: {
+      runtimeVersion: { type: String },
+      buildCommand: { type: String },
+      startCommand: { type: String },
+      port: { type: Number },
+    },
+    url: { type: String },
+    /** NairaCloud instance this deployment runs on. */
+    instanceId: { type: String, index: true },
+    previousLiveId: { type: String },
+    durationSeconds: { type: Number },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+deploymentSchema.index({ projectId: 1, createdAt: -1 });
+deploymentSchema.index({ workspaceId: 1, createdAt: -1 });
+
+const ProjectModel = getModel('Project', projectSchema);
+const DeploymentModel = getModel('Deployment', deploymentSchema);
+
 /** Customer instance filesystem backup stored on the control-plane host. */
 const backupSchema = new Schema(
   {
@@ -1656,6 +1738,8 @@ export {
   AppModel,
   BackupModel,
   ClusterModel,
+  DeploymentModel,
+  ProjectModel,
   ServiceAgentKeyModel,
   AuditLogModel,
   BreachNotificationModel,
@@ -1713,6 +1797,8 @@ export type UserDocument = typeof UserModel extends Model<infer D> ? D : never;
 export type SecurityEventDocument = typeof SecurityEventModel extends Model<infer D> ? D : never;
 export type OrganizationDocument = typeof OrganizationModel extends Model<infer D> ? D : never;
 export type InstanceDocument = typeof InstanceModel extends Model<infer D> ? D : never;
+export type ProjectDocument = typeof ProjectModel extends Model<infer D> ? D : never;
+export type DeploymentDocument = typeof DeploymentModel extends Model<infer D> ? D : never;
 export type AuditLogDocument = typeof AuditLogModel extends Model<infer D> ? D : never;
 export type BuildLogDocument = typeof BuildLogModel extends Model<infer D> ? D : never;
 export type LegalAcceptanceDocument =

@@ -321,5 +321,16 @@ export const DomainRequestStatus = {
   APPROVED: 'approved',
   REJECTED: 'rejected',
 } as const;
-export type DomainRequestStatus =
-  (typeof DomainRequestStatus)[keyof typeof DomainRequestStatus];
+export type DomainRequestStatus = (typeof DomainRequestStatus)[keyof typeof DomainRequestStatus];
+
+// ── Deployment (unified Deplogram projects) ───────────────────────────────
+
+export const DeploymentState = {
+  QUEUED: 'QUEUED',
+  BUILDING: 'BUILDING',
+  DEPLOYING: 'DEPLOYING',
+  RUNNING: 'RUNNING',
+  FAILED: 'FAILED',
+  STOPPED: 'STOPPED',
+} as const;
+export type DeploymentState = (typeof DeploymentState)[keyof typeof DeploymentState];
