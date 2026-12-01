@@ -92,6 +92,10 @@ class SubmitReleaseDto {
   @MaxLength(256)
   rootDirectory?: string;
 
+  @ApiPropertyOptional({ description: 'Set true for GitHub tarball archives containing one wrapper directory' })
+  @IsOptional()
+  stripTopLevel?: boolean;
+
   @ApiProperty({ example: '64-character SHA-256 digest' })
   @IsString()
   @Matches(/^[a-f0-9]{64}$/i)
