@@ -181,12 +181,12 @@ export class BuildQueueProcessor extends WorkerHost {
       }
       const envFile = Object.entries(environment)
         .map(([key, value]) => {
-          if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || typeof value !== 'string' || value.includes('\\0')) {
+          if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || typeof value !== 'string' || value.includes('\0')) {
             throw new Error(`Invalid stored environment variable: ${key}`);
           }
           return `${key}=${this.shellQuote(value)}`;
         })
-        .join('\\n');
+        .join('\n');
       await ssh.mustExec(`mkdir -p /opt/nairacloud/deplogram/env && chmod 700 /opt/nairacloud/deplogram/env`, 15_000);
       await ssh.writeFile(envFilePath, envFile);
       await ssh.mustExec(`chmod 600 ${this.shellQuote(envFilePath)}`, 10_000);
@@ -241,13 +241,13 @@ export class BuildQueueProcessor extends WorkerHost {
 
         const listing = await ssh.exec(`tar -tvzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
         if (listing.code !== 0) throw new Error(`Artifact is not a readable gzip tar archive: ${listing.out.slice(-500)}`);
-        const entries = listing.out.split('\\n').filter(Boolean);
+        const entries = listing.out.split('\n').filter(Boolean);
         if (entries.some((line) => !['-', 'd', 'l', 'h'].includes(line[0]))) {
           throw new Error('Artifact contains a special file type that cannot be deployed');
         }
         const names = await ssh.exec(`tar -tzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
         if (names.code !== 0) throw new Error('Could not inspect artifact paths');
-        if (names.out.split('\\n').some((name) => name.startsWith('/') || name.split('/').includes('..'))) {
+        if (names.out.split('\n').some((name) => name.startsWith('/') || name.split('/').includes('..'))) {
           throw new Error('Artifact contains an unsafe path');
         }
         await ssh.mustExec(
