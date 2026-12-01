@@ -129,6 +129,8 @@ func (r *IncusRuntime) SetDomains(instanceID string, domains []string, originPor
 }
 
 func (r *IncusRuntime) dropInstanceDomains(instanceID string) {
+	r.edgeMu.Lock()
+	defer r.edgeMu.Unlock()
 	all := r.loadEdge()
 	delete(all, normalizeInstanceID(instanceID))
 	if err := r.saveEdge(all); err != nil {
