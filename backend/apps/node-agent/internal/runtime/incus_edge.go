@@ -146,6 +146,9 @@ func (r *IncusRuntime) TLSAskAllowed(domain string) bool {
 }
 
 func (r *IncusRuntime) reconcileEdge() error {
+	if _, err := exec.LookPath("caddy"); err != nil {
+		return fmt.Errorf("caddy edge proxy is not installed: %w", err)
+	}
 	manager, err := r.edgeManager()
 	if err != nil {
 		return err
