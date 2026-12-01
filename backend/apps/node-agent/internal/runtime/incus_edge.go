@@ -63,11 +63,11 @@ func (r *IncusRuntime) saveEdge(records map[string]edgeRecord) error {
 // the host edge has validated and reloaded its Caddy configuration.
 func (r *IncusRuntime) SetRoutes(instanceID string, routes []EdgeRoute) error {
 	instanceID = normalizeInstanceID(instanceID)
-	if _, err := exec.LookPath("caddy"); err != nil {
-		return fmt.Errorf("caddy edge proxy is not installed: %w", err)
-	}
 	if _, err := os.Stat(filepath.Join(r.metaFile, instanceID+".json")); err != nil {
 		return fmt.Errorf("incus instance %s is not registered on this node", instanceID)
+	}
+	if _, err := exec.LookPath("caddy"); err != nil {
+		return fmt.Errorf("caddy edge proxy is not installed: %w", err)
 	}
 	if len(routes) > maxIncusEdgeRoutes {
 		return fmt.Errorf("at most %d edge routes are allowed per instance", maxIncusEdgeRoutes)
