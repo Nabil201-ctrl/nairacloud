@@ -276,6 +276,9 @@ func (d *DockerRuntime) HealEdge() {
 // reconcileEdge returns Caddy validation/reload errors to explicit route
 // mutations. The background HealEdge loop remains best-effort.
 func (d *DockerRuntime) reconcileEdge() error {
+	if _, err := exec.LookPath("caddy"); err != nil {
+		return fmt.Errorf("caddy edge proxy is not installed: %w", err)
+	}
 	if d.edge == nil {
 		d.edge = edge.NewManager()
 	}
