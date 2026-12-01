@@ -18,6 +18,7 @@ const SHA256_RE = /^[a-f0-9]{64}$/i;
 export interface SubmitReleaseInput {
   deploymentId: string;
   instanceId: string;
+  projectId: string;
   artifactBase64: string;
   sha256: string;
   buildCommand?: string;
@@ -102,6 +103,26 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       status: 'RUNNING',
     }).lean();
     if (!instance) throw new NotFoundException('A running instance belonging to this partner was not found');
+    if (instance.deplogramProjectId && instance.deplogramProjectId !== input.projectId) {
+      throw new ConflictException('This NairaCloud instance is already assigned to another Deplogram project. Use a separate instance for each project.');
+    }
+    const assignedInstance = await InstanceModel.findOneAndUpdate(
+      {
+        _id: input.instanceId,
+        partnerId,
+        deletedAt: null,
+        status: 'RUNNING',
+        $or: [
+          { deplogramProjectId: null },
+          { deplogramProjectId: input.projectId },
+        ],
+      },
+      { $set: { deplogramProjectId: input.projectId, updatedAt: new Date() } },
+      { new: true },
+    ).lean();
+    if (!assignedInstance) {
+      throw new ConflictException('This instance was assigned to another Deplogram project concurrently.');
+    }
 
     const buffer = Buffer.from(input.artifactBase64, 'base64');
     if (!buffer.length || buffer.length > MAX_ARTIFACT_BYTES) {
@@ -151,6 +172,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       partnerId,
       deploymentId: input.deploymentId,
       instanceId: input.instanceId,
+      projectId: input.projectId,
       sourceArtifactFileId: fileId.toHexString(),
       sourceArtifactSha256: actualSha,
       artifactFileId: null,
@@ -208,6 +230,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       partnerId,
       deploymentId,
       instanceId: source.instanceId,
+      projectId: source.projectId,
       sourceArtifactFileId: null,
       sourceArtifactSha256: null,
       artifactFileId: source.artifactFileId,
@@ -369,6 +392,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   private validate(input: SubmitReleaseInput): void {
     if (!RELEASE_ID_RE.test(input.deploymentId)) throw new ConflictException('Invalid deployment ID');
     if (!input.instanceId || input.instanceId.length > 128) throw new ConflictException('Invalid instance ID');
+    if (!input.projectId || input.projectId.length > 128) throw new ConflictException('Invalid Deplogram project ID');
     if (!SHA256_RE.test(input.sha256)) throw new ConflictException('SHA-256 must be a 64-character hex digest');
     if (
       !input.artifactBase64 ||
