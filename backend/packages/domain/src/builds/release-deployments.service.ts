@@ -267,6 +267,34 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     return this.publicRelease({ ...doc, _id: result.insertedId }, this.instanceUrl(instance));
   }
 
+  /**
+   * Idempotent queue dispatch. If the API wrote the release document but Redis
+   * was unavailable, a client retry must enqueue the orphaned PENDING release.
+   * A stable BullMQ job ID prevents concurrent retries from creating duplicates.
+   */
+  private async enqueue(releaseId: string, partnerId: string): Promise<void> {
+    const jobId = `deplogram-release-${releaseId}`;
+    const existing = await this.builds.getJob(jobId);
+    if (existing) {
+      const state = await existing.getState();
+      if (['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(state)) {
+        return;
+      }
+      await existing.remove().catch(() => undefined);
+    }
+    await this.builds.add(
+      JOBS.DEPLOY_RELEASE,
+      { releaseId, partnerId },
+      {
+        jobId,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: true,
+        removeOnFail: false,
+      },
+    );
+  }
+
   async get(releaseId: string, partnerId: string) {
     const release = await this.db().collection('deplogramReleases').findOne({
       _id: this.objectId(releaseId),
