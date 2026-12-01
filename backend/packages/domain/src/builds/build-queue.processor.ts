@@ -191,18 +191,29 @@ export class BuildQueueProcessor extends WorkerHost {
       // Keep the selected candidate port stable across BullMQ retries.
       await this.releases.update(releaseKey, partnerId, { candidatePort });
       const occupied = await ssh.exec(
-        `ss -ltnH | grep -E '[:.] ${candidatePort}([[:space:]]|$)'`,
+        `ss -ltnH | grep -E '[:.]${candidatePort}([[:space:]]|$)'`,
         10_000,
         { enableGroqObserver: false },
       );
-      if (occupied.code === 0 && !release.candidatePort) {
-        candidatePort = this.candidatePort(`${releaseKey}-retry`);
+      let candidateAlreadyHealthy = false;
+      if (occupied.code === 0) {
+        const existingPid = await ssh.exec(`test -s ${this.shellQuote(pidPath)} && kill -0 "$(cat ${this.shellQuote(pidPath)})"`, 5_000, { enableGroqObserver: false });
+        if (existingPid.code === 0) {
+          const existingHealth = await ssh.exec(`curl -fsS --max-time 2 ${this.shellQuote(`http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`)} >/dev/null`, 5_000, { enableGroqObserver: false });
+          candidateAlreadyHealthy = existingHealth.code === 0;
+        }
+        if (!candidateAlreadyHealthy) {
+          candidatePort = 31000 + ((candidatePort - 31000 + 1) % 12000);
+          await this.releases.update(releaseKey, partnerId, { candidatePort });
+        }
       }
       const start = `cd ${this.shellQuote(releaseDir)} && export PORT=${candidatePort} NODE_ENV=production && ${release.startCommand}`;
-      await ssh.mustExec(
-        `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
-        15_000,
-      );
+      if (!candidateAlreadyHealthy) {
+        await ssh.mustExec(
+          `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
+          15_000,
+        );
+      }
 
       const healthUrl = `http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`;
       let healthy = false;
@@ -284,6 +295,8 @@ export class BuildQueueProcessor extends WorkerHost {
     } catch (error) {
       // Compensating transaction: restore the old edge config before clearing
       // the lock. The old process is never stopped by a failed candidate.
+      let safeToStopCandidate = !activationAttempted;
+      let recoveryFailed = false;
       if (activationAttempted && edgeAdapter && edgeRef) {
         try {
           const oldPayload = previousRoutes.map((route: SiteRoute) => ({
@@ -292,8 +305,9 @@ export class BuildQueueProcessor extends WorkerHost {
             hosts: hostsForRoute(route, instance.hostname, node.ip, node.ipv6),
           }));
           await edgeAdapter.setInstanceRoutes(edgeRef, oldPayload);
+          safeToStopCandidate = true;
           await InstanceModel.updateOne(
-            { _id: instance._id, partnerId, deplogramPendingReleaseId: releaseKey },
+            { _id: instance._id, partnerId, $or: [{ deplogramPendingReleaseId: releaseKey }, { deplogramActiveReleaseId: releaseKey }] },
             {
               $set: {
                 routes: previousRoutes,
@@ -305,6 +319,7 @@ export class BuildQueueProcessor extends WorkerHost {
             },
           );
         } catch (recoveryError) {
+          recoveryFailed = true;
           this.logger.error(`CRITICAL: release activation recovery failed for ${releaseKey}: ${(recoveryError as Error).message}`);
         }
       } else {
@@ -313,11 +328,14 @@ export class BuildQueueProcessor extends WorkerHost {
           { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
         );
       }
-      if (ssh) {
+      if (ssh && safeToStopCandidate) {
         await ssh.exec(`if [ -f ${this.shellQuote(pidPath)} ]; then kill "$(cat ${this.shellQuote(pidPath)})" 2>/dev/null || true; fi`, 10_000, { enableGroqObserver: false }).catch(() => undefined);
       }
       const message = error instanceof Error ? error.message : String(error);
-      await this.releases.update(releaseKey, partnerId, { status: 'FAILED', error: message.slice(0, 2000) });
+      await this.releases.update(releaseKey, partnerId, {
+        status: recoveryFailed ? 'RECOVERY_REQUIRED' : 'FAILED',
+        error: message.slice(0, 2000),
+      });
       throw error;
     } finally {
       ssh?.end();
@@ -431,7 +449,7 @@ export class BuildQueueProcessor extends WorkerHost {
       }
     };
 
-    ssh.exec(buildCommand, BUILD_TIMEOUT_MS, {
+    const buildExecution = ssh.exec(buildCommand, BUILD_TIMEOUT_MS, {
       onLive: (event: SshLiveEvent) => {
         if (event.kind === 'chunk') {
           stdoutChunks.push(event.text);
