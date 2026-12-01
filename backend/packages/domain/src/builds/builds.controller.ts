@@ -8,7 +8,7 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsString, IsOptional, IsInt, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsString, IsOptional, IsInt, IsObject, Matches, MaxLength, Min } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -96,6 +96,11 @@ class SubmitReleaseDto {
   @IsString()
   @Matches(/^[a-f0-9]{64}$/i)
   sha256!: string;
+
+  @ApiPropertyOptional({ description: 'Application environment variables; encrypted at rest and never returned by the release status API' })
+  @IsOptional()
+  @IsObject()
+  env?: Record<string, string>;
 
   @ApiProperty({ example: 'npm start' })
   @IsString()
