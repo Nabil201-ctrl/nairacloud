@@ -18,6 +18,8 @@ export interface SubmitReleaseInput {
   instanceId: string;
   artifactBase64: string;
   sha256: string;
+  buildCommand?: string;
+  rootDirectory?: string;
   startCommand: string;
   port: number;
   healthPath?: string;
@@ -40,8 +42,8 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       { unique: true, name: 'deplogram_release_partner_deployment_unique' },
     );
     await db.collection(`${this.bucketName}.files`).createIndex(
-      { 'metadata.partnerId': 1, 'metadata.deploymentId': 1 },
-      { unique: true, name: 'deplogram_artifact_partner_deployment_unique' },
+      { 'metadata.partnerId': 1, 'metadata.deploymentId': 1, 'metadata.artifactKind': 1 },
+      { unique: true, name: 'deplogram_artifact_kind_unique' },
     );
     await db.collection('deplogramReleases').createIndex(
       { partnerId: 1, instanceId: 1, createdAt: -1 },
@@ -240,6 +242,23 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       throw new Error('Built release artifact must be between 1 byte and 512 MiB');
     }
     const artifactSha256 = createHash('sha256').update(buffer).digest('hex');
+    const existing = await this.db().collection(`${this.bucketName}.files`).findOne({
+      'metadata.partnerId': partnerId,
+      'metadata.deploymentId': release.deploymentId,
+      'metadata.artifactKind': 'release',
+    });
+    if (existing) {
+      if (existing.metadata?.sha256 !== artifactSha256) {
+        throw new Error('A different immutable built artifact already exists for this deployment');
+      }
+      const artifact = {
+        artifactFileId: String(existing._id),
+        artifactSha256,
+        artifactBytes: buffer.length,
+      };
+      await this.update(String(release._id), partnerId, artifact);
+      return artifact;
+    }
     const fileId = new ObjectId();
     const upload = this.bucket().openUploadStreamWithId(fileId, `${release.deploymentId}.release.tar.gz`, {
       metadata: {
