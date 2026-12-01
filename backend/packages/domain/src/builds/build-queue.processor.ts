@@ -267,6 +267,15 @@ export class BuildQueueProcessor extends WorkerHost {
           : await this.releases.getSourceArtifact(release);
         await ssh.writeFile(archivePath, artifact);
 
+        const entryCount = await ssh.exec(
+          `set -o pipefail; tar -tzf ${this.shellQuote(archivePath)} | wc -l`,
+          60_000,
+          { enableGroqObserver: false },
+        );
+        const parsedEntryCount = Number(entryCount.out.trim());
+        if (entryCount.code !== 0 || !Number.isSafeInteger(parsedEntryCount) || parsedEntryCount < 1 || parsedEntryCount > 20_000) {
+          throw new Error('Artifact must contain between 1 and 20,000 filesystem entries');
+        }
         const listing = await ssh.exec(`tar -tvzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
         if (listing.code !== 0) throw new Error(`Artifact is not a readable gzip tar archive: ${listing.out.slice(-500)}`);
         const entries = listing.out.split('\n').filter(Boolean);
