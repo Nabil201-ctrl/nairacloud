@@ -13,8 +13,8 @@ export const metadata = createMetadata({
   path: "/contact",
 })
 
-export default async function ContactPage(props: PageProps<"/contact">) {
-  const { topic } = await props.searchParams
+export default function ContactPage(props: { searchParams: { topic?: string | string[] } }) {
+  const topic = props.searchParams.topic
   const defaultTopic = isContactTopic(topic) ? topic : "general"
 
   return (
