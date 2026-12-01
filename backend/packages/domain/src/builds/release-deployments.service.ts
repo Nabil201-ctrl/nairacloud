@@ -8,6 +8,8 @@ import type { Queue } from 'bullmq';
 import { InstanceModel, PartnerProgramModel } from '@nairacloud/mongoose';
 import { JOBS, QUEUES } from '@nairacloud/common';
 import { MongooseService } from '@nairacloud/mongoose';
+import { ConfigService } from '@nestjs/config';
+import { aes256GcmEncrypt } from '@nairacloud/common';
 
 const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024;
 const RELEASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -20,6 +22,7 @@ export interface SubmitReleaseInput {
   sha256: string;
   buildCommand?: string;
   rootDirectory?: string;
+  env?: Record<string, string>;
   startCommand: string;
   port: number;
   healthPath?: string;
@@ -32,6 +35,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   constructor(
     private readonly mongoose: MongooseService,
     @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
+    private readonly config: ConfigService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -129,6 +133,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactBytes: null,
       buildCommand: input.buildCommand?.trim() || null,
       rootDirectory: input.rootDirectory?.trim() || '',
+      envEnc: aes256GcmEncrypt(JSON.stringify(input.env ?? {}), this.config.getOrThrow<string>('ONBOARD_ENC_KEY')),
       startCommand: input.startCommand.trim(),
       port: input.port,
       healthPath: input.healthPath ?? '/',
@@ -177,6 +182,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactBytes: source.artifactBytes,
       buildCommand: null,
       rootDirectory: '',
+      envEnc: source.envEnc,
       startCommand: source.startCommand,
       port: source.port,
       healthPath: source.healthPath,
@@ -304,6 +310,15 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       throw new ConflictException('Artifact payload exceeds the 25 MiB limit');
     }
     if (!input.startCommand || input.startCommand.length > 1000) throw new ConflictException('Invalid start command');
+    const env = input.env ?? {};
+    if (!env || typeof env !== 'object' || Array.isArray(env) || Object.keys(env).length > 200) {
+      throw new ConflictException('Environment must be an object with at most 200 variables');
+    }
+    for (const [key, value] of Object.entries(env)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || typeof value !== 'string' || value.length > 16_384) {
+        throw new ConflictException(`Invalid environment variable: ${key}`);
+      }
+    }
     if (input.buildCommand && input.buildCommand.length > 2000) throw new ConflictException('Build command is too long');
     if (input.rootDirectory && (
       input.rootDirectory.length > 256 ||
