@@ -463,7 +463,7 @@ export default function NewInstancePage() {
                     setSelectedImage(img.value)
                     syncFormSelection({
                       image: img.value as z.infer<typeof createInstanceSchema>["image"],
-                      imageType: img.value === "wordpress" ? "app" : "os",
+                      imageType: "os",
                     })
                   }}
                   className={cn(
