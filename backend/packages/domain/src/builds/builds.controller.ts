@@ -8,7 +8,7 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsString, IsOptional, IsInt, IsObject, IsBoolean, Matches, MaxLength, Min } from 'class-validator';
+import { IsString, IsOptional, IsInt, IsObject, IsBoolean, Matches, Max, MaxLength, Min } from 'class-validator';
 import {
   AppError,
   Audit,
