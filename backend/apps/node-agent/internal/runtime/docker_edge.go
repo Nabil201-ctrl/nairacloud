@@ -167,6 +167,9 @@ func (d *DockerRuntime) SetDomains(instanceID string, domains []string, originPo
 
 func (d *DockerRuntime) SetRoutes(instanceID string, routes []EdgeRoute) error {
 	instanceID = normalizeInstanceID(instanceID)
+	if _, err := exec.LookPath("caddy"); err != nil {
+		return fmt.Errorf("caddy edge proxy is not installed: %w", err)
+	}
 	cleaned := make([]edgeRouteRec, 0, len(routes))
 	for _, r := range routes {
 		label := strings.ToLower(strings.TrimSpace(r.Label))
