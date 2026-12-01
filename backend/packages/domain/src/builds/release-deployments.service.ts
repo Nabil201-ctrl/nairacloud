@@ -22,6 +22,7 @@ export interface SubmitReleaseInput {
   sha256: string;
   buildCommand?: string;
   rootDirectory?: string;
+  stripTopLevel?: boolean;
   env?: Record<string, string>;
   startCommand: string;
   port: number;
@@ -133,6 +134,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactBytes: null,
       buildCommand: input.buildCommand?.trim() || null,
       rootDirectory: input.rootDirectory?.trim() || '',
+      stripTopLevel: input.stripTopLevel === true,
       envEnc: aes256GcmEncrypt(JSON.stringify(input.env ?? {}), this.config.getOrThrow<string>('ONBOARD_ENC_KEY')),
       startCommand: input.startCommand.trim(),
       port: input.port,
@@ -182,6 +184,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactBytes: source.artifactBytes,
       buildCommand: null,
       rootDirectory: '',
+      stripTopLevel: false,
       envEnc: source.envEnc,
       startCommand: source.startCommand,
       port: source.port,
