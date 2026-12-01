@@ -36,7 +36,9 @@ export class BuildQueueProcessor extends WorkerHost {
     if (job.name === JOBS.DEPLOY_RELEASE) {
       try {
         if (!job.data.releaseId || !job.data.partnerId) throw new Error('Release job is missing its release or partner ID');
-        await this.runReleaseDeployment(job.data.releaseId, job.data.partnerId);
+        const maxAttempts = Number(job.opts.attempts ?? 1);
+        const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
+        await this.runReleaseDeployment(job.data.releaseId, job.data.partnerId, isFinalAttempt);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.logger.error(`release deployment failed: release=${job.data.releaseId ?? 'unknown'} error=${message}`);
@@ -95,7 +97,11 @@ export class BuildQueueProcessor extends WorkerHost {
    * Deploy a pre-built immutable artifact from GridFS. The previous process
    * and edge route stay live while the candidate is staged on a separate port.
    */
-  private async runReleaseDeployment(releaseId: string, partnerId: string): Promise<void> {
+  private async runReleaseDeployment(
+    releaseId: string,
+    partnerId: string,
+    isFinalAttempt: boolean,
+  ): Promise<void> {
     const release = await this.releases.findForWorker(releaseId, partnerId);
     if (release.status === 'ACTIVE') return;
 
@@ -478,7 +484,11 @@ export class BuildQueueProcessor extends WorkerHost {
       }
       const message = error instanceof Error ? error.message : String(error);
       await this.releases.update(releaseKey, partnerId, {
-        status: recoveryFailed ? 'RECOVERY_REQUIRED' : 'FAILED',
+        status: recoveryFailed && isFinalAttempt
+          ? 'RECOVERY_REQUIRED'
+          : isFinalAttempt
+            ? 'FAILED'
+            : 'RETRYING',
         error: message.slice(0, 2000),
       });
       throw error;
