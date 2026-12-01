@@ -112,7 +112,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         immutable: true,
       },
     });
-    Readable.from(buffer).pipe(upload);
+    Readable.from([buffer]).pipe(upload);
     await finished(upload);
 
     const doc = {
