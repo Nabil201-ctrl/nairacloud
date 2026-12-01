@@ -20,8 +20,8 @@ export function generateStaticParams() {
   return posts.map((post) => ({ slug: post.slug }))
 }
 
-export async function generateMetadata(props: PageProps<"/blog/[slug]">): Promise<Metadata> {
-  const { slug } = await props.params
+export async function generateMetadata(props: { params: { slug: string } }): Promise<Metadata> {
+  const { slug } = props.params
   const post = getPost(slug)
   if (!post) return {}
   return createMetadata({ title: post.title, description: post.excerpt, path: `/blog/${post.slug}`, type: "article" })
