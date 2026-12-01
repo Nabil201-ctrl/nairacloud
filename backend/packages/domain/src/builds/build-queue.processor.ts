@@ -25,12 +25,28 @@ export class BuildQueueProcessor extends WorkerHost {
     private readonly provisioning: ProvisioningService,
     private readonly logs: LogsService,
     private readonly billing: BillingService,
+    private readonly releases: ReleaseDeploymentsService,
+    private readonly adapters: AdapterRegistry,
+    private readonly config: ConfigService,
   ) {
     super();
   }
 
-  async process(job: Job<{ buildId: string; instanceId?: string }>): Promise<void> {
+  async process(job: Job<{ buildId?: string; instanceId?: string; releaseId?: string; partnerId?: string }>): Promise<void> {
+    if (job.name === JOBS.DEPLOY_RELEASE) {
+      try {
+        if (!job.data.releaseId || !job.data.partnerId) throw new Error('Release job is missing its release or partner ID');
+        await this.runReleaseDeployment(job.data.releaseId, job.data.partnerId);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.logger.error(`release deployment failed: release=${job.data.releaseId ?? 'unknown'} error=${message}`);
+        throw err;
+      }
+      return;
+    }
+
     const { buildId, instanceId: inputInstanceId } = job.data;
+    if (!buildId) throw new Error('Build job is missing its build ID');
     this.logger.log(`build job started: build=${buildId} instance=${inputInstanceId ?? 'new'}`);
     try {
       await this.runBuild(buildId, inputInstanceId);
