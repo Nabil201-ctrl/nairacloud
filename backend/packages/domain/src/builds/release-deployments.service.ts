@@ -183,7 +183,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactSha256: source.artifactSha256,
       artifactBytes: source.artifactBytes,
       buildCommand: null,
-      rootDirectory: '',
+      rootDirectory: source.rootDirectory ?? '',
       stripTopLevel: false,
       envEnc: source.envEnc,
       startCommand: source.startCommand,
@@ -328,7 +328,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       input.rootDirectory.startsWith('/') ||
       input.rootDirectory.split(/[\\/]/).some((part) => part === '..' || part === '.')
     )) throw new ConflictException('Root directory must be a safe relative path');
-    if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535) {
+    if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65535) {
       throw new ConflictException('Application port must be between 1024 and 65535');
     }
     const path = input.healthPath ?? '/';
