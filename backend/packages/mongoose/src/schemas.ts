@@ -362,6 +362,11 @@ const instanceSchema = new Schema(
       // Every instance starts with one "web" site on guest :80.
       default: [{ label: 'web', originPort: 80, customDomains: [] }],
     },
+    /** Deplogram release pointer. Updated only after a candidate passes health checks and edge activation succeeds. */
+    deplogramActiveReleaseId: { type: String, default: null },
+    deplogramActiveReleasePort: { type: Number, default: null },
+    /** Per-instance activation lock; prevents concurrent release cutovers. */
+    deplogramPendingReleaseId: { type: String, default: null },
     sshKeyId: { type: String },
     authMethod: {
       type: String,
