@@ -27,8 +27,8 @@ export async function generateMetadata(props: { params: { slug: string } }): Pro
   return createMetadata({ title: post.title, description: post.excerpt, path: `/blog/${post.slug}`, type: "article" })
 }
 
-export default async function BlogPostPage(props: PageProps<"/blog/[slug]">) {
-  const { slug } = await props.params
+export default async function BlogPostPage(props: { params: { slug: string } }) {
+  const { slug } = props.params
   const post = getPost(slug)
   if (!post) notFound()
   const more = sortedPosts.filter((p) => p.slug !== post.slug).slice(0, 2)
