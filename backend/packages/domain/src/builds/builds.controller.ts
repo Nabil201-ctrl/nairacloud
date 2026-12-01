@@ -56,6 +56,13 @@ class TriggerBuildDto {
   command?: string;
 }
 
+class RollbackReleaseDto {
+  @ApiProperty({ example: 'dep_rollback_abc123' })
+  @IsString()
+  @MaxLength(128)
+  deploymentId!: string;
+}
+
 class SubmitReleaseDto {
   @ApiProperty({ example: 'dep_abc123' })
   @IsString()
@@ -123,7 +130,7 @@ export class BuildsController {
   async rollbackRelease(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: { deploymentId: string },
+    @Body() body: RollbackReleaseDto,
   ) {
     return this.releases.rollback(user.id, id, body.deploymentId);
   }
