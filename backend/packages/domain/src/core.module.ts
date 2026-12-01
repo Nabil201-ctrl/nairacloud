@@ -60,6 +60,8 @@ import { CsAgentModule } from './cs-agent/cs-agent.module';
 import { AgentMutationGuard } from './cs-agent/agent-mutation.guard';
 import { IdentityVerificationModule } from './identity/identity.module';
 import { SecurityModule } from './security/security.module';
+import { ProjectsModule } from './projects/projects.module';
+import { DeploymentsModule } from './deployments/deployments.module';
 
 @Module({
   imports: [
@@ -122,6 +124,8 @@ import { SecurityModule } from './security/security.module';
     MigrationsModule,
     CsAgentModule,
     IdentityVerificationModule,
+    ProjectsModule,
+    DeploymentsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },

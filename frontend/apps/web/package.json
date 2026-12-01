@@ -49,8 +49,8 @@
     "@tailwindcss/postcss": "^4",
     "@tanstack/react-query-devtools": "^5.104.2",
     "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
     "msw": "^3.0.3",
     "tailwindcss": "^4",
     "typescript": "^5"

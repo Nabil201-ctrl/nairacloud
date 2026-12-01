@@ -68,7 +68,7 @@ export class OrganizationsService {
   }
 
   async renameWorkspace(userId: string, workspaceId: string, name: string) {
-    const workspace = await WorkspaceModel.findOne({ _id: workspaceId }).lean();
+    const workspace = (await WorkspaceModel.findOne({ _id: workspaceId }).lean()) as any;
     if (!workspace) throw new AppError('NOT_FOUND', 'Workspace not found', 404);
     await this.assertOwner(userId, workspace.organizationId);
     const normalizedName = name.trim();
@@ -94,28 +94,28 @@ export class OrganizationsService {
     await this.assertMember(userId, organizationId);
     await this.ensureDefaultWorkspace(userId, organizationId);
     if (requestedWorkspaceId) {
-      const workspace = await WorkspaceModel.findOne({
+      const workspace = (await WorkspaceModel.findOne({
         _id: requestedWorkspaceId,
         organizationId,
-      }).lean();
+      }).lean()) as any;
       if (!workspace) throw new AppError('WORKSPACE_FORBIDDEN', 'Workspace is not part of your active organization', 403);
       return this.serializeWorkspace(workspace as unknown as WorkspaceRecord);
     }
     await this.ensureDefaultWorkspace(userId, organizationId);
-    const workspace = await WorkspaceModel.findOne({ organizationId, isDefault: true }).lean();
+    const workspace = (await WorkspaceModel.findOne({ organizationId, isDefault: true }).lean()) as any;
     if (!workspace) throw new AppError('WORKSPACE_NOT_FOUND', 'Default workspace could not be resolved', 404);
     return this.serializeWorkspace(workspace as unknown as WorkspaceRecord);
   }
 
   async getWorkspaceForUser(userId: string, workspaceId: string) {
-    const workspace = await WorkspaceModel.findOne({ _id: workspaceId }).lean();
+    const workspace = (await WorkspaceModel.findOne({ _id: workspaceId }).lean()) as any;
     if (!workspace) throw new AppError('NOT_FOUND', 'Workspace not found', 404);
     await this.assertMember(userId, workspace.organizationId);
     return this.serializeWorkspace(workspace as unknown as WorkspaceRecord);
   }
 
   private async ensureDefaultWorkspace(userId: string, organizationId: string) {
-    const existing = await WorkspaceModel.findOne({ organizationId, isDefault: true }).lean();
+    const existing = (await WorkspaceModel.findOne({ organizationId, isDefault: true }).lean()) as any;
     if (existing) {
       await InstanceModel.updateMany(
         { organizationId, workspaceId: { $exists: false } },
@@ -123,7 +123,7 @@ export class OrganizationsService {
       );
       return existing;
     }
-    const organization = await OrganizationModel.findOne({ _id: organizationId }).lean();
+    const organization = (await OrganizationModel.findOne({ _id: organizationId }).lean()) as any;
     if (!organization) throw new AppError('NOT_FOUND', 'Organization not found', 404);
     const baseName = organization.name?.trim() || 'Default';
     const name = baseName.toLowerCase().includes('workspace') ? baseName : `${baseName} workspace`;
@@ -150,7 +150,7 @@ export class OrganizationsService {
   }
 
   private async assertMember(userId: string, organizationId: string) {
-    const membership = await OrganizationMemberModel.findOne({ userId, organizationId }).lean();
+    const membership = (await OrganizationMemberModel.findOne({ userId, organizationId }).lean()) as any;
     if (!membership) throw new AppError('FORBIDDEN', 'You are not a member of this organization', 403);
     return membership;
   }

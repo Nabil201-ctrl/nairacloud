@@ -4,6 +4,16 @@
     "declaration": false,
     "outDir": "../../dist/apps/worker"
   },
-  "include": ["src/**/*", "../../packages/**/*"],
-  "exclude": ["node_modules", "dist", "test", "**/*spec.ts"]
+  "include": [
+    "src/**/*",
+    "../../packages/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test",
+    "**/*spec.ts",
+    "../../packages/**/*spec.ts",
+    "../../packages/**/*.spec.ts"
+  ]
 }

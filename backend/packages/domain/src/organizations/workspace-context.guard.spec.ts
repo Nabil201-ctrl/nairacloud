@@ -3,6 +3,13 @@ import { AppError } from '@nairacloud/common';
 import { OrganizationsService } from './organizations.service';
 import { WorkspaceContextGuard } from './workspace-context.guard';
 
+type TestRequest = {
+  user: { id: string; orgId: string; authMethod: string };
+  headers: Record<string, string | string[] | undefined>;
+  workspaceId?: string;
+  organizationId?: string;
+};
+
 function contextFor(request: Record<string, any>) {
   return {
     switchToHttp: () => ({ getRequest: () => request }),
@@ -26,7 +33,7 @@ describe('WorkspaceContextGuard', () => {
       resolveWorkspaceContext: jest.fn().mockResolvedValue(workspace),
     } as unknown as OrganizationsService;
     const guard = new WorkspaceContextGuard(organizations);
-    const request = {
+    const request: TestRequest = {
       user: { id: 'user_1', orgId: 'org_1', authMethod: 'jwt' },
       headers: {},
     };
@@ -57,7 +64,7 @@ describe('WorkspaceContextGuard', () => {
     } as unknown as OrganizationsService;
     const guard = new WorkspaceContextGuard(organizations);
 
-    const partnerRequest = {
+    const partnerRequest: TestRequest = {
       user: { id: 'partner_1', orgId: 'partner_1', authMethod: 'partner_token' },
       headers: { 'x-nairacloud-workspace-id': 'ws_deplogram_1' },
     };

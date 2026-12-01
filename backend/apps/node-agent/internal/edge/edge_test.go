@@ -168,16 +168,16 @@ func TestRenderCaddyfileOnDemandAskOnly(t *testing.T) {
 		t.Fatal("on_demand_tls must keep the ask endpoint")
 	}
 	// The stock Caddy binary does not include the third-party ratelimit
-	// module. Rate limiting is therefore emitted only in tenant routes, where
-	// it is keyed by the Host header below; requiring a global remote_host
-	// block would generate a Caddyfile that cannot validate or reload.
+	// module. Do not emit rate_limit or key directives: Caddy would reject
+	// the generated config and take every tenant route offline. Per-tenant
+	// request throttling needs a supported proxy/module before it can be added.
 	// Per-site body size cap.
 	if !strings.Contains(body, "max_size 16MB") {
 		t.Fatal("per-site request_body max_size missing")
 	}
-	// Per-tenant ratelimit keyed on Host header.
-	if !strings.Contains(body, "key {http.request.host}") {
-		t.Fatal("per-site ratelimit must key on Host header")
+	// Stock Caddy must not receive directives from the unavailable module.
+	if strings.Contains(body, "rate_limit") || strings.Contains(body, "key {http.request.host}") {
+		t.Fatal("generated config must not contain unsupported rate-limit directives")
 	}
 }
 

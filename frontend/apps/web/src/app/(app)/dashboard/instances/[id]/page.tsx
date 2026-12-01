@@ -236,7 +236,6 @@ export default function InstanceDetailPage() {
   const rebuildInstance = useRebuildInstance()
   const checkout = useCheckout()
   const { data: sshKeys = [] } = useSshKeys()
-  const { data: publishedPorts = [] } = usePublishedPorts()
 
   const [tab, setTab] = useState<Tab>("Overview")
   const [confirm, setConfirm] = useState<"rebuild" | "destroy" | null>(null)
@@ -250,12 +249,6 @@ export default function InstanceDetailPage() {
   const running = isRunningStatus(status)
   const paused = status === "Paused" || status === "PAUSED" || status === "SUSPENDED"
   const acting = startInstance.isPending || stopInstance.isPending || restartInstance.isPending || deleteInstance.isPending
-
-  const nodePorts = instance?.nodeId
-    ? publishedPorts
-        .filter((p) => p.nodeId === instance?.nodeId)
-        .flatMap((p) => p.portMappings.map((m) => m.hostPort))
-    : []
 
   useEffect(() => {
     if (!instance) return
@@ -1045,6 +1038,12 @@ function MetricsTab({ id, instance }: { id: string; instance: Instance }) {
 }
 
 function NetworkingTab({ instance, onRefresh }: { instance: Instance; onRefresh: () => void }) {
+  const { data: publishedPorts = [] } = usePublishedPorts()
+  const nodePorts: number[] = instance.nodeId
+    ? publishedPorts
+        .filter((published) => published.nodeId === instance.nodeId)
+        .flatMap((published) => published.portMappings.map((mapping) => mapping.hostPort))
+    : []
   const routes = useMemo(() => routesOf(instance), [instance])
   const [containerPort, setContainerPort] = useState("8080")
   const [domain, setDomain] = useState("")
