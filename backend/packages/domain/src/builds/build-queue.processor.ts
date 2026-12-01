@@ -245,6 +245,12 @@ export class BuildQueueProcessor extends WorkerHost {
         if (entries.some((line) => !['-', 'd', 'l', 'h'].includes(line[0]))) {
           throw new Error('Artifact contains a special file type that cannot be deployed');
         }
+        const sizeCheck = await ssh.exec(
+          `tar -tvzf ${this.shellQuote(archivePath)} | awk '{ total += $3; if (total > 536870912) exit 1 } END { if (total > 536870912) exit 1 }'`,
+          60_000,
+          { enableGroqObserver: false },
+        );
+        if (sizeCheck.code !== 0) throw new Error('Expanded artifact exceeds the 512 MiB deployment limit');
         const names = await ssh.exec(`tar -tzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
         if (names.code !== 0) throw new Error('Could not inspect artifact paths');
         if (names.out.split('\n').some((name) => name.startsWith('/') || name.split('/').includes('..'))) {
@@ -371,6 +377,14 @@ export class BuildQueueProcessor extends WorkerHost {
         activatedAt: new Date(),
         error: null,
       });
+      if (previousReleaseId && previousReleasePort) {
+        const previousPid = `/opt/nairacloud/deplogram/releases/${previousReleaseId}/app.pid`;
+        await ssh.exec(
+          `if [ -s ${this.shellQuote(previousPid)} ]; then kill "$(cat ${this.shellQuote(previousPid)})" 2>/dev/null || true; fi`,
+          10_000,
+          { enableGroqObserver: false },
+        ).catch(() => undefined);
+      }
       this.logger.log(`Deplogram release activated: deployment=${release.deploymentId} instance=${instance.id} port=${candidatePort}`);
     } catch (error) {
       // Compensating transaction: restore the old edge config before clearing
