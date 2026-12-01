@@ -146,6 +146,7 @@ export class BuildQueueProcessor extends WorkerHost {
     const archivePath = `/tmp/deplogram-${releaseKey}.tar.gz`;
     const pidPath = `${releaseDir}/app.pid`;
     const logPath = `${releaseDir}/app.log`;
+    const envFilePath = `/opt/nairacloud/deplogram/env/${releaseKey}.env`;
 
     try {
       await this.releases.update(releaseKey, partnerId, {
@@ -168,6 +169,28 @@ export class BuildQueueProcessor extends WorkerHost {
         timeoutMs: BUILD_TIMEOUT_MS,
       });
 
+      let environment: Record<string, string> = {};
+      if (release.envEnc) {
+        environment = JSON.parse(aes256GcmDecrypt(
+          String(release.envEnc),
+          this.config.getOrThrow<string>('ONBOARD_ENC_KEY'),
+        ));
+      }
+      if (!environment || typeof environment !== 'object' || Array.isArray(environment)) {
+        throw new Error('Stored release environment is invalid');
+      }
+      const envFile = Object.entries(environment)
+        .map(([key, value]) => {
+          if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || typeof value !== 'string' || value.includes('\\0')) {
+            throw new Error(`Invalid stored environment variable: ${key}`);
+          }
+          return `${key}=${this.shellQuote(value)}`;
+        })
+        .join('\\n');
+      await ssh.mustExec(`mkdir -p /opt/nairacloud/deplogram/env && chmod 700 /opt/nairacloud/deplogram/env`, 15_000);
+      await ssh.writeFile(envFilePath, envFile);
+      await ssh.mustExec(`chmod 600 ${this.shellQuote(envFilePath)}`, 10_000);
+
       // Detect a candidate left healthy by a previous worker attempt before
       // touching its directory. This makes retries safe after a process restart.
       const initialPid = await ssh.exec(
@@ -186,6 +209,9 @@ export class BuildQueueProcessor extends WorkerHost {
       }
 
       if (!candidateAlreadyHealthy) {
+        if (initialPid.code === 0) {
+          await ssh.exec(`kill "$(cat ${this.shellQuote(pidPath)})" 2>/dev/null || true`, 10_000, { enableGroqObserver: false });
+        }
         // If the deterministic port is occupied by another process, find and
         // persist a free candidate port before starting anything.
         for (let offset = 0; offset < 12000; offset += 1) {
@@ -234,7 +260,7 @@ export class BuildQueueProcessor extends WorkerHost {
             ? `${releaseDir}/${release.rootDirectory}`
             : releaseDir;
           const build = await ssh.exec(
-            `cd ${this.shellQuote(buildDirectory)} && ${release.buildCommand}`,
+            `cd ${this.shellQuote(buildDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${release.buildCommand}`,
             BUILD_TIMEOUT_MS,
             { enableGroqObserver: false },
           );
@@ -261,7 +287,7 @@ export class BuildQueueProcessor extends WorkerHost {
       const runDirectory = release.rootDirectory
         ? `${releaseDir}/${release.rootDirectory}`
         : releaseDir;
-      const start = `cd ${this.shellQuote(runDirectory)} && export PORT=${candidatePort} NODE_ENV=production && ${release.startCommand}`;
+      const start = `cd ${this.shellQuote(runDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && export PORT=${candidatePort} NODE_ENV=production && ${release.startCommand}`;
       if (!candidateAlreadyHealthy) {
         await ssh.mustExec(
           `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
