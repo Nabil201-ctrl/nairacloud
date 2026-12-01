@@ -66,6 +66,30 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     return new GridFSBucket(this.db(), { bucketName: this.bucketName });
   }
 
+
+  /** Enqueue idempotently so an HTTP retry can recover a PENDING release if
+   * Redis was unavailable after its MongoDB record was created. */
+  private async enqueueRelease(releaseId: string, partnerId: string): Promise<void> {
+    const jobId = `deplogram-release-${releaseId}`;
+    const existingJob = await this.builds.getJob(jobId);
+    if (existingJob) {
+      const state = await existingJob.getState();
+      if (['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(state)) return;
+      await existingJob.remove();
+    }
+    await this.builds.add(
+      JOBS.DEPLOY_RELEASE,
+      { releaseId, partnerId },
+      {
+        jobId,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: true,
+        removeOnFail: false,
+      },
+    );
+  }
+
   async submit(partnerId: string, input: SubmitReleaseInput) {
     this.validate(input);
     const partner = await PartnerProgramModel.findOne({ _id: partnerId, isActive: true }).lean();
@@ -94,19 +118,19 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       if (existing.sourceArtifactSha256 !== actualSha) {
         throw new ConflictException('A deployment ID is immutable and already has a different artifact');
       }
-      if (['PENDING', 'RUNNING', 'ACTIVE'].includes(existing.status)) {
+      if (existing.status === 'RECOVERY_REQUIRED') {
         return this.publicRelease(existing);
       }
-      await releases.updateOne(
-        { _id: existing._id, partnerId },
-        { $set: { status: 'PENDING', error: null, updatedAt: new Date() } },
-      );
-      await this.builds.add(JOBS.DEPLOY_RELEASE, { releaseId: String(existing._id), partnerId }, {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 5000 },
-        removeOnComplete: true,
-        removeOnFail: false,
-      });
+      if (['RUNNING', 'ACTIVE'].includes(existing.status)) {
+        return this.publicRelease(existing);
+      }
+      if (existing.status !== 'PENDING') {
+        await releases.updateOne(
+          { _id: existing._id, partnerId },
+          { $set: { status: 'PENDING', error: null, updatedAt: new Date() } },
+        );
+      }
+      await this.enqueueRelease(String(existing._id), partnerId);
       return this.publicRelease({ ...existing, status: 'PENDING' });
     }
 
@@ -149,12 +173,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       updatedAt: new Date(),
     };
     const result = await releases.insertOne(doc);
-    await this.builds.add(JOBS.DEPLOY_RELEASE, { releaseId: String(result.insertedId), partnerId }, {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 5000 },
-      removeOnComplete: true,
-      removeOnFail: false,
-    });
+    await this.enqueueRelease(String(result.insertedId), partnerId);
     return this.publicRelease({ ...doc, _id: result.insertedId });
   }
 
@@ -173,6 +192,16 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       if (existing.artifactSha256 !== source.artifactSha256) {
         throw new ConflictException('Deployment ID already belongs to a different immutable artifact');
       }
+      if (existing.status === 'RECOVERY_REQUIRED') return this.publicRelease(existing);
+      if (existing.status === 'FAILED') {
+        await this.db().collection('deplogramReleases').updateOne(
+          { _id: existing._id, partnerId },
+          { $set: { status: 'PENDING', error: null, updatedAt: new Date() } },
+        );
+        await this.enqueueRelease(String(existing._id), partnerId);
+        return this.publicRelease({ ...existing, status: 'PENDING' });
+      }
+      if (existing.status === 'PENDING') await this.enqueueRelease(String(existing._id), partnerId);
       return this.publicRelease(existing);
     }
     const doc = {
@@ -202,12 +231,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       updatedAt: new Date(),
     };
     const result = await this.db().collection('deplogramReleases').insertOne(doc);
-    await this.builds.add(JOBS.DEPLOY_RELEASE, { releaseId: String(result.insertedId), partnerId }, {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 5000 },
-      removeOnComplete: true,
-      removeOnFail: false,
-    });
+    await this.enqueueRelease(String(result.insertedId), partnerId);
     return this.publicRelease({ ...doc, _id: result.insertedId });
   }
 
