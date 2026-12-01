@@ -23,6 +23,8 @@ import { InstancesModule } from '../instances/instances.module';
 import { MigrationsModule } from '../migrations/migrations.module';
 import { MigrationProcessor } from './processors/migration.processor';
 import { NamespaceCleanupProcessor } from './processors/namespace-cleanup.processor';
+import { BuildsModule } from '../builds/builds.module';
+import { BuildQueueProcessor } from '../builds/build-queue.processor';
 
 @Module({
   imports: [
@@ -38,6 +40,7 @@ import { NamespaceCleanupProcessor } from './processors/namespace-cleanup.proces
     BackupsModule,
     InstancesModule,
     MigrationsModule,
+    BuildsModule,
   ],
   providers: [
     ProvisioningProcessor,
@@ -53,6 +56,7 @@ import { NamespaceCleanupProcessor } from './processors/namespace-cleanup.proces
     BackupProcessor,
     MigrationProcessor,
     NamespaceCleanupProcessor,
+    BuildQueueProcessor,
   ],
 })
 export class ProcessorsModule {}
