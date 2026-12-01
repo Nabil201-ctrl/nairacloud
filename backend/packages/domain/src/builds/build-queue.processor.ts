@@ -130,13 +130,6 @@ export class BuildQueueProcessor extends WorkerHost {
     if (!node?.agentUrl || !node?.agentHmacSecret) throw new Error('Target instance node has no configured agent connection');
 
     const releaseKey = String(release._id);
-    const originalRoutes = normalizeRoutes(instance.routes, {
-      webOriginPort: instance.webOriginPort,
-      customDomains: instance.customDomains,
-    });
-    const previousReleaseId = instance.deplogramActiveReleaseId ?? null;
-    const previousReleasePort = instance.deplogramActiveReleasePort ?? null;
-    const previousRoutes = originalRoutes.map((route) => ({ ...route, customDomains: [...(route.customDomains ?? [])] }));
 
     // A compare-and-set lock prevents two releases from racing on one instance.
     const locked = await InstanceModel.findOneAndUpdate(
@@ -153,6 +146,20 @@ export class BuildQueueProcessor extends WorkerHost {
       { new: true },
     ).lean();
     if (!locked) throw new Error('Another deployment is already activating on this instance');
+
+    // Use the document returned by the lock operation, not the earlier read:
+    // a release may have completed between the initial read and lock acquisition.
+    const lockedInstance = locked as any;
+    const originalRoutes = normalizeRoutes(lockedInstance.routes, {
+      webOriginPort: lockedInstance.webOriginPort,
+      customDomains: lockedInstance.customDomains,
+    });
+    const previousReleaseId = lockedInstance.deplogramActiveReleaseId ?? null;
+    const previousReleasePort = lockedInstance.deplogramActiveReleasePort ?? null;
+    const previousRoutes = originalRoutes.map((route) => ({
+      ...route,
+      customDomains: [...(route.customDomains ?? [])],
+    }));
 
     let ssh: SshSession | null = null;
     let edgeAdapter: any = null;
