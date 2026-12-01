@@ -35,9 +35,9 @@ export const sessionKeys = {
 
 /** The signed-in user, or null when signed out (401). */
 export const viewerQuery = () =>
-  queryOptions<Viewer | null, Error, Viewer | null, readonly ["session", "viewer"]>({
+  queryOptions({
     queryKey: sessionKeys.viewer,
-    queryFn: async () => {
+    queryFn: async (): Promise<Viewer | null> => {
       try {
         return await apiFetch("/v1/auth/me", { schema: viewerSchema })
       } catch (error) {
@@ -52,7 +52,7 @@ export const viewerQuery = () =>
   })
 
 export function useViewer() {
-  return useQuery<Viewer | null>(viewerQuery())
+  return useQuery(viewerQuery())
 }
 
 export type SignInInput = { email: string; password: string }
