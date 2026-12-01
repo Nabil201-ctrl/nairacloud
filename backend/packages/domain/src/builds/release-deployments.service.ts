@@ -252,6 +252,33 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     return buffer;
   }
 
+  async findStoredBuiltArtifact(release: any, partnerId: string): Promise<{
+    artifactFileId: string;
+    artifactSha256: string;
+    artifactBytes: number;
+  } | null> {
+    const existing = await this.db().collection(`${this.bucketName}.files`).findOne({
+      'metadata.partnerId': partnerId,
+      'metadata.deploymentId': release.deploymentId,
+      'metadata.artifactKind': 'release',
+      'metadata.immutable': true,
+    });
+    if (!existing) return null;
+    const artifactFileId = String(existing._id);
+    const artifactSha256 = String(existing.metadata?.sha256 ?? '');
+    if (!/^[a-f0-9]{64}$/i.test(artifactSha256)) {
+      throw new Error('Stored built artifact is missing its SHA-256 metadata');
+    }
+    const verified = await this.readVerifiedArtifact(artifactFileId, artifactSha256);
+    const artifact = {
+      artifactFileId,
+      artifactSha256,
+      artifactBytes: verified.length,
+    };
+    await this.update(String(release._id), partnerId, artifact);
+    return artifact;
+  }
+
   async storeBuiltArtifact(
     release: any,
     partnerId: string,
