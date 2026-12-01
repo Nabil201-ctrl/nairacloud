@@ -7,7 +7,7 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsString, IsOptional, IsIn } from 'class-validator';
+import { IsString, IsOptional, IsInt, Matches, Max, MaxLength, Min } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -17,6 +17,7 @@ import {
 } from '@nairacloud/common';
 import { BuildsService } from './builds.service';
 import { LogsService } from '../logs/logs.service';
+import { ReleaseDeploymentsService } from './release-deployments.service';
 import { PartnerProgramModel } from '@nairacloud/mongoose';
 
 class TriggerBuildDto {
@@ -55,6 +56,45 @@ class TriggerBuildDto {
   command?: string;
 }
 
+class SubmitReleaseDto {
+  @ApiProperty({ example: 'dep_abc123' })
+  @IsString()
+  @MaxLength(128)
+  deploymentId!: string;
+
+  @ApiProperty({ example: 'instance_abc123' })
+  @IsString()
+  @MaxLength(128)
+  instanceId!: string;
+
+  @ApiProperty({ description: 'Base64-encoded .tar.gz artifact; maximum decoded size 25 MiB' })
+  @IsString()
+  @MaxLength(35_000_000)
+  artifactBase64!: string;
+
+  @ApiProperty({ example: '64-character SHA-256 digest' })
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/i)
+  sha256!: string;
+
+  @ApiProperty({ example: 'npm start' })
+  @IsString()
+  @MaxLength(1000)
+  startCommand!: string;
+
+  @ApiProperty({ example: 3000 })
+  @IsInt()
+  @Min(1024)
+  @Max(65535)
+  port!: number;
+
+  @ApiPropertyOptional({ example: '/health' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  healthPath?: string;
+}
+
 @ApiTags('Partners')
 @ApiCookieAuth('access-cookie')
 @Controller('partner')
@@ -63,6 +103,35 @@ export class BuildsController {
     private readonly builds: BuildsService,
     private readonly logs: LogsService,
   ) {}
+
+
+  @Post('releases')
+  @ApiOperation({
+    summary: 'Upload an immutable deployment artifact and activate it on a partner-owned NairaCloud instance',
+    description: 'Accepts a gzip tar artifact (25 MiB maximum). The worker verifies its SHA-256, stages it on a separate port, checks health, then atomically switches the instance edge route. The previous release remains available for rollback.',
+  })
+  async submitRelease(@CurrentUser() user: AuthenticatedUser, @Body() dto: SubmitReleaseDto) {
+    return this.releases.submit(user.id, dto);
+  }
+
+  @Post('releases/:id/rollback')
+  @ApiOperation({
+    summary: 'Create a rollback deployment from a previously activated immutable artifact',
+    description: 'Reuses the stored artifact bytes; no source checkout or rebuild is performed.',
+  })
+  async rollbackRelease(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: { deploymentId: string },
+  ) {
+    return this.releases.rollback(user.id, id, body.deploymentId);
+  }
+
+  @Get('releases/:id')
+  @ApiOperation({ summary: 'Get deployment release status' })
+  async getRelease(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.releases.get(id, user.id);
+  }
 
   @Post('builds')
   @ApiOperation({
