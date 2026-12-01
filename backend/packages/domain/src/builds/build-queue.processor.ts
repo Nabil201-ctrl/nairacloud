@@ -251,7 +251,7 @@ export class BuildQueueProcessor extends WorkerHost {
           throw new Error('Artifact contains an unsafe path');
         }
         await ssh.mustExec(
-          `tar --no-same-owner --no-same-permissions -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
+          `tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1' : ''} -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
           120_000,
         );
 
