@@ -346,8 +346,12 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     if (!RELEASE_ID_RE.test(input.deploymentId)) throw new ConflictException('Invalid deployment ID');
     if (!input.instanceId || input.instanceId.length > 128) throw new ConflictException('Invalid instance ID');
     if (!SHA256_RE.test(input.sha256)) throw new ConflictException('SHA-256 must be a 64-character hex digest');
-    if (!input.artifactBase64 || input.artifactBase64.length > 35_000_000) {
-      throw new ConflictException('Artifact payload exceeds the 25 MiB limit');
+    if (
+      !input.artifactBase64 ||
+      input.artifactBase64.length > 35_000_000 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.artifactBase64)
+    ) {
+      throw new ConflictException('Artifact must be valid base64 and must not exceed 25 MiB');
     }
     if (!input.startCommand || input.startCommand.length > 1000) throw new ConflictException('Invalid start command');
     const env = input.env ?? {};
