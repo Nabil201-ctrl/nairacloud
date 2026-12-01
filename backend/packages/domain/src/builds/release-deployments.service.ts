@@ -163,9 +163,11 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const source = await this.db().collection('deplogramReleases').findOne({
       _id: this.objectId(releaseId),
       partnerId,
-      status: 'ACTIVE',
+      status: { $in: ['ACTIVE', 'SUPERSEDED'] },
     });
-    if (!source) throw new NotFoundException('A previously activated release was not found');
+    if (!source || !source.artifactFileId || !source.artifactSha256) {
+      throw new NotFoundException('A previously activated immutable release artifact was not found');
+    }
     const existing = await this.db().collection('deplogramReleases').findOne({ partnerId, deploymentId });
     if (existing) {
       if (existing.artifactSha256 !== source.artifactSha256) {
@@ -215,7 +217,15 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       partnerId,
     });
     if (!release) throw new NotFoundException('Release not found');
-    return this.publicRelease(release);
+    const instance = await InstanceModel.findOne({
+      _id: release.instanceId,
+      partnerId,
+      deletedAt: null,
+    }).select({ deplogramActiveReleaseId: 1 }).lean() as any;
+    return this.publicRelease({
+      ...release,
+      isActive: instance?.deplogramActiveReleaseId === String(release._id),
+    });
   }
 
   async getArtifact(release: any): Promise<Buffer> {
@@ -350,6 +360,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactSha256: release.artifactSha256 ?? release.sourceArtifactSha256 ?? null,
       artifactBytes: release.artifactBytes ?? null,
       status: release.status,
+      isActive: release.isActive === true,
       error: release.error ?? null,
       createdAt: release.createdAt,
       updatedAt: release.updatedAt,
