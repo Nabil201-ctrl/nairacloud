@@ -114,7 +114,7 @@ class SubmitReleaseDto {
 
   @ApiProperty({ example: 3000 })
   @IsInt()
-  @Min(1024)
+  @Min(1)
   @Max(65535)
   port!: number;
 
