@@ -202,8 +202,7 @@ func (d *DockerRuntime) SetRoutes(instanceID string, routes []EdgeRoute) error {
 	if err := d.saveEdge(all); err != nil {
 		return err
 	}
-	d.HealEdge()
-	return nil
+	return d.reconcileEdge()
 }
 
 func (d *DockerRuntime) dropInstanceDomains(id string) {
@@ -269,6 +268,14 @@ func clampOriginPort(port int) int {
 }
 
 func (d *DockerRuntime) HealEdge() {
+	if err := d.reconcileEdge(); err != nil {
+		log.Printf("edge heal: %v", err)
+	}
+}
+
+// reconcileEdge returns Caddy validation/reload errors to explicit route
+// mutations. The background HealEdge loop remains best-effort.
+func (d *DockerRuntime) reconcileEdge() error {
 	if d.edge == nil {
 		d.edge = edge.NewManager()
 	}
@@ -276,10 +283,10 @@ func (d *DockerRuntime) HealEdge() {
 	sites := d.edgeSites(nodeIPv4, nodeIPv6)
 	d.edge.Update(nodeIPv4, nodeIPv6, sites)
 	if err := d.edge.WriteAndReload(edge.DefaultCaddyfile); err != nil {
-		log.Printf("edge heal: %v", err)
-		return
+		return err
 	}
 	log.Printf("edge heal: %d site(s) nodeIPv4=%s nodeIPv6=%s", len(sites), nodeIPv4, nodeIPv6)
+	return nil
 }
 
 func (d *DockerRuntime) edgeSites(nodeIPv4, nodeIPv6 string) []edge.Site {
