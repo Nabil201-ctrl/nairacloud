@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/
 import { Response } from 'express';
 import {
   ApiCookieAuth,
+  ApiBearerAuth,
   ApiOperation,
   ApiProperty,
   ApiPropertyOptional,
@@ -79,6 +80,18 @@ class SubmitReleaseDto {
   @MaxLength(35_000_000)
   artifactBase64!: string;
 
+  @ApiPropertyOptional({ example: 'npm ci && npm run build', description: 'Runs in the isolated customer instance before the built artifact is frozen' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  buildCommand?: string;
+
+  @ApiPropertyOptional({ example: 'apps/web' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  rootDirectory?: string;
+
   @ApiProperty({ example: '64-character SHA-256 digest' })
   @IsString()
   @Matches(/^[a-f0-9]{64}$/i)
@@ -104,6 +117,7 @@ class SubmitReleaseDto {
 
 @ApiTags('Partners')
 @ApiCookieAuth('access-cookie')
+@ApiBearerAuth('bearer')
 @Controller('partner')
 export class BuildsController {
   constructor(
@@ -114,6 +128,7 @@ export class BuildsController {
 
 
   @Post('releases')
+  @Audit({ action: 'partner.release.submit', resource: 'DeplogramRelease' })
   @ApiOperation({
     summary: 'Upload an immutable deployment artifact and activate it on a partner-owned NairaCloud instance',
     description: 'Accepts a gzip tar artifact (25 MiB maximum). The worker verifies its SHA-256, stages it on a separate port, checks health, then atomically switches the instance edge route. The previous release remains available for rollback.',
@@ -123,6 +138,7 @@ export class BuildsController {
   }
 
   @Post('releases/:id/rollback')
+  @Audit({ action: 'partner.release.rollback', resource: 'DeplogramRelease' })
   @ApiOperation({
     summary: 'Create a rollback deployment from a previously activated immutable artifact',
     description: 'Reuses the stored artifact bytes; no source checkout or rebuild is performed.',
@@ -136,6 +152,7 @@ export class BuildsController {
   }
 
   @Get('releases/:id')
+  @Audit({ action: 'partner.release.read', resource: 'DeplogramRelease' })
   @ApiOperation({ summary: 'Get deployment release status' })
   async getRelease(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.releases.get(id, user.id);
