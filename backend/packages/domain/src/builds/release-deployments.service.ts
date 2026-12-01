@@ -1,0 +1,263 @@
+import { ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { GridFSBucket, ObjectId } from 'mongodb';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import type { Queue } from 'bullmq';
+import { InstanceModel, PartnerProgramModel } from '@nairacloud/mongoose';
+import { JOBS, QUEUES } from '@nairacloud/common';
+import { MongooseService } from '@nairacloud/mongoose';
+
+const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024;
+const RELEASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SHA256_RE = /^[a-f0-9]{64}$/i;
+
+export interface SubmitReleaseInput {
+  deploymentId: string;
+  instanceId: string;
+  artifactBase64: string;
+  sha256: string;
+  startCommand: string;
+  port: number;
+  healthPath?: string;
+}
+
+@Injectable()
+export class ReleaseDeploymentsService implements OnModuleInit {
+  private readonly bucketName = 'deplogramReleaseArtifacts';
+
+  constructor(
+    private readonly mongoose: MongooseService,
+    @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    const db = this.mongoose.connection.db;
+    if (!db) throw new Error('MongoDB is not connected');
+    await db.collection('deplogramReleases').createIndex(
+      { partnerId: 1, deploymentId: 1 },
+      { unique: true, name: 'deplogram_release_partner_deployment_unique' },
+    );
+    await db.collection(`${this.bucketName}.files`).createIndex(
+      { 'metadata.partnerId': 1, 'metadata.deploymentId': 1 },
+      { unique: true, name: 'deplogram_artifact_partner_deployment_unique' },
+    );
+    await db.collection('deplogramReleases').createIndex(
+      { partnerId: 1, instanceId: 1, createdAt: -1 },
+      { name: 'deplogram_release_instance_history' },
+    );
+  }
+
+  private db() {
+    const db = this.mongoose.connection.db;
+    if (!db) throw new Error('MongoDB is not connected');
+    return db;
+  }
+
+  private bucket(): GridFSBucket {
+    return new GridFSBucket(this.db(), { bucketName: this.bucketName });
+  }
+
+  async submit(partnerId: string, input: SubmitReleaseInput) {
+    this.validate(input);
+    const partner = await PartnerProgramModel.findOne({ _id: partnerId, isActive: true }).lean();
+    if (!partner) throw new NotFoundException('Partner program not found');
+
+    const instance = await InstanceModel.findOne({
+      _id: input.instanceId,
+      partnerId,
+      deletedAt: null,
+      status: 'RUNNING',
+    }).lean();
+    if (!instance) throw new NotFoundException('A running instance belonging to this partner was not found');
+
+    const buffer = Buffer.from(input.artifactBase64, 'base64');
+    if (!buffer.length || buffer.length > MAX_ARTIFACT_BYTES) {
+      throw new ConflictException('Artifact must be between 1 byte and 25 MiB');
+    }
+    const actualSha = createHash('sha256').update(buffer).digest('hex');
+    if (actualSha !== input.sha256.toLowerCase()) {
+      throw new ConflictException('Artifact SHA-256 does not match the uploaded bytes');
+    }
+
+    const releases = this.db().collection('deplogramReleases');
+    const existing = await releases.findOne({ partnerId, deploymentId: input.deploymentId });
+    if (existing) {
+      if (existing.artifactSha256 !== actualSha) {
+        throw new ConflictException('A deployment ID is immutable and already has a different artifact');
+      }
+      if (['PENDING', 'RUNNING', 'ACTIVE'].includes(existing.status)) {
+        return this.publicRelease(existing);
+      }
+      await releases.updateOne(
+        { _id: existing._id, partnerId },
+        { $set: { status: 'PENDING', error: null, updatedAt: new Date() } },
+      );
+      await this.builds.add(JOBS.DEPLOY_RELEASE, { releaseId: String(existing._id), partnerId }, {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: true,
+        removeOnFail: false,
+      });
+      return this.publicRelease({ ...existing, status: 'PENDING' });
+    }
+
+    const fileId = new ObjectId();
+    const upload = this.bucket().openUploadStreamWithId(fileId, `${input.deploymentId}.tar.gz`, {
+      metadata: {
+        partnerId,
+        deploymentId: input.deploymentId,
+        sha256: actualSha,
+        immutable: true,
+      },
+    });
+    Readable.from(buffer).pipe(upload);
+    await finished(upload);
+
+    const doc = {
+      partnerId,
+      deploymentId: input.deploymentId,
+      instanceId: input.instanceId,
+      artifactFileId: fileId.toHexString(),
+      artifactSha256: actualSha,
+      artifactBytes: buffer.length,
+      startCommand: input.startCommand.trim(),
+      port: input.port,
+      healthPath: input.healthPath ?? '/',
+      status: 'PENDING',
+      previousRoutes: null,
+      previousReleaseId: null,
+      previousReleasePort: null,
+      candidatePort: null,
+      error: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const result = await releases.insertOne(doc);
+    await this.builds.add(JOBS.DEPLOY_RELEASE, { releaseId: String(result.insertedId), partnerId }, {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: true,
+      removeOnFail: false,
+    });
+    return this.publicRelease({ ...doc, _id: result.insertedId });
+  }
+
+  async rollback(partnerId: string, releaseId: string, deploymentId: string) {
+    if (!RELEASE_ID_RE.test(deploymentId)) throw new ConflictException('Invalid deployment ID');
+    const source = await this.db().collection('deplogramReleases').findOne({
+      _id: this.objectId(releaseId),
+      partnerId,
+      status: 'ACTIVE',
+    });
+    if (!source) throw new NotFoundException('A previously activated release was not found');
+    const existing = await this.db().collection('deplogramReleases').findOne({ partnerId, deploymentId });
+    if (existing) {
+      if (existing.artifactSha256 !== source.artifactSha256) {
+        throw new ConflictException('Deployment ID already belongs to a different immutable artifact');
+      }
+      return this.publicRelease(existing);
+    }
+    const doc = {
+      partnerId,
+      deploymentId,
+      instanceId: source.instanceId,
+      artifactFileId: source.artifactFileId,
+      artifactSha256: source.artifactSha256,
+      artifactBytes: source.artifactBytes,
+      startCommand: source.startCommand,
+      port: source.port,
+      healthPath: source.healthPath,
+      status: 'PENDING',
+      previousRoutes: null,
+      previousReleaseId: null,
+      previousReleasePort: null,
+      candidatePort: null,
+      rollbackOf: String(source._id),
+      error: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const result = await this.db().collection('deplogramReleases').insertOne(doc);
+    await this.builds.add(JOBS.DEPLOY_RELEASE, { releaseId: String(result.insertedId), partnerId }, {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: true,
+      removeOnFail: false,
+    });
+    return this.publicRelease({ ...doc, _id: result.insertedId });
+  }
+
+  async get(releaseId: string, partnerId: string) {
+    const release = await this.db().collection('deplogramReleases').findOne({
+      _id: this.objectId(releaseId),
+      partnerId,
+    });
+    if (!release) throw new NotFoundException('Release not found');
+    return this.publicRelease(release);
+  }
+
+  async getArtifact(release: any): Promise<Buffer> {
+    const fileId = this.objectId(release.artifactFileId);
+    const stream = this.bucket().openDownloadStream(fileId);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buffer = Buffer.concat(chunks);
+    const actualSha = createHash('sha256').update(buffer).digest('hex');
+    if (actualSha !== release.artifactSha256) throw new Error('Stored release artifact failed SHA-256 verification');
+    return buffer;
+  }
+
+  async findForWorker(releaseId: string, partnerId: string) {
+    const release = await this.db().collection('deplogramReleases').findOne({
+      _id: this.objectId(releaseId),
+      partnerId,
+    });
+    if (!release) throw new NotFoundException('Release not found');
+    return release;
+  }
+
+  async update(releaseId: string, partnerId: string, updates: Record<string, unknown>) {
+    await this.db().collection('deplogramReleases').updateOne(
+      { _id: this.objectId(releaseId), partnerId },
+      { $set: { ...updates, updatedAt: new Date() } },
+    );
+  }
+
+  private validate(input: SubmitReleaseInput): void {
+    if (!RELEASE_ID_RE.test(input.deploymentId)) throw new ConflictException('Invalid deployment ID');
+    if (!input.instanceId || input.instanceId.length > 128) throw new ConflictException('Invalid instance ID');
+    if (!SHA256_RE.test(input.sha256)) throw new ConflictException('SHA-256 must be a 64-character hex digest');
+    if (!input.artifactBase64 || input.artifactBase64.length > 35_000_000) {
+      throw new ConflictException('Artifact payload exceeds the 25 MiB limit');
+    }
+    if (!input.startCommand || input.startCommand.length > 1000) throw new ConflictException('Invalid start command');
+    if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535) {
+      throw new ConflictException('Application port must be between 1024 and 65535');
+    }
+    const path = input.healthPath ?? '/';
+    if (!path.startsWith('/') || path.length > 256 || /[\r\n]/.test(path)) {
+      throw new ConflictException('Health path must be a local absolute path');
+    }
+  }
+
+  private objectId(value: string): ObjectId {
+    if (!ObjectId.isValid(value)) throw new NotFoundException('Release not found');
+    return new ObjectId(value);
+  }
+
+  private publicRelease(release: any) {
+    return {
+      id: String(release._id),
+      deploymentId: release.deploymentId,
+      instanceId: release.instanceId,
+      artifactSha256: release.artifactSha256,
+      artifactBytes: release.artifactBytes,
+      status: release.status,
+      error: release.error ?? null,
+      createdAt: release.createdAt,
+      updatedAt: release.updatedAt,
+    };
+  }
+}
