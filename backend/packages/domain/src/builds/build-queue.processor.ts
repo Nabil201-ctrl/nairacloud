@@ -377,6 +377,14 @@ export class BuildQueueProcessor extends WorkerHost {
         activatedAt: new Date(),
         error: null,
       });
+      if (previousReleaseId) {
+        await this.releases.update(previousReleaseId, partnerId, {
+          status: 'SUPERSEDED',
+          supersededAt: new Date(),
+        }).catch((metadataError) => {
+          this.logger.warn(`Could not mark previous release ${previousReleaseId} as superseded: ${(metadataError as Error).message}`);
+        });
+      }
       if (previousReleaseId && previousReleasePort) {
         const previousPid = `/opt/nairacloud/deplogram/releases/${previousReleaseId}/app.pid`;
         await ssh.exec(
