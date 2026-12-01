@@ -28,6 +28,7 @@ import {
   SshKeyModel,
   UserModel,
   UserStatus,
+  WorkspaceModel,
 } from '@nairacloud/mongoose';
 import { injectRedis } from '../redis/redis.module';
 import { MailService } from '../mail/mail.service';
@@ -120,6 +121,22 @@ export class AuthService {
       );
       await OrganizationMemberModel.create(
         [{ organizationId: org.id, userId: created.id, role: 'owner' }],
+        { session },
+      );
+      const workspaceName = `${dto.name ?? email.split('@')[0]}'s workspace`;
+      const workspaceSlug = workspaceName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 60) || 'default';
+      await WorkspaceModel.create(
+        [{
+          organizationId: org.id,
+          name: workspaceName,
+          slug: workspaceSlug,
+          createdBy: created.id,
+          isDefault: true,
+        }],
         { session },
       );
     });

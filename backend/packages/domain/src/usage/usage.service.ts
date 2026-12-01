@@ -44,8 +44,8 @@ export class UsageService {
   }
 
   /** Fleet + nested service health for the usage dashboard panel. */
-  health(userId: string) {
-    return this.instances.fleetHealth(userId);
+  health(userId: string, workspaceId?: string) {
+    return this.instances.fleetHealth(userId, workspaceId);
   }
 
   /**
@@ -53,9 +53,9 @@ export class UsageService {
    * realtime → 1-minute points over last 2m (agent samples ~15s),
    * 24h → hourly, 7d/30d → daily, from raw UsageMetric samples.
    */
-  async series(userId: string, range: 'realtime' | '24h' | '7d' | '30d') {
+  async series(userId: string, range: 'realtime' | '24h' | '7d' | '30d', workspaceId?: string) {
     const instances = await InstanceModel.find({
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
       status: { $ne: 'DELETED' },
     }).select({ id: 1 });
@@ -230,9 +230,9 @@ export class UsageService {
     };
   }
 
-  async summary(userId: string) {
+  async summary(userId: string, workspaceId?: string) {
     const instances = await InstanceModel.find({
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
       status: { $ne: 'DELETED' },
     });
@@ -310,10 +310,10 @@ export class UsageService {
     };
   }
 
-  async history(userId: string, months: number) {
+  async history(userId: string, months: number, workspaceId?: string) {
     const since = new Date();
     since.setMonth(since.getMonth() - months);
-    const instances = await InstanceModel.find({ userId }).select({ id: 1 });
+    const instances = await InstanceModel.find(workspaceId ? { workspaceId } : { userId }).select({ id: 1 });
     const ids = instances.map((i) => i.id);
 
     const daily = await UsageRollupModel.find({
@@ -633,10 +633,11 @@ export class UsageService {
     userId: string,
     instanceId: string,
     input: { cpu?: number; ramMb?: number; storageGb?: number },
+    workspaceId?: string,
   ) {
     const instance = await InstanceModel.findOne({
       _id: instanceId,
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
     });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
@@ -668,7 +669,7 @@ export class UsageService {
 
     const updatedAt = new Date();
     await InstanceModel.updateOne(
-      { _id: instanceId },
+      { _id: instanceId, ...(workspaceId ? { workspaceId } : { userId }) },
       {
         $set: {
           allocatedCpu: nextCpu,
@@ -712,21 +713,21 @@ export class UsageService {
    * Customer-reported monthly active users for metered billing.
    * Accepts session auth (dashboard) or API key via CombinedAuthGuard.
    */
-  async reportActiveUsers(userId: string, instanceId: string, activeUsers: number) {
+  async reportActiveUsers(userId: string, instanceId: string, activeUsers: number, workspaceId?: string) {
     if (!Number.isFinite(activeUsers) || activeUsers < 0 || activeUsers > 10_000_000) {
       throw new AppError('BAD_REQUEST', 'activeUsers must be between 0 and 10,000,000', 400);
     }
     const count = Math.floor(activeUsers);
     const instance = await InstanceModel.findOne({
       _id: instanceId,
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
     });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
 
     const updatedAt = new Date();
     await InstanceModel.updateOne(
-      { _id: instanceId },
+      { _id: instanceId, ...(workspaceId ? { workspaceId } : { userId }) },
       { $set: { activeUsersCount: count, activeUsersUpdatedAt: updatedAt, updatedAt } },
     );
     return {
@@ -741,11 +742,11 @@ export class UsageService {
    * Resource-only: plan base prorated + peak CPU/RAM + egress overages.
    * Active-user counts are ignored.
    */
-  async paygCostSeries(userId: string, days = 30) {
+  async paygCostSeries(userId: string, days = 30, workspaceId?: string) {
     const rates = paygRatesFromEnv(this.config);
     const dayCount = Math.min(90, Math.max(7, Math.floor(days) || 30));
     const instances = await InstanceModel.find({
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       payAsYouGoEnabled: true,
       deletedAt: null,
       status: { $ne: 'DELETED' },
@@ -915,9 +916,12 @@ export class UsageService {
    * Upcoming renewal estimate: plan base + peak CPU/RAM + egress overages when PAYG is on.
    * Resource usage only — active-user counts are not billed on PAYG.
    */
-  async billingEstimate(userId: string) {
+  async billingEstimate(userId: string, workspaceId?: string) {
+    const scopedInstanceIds = workspaceId
+      ? await InstanceModel.find({ workspaceId, deletedAt: null }).distinct('_id')
+      : undefined;
     const subs = await SubscriptionModel.find({
-      userId,
+      ...(workspaceId ? { instanceId: { $in: scopedInstanceIds } } : { userId }),
       status: { $in: ['ACTIVE', 'GRACE'] },
     }).sort({ nextBillingDate: 1 });
 
@@ -983,10 +987,10 @@ export class UsageService {
    * When on: platform may autoscale CPU/RAM; renewals use .env overage rates.
    * When off: flat plan price only (no peak overage).
    */
-  async setPayAsYouGo(userId: string, instanceId: string, enabled: boolean) {
+  async setPayAsYouGo(userId: string, instanceId: string, enabled: boolean, workspaceId?: string) {
     const instance = await InstanceModel.findOne({
       _id: instanceId,
-      userId,
+      ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
     });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
@@ -1016,7 +1020,10 @@ export class UsageService {
       $set.allocatedStorageGb = plan.storageGb;
     }
 
-    await InstanceModel.updateOne({ _id: instanceId }, { $set });
+    await InstanceModel.updateOne(
+      { _id: instanceId, ...(workspaceId ? { workspaceId } : { userId }) },
+      { $set },
+    );
 
     if (!enabled) {
       try {

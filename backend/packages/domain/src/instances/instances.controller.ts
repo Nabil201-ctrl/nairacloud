@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiOperation,
@@ -40,6 +40,7 @@ import {
   UpdateSiteRouteDto,
 } from './dto/instance.dto';
 import { InstancesService } from './instances.service';
+import { InstanceWorkspaceGuard } from './instance-workspace.guard';
 import { UsageService } from '../usage/usage.service';
 
 class ReportActiveUsersDto {
@@ -148,6 +149,7 @@ class PatchInstanceDto {
 @ApiTags('Instances')
 @ApiCookieAuth('access-cookie')
 @Controller('instances')
+@UseGuards(InstanceWorkspaceGuard)
 export class InstancesController {
   constructor(
     private readonly instances: InstancesService,
@@ -161,18 +163,30 @@ export class InstancesController {
     summary: 'Create an instance. Paid plans try wallet deduction; otherwise checkout.',
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateInstanceDto) {
-    return this.instances.create(user.id, user.orgId, dto);
+    const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
+    if (user.role === 'PARTNER' && !workspaceId) throw new ForbiddenException('Partner workspace context is required');
+    return this.instances.create(user.id, user.orgId, dto, workspaceId);
   }
 
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Query() q: PaginationQueryDto) {
-    return this.instances.list(user.id, q.page, q.limit);
+    const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
+    if (user.role === 'PARTNER' && !workspaceId) throw new ForbiddenException('Partner workspace context is required');
+    return this.instances.list(
+      user.id,
+      q.page,
+      q.limit,
+      workspaceId,
+      user.orgId,
+    );
   }
 
   @Get('health')
   @ApiOperation({ summary: 'Fleet health: instance + nested service status for the account' })
   fleetHealth(@CurrentUser() user: AuthenticatedUser) {
-    return this.instances.fleetHealth(user.id);
+    const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
+    if (user.role === 'PARTNER' && !workspaceId) throw new ForbiddenException('Partner workspace context is required');
+    return this.instances.fleetHealth(user.id, workspaceId);
   }
 
   @Get('hostname/:hostname/available')
@@ -202,7 +216,7 @@ export class InstancesController {
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.instances.get(user.id, id, user.role, {
       revealSecrets: user.authMethod !== 'agent_key',
-    });
+    }, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Get(':id/health')
@@ -251,7 +265,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() dto: ReportActiveUsersDto,
   ) {
-    return this.usage.reportActiveUsers(user.id, id, dto.activeUsers);
+    return this.usage.reportActiveUsers(user.id, id, dto.activeUsers, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Post(':id/resources')
@@ -267,7 +281,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() dto: RankUpResourcesDto,
   ) {
-    return this.usage.rankUpResources(user.id, id, dto);
+    return this.usage.rankUpResources(user.id, id, dto, (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Post(':id/pay-as-you-go')
@@ -283,7 +297,7 @@ export class InstancesController {
     @Param('id') id: string,
     @Body() body: { enabled?: boolean },
   ) {
-    return this.usage.setPayAsYouGo(user.id, id, Boolean(body?.enabled));
+    return this.usage.setPayAsYouGo(user.id, id, Boolean(body?.enabled), (user as AuthenticatedUser & { workspaceId?: string }).workspaceId);
   }
 
   @Post(':id/action')

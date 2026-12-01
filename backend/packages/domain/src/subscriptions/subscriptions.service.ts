@@ -6,6 +6,8 @@ import { AppError, JOBS, QUEUES, randomToken } from '@nairacloud/common';
 import {
   InstanceModel,
   InstanceStatus,
+  OrganizationMemberModel,
+  OrgMemberRole,
   InvoiceModel,
   MongooseService,
   NodeModel,
@@ -51,8 +53,12 @@ export class SubscriptionsService {
     @InjectQueue(QUEUES.PROVISIONING) private readonly provisioning: Queue,
   ) {}
 
-  async listForUser(userId: string) {
-    const subs = await SubscriptionModel.find({ userId }).sort({ createdAt: -1 });
+  async listForUser(userId: string, organizationId?: string, workspaceId?: string) {
+    const instanceIds = workspaceId ? await InstanceModel.find({ workspaceId }).distinct('_id') : [];
+    const where = workspaceId
+      ? { $or: [{ workspaceId }, { instanceId: { $in: instanceIds } }] }
+      : organizationId ? { organizationId } : { userId };
+    const subs = await SubscriptionModel.find(where).sort({ createdAt: -1 });
     return Promise.all(
       subs.map(async (sub) => {
         const plan = await PlanModel.findOne({ _id: sub.planId });
@@ -76,9 +82,26 @@ export class SubscriptionsService {
     userId: string,
     id: string,
     dto: { action?: 'cancel' | 'upgrade' | 'downgrade'; planId?: string },
+    organizationId?: string,
+    workspaceId?: string,
   ) {
-    const sub = await SubscriptionModel.findOne({ _id: id, userId });
+    const instanceIds = workspaceId ? await InstanceModel.find({ workspaceId }).distinct('_id') : [];
+    const where = workspaceId
+      ? { _id: id, $or: [{ workspaceId }, { instanceId: { $in: instanceIds } }] }
+      : organizationId ? { _id: id, organizationId } : { _id: id, userId };
+    const sub = await SubscriptionModel.findOne(where);
     if (!sub) throw new AppError('NOT_FOUND', 'Subscription not found', 404);
+    const instance = await InstanceModel.findOne({ _id: sub.instanceId }).select({ organizationId: 1 });
+    const billingOrganizationId = organizationId ?? sub.organizationId ?? instance?.organizationId;
+    if (billingOrganizationId) {
+      const membership = await OrganizationMemberModel.findOne({
+        userId,
+        organizationId: billingOrganizationId,
+      }).lean();
+      if (!membership || membership.role !== OrgMemberRole.owner) {
+        throw new AppError('FORBIDDEN', 'Only the organization owner can change billing subscriptions', 403);
+      }
+    }
     if (dto.action === 'cancel') {
       await SubscriptionModel.updateOne(
         { _id: id },
@@ -144,6 +167,8 @@ export class SubscriptionsService {
       const reference = `nc_renew_${randomToken(10)}`;
       await PaymentModel.create({
         userId: sub.userId,
+        organizationId: sub.organizationId ?? instance.organizationId,
+        workspaceId: sub.workspaceId ?? instance.workspaceId,
         subscriptionId: sub.id,
         instanceId: sub.instanceId,
         reference,
@@ -170,6 +195,9 @@ export class SubscriptionsService {
               [
                 {
                   userId: sub.userId,
+                  organizationId: sub.organizationId ?? instance.organizationId,
+                  workspaceId: sub.workspaceId ?? instance.workspaceId,
+                  instanceId: sub.instanceId,
                   subscriptionId: sub.id,
                   paymentId: payment.id,
                   amountNgn,
@@ -186,6 +214,8 @@ export class SubscriptionsService {
               { _id: sub.id },
               {
                 $set: {
+                  organizationId: sub.organizationId ?? instance.organizationId,
+                  workspaceId: sub.workspaceId ?? instance.workspaceId,
                   nextBillingDate: addMonth(sub.nextBillingDate),
                   status: 'ACTIVE',
                   graceEndsAt: null,

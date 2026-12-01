@@ -39,6 +39,16 @@ function currentCsrf(): string | null {
   return csrfToken
 }
 
+/** The active workspace is a UI preference, but the API validates it against the signed-in user's organization. */
+function currentWorkspaceId(): string | null {
+  if (typeof window === "undefined") return null
+  try {
+    return window.localStorage.getItem("nc_active_workspace_id")
+  } catch {
+    return null
+  }
+}
+
 const MUTATING = new Set(["POST", "PATCH", "PUT", "DELETE"])
 let refreshing: Promise<void> | null = null
 
@@ -133,9 +143,11 @@ type ApiFetchOptions<T> = Omit<RequestInit, "body"> & {
 export async function apiFetch<T>(path: string, { schema, json, headers, ...init }: ApiFetchOptions<T>): Promise<T> {
   const method = (init.method ?? "GET").toUpperCase()
 
+  const activeWorkspaceId = currentWorkspaceId()
   const fetchHeaders = new Headers({
     Accept: "application/json",
     ...(json !== undefined && { "Content-Type": "application/json" }),
+    ...(activeWorkspaceId && { "X-Workspace-Id": activeWorkspaceId }),
     ...headers,
   })
 

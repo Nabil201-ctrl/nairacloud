@@ -109,6 +109,22 @@ const organizationMemberSchema = new Schema(
   baseOpts,
 );
 
+const workspaceSchema = new Schema(
+  {
+    _id: stringId,
+    organizationId: { type: String, required: true, index: true },
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    slug: { type: String, required: true, trim: true, lowercase: true },
+    createdBy: { type: String, required: true },
+    isDefault: { type: Boolean, default: false },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  baseOpts,
+);
+workspaceSchema.index({ organizationId: 1, slug: 1 }, { unique: true });
+workspaceSchema.index({ organizationId: 1, createdAt: 1 });
+
 const sshKeySchema = new Schema(
   {
     _id: stringId,
@@ -307,6 +323,8 @@ const instanceSchema = new Schema(
     _id: stringId,
     userId: { type: String },
     organizationId: { type: String },
+    /** Organization workspace owning this instance. */
+    workspaceId: { type: String, index: true },
     partnerId: { type: String }, // partner program that this instance was provisioned for
     nodeId: { type: String },
     planId: { type: String },
@@ -344,6 +362,13 @@ const instanceSchema = new Schema(
       // Every instance starts with one "web" site on guest :80.
       default: [{ label: 'web', originPort: 80, customDomains: [] }],
     },
+    /** One Deplogram project owns this instance's default production route. */
+    deplogramProjectId: { type: String, default: null },
+    /** Deplogram release pointer. Updated only after a candidate passes health checks and edge activation succeeds. */
+    deplogramActiveReleaseId: { type: String, default: null },
+    deplogramActiveReleasePort: { type: Number, default: null },
+    /** Per-instance activation lock; prevents concurrent release cutovers. */
+    deplogramPendingReleaseId: { type: String, default: null },
     sshKeyId: { type: String },
     authMethod: {
       type: String,
@@ -649,6 +674,9 @@ const agentJobSchema = new Schema(
 const subscriptionSchema = new Schema(
   {
     _id: stringId,
+    /** Organization is the billing principal; userId remains the initiating actor/legacy payer. */
+    organizationId: { type: String, index: true },
+    workspaceId: { type: String, index: true },
     userId: { type: String },
     instanceId: { type: String },
     planId: { type: String },
@@ -667,6 +695,8 @@ const subscriptionSchema = new Schema(
 const paymentSchema = new Schema(
   {
     _id: stringId,
+    organizationId: { type: String, index: true },
+    workspaceId: { type: String, index: true },
     userId: { type: String },
     subscriptionId: { type: String },
     instanceId: { type: String },
@@ -686,6 +716,9 @@ const paymentSchema = new Schema(
 const invoiceSchema = new Schema(
   {
     _id: stringId,
+    organizationId: { type: String, index: true },
+    workspaceId: { type: String, index: true },
+    instanceId: { type: String, index: true },
     userId: { type: String },
     partnerId: { type: String }, // partner program this invoice is billed to
     subscriptionId: { type: String },
@@ -1443,6 +1476,7 @@ const UserModel = getModel('User', userSchema);
 const RefreshTokenModel = getModel('RefreshToken', refreshTokenSchema);
 const OrganizationModel = getModel('Organization', organizationSchema);
 const OrganizationMemberModel = getModel('OrganizationMember', organizationMemberSchema);
+const WorkspaceModel = getModel('Workspace', workspaceSchema);
 const SshKeyModel = getModel('SshKey', sshKeySchema);
 const ApiKeyModel = getModel('ApiKey', apiKeySchema);
 const ServiceAgentKeyModel = getModel('ServiceAgentKey', serviceAgentKeySchema);
@@ -1650,6 +1684,7 @@ export {
   NotificationSettingsModel,
   OrganizationMemberModel,
   OrganizationModel,
+  WorkspaceModel,
   PaymentMethodModel,
   PaymentModel,
   PlanModel,

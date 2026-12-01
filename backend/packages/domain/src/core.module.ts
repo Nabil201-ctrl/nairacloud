@@ -24,6 +24,7 @@ import { NodesModule } from './nodes/nodes.module';
 import { NodeOnboardingModule } from './nodes/onboarding/node-onboarding.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrganizationsModule } from './organizations/organizations.module';
+import { WorkspaceContextGuard } from './organizations/workspace-context.guard';
 import { PlansModule } from './plans/plans.module';
 import { PricingModule } from './pricing/pricing.module';
 import { PlatformDnsModule } from './platform-dns/platform-dns.module';
@@ -124,6 +125,7 @@ import { SecurityModule } from './security/security.module';
   ],
   providers: [
     { provide: APP_GUARD, useClass: CombinedAuthGuard },
+    { provide: APP_GUARD, useClass: WorkspaceContextGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: MfaGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
