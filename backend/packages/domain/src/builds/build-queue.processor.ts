@@ -353,14 +353,14 @@ export class BuildQueueProcessor extends WorkerHost {
         this.config.get<string>('ONBOARD_ENC_KEY', ''),
       );
       edgeAdapter = this.adapters.forNode({
-        id: node.id,
+        id: String(node._id ?? node.id),
         provider: node.provider,
         agentUrl: node.agentUrl,
         hmacSecret,
       });
       edgeRef = {
-        instanceId: instance.id,
-        nodeId: node.id,
+        instanceId: String(instance._id ?? instance.id),
+        nodeId: String(node._id ?? node.id),
         provider: node.provider,
         externalId: instance.providerRef ?? instance.id,
       };
@@ -427,7 +427,7 @@ export class BuildQueueProcessor extends WorkerHost {
           { enableGroqObserver: false },
         ).catch(() => undefined);
       }
-      this.logger.log(`Deplogram release activated: deployment=${release.deploymentId} instance=${instance.id} port=${candidatePort}`);
+      this.logger.log(`Deplogram release activated: deployment=${release.deploymentId} instance=${String(instance._id ?? instance.id)} port=${candidatePort}`);
     } catch (error) {
       // Compensating transaction: restore the old edge config before clearing
       // the lock. The old process is never stopped by a failed candidate.
