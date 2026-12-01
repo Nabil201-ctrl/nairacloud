@@ -102,6 +102,7 @@ export class BuildsController {
   constructor(
     private readonly builds: BuildsService,
     private readonly logs: LogsService,
+    private readonly releases: ReleaseDeploymentsService,
   ) {}
 
 
