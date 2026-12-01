@@ -10,29 +10,29 @@ import { CreateClusterDto } from './dto/create-cluster.dto';
 export class ClustersController {
   constructor(private readonly clusters: ClustersService) {}
 
-  //   @Get('apps')
-  //   @ApiOperation({ summary: 'List all marketplace apps (PRD v2 §2 Feature A)' })
-  //   async listApps() {
-  //     return this.clusters.listApps();
-  //   }
-  //
-  //   @Get('apps/:id')
-  //   @ApiOperation({ summary: 'Get app details + performance expectations' })
-  //   async getApp(@Param('id') id: string) {
-  //     return this.clusters.getApp(id);
-  //   }
-  //
-  //   @Get('recommend')
-  //   @ApiOperation({
-  //     summary:
-  //       'Check app/plan fit before provisioning (PRD v2 §3.4 Recommendation Engine)',
-  //   })
-  //   async recommend(
-  //     @Query('appId') appId: string,
-  //     @Query('planId') planId: string,
-  //   ) {
-  //     return this.clusters.recommend(appId, planId);
-  //   }
+  @Get('apps')
+  @ApiOperation({ summary: 'List all marketplace apps (PRD v2 §2 Feature A)' })
+  async listApps() {
+    return this.clusters.listApps();
+  }
+
+  @Get('apps/:id')
+  @ApiOperation({ summary: 'Get app details + performance expectations' })
+  async getApp(@Param('id') id: string) {
+    return this.clusters.getApp(id);
+  }
+
+  @Get('recommend')
+  @ApiOperation({
+    summary:
+      'Check app/plan fit before provisioning (PRD v2 §3.4 Recommendation Engine)',
+  })
+  async recommend(
+    @Query('appId') appId: string,
+    @Query('planId') planId: string,
+  ) {
+    return this.clusters.recommend(appId, planId);
+  }
 
   @Post()
   @ApiOperation({

@@ -207,10 +207,9 @@ export class PartnersService {
       },
     );
 
-    const raw = `${PARTNER_TOKEN_RAW_PREFIX}${randomToken(16)}`;
     return {
-      apiTokenPrefix: raw.slice(0, 12),
-      warning: `New partner token: "${raw}". Share it securely with ${program.companyName}. It must be used as Authorization: Bearer ${raw}.`,
+      apiTokenPrefix,
+      warning: `New partner token: "${rawToken}". Share it securely with ${program.companyName}. It must be used as Authorization: Bearer ${rawToken}.`,
     };
   }
 
