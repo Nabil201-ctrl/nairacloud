@@ -136,6 +136,9 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const releases = this.db().collection('deplogramReleases');
     const existing = await releases.findOne({ partnerId, deploymentId: input.deploymentId });
     if (existing) {
+      if (existing.instanceId !== input.instanceId || existing.projectId !== input.projectId) {
+        throw new ConflictException('A deployment ID cannot be moved to a different project or instance');
+      }
       if (existing.sourceArtifactSha256 !== actualSha) {
         throw new ConflictException('A deployment ID is immutable and already has a different artifact');
       }
@@ -211,6 +214,9 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     }
     const existing = await this.db().collection('deplogramReleases').findOne({ partnerId, deploymentId });
     if (existing) {
+      if (existing.instanceId !== source.instanceId || existing.projectId !== source.projectId) {
+        throw new ConflictException('A rollback deployment ID cannot be moved to a different project or instance');
+      }
       if (existing.artifactSha256 !== source.artifactSha256) {
         throw new ConflictException('Deployment ID already belongs to a different immutable artifact');
       }
