@@ -250,6 +250,10 @@ export class BuildQueueProcessor extends WorkerHost {
         // First execution consumes the source snapshot. Once a built snapshot
         // exists (including after a retry), restore that immutable output and
         // never execute the build command again.
+        if (!release.artifactFileId || !release.artifactSha256) {
+          const recovered = await this.releases.findStoredBuiltArtifact(release, partnerId);
+          if (recovered) Object.assign(release, recovered);
+        }
         const hasBuiltArtifact = Boolean(release.artifactFileId && release.artifactSha256);
         const artifact = hasBuiltArtifact
           ? await this.releases.getArtifact(release)
