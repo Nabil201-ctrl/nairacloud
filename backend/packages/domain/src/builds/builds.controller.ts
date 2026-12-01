@@ -8,7 +8,7 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsString, IsOptional, IsInt, IsObject, Matches, MaxLength, Min } from 'class-validator';
+import { IsString, IsOptional, IsInt, IsObject, IsBoolean, Matches, MaxLength, Min } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -94,6 +94,7 @@ class SubmitReleaseDto {
 
   @ApiPropertyOptional({ description: 'Set true for GitHub tarball archives containing one wrapper directory' })
   @IsOptional()
+  @IsBoolean()
   stripTopLevel?: boolean;
 
   @ApiProperty({ example: '64-character SHA-256 digest' })
