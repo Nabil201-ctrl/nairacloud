@@ -315,7 +315,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       throw new ConflictException('Environment must be an object with at most 200 variables');
     }
     for (const [key, value] of Object.entries(env)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || typeof value !== 'string' || value.length > 16_384) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || typeof value !== 'string' || value.length > 16_384 || value.includes('\0')) {
         throw new ConflictException(`Invalid environment variable: ${key}`);
       }
     }
