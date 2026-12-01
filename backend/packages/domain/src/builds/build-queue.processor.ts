@@ -207,7 +207,7 @@ export class BuildQueueProcessor extends WorkerHost {
           await this.releases.update(releaseKey, partnerId, { candidatePort });
         }
       }
-      const start = `cd ${this.shellQuote(releaseDir)} && export PORT=${candidatePort} NODE_ENV=production && ${release.startCommand}`;
+      const start = `cd ${this.shellQuote(releaseDir)} && export PORT=${candidatePort} APP_PORT=${release.port} NODE_ENV=production && ${release.startCommand}`;
       if (!candidateAlreadyHealthy) {
         await ssh.mustExec(
           `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
