@@ -211,6 +211,8 @@ func (d *DockerRuntime) SetRoutes(instanceID string, routes []EdgeRoute) error {
 }
 
 func (d *DockerRuntime) dropInstanceDomains(id string) {
+	d.edgeMu.Lock()
+	defer d.edgeMu.Unlock()
 	all := d.loadEdge()
 	if _, ok := all[id]; !ok {
 		return
