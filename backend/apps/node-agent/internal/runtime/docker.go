@@ -133,6 +133,7 @@ var _ Runtime = (*DockerRuntime)(nil)
 type DockerRuntime struct {
 	cfg   config.Config
 	mu    sync.Mutex
+	edgeMu sync.Mutex
 	ports map[string]int
 	next  int
 	// extras holds DNAT-published service ports per instance (not docker -p).

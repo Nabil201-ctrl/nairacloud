@@ -70,6 +70,7 @@ export const JOBS = {
   SLA_BREACH_ALERT: 'sla-breach-alert',
   AUTO_ASSIGN_TICKET: 'auto-assign-ticket',
   BUILD_RUN: 'build-run',
+  DEPLOY_RELEASE: 'deplogram-release-deploy',
   PAYMENT_RECONCILE: 'payment-reconcile',
   VERIFY_PAYMENT: 'verify-payment',
   CLUSTER_PROVISION: 'cluster-provision',
