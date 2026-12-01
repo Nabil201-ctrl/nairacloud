@@ -180,6 +180,10 @@ export interface Instance {
   customDomains?: string[];
   webOriginPort?: number;
   routes?: Array<{ label: string; originPort: number; customDomains?: string[] }>;
+  deplogramProjectId?: string | null;
+  deplogramActiveReleaseId?: string | null;
+  deplogramActiveReleasePort?: number | null;
+  deplogramPendingReleaseId?: string | null;
   sshKeyId?: string | null;
   authMethod?: 'ssh-key' | 'password';
   rootPasswordEnc?: string | null;

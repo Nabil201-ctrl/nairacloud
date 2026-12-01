@@ -344,6 +344,30 @@ export class SshSession {
     });
   }
 
+  readFile(remotePath: string): Promise<Buffer> {
+    const attempt = (): Promise<Buffer> =>
+      new Promise((resolve, reject) => {
+        this.conn.sftp((err, sftp: SFTPWrapper) => {
+          if (err) return reject(err);
+          sftp.readFile(remotePath, (readError, data) => {
+            try {
+              sftp.end();
+            } catch {
+              /* ignore */
+            }
+            if (readError) reject(readError);
+            else resolve(Buffer.from(data));
+          });
+        });
+      });
+
+    return attempt().catch(async (err) => {
+      if (!isChannelOpenFailure(err) || !this.connectOpts) throw err;
+      await this.reconnect();
+      return attempt();
+    });
+  }
+
   end(): void {
     if (!this.disconnected) {
       this.disconnected = true;

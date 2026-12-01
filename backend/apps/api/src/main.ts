@@ -198,7 +198,7 @@ async function bootstrap() {
         '**Browser auth:** `POST /v1/auth/login` sets `nc_access` + `nc_refresh` (httpOnly) and `nc_csrf`.',
         'Send `X-CSRF-Token` on mutating requests. Call `POST /v1/auth/refresh` when the access cookie expires.',
         '',
-        '**Programmatic auth:** `Authorization: Bearer nc_live_...` (no CSRF).',
+        '**Programmatic auth:** `Authorization: Bearer nc_live_...` (no CSRF).\n        **Partner control-plane auth:** `Authorization: Bearer nc_partner_...` for scoped infrastructure and deployment APIs.',
         '',
         '**CS agent (n8n):** `Authorization: Bearer nc_agent_...` plus `X-NairaCloud-Customer-Id` or `X-NairaCloud-Customer-Email` to scope ownership. See docs/CS_AGENT.md.',
         '',
@@ -215,7 +215,7 @@ async function bootstrap() {
       'access-cookie',
     )
     .addBearerAuth(
-      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT | nc_live_ | nc_agent_' },
+      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT | nc_live_ | nc_agent_ | nc_partner_' },
       'bearer',
     )
     .addTag('Auth')
