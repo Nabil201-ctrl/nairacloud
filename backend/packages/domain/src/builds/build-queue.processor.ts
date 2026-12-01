@@ -168,46 +168,100 @@ export class BuildQueueProcessor extends WorkerHost {
         timeoutMs: BUILD_TIMEOUT_MS,
       });
 
-      const artifact = await this.releases.getArtifact(release);
-      await ssh.mustExec(`mkdir -p ${this.shellQuote(releaseDir)}`, 15_000);
-      await ssh.writeFile(archivePath, artifact);
-
-      const listing = await ssh.exec(`tar -tvzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
-      if (listing.code !== 0) throw new Error(`Artifact is not a readable gzip tar archive: ${listing.out.slice(-500)}`);
-      const entries = listing.out.split('\n').filter(Boolean);
-      if (entries.some((line) => !['-', 'd'].includes(line[0]))) {
-        throw new Error('Artifact contains links or special files; only regular files and directories are accepted');
-      }
-      const names = await ssh.exec(`tar -tzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
-      if (names.code !== 0) throw new Error('Could not inspect artifact paths');
-      if (names.out.split('\n').some((name) => name.startsWith('/') || name.split('/').includes('..'))) {
-        throw new Error('Artifact contains an unsafe path');
-      }
-      await ssh.mustExec(
-        `tar --no-same-owner --no-same-permissions -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
-        120_000,
-      );
-
-      // Keep the selected candidate port stable across BullMQ retries.
-      await this.releases.update(releaseKey, partnerId, { candidatePort });
-      const occupied = await ssh.exec(
-        `ss -ltnH | grep -E '[:.]${candidatePort}([[:space:]]|$)'`,
-        10_000,
+      // Detect a candidate left healthy by a previous worker attempt before
+      // touching its directory. This makes retries safe after a process restart.
+      const initialPid = await ssh.exec(
+        `test -s ${this.shellQuote(pidPath)} && kill -0 "$(cat ${this.shellQuote(pidPath)})"`,
+        5_000,
         { enableGroqObserver: false },
       );
       let candidateAlreadyHealthy = false;
-      if (occupied.code === 0) {
-        const existingPid = await ssh.exec(`test -s ${this.shellQuote(pidPath)} && kill -0 "$(cat ${this.shellQuote(pidPath)})"`, 5_000, { enableGroqObserver: false });
-        if (existingPid.code === 0) {
-          const existingHealth = await ssh.exec(`curl -fsS --max-time 2 ${this.shellQuote(`http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`)} >/dev/null`, 5_000, { enableGroqObserver: false });
-          candidateAlreadyHealthy = existingHealth.code === 0;
+      if (initialPid.code === 0) {
+        const probe = await ssh.exec(
+          `curl -fsS --max-time 2 ${this.shellQuote(`http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`)} >/dev/null`,
+          5_000,
+          { enableGroqObserver: false },
+        );
+        candidateAlreadyHealthy = probe.code === 0;
+      }
+
+      if (!candidateAlreadyHealthy) {
+        // If the deterministic port is occupied by another process, find and
+        // persist a free candidate port before starting anything.
+        for (let offset = 0; offset < 12000; offset += 1) {
+          const candidate = 31000 + ((candidatePort - 31000 + offset) % 12000);
+          const occupied = await ssh.exec(
+            `ss -ltnH | grep -E '[:.]${candidate}([[:space:]]|$)'`,
+            5_000,
+            { enableGroqObserver: false },
+          );
+          if (occupied.code !== 0) {
+            candidatePort = candidate;
+            break;
+          }
+          if (offset === 11999) throw new Error('No free candidate application port is available');
         }
-        if (!candidateAlreadyHealthy) {
-          candidatePort = 31000 + ((candidatePort - 31000 + 1) % 12000);
-          await this.releases.update(releaseKey, partnerId, { candidatePort });
+        await this.releases.update(releaseKey, partnerId, { candidatePort });
+        await ssh.mustExec(`rm -rf ${this.shellQuote(releaseDir)} && mkdir -p ${this.shellQuote(releaseDir)}`, 15_000);
+
+        // First execution consumes the source snapshot. Once a built snapshot
+        // exists (including after a retry), restore that immutable output and
+        // never execute the build command again.
+        const hasBuiltArtifact = Boolean(release.artifactFileId && release.artifactSha256);
+        const artifact = hasBuiltArtifact
+          ? await this.releases.getArtifact(release)
+          : await this.releases.getSourceArtifact(release);
+        await ssh.writeFile(archivePath, artifact);
+
+        const listing = await ssh.exec(`tar -tvzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
+        if (listing.code !== 0) throw new Error(`Artifact is not a readable gzip tar archive: ${listing.out.slice(-500)}`);
+        const entries = listing.out.split('\\n').filter(Boolean);
+        if (entries.some((line) => !['-', 'd', 'l', 'h'].includes(line[0]))) {
+          throw new Error('Artifact contains a special file type that cannot be deployed');
+        }
+        const names = await ssh.exec(`tar -tzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
+        if (names.code !== 0) throw new Error('Could not inspect artifact paths');
+        if (names.out.split('\\n').some((name) => name.startsWith('/') || name.split('/').includes('..'))) {
+          throw new Error('Artifact contains an unsafe path');
+        }
+        await ssh.mustExec(
+          `tar --no-same-owner --no-same-permissions -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
+          120_000,
+        );
+
+        if (!hasBuiltArtifact && release.buildCommand) {
+          const buildDirectory = release.rootDirectory
+            ? `${releaseDir}/${release.rootDirectory}`
+            : releaseDir;
+          const build = await ssh.exec(
+            `cd ${this.shellQuote(buildDirectory)} && ${release.buildCommand}`,
+            BUILD_TIMEOUT_MS,
+            { enableGroqObserver: false },
+          );
+          if (build.code !== 0) {
+            throw new Error(`Release build failed with exit code ${build.code}: ${build.out.slice(-3000)}`);
+          }
+        }
+
+        if (!hasBuiltArtifact) {
+          // Freeze the exact post-build filesystem into GridFS. A retry or
+          // rollback will restore these bytes rather than rebuilding source.
+          const builtArchivePath = `/tmp/deplogram-${releaseKey}.release.tar.gz`;
+          await ssh.mustExec(
+            `tar -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
+            120_000,
+          );
+          const builtArchive = await ssh.readFile(builtArchivePath);
+          const stored = await this.releases.storeBuiltArtifact(release, partnerId, builtArchive);
+          Object.assign(release, stored);
+          await ssh.exec(`rm -f ${this.shellQuote(builtArchivePath)}`, 10_000, { enableGroqObserver: false });
         }
       }
-      const start = `cd ${this.shellQuote(releaseDir)} && export PORT=${candidatePort} APP_PORT=${release.port} NODE_ENV=production && ${release.startCommand}`;
+
+      const runDirectory = release.rootDirectory
+        ? `${releaseDir}/${release.rootDirectory}`
+        : releaseDir;
+      const start = `cd ${this.shellQuote(runDirectory)} && export PORT=${candidatePort} NODE_ENV=production && ${release.startCommand}`;
       if (!candidateAlreadyHealthy) {
         await ssh.mustExec(
           `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
