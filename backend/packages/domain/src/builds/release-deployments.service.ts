@@ -84,7 +84,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const releases = this.db().collection('deplogramReleases');
     const existing = await releases.findOne({ partnerId, deploymentId: input.deploymentId });
     if (existing) {
-      if (existing.artifactSha256 !== actualSha) {
+      if (existing.sourceArtifactSha256 !== actualSha) {
         throw new ConflictException('A deployment ID is immutable and already has a different artifact');
       }
       if (['PENDING', 'RUNNING', 'ACTIVE'].includes(existing.status)) {
@@ -109,6 +109,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         partnerId,
         deploymentId: input.deploymentId,
         sha256: actualSha,
+        artifactKind: 'source',
         immutable: true,
       },
     });
@@ -119,9 +120,13 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       partnerId,
       deploymentId: input.deploymentId,
       instanceId: input.instanceId,
-      artifactFileId: fileId.toHexString(),
-      artifactSha256: actualSha,
-      artifactBytes: buffer.length,
+      sourceArtifactFileId: fileId.toHexString(),
+      sourceArtifactSha256: actualSha,
+      artifactFileId: null,
+      artifactSha256: null,
+      artifactBytes: null,
+      buildCommand: input.buildCommand?.trim() || null,
+      rootDirectory: input.rootDirectory?.trim() || '',
       startCommand: input.startCommand.trim(),
       port: input.port,
       healthPath: input.healthPath ?? '/',
@@ -163,9 +168,13 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       partnerId,
       deploymentId,
       instanceId: source.instanceId,
+      sourceArtifactFileId: null,
+      sourceArtifactSha256: null,
       artifactFileId: source.artifactFileId,
       artifactSha256: source.artifactSha256,
       artifactBytes: source.artifactBytes,
+      buildCommand: null,
+      rootDirectory: '',
       startCommand: source.startCommand,
       port: source.port,
       healthPath: source.healthPath,
@@ -199,14 +208,57 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   }
 
   async getArtifact(release: any): Promise<Buffer> {
-    const fileId = this.objectId(release.artifactFileId);
-    const stream = this.bucket().openDownloadStream(fileId);
+    if (!release.artifactFileId || !release.artifactSha256) {
+      throw new Error('A built immutable release artifact is not available');
+    }
+    return this.readVerifiedArtifact(release.artifactFileId, release.artifactSha256);
+  }
+
+  async getSourceArtifact(release: any): Promise<Buffer> {
+    if (!release.sourceArtifactFileId || !release.sourceArtifactSha256) {
+      throw new Error('Source artifact is not available for this release');
+    }
+    return this.readVerifiedArtifact(release.sourceArtifactFileId, release.sourceArtifactSha256);
+  }
+
+  private async readVerifiedArtifact(fileId: string, expectedSha256: string): Promise<Buffer> {
+    const stream = this.bucket().openDownloadStream(this.objectId(fileId));
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     const buffer = Buffer.concat(chunks);
     const actualSha = createHash('sha256').update(buffer).digest('hex');
-    if (actualSha !== release.artifactSha256) throw new Error('Stored release artifact failed SHA-256 verification');
+    if (actualSha !== expectedSha256) throw new Error('Stored release artifact failed SHA-256 verification');
     return buffer;
+  }
+
+  async storeBuiltArtifact(
+    release: any,
+    partnerId: string,
+    buffer: Buffer,
+  ): Promise<{ artifactFileId: string; artifactSha256: string; artifactBytes: number }> {
+    if (!buffer.length || buffer.length > 512 * 1024 * 1024) {
+      throw new Error('Built release artifact must be between 1 byte and 512 MiB');
+    }
+    const artifactSha256 = createHash('sha256').update(buffer).digest('hex');
+    const fileId = new ObjectId();
+    const upload = this.bucket().openUploadStreamWithId(fileId, `${release.deploymentId}.release.tar.gz`, {
+      metadata: {
+        partnerId,
+        deploymentId: release.deploymentId,
+        sha256: artifactSha256,
+        artifactKind: 'release',
+        immutable: true,
+      },
+    });
+    Readable.from([buffer]).pipe(upload);
+    await finished(upload);
+    const artifact = {
+      artifactFileId: fileId.toHexString(),
+      artifactSha256,
+      artifactBytes: buffer.length,
+    };
+    await this.update(String(release._id), partnerId, artifact);
+    return artifact;
   }
 
   async findForWorker(releaseId: string, partnerId: string) {
@@ -233,6 +285,12 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       throw new ConflictException('Artifact payload exceeds the 25 MiB limit');
     }
     if (!input.startCommand || input.startCommand.length > 1000) throw new ConflictException('Invalid start command');
+    if (input.buildCommand && input.buildCommand.length > 2000) throw new ConflictException('Build command is too long');
+    if (input.rootDirectory && (
+      input.rootDirectory.length > 256 ||
+      input.rootDirectory.startsWith('/') ||
+      input.rootDirectory.split(/[\\/]/).some((part) => part === '..' || part === '.')
+    )) throw new ConflictException('Root directory must be a safe relative path');
     if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535) {
       throw new ConflictException('Application port must be between 1024 and 65535');
     }
@@ -252,8 +310,8 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       id: String(release._id),
       deploymentId: release.deploymentId,
       instanceId: release.instanceId,
-      artifactSha256: release.artifactSha256,
-      artifactBytes: release.artifactBytes,
+      artifactSha256: release.artifactSha256 ?? release.sourceArtifactSha256 ?? null,
+      artifactBytes: release.artifactBytes ?? null,
       status: release.status,
       error: release.error ?? null,
       createdAt: release.createdAt,
