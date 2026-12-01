@@ -199,7 +199,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     };
     const result = await releases.insertOne(doc);
     await this.enqueueRelease(String(result.insertedId), partnerId);
-    return this.publicRelease({ ...doc, _id: result.insertedId });
+    return this.publicRelease({ ...doc, _id: result.insertedId }, this.instanceUrl(instance));
   }
 
   async rollback(partnerId: string, releaseId: string, deploymentId: string) {
@@ -261,7 +261,10 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     };
     const result = await this.db().collection('deplogramReleases').insertOne(doc);
     await this.enqueueRelease(String(result.insertedId), partnerId);
-    return this.publicRelease({ ...doc, _id: result.insertedId });
+    const instance = await InstanceModel.findOne({ _id: source.instanceId, partnerId, deletedAt: null })
+      .select({ hostname: 1 })
+      .lean() as any;
+    return this.publicRelease({ ...doc, _id: result.insertedId }, this.instanceUrl(instance));
   }
 
   async get(releaseId: string, partnerId: string) {
@@ -274,11 +277,11 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       _id: release.instanceId,
       partnerId,
       deletedAt: null,
-    }).select({ deplogramActiveReleaseId: 1 }).lean() as any;
+    }).select({ deplogramActiveReleaseId: 1, hostname: 1 }).lean() as any;
     return this.publicRelease({
       ...release,
       isActive: instance?.deplogramActiveReleaseId === String(release._id),
-    });
+    }, this.instanceUrl(instance));
   }
 
   async getArtifact(release: any): Promise<Buffer> {
@@ -437,11 +440,18 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     return new ObjectId(value);
   }
 
-  private publicRelease(release: any) {
+  private instanceUrl(instance: any): string | null {
+    const hostname = String(instance?.hostname ?? '').trim().toLowerCase();
+    if (!hostname || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) return null;
+    return `https://${hostname}.nairacloud.xyz`;
+  }
+
+  private publicRelease(release: any, url: string | null = null) {
     return {
       id: String(release._id),
       deploymentId: release.deploymentId,
       instanceId: release.instanceId,
+      url,
       artifactSha256: release.artifactSha256 ?? release.sourceArtifactSha256 ?? null,
       artifactBytes: release.artifactBytes ?? null,
       status: release.status,
