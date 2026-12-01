@@ -107,6 +107,23 @@ export class BuildQueueProcessor extends WorkerHost {
     }).lean() as any;
     if (!instance) throw new Error('Target instance is not running or is not owned by this partner');
 
+    // A previous worker attempt may have switched the edge route and committed
+    // the instance pointer, then crashed before persisting release.status=ACTIVE.
+    // The pointer is only committed after the candidate passed health checks;
+    // finalize that release instead of treating itself as its own predecessor.
+    if (instance.deplogramActiveReleaseId === String(release._id)) {
+      await this.releases.update(String(release._id), partnerId, {
+        status: 'ACTIVE',
+        activatedAt: release.activatedAt ?? new Date(),
+        error: null,
+      });
+      await InstanceModel.updateOne(
+        { _id: instance._id, partnerId, deplogramPendingReleaseId: String(release._id) },
+        { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+      );
+      return;
+    }
+
     const node = instance.nodeId
       ? await NodeModel.findOne({ _id: instance.nodeId }).lean() as any
       : null;
