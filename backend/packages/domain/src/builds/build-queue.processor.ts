@@ -108,6 +108,7 @@ export class BuildQueueProcessor extends WorkerHost {
     const instance = await InstanceModel.findOne({
       _id: release.instanceId,
       partnerId,
+      deplogramProjectId: release.projectId,
       deletedAt: null,
       status: InstanceStatus.RUNNING,
     }).lean() as any;
