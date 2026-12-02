@@ -21,7 +21,9 @@ export interface SubmitReleaseInput {
   projectId: string;
   artifactBase64: string;
   sha256: string;
+  installCommand?: string;
   buildCommand?: string;
+  outputDirectory?: string;
   rootDirectory?: string;
   stripTopLevel?: boolean;
   env?: Record<string, string>;
@@ -178,7 +180,9 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactFileId: null,
       artifactSha256: null,
       artifactBytes: null,
+      installCommand: input.installCommand?.trim() || null,
       buildCommand: input.buildCommand?.trim() || null,
+      outputDirectory: input.outputDirectory?.trim() || null,
       rootDirectory: input.rootDirectory?.trim() || '',
       stripTopLevel: input.stripTopLevel === true,
       envEnc: aes256GcmEncrypt(JSON.stringify(input.env ?? {}), this.config.getOrThrow<string>('ONBOARD_ENC_KEY')),
@@ -197,6 +201,75 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const result = await releases.insertOne(doc);
     await this.enqueueRelease(String(result.insertedId), partnerId);
     return this.publicRelease({ ...doc, _id: result.insertedId }, this.instanceUrl(instance));
+  }
+
+  /**
+   * Platform (Deplogram) submissions authenticate as the platform service and
+   * identify a workspace, not a partner program. Resolve the workspace-owned
+   * instance and the platform partner, then reuse the standard release path.
+   */
+  async submitForWorkspace(workspaceId: string, input: SubmitReleaseInput) {
+    const partnerId = await this.partnerIdForWorkspaceInstance(workspaceId, input.instanceId);
+    return this.submit(partnerId, input);
+  }
+
+  async getForWorkspace(workspaceId: string, releaseId: string) {
+    const release = await this.findWorkspaceRelease(workspaceId, releaseId);
+    return this.get(releaseId, String(release.partnerId));
+  }
+
+  async rollbackForWorkspace(workspaceId: string, releaseId: string, deploymentId: string) {
+    const release = await this.findWorkspaceRelease(workspaceId, releaseId);
+    return this.rollback(String(release.partnerId), releaseId, deploymentId);
+  }
+
+  private async findWorkspaceRelease(workspaceId: string, releaseId: string) {
+    const release = await this.db().collection('deplogramReleases').findOne({
+      _id: this.objectId(releaseId),
+    });
+    if (!release) throw new NotFoundException('Release not found');
+    const instance = await InstanceModel.findOne({
+      _id: release.instanceId,
+      deletedAt: null,
+      $or: [{ workspaceId }, { userId: workspaceId }],
+    }).select({ _id: 1 }).lean();
+    if (!instance) throw new NotFoundException('Release not found');
+    return release;
+  }
+
+  private async partnerIdForWorkspaceInstance(workspaceId: string, instanceId: string): Promise<string> {
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      deletedAt: null,
+      status: 'RUNNING',
+      $or: [{ workspaceId }, { userId: workspaceId }],
+    }).select({ partnerId: 1 }).lean() as any;
+    if (!instance) {
+      throw new NotFoundException('A running instance for this workspace was not found');
+    }
+    if (instance.partnerId) {
+      const existing = await PartnerProgramModel.findOne({ _id: instance.partnerId, isActive: true }).lean();
+      if (existing) return String(instance.partnerId);
+    }
+    const partnerId = await this.resolvePlatformPartnerId();
+    // Existing Deplogram instances were created before partner attribution was
+    // recorded; attach them to the wholesale platform partner on first release.
+    await InstanceModel.updateOne({ _id: instance._id }, { $set: { partnerId } });
+    return partnerId;
+  }
+
+  private async resolvePlatformPartnerId(): Promise<string> {
+    const configured = this.config.get<string>('DEPLOGRAM_PARTNER_PROGRAM_ID')?.trim();
+    if (configured) {
+      const partner = await PartnerProgramModel.findOne({ _id: configured, isActive: true }).lean();
+      if (partner) return configured;
+    }
+    const fallback = await PartnerProgramModel.findOne({ isActive: true }).sort({ createdAt: 1 }).lean();
+    const fallbackId = fallback ? String((fallback as any)._id) : '';
+    if (!fallbackId) {
+      throw new NotFoundException('No active partner program is available for platform deployments.');
+    }
+    return fallbackId;
   }
 
   async rollback(partnerId: string, releaseId: string, deploymentId: string) {
@@ -245,7 +318,9 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactFileId: source.artifactFileId,
       artifactSha256: source.artifactSha256,
       artifactBytes: source.artifactBytes,
+      installCommand: source.installCommand ?? null,
       buildCommand: null,
+      outputDirectory: source.outputDirectory ?? null,
       rootDirectory: source.rootDirectory ?? '',
       stripTopLevel: false,
       envEnc: source.envEnc,
@@ -462,7 +537,13 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         throw new ConflictException(`Invalid environment variable: ${key}`);
       }
     }
+    if (input.installCommand && input.installCommand.length > 2000) throw new ConflictException('Install command is too long');
     if (input.buildCommand && input.buildCommand.length > 2000) throw new ConflictException('Build command is too long');
+    if (input.outputDirectory && (
+      input.outputDirectory.length > 256 ||
+      input.outputDirectory.startsWith('/') ||
+      input.outputDirectory.split(/[\\/]/).some((part) => part === '..' || part === '.' || !/^[A-Za-z0-9._-]+$/.test(part))
+    )) throw new ConflictException('Output directory must be a safe relative path');
     if (input.rootDirectory && (
       input.rootDirectory.length > 256 ||
       input.rootDirectory.startsWith('/') ||

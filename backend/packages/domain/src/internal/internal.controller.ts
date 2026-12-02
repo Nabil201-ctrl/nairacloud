@@ -12,11 +12,14 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { AppError, Public, rawResponse, SkipCsrf } from '@nairacloud/common';
+import { AppError, Public, aes256GcmEncrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
+import { randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
 import { InstanceModel, PlanModel } from '@nairacloud/mongoose';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
+import { ReleaseDeploymentsService } from '../builds/release-deployments.service';
+import type { SubmitReleaseInput } from '../builds/release-deployments.service';
 import { AgentHmacGuard } from './agent-hmac.guard';
 
 type LeanDoc = Record<string, unknown>;
@@ -102,6 +105,7 @@ export class InternalController {
   constructor(
     private readonly nodes: NodesService,
     private readonly usage: UsageService,
+    private readonly releases: ReleaseDeploymentsService,
   ) {}
 
   // ── node agent endpoints (existing) ─────────────────────────────────────
@@ -226,15 +230,37 @@ export class InternalController {
     const plan = await PlanModel.findById(dto.planId).lean() as LeanDoc | null;
     if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
 
+    let hostname = (dto.hostname ?? '').trim().toLowerCase();
+    if (hostname) {
+      if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(hostname)) {
+        throw new AppError('BAD_REQUEST', 'Invalid instance hostname', 400);
+      }
+      const clash = await InstanceModel.findOne({ hostname, deletedAt: null }).select({ _id: 1 }).lean();
+      if (clash) throw new AppError('CONFLICT', 'Hostname is already in use', 409);
+    } else {
+      for (let attempt = 0; attempt < 8 && !hostname; attempt += 1) {
+        const candidate = `vm-${randomBytes(4).toString('hex')}`;
+        const clash = await InstanceModel.findOne({ hostname: candidate, deletedAt: null }).select({ _id: 1 }).lean();
+        if (!clash) hostname = candidate;
+      }
+      if (!hostname) throw new AppError('CONFLICT', 'Could not allocate an instance hostname', 500);
+    }
+
+    const rootPassword =
+      (dto.authMethod ?? 'ssh-key') === 'password'
+        ? dto.rootPassword || randomBytes(24).toString('base64url') + 'A1!'
+        : undefined;
+    const encKey = process.env.ONBOARD_ENC_KEY || '';
+
     const instance = await InstanceModel.create({
       userId: workspaceId,
       organizationId,
       workspaceId,
       planId: dto.planId,
       image: dto.image,
-      hostname: dto.hostname,
+      hostname,
       authMethod: dto.authMethod ?? 'ssh-key',
-      rootPasswordEnc: dto.rootPassword ? String(dto.rootPassword) : undefined,
+      rootPasswordEnc: rootPassword && encKey ? aes256GcmEncrypt(rootPassword, encKey) : undefined,
       status: 'CREATING',
     } as any);
 
@@ -254,8 +280,8 @@ export class InternalController {
         ramMb: plan.ramMb,
         storageGb: plan.storageGb,
       },
-      credentials: dto.authMethod === 'password' && dto.rootPassword
-        ? { username: 'root', password: dto.rootPassword }
+      credentials: dto.authMethod === 'password' && rootPassword
+        ? { username: 'root', password: rootPassword }
         : undefined,
       billing: {
         principal: `dplg_${workspaceId}`,
@@ -359,76 +385,25 @@ export class InternalController {
   @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/releases')
   async submitPlatformRelease(
     @Param('workspaceId') workspaceId: string,
-    @Param('organizationId') organizationId: string,
-    @Body() body: {
-      deploymentId: string;
-      instanceId: string;
-      projectId: string;
-      artifactBase64: string;
-      sha256: string;
-      buildCommand?: string | null;
-      rootDirectory?: string | null;
-      stripTopLevel?: boolean;
-      env?: Record<string, string>;
-      startCommand: string;
-      port: number;
-      healthPath?: string;
-    },
+    @Body() body: SubmitReleaseInput,
   ) {
-    const instance = await InstanceModel.findById(body.instanceId);
-    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
-
-    (instance as any).deplogramPendingReleaseId = body.deploymentId;
-    (instance as any).deplogramActiveReleasePort = body.port;
-    await instance.save();
-
-    return {
-      id: body.deploymentId,
-      deploymentId: body.deploymentId,
-      status: 'QUEUED',
-      url: null,
-      artifactSha256: body.sha256,
-    };
+    return this.releases.submitForWorkspace(workspaceId, body);
   }
 
   @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/releases/:releaseId/rollback')
   async rollbackPlatformRelease(
     @Param('workspaceId') workspaceId: string,
-    @Param('organizationId') organizationId: string,
     @Param('releaseId') releaseId: string,
     @Body() body: { deploymentId: string },
   ) {
-    const instance = await InstanceModel.findOne({ deplogramPendingReleaseId: releaseId });
-    if (instance) {
-      (instance as any).deplogramActiveReleaseId = releaseId;
-      (instance as any).deplogramPendingReleaseId = null;
-      await instance.save();
-    }
-    return { id: releaseId, deploymentId: body.deploymentId, status: 'ROLLED_BACK', artifactSha256: null };
+    return this.releases.rollbackForWorkspace(workspaceId, releaseId, body.deploymentId);
   }
 
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/releases/:releaseId')
   async getPlatformRelease(
     @Param('workspaceId') workspaceId: string,
-    @Param('organizationId') organizationId: string,
     @Param('releaseId') releaseId: string,
   ) {
-    const instance = await InstanceModel.findOne({
-      $or: [{ deplogramActiveReleaseId: releaseId }, { deplogramPendingReleaseId: releaseId }],
-    }).lean() as LeanDoc | null;
-    if (!instance) throw new AppError('NOT_FOUND', 'Release not found', 404);
-
-    const isActive = instance.deplogramActiveReleaseId === releaseId;
-    return {
-      id: releaseId,
-      deploymentId: instance.deplogramActiveReleaseId ?? releaseId,
-      instanceId: String(instance._id),
-      url: null,
-      artifactSha256: null,
-      status: isActive ? 'ACTIVE' : 'PENDING',
-      isActive,
-      error: null,
-      events: [],
-    };
+    return this.releases.getForWorkspace(workspaceId, releaseId);
   }
 }

@@ -310,6 +310,20 @@ export class BuildQueueProcessor extends WorkerHost {
           120_000,
         );
 
+        if (!hasBuiltArtifact && release.installCommand) {
+          const installDirectory = release.rootDirectory
+            ? `${releaseDir}/${release.rootDirectory}`
+            : releaseDir;
+          const install = await ssh.exec(
+            `cd ${this.shellQuote(installDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${release.installCommand}`,
+            BUILD_TIMEOUT_MS,
+            { enableGroqObserver: false },
+          );
+          if (install.code !== 0) {
+            throw new Error(`Release dependency installation failed with exit code ${install.code}; application output was withheld to protect environment secrets`);
+          }
+        }
+
         if (!hasBuiltArtifact && release.buildCommand) {
           const buildDirectory = release.rootDirectory
             ? `${releaseDir}/${release.rootDirectory}`
@@ -321,6 +335,21 @@ export class BuildQueueProcessor extends WorkerHost {
           );
           if (build.code !== 0) {
             throw new Error(`Release build failed with exit code ${build.code}; application output was withheld to protect environment secrets`);
+          }
+        }
+
+        if (!hasBuiltArtifact && release.outputDirectory) {
+          const outputBase = release.rootDirectory
+            ? `${releaseDir}/${release.rootDirectory}`
+            : releaseDir;
+          const outputPath = `${outputBase}/${release.outputDirectory}`;
+          const outputCheck = await ssh.exec(
+            `test -d ${this.shellQuote(outputPath)} && test -n "$(find ${this.shellQuote(outputPath)} -mindepth 1 -maxdepth 1 -print -quit)"`,
+            10_000,
+            { enableGroqObserver: false },
+          );
+          if (outputCheck.code !== 0) {
+            throw new Error(`Configured output directory '${release.outputDirectory}' does not exist or is empty after the build`);
           }
         }
 

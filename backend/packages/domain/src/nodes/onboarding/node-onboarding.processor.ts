@@ -1169,6 +1169,11 @@ export class NodeOnboardingProcessor extends WorkerHost {
    *  golang (Go toolchain), curl (HTTP probes / downloads), python3-pip
    *  (Python package manager), libatomic1 (required by Node.js runtimes),
    *  build-essential (C/C++ compiler toolchain for native modules).
+   *
+   *  Additional programming language runtimes are installed best-effort,
+   *  one package at a time, so a missing package or an unsupported distro
+   *  never aborts node onboarding.
+   *
    *  Idempotent — re-running is a no-op when packages are already present.
    */
   private async installStandardToolkit(
@@ -1176,17 +1181,34 @@ export class NodeOnboardingProcessor extends WorkerHost {
     mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
     isDnf: boolean,
   ): Promise<void> {
-    const pkgs = isDnf
+    const base = isDnf
       ? 'sudo nodejs python3 python3-pip golang curl libatomic'
       : 'sudo nodejs python3 python3-pip golang-go curl ca-certificates libatomic1 build-essential';
-    const installCmd = isDnf
-      ? `dnf -y install ${pkgs}`
-      : `apt-get update -qq || true && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs} || DEBIAN_FRONTEND=noninteractive apt-get install -f -y || true`;
+    const baseCmd = isDnf
+      ? `dnf -y install ${base}`
+      : `apt-get update -qq || true && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${base} || DEBIAN_FRONTEND=noninteractive apt-get install -f -y || true`;
     try {
-      await mustExec(installCmd, 600_000);
+      await mustExec(baseCmd, 600_000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`installStandardToolkit had issues: ${msg.slice(0, 200)}`);
+      this.logger.warn(`installStandardToolkit base had issues: ${msg.slice(0, 200)}`);
+    }
+
+    // Additional programming language runtimes, best-effort per language.
+    const langs = isDnf
+      ? ['ruby', 'php', 'java-17-openjdk-headless', 'rust', 'cargo', 'perl', 'lua', 'dotnet-sdk-8.0']
+      : ['ruby', 'php-cli', 'default-jdk-headless', 'rustc', 'cargo', 'perl', 'lua5.3', 'dotnet-sdk-8.0', 'r-base-core'];
+    for (const pkg of langs) {
+      const cmd = isDnf
+        ? `dnf -y install ${pkg}`
+        : `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkg}`;
+      try {
+        await mustExec(cmd, 300_000);
+        this.logger.log(`installed language runtime: ${pkg}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`language runtime ${pkg} not installed: ${msg.slice(0, 200)}`);
+      }
     }
   }
 
