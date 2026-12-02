@@ -717,24 +717,16 @@ export class NodeOnboardingProcessor extends WorkerHost {
         SSH_PORT_START: '22000',
         HEARTBEAT_SECONDS: '15',
         NAIRACLOUD_RUNTIME: runtime,
-        // Docker-pool nodes default to DinD; Incus / no-Docker stay minimal.
+        // Elevated Docker/DinD capabilities are only enabled on single-tenant
+        // dedicated nodes. Shared Docker-pool nodes stay on the minimal profile.
         NAIRACLOUD_INSTANCE_CAP_SET:
-          runtime === 'incus'
+          runtime === 'incus' ||
+          node.purpose !== 'dedicated' ||
+          (node as { allowsContainerization?: boolean }).allowsContainerization === false
             ? 'minimal'
-            : (node as { allowsContainerization?: boolean }).allowsContainerization === true ||
-                ((node as { allowsContainerization?: boolean }).allowsContainerization == null &&
-                  node.purpose === 'dedicated')
-              ? 'docker'
-              : 'minimal',
-        // Docker-pool nodes may grant SYS_ADMIN/NET_ADMIN ("docker") or
-        // --privileged ("full"); the agent clamps to minimal otherwise.
-        // Legacy: purpose=dedicated without the new flag still unlocks DinD.
-        NAIRACLOUD_DEDICATED:
-          (node as { allowsContainerization?: boolean }).allowsContainerization === true ||
-          ((node as { allowsContainerization?: boolean }).allowsContainerization == null &&
-            node.purpose === 'dedicated')
-            ? 'true'
-            : 'false',
+            : 'docker',
+        // This is a security boundary, not the Docker-pool feature flag.
+        NAIRACLOUD_DEDICATED: node.purpose === 'dedicated' ? 'true' : 'false',
         NAIRACLOUD_ALLOWS_CONTAINERIZATION:
           (node as { allowsContainerization?: boolean }).allowsContainerization === true ||
           ((node as { allowsContainerization?: boolean }).allowsContainerization == null &&
