@@ -6,6 +6,12 @@ import Redis from 'ioredis';
 import { AppError, hmacSha256Hex, timingSafeEqualStr } from '@nairacloud/common';
 import { injectRedis } from '../redis/redis.module';
 
+const FIVE_MINUTES_SECONDS = 300;
+
+function sha256Hex(input: string): string {
+  return createHash('sha256').update(input).digest('hex');
+}
+
 @Injectable()
 export class AgentHmacGuard implements CanActivate {
   constructor(
@@ -15,6 +21,14 @@ export class AgentHmacGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request & { rawBody?: Buffer }>();
+
+    // ── Deplogram control-plane HMAC ──────────────────────────────────────
+    const serviceId = req.headers['x-nairacloud-service-id'];
+    if (typeof serviceId === 'string' && serviceId) {
+      return this.validateDeplogramHmac(req);
+    }
+
+    // ── Node agent HMAC ───────────────────────────────────────────────────
     const ts = req.headers['x-timestamp'];
     const sig = req.headers['x-signature'];
     if (typeof ts !== 'string' || typeof sig !== 'string' || !ts || !sig) {
@@ -23,7 +37,7 @@ export class AgentHmacGuard implements CanActivate {
 
     const nowSeconds = Date.now() / 1000;
     const tsNum = Number(ts);
-    if (!Number.isFinite(tsNum) || Math.abs(nowSeconds - tsNum) > 300) {
+    if (!Number.isFinite(tsNum) || Math.abs(nowSeconds - tsNum) > FIVE_MINUTES_SECONDS) {
       throw new AppError('AGENT_AUTH', 'Stale agent timestamp', 401);
     }
 
@@ -35,27 +49,77 @@ export class AgentHmacGuard implements CanActivate {
       throw new AppError('AGENT_AUTH', 'Invalid agent signature', 401);
     }
 
-    // A valid timestamp/signature alone is replayable for up to five minutes.
-    // Store a digest of each verified signature atomically so multiple API
-    // replicas share the same replay window. Keep the key until this signature's
-    // timestamp is no longer accepted (including the allowed future skew).
     const replayKey = `agent:hmac:replay:${createHash('sha256').update(sig).digest('hex')}`;
-    const ttlSeconds = Math.max(1, Math.ceil(tsNum + 300 - nowSeconds));
+    const ttlSeconds = Math.max(1, Math.ceil(tsNum + FIVE_MINUTES_SECONDS - nowSeconds));
     let stored: string | null;
     try {
       stored = await this.redis.set(replayKey, '1', 'EX', ttlSeconds, 'NX');
     } catch {
-      // Authentication must fail closed if the shared replay store is down.
       throw new AppError('AGENT_AUTH', 'Agent replay protection is unavailable', 503);
     }
     if (stored !== 'OK') {
-      // The Redis module's degraded no-op client also returns null. Do not
-      // misreport an unavailable replay store as a replay, and never accept
-      // requests when replay protection cannot be guaranteed.
       if (this.redis.status !== 'ready') {
         throw new AppError('AGENT_AUTH', 'Agent replay protection is unavailable', 503);
       }
       throw new AppError('AGENT_AUTH', 'Replayed agent request', 401);
+    }
+
+    return true;
+  }
+
+  private async validateDeplogramHmac(req: Request & { rawBody?: Buffer }): Promise<boolean> {
+    const serviceId = req.headers['x-nairacloud-service-id'];
+    const timestamp = req.headers['x-nairacloud-timestamp'];
+    const nonce = req.headers['x-nairacloud-nonce'];
+    const signature = req.headers['x-nairacloud-signature'];
+
+    if (
+      typeof serviceId !== 'string' ||
+      typeof timestamp !== 'string' ||
+      typeof nonce !== 'string' ||
+      typeof signature !== 'string' ||
+      !serviceId ||
+      !timestamp ||
+      !nonce ||
+      !signature
+    ) {
+      throw new AppError('DEPLOGRAM_AUTH', 'Missing deplogram authentication headers', 401);
+    }
+
+    const expectedServiceId = this.config.getOrThrow<string>('DEPLOGRAM_SERVICE_ID');
+    if (serviceId !== expectedServiceId) {
+      throw new AppError('DEPLOGRAM_AUTH', 'Invalid deplogram service identity', 401);
+    }
+
+    const nowSeconds = Date.now() / 1000;
+    const tsNum = Number(timestamp);
+    if (!Number.isFinite(tsNum) || Math.abs(nowSeconds - tsNum) > FIVE_MINUTES_SECONDS) {
+      throw new AppError('DEPLOGRAM_AUTH', 'Stale deplogram timestamp', 401);
+    }
+
+    const secret = this.config.getOrThrow<string>('DEPLOGRAM_SERVICE_SECRET');
+    const path = req.originalUrl.split('?')[0];
+    const body = req.rawBody ? req.rawBody.toString('utf8') : '';
+    const bodyHash = sha256Hex(body);
+    const canonical = [serviceId, timestamp, nonce, req.method.toUpperCase(), path, bodyHash].join('\n');
+    const expected = hmacSha256Hex(secret, canonical);
+    if (!timingSafeEqualStr(expected, signature)) {
+      throw new AppError('DEPLOGRAM_AUTH', 'Invalid deplogram signature', 401);
+    }
+
+    const replayKey = `deplogram:hmac:replay:${createHash('sha256').update(signature).digest('hex')}`;
+    const ttlSeconds = Math.max(1, Math.ceil(tsNum + FIVE_MINUTES_SECONDS - nowSeconds));
+    let stored: string | null;
+    try {
+      stored = await this.redis.set(replayKey, '1', 'EX', ttlSeconds, 'NX');
+    } catch {
+      throw new AppError('DEPLOGRAM_AUTH', 'Deplogram replay protection is unavailable', 503);
+    }
+    if (stored !== 'OK') {
+      if (this.redis.status !== 'ready') {
+        throw new AppError('DEPLOGRAM_AUTH', 'Deplogram replay protection is unavailable', 503);
+      }
+      throw new AppError('DEPLOGRAM_AUTH', 'Replayed deplogram request', 401);
     }
 
     return true;
