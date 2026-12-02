@@ -19,6 +19,9 @@ export const metadata: Metadata = {
   publisher: siteConfig.operator,
   category: "technology",
   formatDetection: { telephone: false, email: false, address: false },
+  ...(process.env.GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
+    : {}),
   robots: {
     index: true,
     follow: true,
