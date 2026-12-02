@@ -247,7 +247,7 @@ export class InstancesService {
       managedServices?: string[];
     },
     workspaceId?: string,
-    callerAuthMethod?: AuthenticatedUser['authMethod'],
+    callerAuthMethod?: string,
   ) {
     if (!ALL_IMAGES.includes(dto.image as (typeof ALL_IMAGES)[number])) {
       throw new AppError('INVALID_IMAGE', 'Image is not supported', 400);
