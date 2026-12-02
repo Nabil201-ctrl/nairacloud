@@ -30,6 +30,7 @@ export interface SubmitReleaseInput {
   startCommand: string;
   port: number;
   healthPath?: string;
+  customDomains?: string[] | null;
 }
 
 @Injectable()
@@ -189,6 +190,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       startCommand: input.startCommand.trim(),
       port: input.port,
       healthPath: input.healthPath ?? '/',
+      customDomains: input.customDomains ?? null,
       status: 'PENDING',
       previousRoutes: null,
       previousReleaseId: null,

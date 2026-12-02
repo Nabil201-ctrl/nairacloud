@@ -164,7 +164,7 @@ export class BuildQueueProcessor extends WorkerHost {
     const lockedInstance = locked as any;
     const originalRoutes = normalizeRoutes(lockedInstance.routes, {
       webOriginPort: lockedInstance.webOriginPort,
-      customDomains: lockedInstance.customDomains,
+      customDomains: release.customDomains,
     });
     const previousReleaseId = lockedInstance.deplogramActiveReleaseId ?? null;
     const previousReleasePort = lockedInstance.deplogramActiveReleasePort ?? null;

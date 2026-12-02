@@ -8,7 +8,7 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsString, IsOptional, IsInt, IsObject, IsBoolean, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsString, IsOptional, IsInt, IsObject, IsBoolean, IsArray, Matches, Max, MaxLength, Min } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -140,6 +140,12 @@ class SubmitReleaseDto {
   @IsString()
   @MaxLength(256)
   healthPath?: string;
+
+  @ApiPropertyOptional({ type: [String], example: ['example.com', 'www.example.com'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  customDomains?: string[] | null;
 }
 
 @ApiTags('Partners')
