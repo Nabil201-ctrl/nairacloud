@@ -96,4 +96,8 @@ type EdgeRoute struct {
 	Label      string   `json:"label"`
 	OriginPort int      `json:"originPort"`
 	Hosts      []string `json:"hosts"`
+	// HostOrigin indicates the origin is on the host (127.0.0.1:port) rather
+	// than inside the container (containerIP:port). Set when the app is
+	// launched directly on the node via SSH instead of inside a container.
+	HostOrigin bool `json:"hostOrigin,omitempty"`
 }

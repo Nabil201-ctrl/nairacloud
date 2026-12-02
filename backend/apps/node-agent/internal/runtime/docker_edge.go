@@ -141,6 +141,7 @@ type edgeRouteRec struct {
 	Label      string   `json:"label"`
 	OriginPort int      `json:"originPort"`
 	Hosts      []string `json:"hosts"`
+	HostOrigin bool     `json:"hostOrigin,omitempty"`
 }
 
 func (d *DockerRuntime) SetDomains(instanceID string, domains []string, originPort int) error {
@@ -302,7 +303,9 @@ func (d *DockerRuntime) reconcileEdge() error {
 func (d *DockerRuntime) edgeSites(nodeIPv4, nodeIPv6 string) []edge.Site {
 	extras := d.loadEdge()
 	var sites []edge.Site
+	seen := make(map[string]bool)
 	for _, id := range d.InstanceIDs() {
+		seen[id] = true
 		name := d.Name(id)
 		ip := inspectIP(name)
 		if ip == "" {
@@ -332,9 +335,47 @@ func (d *DockerRuntime) edgeSites(nodeIPv4, nodeIPv6 string) []edge.Site {
 			if origin <= 0 {
 				origin = 80
 			}
+			// Host-origin routes (app launched via SSH on the node, not inside
+			// a container) proxy to loopback; container-origin routes proxy to
+			// the guest IP.
+			upstream := fmt.Sprintf("%s:%d", ip, origin)
+			if r.HostOrigin {
+				upstream = fmt.Sprintf("127.0.0.1:%d", origin)
+			}
 			sites = append(sites, edge.Site{
 				InstanceID: id,
-				Upstream:   fmt.Sprintf("%s:%d", ip, origin),
+				Upstream:   upstream,
+				Hosts:      hosts,
+			})
+		}
+	}
+	// Also process domain records for instances that aren't running containers
+	// (e.g., apps launched directly on the host via SSH). These always use
+	// loopback upstreams since the app listens on the node itself.
+	for id, rec := range extras {
+		if seen[id] {
+			continue
+		}
+		routes := rec.Routes
+		if len(routes) == 0 {
+			if len(rec.Hosts) == 0 {
+				continue
+			}
+			routes = []edgeRouteRec{{Label: "web", OriginPort: rec.OriginPort, Hosts: rec.Hosts}}
+		}
+		for _, r := range routes {
+			hosts := r.Hosts
+			if len(hosts) == 0 {
+				hosts = edge.DefaultHosts("", nodeIPv4, nodeIPv6)
+			}
+			origin := r.OriginPort
+			if origin <= 0 {
+				origin = 80
+			}
+			upstream := fmt.Sprintf("127.0.0.1:%d", origin)
+			sites = append(sites, edge.Site{
+				InstanceID: id,
+				Upstream:   upstream,
 				Hosts:      hosts,
 			})
 		}

@@ -8,6 +8,8 @@ import { ProvisioningModule } from '../provisioning/provisioning.module';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { UsageModule } from '../usage/usage.module';
 import { SupportModule } from '../support/support.module';
+import { AlertsModule } from '../alerts/alerts.module';
+import { NodeOnboardingProcessor } from '../nodes/onboarding/node-onboarding.processor';
 import { AbuseProcessor } from './processors/abuse.processor';
 import { BillingProcessor, BillingWebhookProcessor } from './processors/billing.processor';
 import { HeartbeatWatchdogProcessor } from './processors/heartbeat.processor';
@@ -36,6 +38,7 @@ import { BuildQueueProcessor } from '../builds/build-queue.processor';
     UsageModule,
     NodesModule,
     NodeOnboardingModule,
+    AlertsModule,
     AbuseModule,
     SupportModule,
     BackupsModule,
@@ -45,6 +48,7 @@ import { BuildQueueProcessor } from '../builds/build-queue.processor';
     LogsModule,
   ],
   providers: [
+    NodeOnboardingProcessor,
     ProvisioningProcessor,
     BillingWebhookProcessor,
     BillingProcessor,

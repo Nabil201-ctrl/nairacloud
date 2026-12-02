@@ -137,7 +137,7 @@ export class AgentClient {
 
   async setInstanceRoutes(
     ref: ProviderInstanceRef,
-    routes: Array<{ label: string; originPort: number; hosts: string[] }>,
+    routes: Array<{ label: string; originPort: number; hosts: string[]; hostOrigin?: boolean }>,
   ): Promise<void> {
     await this.request('PUT', `/agent/v1/instances/${ref.instanceId}/routes`, { routes });
   }

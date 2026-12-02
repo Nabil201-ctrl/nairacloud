@@ -371,7 +371,11 @@ export class BuildQueueProcessor extends WorkerHost {
       const runDirectory = release.rootDirectory
         ? `${releaseDir}/${release.rootDirectory}`
         : releaseDir;
-      const start = `cd ${this.shellQuote(runDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && export PORT=${candidatePort} NODE_ENV=production && ${release.startCommand}`;
+      // The node edge proxies to the guest's candidate port. Force the
+      // conventional host binding so frameworks that honor HOST do not bind
+      // only to loopback; a localhost-only process passes the local health
+      // check but still produces a public 502 from the edge.
+      const start = `cd ${this.shellQuote(runDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && export PORT=${candidatePort} HOST=0.0.0.0 NODE_ENV=production && ${release.startCommand}`;
       if (!candidateAlreadyHealthy) {
         await ssh.mustExec(
           `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
@@ -427,6 +431,7 @@ export class BuildQueueProcessor extends WorkerHost {
           label: route.label,
           originPort: route.originPort,
           hosts: hostsForRoute(route, instance.hostname, node.ip, node.ipv6),
+          hostOrigin: true,
         }));
 
       activationAttempted = true;
