@@ -19,6 +19,7 @@ export interface SubmitReleaseInput {
   deploymentId: string;
   instanceId: string;
   projectId: string;
+  projectName?: string;
   artifactBase64: string;
   sha256: string;
   installCommand?: string;
@@ -120,7 +121,15 @@ export class ReleaseDeploymentsService implements OnModuleInit {
           { deplogramProjectId: input.projectId },
         ],
       },
-      { $set: { deplogramProjectId: input.projectId, updatedAt: new Date() } },
+      {
+        $set: {
+          deplogramProjectId: input.projectId,
+          ...(input.projectName && instance.deplogramProjectId !== input.projectId
+            ? { hostname: this.sanitizeHostname(input.projectName) }
+            : {}),
+          updatedAt: new Date(),
+        },
+      },
       { new: true },
     ).lean();
     if (!assignedInstance) {
@@ -213,6 +222,31 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   async submitForWorkspace(workspaceId: string, input: SubmitReleaseInput) {
     const partnerId = await this.partnerIdForWorkspaceInstance(workspaceId, input.instanceId);
     return this.submit(partnerId, input);
+  }
+
+  /**
+   * Release a workspace-owned instance from its Deplogram project binding so a
+   * different project in the same workspace can deploy to it. Any release that
+   * is still running is left untouched and will be superseded by the next
+   * deploy, so a project deletion or teardown does not take the app down
+   * abruptly.
+   */
+  async releaseInstanceForWorkspace(workspaceId: string, instanceId: string) {
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      deletedAt: null,
+      $or: [{ workspaceId }, { userId: workspaceId }],
+    }).select({ _id: 1, deplogramProjectId: 1 }).lean() as any;
+    if (!instance) throw new NotFoundException('Instance not found');
+    await InstanceModel.updateOne(
+      { _id: instance._id },
+      { $set: { deplogramProjectId: null, updatedAt: new Date() } },
+    );
+    return {
+      released: true,
+      id: String(instance._id),
+      previousProjectId: instance.deplogramProjectId ?? null,
+    };
   }
 
   async getForWorkspace(workspaceId: string, releaseId: string) {
@@ -569,6 +603,17 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const hostname = String(instance?.hostname ?? '').trim().toLowerCase();
     if (!hostname || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) return null;
     return `https://${hostname}.nairacloud.xyz`;
+  }
+
+  /** Sanitize a project name into a valid DNS hostname label. */
+  private sanitizeHostname(name: string): string {
+    return String(name ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/-{2,}/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 63)
+      || 'app';
   }
 
   private publicRelease(release: any, url: string | null = null) {

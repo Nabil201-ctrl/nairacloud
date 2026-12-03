@@ -80,6 +80,12 @@ class SubmitReleaseDto {
   @MaxLength(128)
   projectId!: string;
 
+  @ApiPropertyOptional({ example: 'my-app', description: 'Project name used for hostname when instance is reused' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(63)
+  projectName?: string;
+
   @ApiProperty({ description: 'Base64-encoded .tar.gz artifact; maximum decoded size 25 MiB' })
   @IsString()
   @MaxLength(35_000_000)

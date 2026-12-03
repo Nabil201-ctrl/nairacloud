@@ -385,7 +385,9 @@ export class BuildQueueProcessor extends WorkerHost {
 
       const healthUrl = `http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`;
       let healthy = false;
-      for (let attempt = 0; attempt < 30; attempt += 1) {
+      // Cold starts on a shared node can take well over a minute (dependency
+      // installs and a busy CPU), so allow up to two minutes before failing.
+      for (let attempt = 0; attempt < 60; attempt += 1) {
         const probe = await ssh.exec(
           `curl -fsS --max-time 2 ${this.shellQuote(healthUrl)} >/dev/null`,
           5_000,
@@ -465,6 +467,27 @@ export class BuildQueueProcessor extends WorkerHost {
         activatedAt: new Date(),
         error: null,
       });
+
+      // Notify Deplogram to sync platform DNS (custom domains) immediately
+      // after activation instead of waiting for the next dashboard poll.
+      try {
+        const deplogramApiUrl = this.config.get<string>('DEPLOGRAM_API_URL');
+        const internalKey = this.config.get<string>('INTERNAL_API_KEY');
+        if (deplogramApiUrl && internalKey) {
+          await fetch(`${deplogramApiUrl}/v1/internal/deployments/${release.deploymentId}/sync-dns`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-internal-key': internalKey,
+            },
+            signal: AbortSignal.timeout(10_000),
+          }).catch(() => {
+            // DNS sync is best-effort; deployment is already live.
+          });
+        }
+      } catch {
+        // DNS sync is best-effort; deployment is already live.
+      }
       if (previousReleaseId) {
         await this.releases.update(previousReleaseId, partnerId, {
           status: 'SUPERSEDED',
