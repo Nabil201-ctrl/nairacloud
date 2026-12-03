@@ -1,9 +1,11 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { ApiExcludeController } from '@nestjs/swagger';
 import { Public, SkipCsrf } from '@nairacloud/common';
 import { UsageService } from '../usage/usage.service';
 import { DeplogramServiceHmacGuard } from './deplogram-service-hmac.guard';
 
+@ApiExcludeController()
 @Public()
 @SkipCsrf()
 @UseGuards(DeplogramServiceHmacGuard)
