@@ -53,7 +53,7 @@ export class UsageService {
    * realtime → 1-minute points over last 2m (agent samples ~15s),
    * 24h → hourly, 7d/30d → daily, from raw UsageMetric samples.
    */
-  async series(userId: string, range: 'realtime' | '24h' | '7d' | '30d', workspaceId?: string) {
+  async series(userId: string, range: 'realtime' | '1h' | '24h' | '7d' | '30d', workspaceId?: string) {
     const instances = await InstanceModel.find({
       ...(workspaceId ? { workspaceId } : { userId }),
       deletedAt: null,
@@ -64,14 +64,16 @@ export class UsageService {
     const windowMs =
       range === 'realtime'
         ? 2 * 60 * 1000
-        : range === '24h'
+        : range === '1h'
+          ? 60 * 60 * 1000
+          : range === '24h'
           ? 24 * 3600 * 1000
           : range === '7d'
             ? 7 * 24 * 3600 * 1000
             : 30 * 24 * 3600 * 1000;
     const since = new Date(Date.now() - windowMs);
     const granularity: 'minute' | 'hour' | 'day' =
-      range === 'realtime' ? 'minute' : range === '24h' ? 'hour' : 'day';
+      range === 'realtime' || range === '1h' ? 'minute' : range === '24h' ? 'hour' : 'day';
 
     if (ids.length === 0) {
       return {
@@ -227,6 +229,69 @@ export class UsageService {
         pids: Math.round(avgOf((p) => p.pids ?? 0)),
       },
       points,
+    };
+  }
+
+  /** Workspace-scoped telemetry snapshot for trusted deployment platforms. */
+  async platformWorkspaceUsage(workspaceId: string, billingPrincipalId: string) {
+    const instances = await InstanceModel.find({
+      workspaceId,
+      deletedAt: null,
+      status: { $ne: 'DELETED' },
+    }).select({ id: 1, status: 1, planId: 1 }).lean();
+    const ids = instances.map((instance: any) => String(instance.id ?? instance._id));
+    const planIds = [...new Set(instances.map((instance: any) => String(instance.planId ?? '')).filter(Boolean))];
+    const plans = planIds.length
+      ? await PlanModel.find({ _id: { $in: planIds } }).select({ id: 1, name: 1, priceNgn: 1 }).lean()
+      : [];
+    const planById = new Map(plans.map((plan: any) => [String(plan.id ?? plan._id), plan]));
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const rows = ids.length ? await UsageMetricModel.aggregate([
+      { $match: { instanceId: { $in: ids }, timestamp: { $gte: since } } },
+      { $sort: { timestamp: 1 } },
+      {
+        $group: {
+          _id: '$instanceId',
+          averageCpuPct: { $avg: '$cpuPct' },
+          peakRamMb: { $max: '$ramMb' },
+          peakDiskGb: { $max: '$diskGb' },
+          latestNetworkMb: { $last: '$networkMb' },
+          samples: { $sum: 1 },
+        },
+      },
+    ]) : [];
+    const metricsById = new Map(rows.map((row: any) => [String(row._id), row]));
+    const items = instances.map((instance: any) => {
+      const instanceId = String(instance.id ?? instance._id);
+      const planId = String(instance.planId ?? '');
+      const plan: any = planById.get(planId);
+      const usage: any = metricsById.get(instanceId);
+      return {
+        instanceId,
+        status: String(instance.status ?? 'UNKNOWN'),
+        planId,
+        plan: String(plan?.name ?? ''),
+        unitPriceNgn: Number(plan?.priceNgn ?? 0),
+        usage: {
+          averageCpuPct: Number(usage?.averageCpuPct ?? 0),
+          peakRamMb: Number(usage?.peakRamMb ?? 0),
+          peakDiskGb: Number(usage?.peakDiskGb ?? 0),
+          latestNetworkMb: Number(usage?.latestNetworkMb ?? 0),
+          samples: Number(usage?.samples ?? 0),
+        },
+      };
+    });
+    return {
+      workspaceId,
+      billingPrincipalId,
+      period: { start: since.toISOString(), asOf: new Date().toISOString() },
+      totals: {
+        instances: items.length,
+        running: items.filter((item) => item.status === 'RUNNING').length,
+        samples: items.reduce((sum, item) => sum + item.usage.samples, 0),
+        estimatedMonthlyNgn: items.reduce((sum, item) => sum + item.unitPriceNgn, 0),
+      },
+      items,
     };
   }
 
