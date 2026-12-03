@@ -24,7 +24,7 @@ class HistoryQuery {
 
 class SeriesQuery {
   @IsOptional()
-  @IsIn(['realtime', '24h', '7d', '30d'])
+  @IsIn(['realtime', '1h', '24h', '7d', '30d'])
   range: 'realtime' | '24h' | '7d' | '30d' = '24h';
 }
 
