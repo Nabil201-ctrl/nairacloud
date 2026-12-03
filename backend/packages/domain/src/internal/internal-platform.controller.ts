@@ -9,7 +9,7 @@ import { DeplogramServiceHmacGuard } from './deplogram-service-hmac.guard';
 @Public()
 @SkipCsrf()
 @UseGuards(DeplogramServiceHmacGuard)
-@Controller('internal/v1/platform/workspaces/:workspaceId/organizations/:organizationId')
+@Controller('internal/v1/platform/workspaces/:workspaceId/organizations/:organizationId/telemetry')
 export class InternalPlatformController {
   constructor(private readonly usage: UsageService) {}
 
