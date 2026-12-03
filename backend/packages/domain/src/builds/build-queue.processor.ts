@@ -142,6 +142,8 @@ export class BuildQueueProcessor extends WorkerHost {
     }
 
     const releaseKey = String(release._id);
+    const releaseDir = `/opt/nairacloud/deplogram/releases/${releaseKey}`;
+    const pidPath = `${releaseDir}/app.pid`;
 
     // A compare-and-set lock prevents two releases from racing on one instance.
     const locked = await InstanceModel.findOneAndUpdate(
@@ -167,25 +169,29 @@ export class BuildQueueProcessor extends WorkerHost {
       customDomains: release.customDomains,
     });
     const previousReleaseId = lockedInstance.deplogramActiveReleaseId ?? null;
-    const previousReleasePort = lockedInstance.deplogramActiveReleasePort ?? null;
+    const previousReleasePort = lockedInstance.declaredActiveReleasePort ?? lockedInstance.deplogramActiveReleasePort ?? null;
     const previousRoutes = originalRoutes.map((route) => ({
       ...route,
       customDomains: [...(route.customDomains ?? [])],
     }));
 
+    // Emit clone event — source archive is being extracted onto the instance.
+    await this.addReleaseEvent(releaseKey, partnerId, 'clone', 'running', 'Fetching source archive');
+
     let ssh: SshSession | null = null;
     let edgeAdapter: any = null;
     let edgeRef: any = null;
     let activationAttempted = false;
+
+    try {
     let candidatePort = Number(release.candidatePort) || this.candidatePort(releaseKey);
-    const releaseDir = `/opt/nairacloud/deplogram/releases/${releaseKey}`;
     const archivePath = `/tmp/deplogram-${releaseKey}.tar.gz`;
     const pidPath = `${releaseDir}/app.pid`;
     const logPath = `${releaseDir}/app.log`;
     const envFilePath = `/opt/nairacloud/deplogram/env/${releaseKey}.env`;
+    const builtArchivePath = `/tmp/deplogram-${releaseKey}.release.tar.gz`;
 
-    try {
-      await this.releases.update(releaseKey, partnerId, {
+    await this.releases.update(releaseKey, partnerId, {
         status: 'RUNNING',
         previousReleaseId,
         previousReleasePort,
@@ -306,9 +312,11 @@ export class BuildQueueProcessor extends WorkerHost {
           throw new Error('Artifact contains an unsafe path');
         }
         await ssh.mustExec(
-          `tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1' : ''} -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
+          `tar --no-same-owner --no-same-permissions --warning=no-file-changed ${release.stripTopLevel ? '--strip-components=1' : ''} -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
           120_000,
         );
+
+        await this.addReleaseEvent(releaseKey, partnerId, 'clone', 'succeeded', 'Source archive extracted');
 
         if (!hasBuiltArtifact && release.installCommand) {
           const installDirectory = release.rootDirectory
@@ -320,8 +328,10 @@ export class BuildQueueProcessor extends WorkerHost {
             { enableGroqObserver: false },
           );
           if (install.code !== 0) {
+            await this.addReleaseEvent(releaseKey, partnerId, 'install', 'failed', `Install failed with exit code ${install.code}`);
             throw new Error(`Release dependency installation failed with exit code ${install.code}; application output was withheld to protect environment secrets`);
           }
+          await this.addReleaseEvent(releaseKey, partnerId, 'install', 'succeeded', 'Dependencies installed');
         }
 
         if (!hasBuiltArtifact && release.buildCommand) {
@@ -334,8 +344,10 @@ export class BuildQueueProcessor extends WorkerHost {
             { enableGroqObserver: false },
           );
           if (build.code !== 0) {
+            await this.addReleaseEvent(releaseKey, partnerId, 'build', 'failed', `Build failed with exit code ${build.code}`);
             throw new Error(`Release build failed with exit code ${build.code}; application output was withheld to protect environment secrets`);
           }
+          await this.addReleaseEvent(releaseKey, partnerId, 'build', 'succeeded', 'Build completed');
         }
 
         if (!hasBuiltArtifact && release.outputDirectory) {
@@ -356,9 +368,8 @@ export class BuildQueueProcessor extends WorkerHost {
         if (!hasBuiltArtifact) {
           // Freeze the exact post-build filesystem into GridFS. A retry or
           // rollback will restore these bytes rather than rebuilding source.
-          const builtArchivePath = `/tmp/deplogram-${releaseKey}.release.tar.gz`;
           await ssh.mustExec(
-            `tar -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
+            `tar --no-same-owner --no-same-permissions --warning=no-file-changed -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
             120_000,
           );
           const builtArchive = await ssh.readFile(builtArchivePath);
@@ -381,6 +392,7 @@ export class BuildQueueProcessor extends WorkerHost {
           `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
           15_000,
         );
+        await this.addReleaseEvent(releaseKey, partnerId, 'deploy', 'succeeded', 'Application started');
       }
 
       const healthUrl = `http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`;
@@ -400,8 +412,10 @@ export class BuildQueueProcessor extends WorkerHost {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
       if (!healthy) {
+        await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', 'Health check failed');
         throw new Error('Candidate release failed its health check; application output was withheld to protect environment secrets');
       }
+      await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'succeeded', 'Runtime healthy');
 
       const hmacSecret = aes256GcmDecrypt(
         node.agentHmacSecret,
@@ -554,12 +568,32 @@ export class BuildQueueProcessor extends WorkerHost {
         error: message.slice(0, 2000),
       });
       throw error;
-    } finally {
-      ssh?.end();
+      } finally {
+        ssh?.end();
+      }
     }
-  }
 
-  private candidatePort(seed: string): number {
+    private async addReleaseEvent(
+      releaseId: string,
+      partnerId: string,
+      step: 'clone' | 'install' | 'build' | 'deploy' | 'runtime',
+      state: 'running' | 'succeeded' | 'failed' | 'skipped',
+      message: string,
+    ): Promise<void> {
+      await this.releases.update(releaseId, partnerId, {
+        $push: {
+          events: {
+            sequence: Date.now(),
+            step,
+            state,
+            message,
+            at: new Date(),
+          },
+        },
+      });
+    }
+
+    private candidatePort(seed: string): number {
     let hash = 2166136261;
     for (const char of seed) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
     return 31000 + (hash >>> 0) % 12000;

@@ -201,6 +201,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       healthPath: input.healthPath ?? '/',
       customDomains: input.customDomains ?? null,
       status: 'PENDING',
+      events: [],
       previousRoutes: null,
       previousReleaseId: null,
       previousReleasePort: null,
