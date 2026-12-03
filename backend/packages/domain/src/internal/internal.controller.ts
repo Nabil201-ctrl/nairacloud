@@ -15,7 +15,7 @@ import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-v
 import { AppError, Public, aes256GcmEncrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
 import { randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
-import { InstanceModel, PlanModel } from '@nairacloud/mongoose';
+import { InstanceModel, NodeModel, PlanModel } from '@nairacloud/mongoose';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
 import { ReleaseDeploymentsService } from '../builds/release-deployments.service';
@@ -299,12 +299,19 @@ export class InternalController {
     const instance = await InstanceModel.findById(instanceId).lean() as LeanDoc | null;
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     const plan = instance.planId ? await PlanModel.findById(instance.planId).lean() as LeanDoc | null : null;
+    // The instance IP is the guest's private container address. Platform DNS
+    // must point at the node's public address, so expose it explicitly.
+    const node = instance.nodeId
+      ? await NodeModel.findById(instance.nodeId).select({ ip: 1, ipv6: 1 }).lean() as LeanDoc | null
+      : null;
     return {
       id: String(instance._id),
       hostname: instance.hostname,
       status: instance.status,
       region: instance.region,
       ip: instance.ip,
+      nodeIp: node?.ip ?? null,
+      nodeIpv6: node?.ipv6 ?? null,
       image: instance.image,
       plan: plan
         ? { cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb }
@@ -345,6 +352,14 @@ export class InternalController {
     const result = await InstanceModel.findByIdAndDelete(instanceId);
     if (!result) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     return { deleted: true, id: instanceId };
+  }
+
+  @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId/release')
+  async releasePlatformInstance(
+    @Param('workspaceId') workspaceId: string,
+    @Param('instanceId') instanceId: string,
+  ) {
+    return this.releases.releaseInstanceForWorkspace(workspaceId, instanceId);
   }
 
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/usage')
