@@ -24,8 +24,8 @@ export class DeplogramServiceHmacGuard implements CanActivate {
     if (!expectedServiceId || !secret || serviceId !== expectedServiceId) {
       throw new AppError('SERVICE_AUTH', 'Unrecognized platform service identity', 401);
     }
-    const timestampSeconds = Number(timestamp);
-    if (!Number.isFinite(timestampSeconds) || Math.abs(Date.now() / 1000 - timestampSeconds) > 60) {
+    const timestampMs = Number(timestamp);
+    if (!/^\\d{13}$/.test(timestamp) || !Number.isSafeInteger(timestampMs) || Math.abs(Date.now() - timestampMs) > 60_000) {
       throw new AppError('SERVICE_AUTH', 'Expired platform service signature', 401);
     }
     if (!/^[a-f0-9]{48}$/.test(nonce) || !/^[a-f0-9]{64}$/.test(signature)) {
