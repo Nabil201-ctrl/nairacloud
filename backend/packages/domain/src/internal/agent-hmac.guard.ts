@@ -93,7 +93,10 @@ export class AgentHmacGuard implements CanActivate {
 
     const nowSeconds = Date.now() / 1000;
     const tsNum = Number(timestamp);
-    if (!Number.isFinite(tsNum) || Math.abs(nowSeconds - tsNum) > FIVE_MINUTES_SECONDS) {
+    // Accept both seconds and milliseconds so a client that sends a 13-digit
+    // timestamp is not rejected as stale. Normalize for the window and TTL.
+    const tsSeconds = tsNum > 1e12 ? tsNum / 1000 : tsNum;
+    if (!Number.isFinite(tsSeconds) || Math.abs(nowSeconds - tsSeconds) > FIVE_MINUTES_SECONDS) {
       throw new AppError('DEPLOGRAM_AUTH', 'Stale deplogram timestamp', 401);
     }
 
@@ -108,7 +111,7 @@ export class AgentHmacGuard implements CanActivate {
     }
 
     const replayKey = `deplogram:hmac:replay:${createHash('sha256').update(signature).digest('hex')}`;
-    const ttlSeconds = Math.max(1, Math.ceil(tsNum + FIVE_MINUTES_SECONDS - nowSeconds));
+    const ttlSeconds = Math.max(1, Math.ceil(tsSeconds + FIVE_MINUTES_SECONDS - nowSeconds));
     let stored: string | null;
     try {
       stored = await this.redis.set(replayKey, '1', 'EX', ttlSeconds, 'NX');

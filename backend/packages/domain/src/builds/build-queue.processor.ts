@@ -1,7 +1,7 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
-import { Job } from 'bullmq';
+import { Job, type Queue } from 'bullmq';
 import { JOBS, QUEUES } from '@nairacloud/common';
 import { aes256GcmDecrypt } from '@nairacloud/common';
 import { BuildJobModel, InstanceModel, InstanceStatus, NodeModel, PlanModel } from '@nairacloud/mongoose';
@@ -28,6 +28,7 @@ export class BuildQueueProcessor extends WorkerHost {
     private readonly releases: ReleaseDeploymentsService,
     private readonly adapters: AdapterRegistry,
     private readonly config: ConfigService,
+    @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
   ) {
     super();
   }
@@ -42,6 +43,20 @@ export class BuildQueueProcessor extends WorkerHost {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.logger.error(`release deployment failed: release=${job.data.releaseId ?? 'unknown'} error=${message}`);
+        const { releaseId, partnerId } = job.data;
+        if (releaseId && partnerId) {
+          const isFinalAttempt = job.attemptsMade + 1 >= Number(job.opts.attempts ?? 1);
+          // Persist the terminal state and release the instance lock so a
+          // failed release cannot block every future deployment.
+          await this.releases.update(releaseId, partnerId, {
+            status: isFinalAttempt ? 'FAILED' : 'RETRYING',
+            error: message.slice(0, 2000),
+          }).catch(() => undefined);
+          await InstanceModel.updateOne(
+            { partnerId, deplogramPendingReleaseId: releaseId },
+            { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+          ).catch(() => undefined);
+        }
         throw err;
       }
       return;
@@ -113,6 +128,32 @@ export class BuildQueueProcessor extends WorkerHost {
       status: InstanceStatus.RUNNING,
     }).lean() as any;
     if (!instance) throw new Error('Target instance is not running or is not owned by this partner');
+
+    // Recover from a release that crashed or exhausted its retries while
+    // holding the instance lock. Only a release whose job is still queued or
+    // running may block a new activation; anything else is stale state.
+    const pendingId = instance.deplogramPendingReleaseId
+      ? String(instance.deplogramPendingReleaseId)
+      : null;
+    if (pendingId && pendingId !== String(release._id)) {
+      let blocking = false;
+      try {
+        const pendingJob = await this.builds.getJob(`deplogram-release-${pendingId}`);
+        if (pendingJob) {
+          const pendingState = await pendingJob.getState();
+          blocking = ['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(pendingState);
+        }
+      } catch {
+        // An unreadable job cannot be actively running; treat it as stale.
+      }
+      if (!blocking) {
+        await InstanceModel.updateOne(
+          { _id: instance._id, partnerId, deplogramPendingReleaseId: pendingId },
+          { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+        );
+        instance.deplogramPendingReleaseId = null;
+      }
+    }
 
     // A previous worker attempt may have switched the edge route and committed
     // the instance pointer, then crashed before persisting release.status=ACTIVE.
@@ -311,19 +352,67 @@ export class BuildQueueProcessor extends WorkerHost {
         if (names.out.split('\n').some((name) => name.startsWith('/') || name.split(/[\\/]/).includes('..') || name.includes('\\'))) {
           throw new Error('Artifact contains an unsafe path');
         }
+        // Extract the source snapshot into the release directory. When the
+        // archive has a single top-level folder, strip it so rootDirectory
+        // paths line up with the repository layout.
         await ssh.mustExec(
-          `tar --no-same-owner --no-same-permissions --warning=no-file-changed ${release.stripTopLevel ? '--strip-components=1' : ''} -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
+          `tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1' : ''} -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
           120_000,
         );
 
         await this.addReleaseEvent(releaseKey, partnerId, 'clone', 'succeeded', 'Source archive extracted');
 
-        if (!hasBuiltArtifact && release.installCommand) {
-          const installDirectory = release.rootDirectory
-            ? `${releaseDir}/${release.rootDirectory}`
-            : releaseDir;
+        const appDirectory = release.rootDirectory
+          ? `${releaseDir}/${release.rootDirectory}`
+          : releaseDir;
+
+        // A Node project needs its dependencies even when the client only sent
+        // a start command. Default the install step instead of failing later
+        // with a missing node_modules directory.
+        const hasPackageJson = !hasBuiltArtifact && (
+          await ssh.exec(`test -f ${this.shellQuote(`${appDirectory}/package.json`)}`, 10_000, { enableGroqObserver: false })
+        ).code === 0;
+
+        // Fresh instances start from a minimal Ubuntu image without a language
+        // runtime. Install Node.js on demand so a JavaScript deployment does not
+        // fail with exit code 127 (command not found).
+        const needsNode = !hasBuiltArtifact && (
+          hasPackageJson ||
+          /^(npm|npx|yarn|pnpm|bun|node)\b/.test((release.installCommand ?? '').trim()) ||
+          /^(npm|npx|yarn|pnpm|bun|node)\b/.test((release.startCommand ?? '').trim())
+        );
+        if (needsNode) {
+          const nodeCheck = await ssh.exec(
+            `sh -lc 'command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1'`,
+            10_000,
+            { enableGroqObserver: false },
+          );
+          if (nodeCheck.code !== 0) {
+            await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'running', 'Installing Node.js runtime');
+            const runtimeInstall = await ssh.exec(
+              `sh -lc 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends nodejs npm'`,
+              600_000,
+              { enableGroqObserver: false },
+            );
+            if (runtimeInstall.code !== 0) {
+              await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', `Node.js install failed with exit code ${runtimeInstall.code}`);
+              throw new Error(`Could not install the Node.js runtime (exit code ${runtimeInstall.code})`);
+            }
+            await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'succeeded', 'Node.js runtime installed');
+          }
+        }
+
+        let installCommand = release.installCommand;
+        if (!hasBuiltArtifact && !installCommand && hasPackageJson) {
+          installCommand = 'npm install --no-audit --no-fund';
+        }
+        if (!hasBuiltArtifact && installCommand) {
+          await this.addReleaseEvent(releaseKey, partnerId, 'install', 'running', 'Installing dependencies');
+          // Use a login shell so npm/node installed by nvm or a profile script
+          // are on PATH. A non-login shell returns exit code 127 (not found).
+          const installScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${installCommand}`;
           const install = await ssh.exec(
-            `cd ${this.shellQuote(installDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${release.installCommand}`,
+            `sh -lc ${this.shellQuote(installScript)}`,
             BUILD_TIMEOUT_MS,
             { enableGroqObserver: false },
           );
@@ -334,12 +423,25 @@ export class BuildQueueProcessor extends WorkerHost {
           await this.addReleaseEvent(releaseKey, partnerId, 'install', 'succeeded', 'Dependencies installed');
         }
 
-        if (!hasBuiltArtifact && release.buildCommand) {
-          const buildDirectory = release.rootDirectory
-            ? `${releaseDir}/${release.rootDirectory}`
-            : releaseDir;
+        let buildCommand = release.buildCommand;
+        // A default `npm run build` must not fail an app whose package.json has
+        // no build script (plain Express/Node services).
+        if (!hasBuiltArtifact && buildCommand && hasPackageJson && /^npm\s+run\s+build(?:\s|$)/.test(buildCommand.trim())) {
+          const scriptCheck = await ssh.exec(
+            `sh -lc ${this.shellQuote(`cd ${this.shellQuote(appDirectory)} && node -e "const s=(require('./package.json').scripts||{}); process.exit(s.build?0:1)"`)}`,
+            10_000,
+            { enableGroqObserver: false },
+          );
+          if (scriptCheck.code !== 0) {
+            buildCommand = null;
+            await this.addReleaseEvent(releaseKey, partnerId, 'build', 'skipped', 'No build script in package.json');
+          }
+        }
+        if (!hasBuiltArtifact && buildCommand) {
+          await this.addReleaseEvent(releaseKey, partnerId, 'build', 'running', 'Running build command');
+          const buildScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${buildCommand}`;
           const build = await ssh.exec(
-            `cd ${this.shellQuote(buildDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${release.buildCommand}`,
+            `sh -lc ${this.shellQuote(buildScript)}`,
             BUILD_TIMEOUT_MS,
             { enableGroqObserver: false },
           );
@@ -488,7 +590,7 @@ export class BuildQueueProcessor extends WorkerHost {
         const deplogramApiUrl = this.config.get<string>('DEPLOGRAM_API_URL');
         const internalKey = this.config.get<string>('INTERNAL_API_KEY');
         if (deplogramApiUrl && internalKey) {
-          await fetch(`${deplogramApiUrl}/v1/internal/deployments/${release.deploymentId}/sync-dns`, {
+          await fetch(`${deplogramApiUrl}/v1/deployments/internal/${release.deploymentId}/sync-dns`, {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -580,16 +682,12 @@ export class BuildQueueProcessor extends WorkerHost {
       state: 'running' | 'succeeded' | 'failed' | 'skipped',
       message: string,
     ): Promise<void> {
-      await this.releases.update(releaseId, partnerId, {
-        $push: {
-          events: {
-            sequence: Date.now(),
-            step,
-            state,
-            message,
-            at: new Date(),
-          },
-        },
+      await this.releases.pushEvent(releaseId, partnerId, {
+        sequence: Date.now(),
+        step,
+        state,
+        message,
+        at: new Date(),
       });
     }
 

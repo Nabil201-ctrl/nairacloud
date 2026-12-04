@@ -173,6 +173,37 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       });
     }
 
+    // A new submission supersedes an older pending release. Otherwise a failed
+    // or crashed release keeps the instance lock and blocks every future
+    // deployment. Never interrupt a release whose job is actively running.
+    const stalePendingId = (assignedInstance as any)?.deplogramPendingReleaseId
+      ? String((assignedInstance as any).deplogramPendingReleaseId)
+      : null;
+    if (stalePendingId) {
+      const staleJob = await this.builds.getJob(`deplogram-release-${stalePendingId}`);
+      const staleState = staleJob ? await staleJob.getState() : 'missing';
+      if (staleState !== 'active') {
+        const stale = await releases.findOne({ _id: this.objectId(stalePendingId), partnerId });
+        if (stale && stale.status !== 'ACTIVE') {
+          await releases.updateOne(
+            { _id: stale._id, partnerId, status: { $ne: 'ACTIVE' } },
+            {
+              $set: {
+                status: 'SUPERSEDED',
+                error: 'Superseded by a newer deployment',
+                updatedAt: new Date(),
+              },
+            },
+          );
+        }
+        if (staleJob) await staleJob.remove().catch(() => undefined);
+        await InstanceModel.updateOne(
+          { _id: input.instanceId, partnerId, deplogramPendingReleaseId: stalePendingId },
+          { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+        );
+      }
+    }
+
     const sourceArtifactFileId = await this.storeSourceArtifact(
       partnerId,
       input.deploymentId,
@@ -549,6 +580,14 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     await this.db().collection('deplogramReleases').updateOne(
       { _id: this.objectId(releaseId), partnerId },
       { $set: { ...updates, updatedAt: new Date() } },
+    );
+  }
+
+  /** Append one build/runtime event without mixing `$push` into a `$set` update. */
+  async pushEvent(releaseId: string, partnerId: string, event: Record<string, unknown>) {
+    await this.db().collection('deplogramReleases').updateOne(
+      { _id: this.objectId(releaseId), partnerId },
+      { $push: { events: event }, $set: { updatedAt: new Date() } } as Record<string, unknown>,
     );
   }
 
