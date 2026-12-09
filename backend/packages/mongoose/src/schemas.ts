@@ -306,9 +306,9 @@ const nodeSchema = new Schema(
       default: 'public',
     },
     /**
-     * Docker/DinD pool flag. When true, only docker/full (DinD) clusters
-     * schedule here. When false, only minimal (no nested Docker) clusters.
-     * Docker and no-Docker workloads never share a node.
+     * Docker-capable runtime pool flag. This does not assert single tenancy:
+     * elevated docker/full profiles still require purpose=dedicated. Shared
+     * Docker-capable nodes may host minimal workloads only.
      */
     allowsContainerization: { type: Boolean, default: false },
     lastHeartbeatAt: { type: Date },

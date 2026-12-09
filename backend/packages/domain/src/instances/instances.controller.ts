@@ -165,7 +165,7 @@ export class InstancesController {
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateInstanceDto) {
     const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
     if (user.role === 'PARTNER' && !workspaceId) throw new ForbiddenException('Partner workspace context is required');
-    return this.instances.create(user.id, user.orgId, dto, workspaceId);
+    return this.instances.create(user.id, user.orgId, dto, workspaceId, user.authMethod);
   }
 
   @Get()

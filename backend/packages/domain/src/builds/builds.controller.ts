@@ -8,7 +8,7 @@ import {
   ApiPropertyOptional,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsString, IsOptional, IsInt, IsObject, IsBoolean, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsString, IsOptional, IsInt, IsObject, IsBoolean, IsArray, Matches, Max, MaxLength, Min } from 'class-validator';
 import {
   AppError,
   Audit,
@@ -80,16 +80,34 @@ class SubmitReleaseDto {
   @MaxLength(128)
   projectId!: string;
 
+  @ApiPropertyOptional({ example: 'my-app', description: 'Project name used for hostname when instance is reused' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(63)
+  projectName?: string;
+
   @ApiProperty({ description: 'Base64-encoded .tar.gz artifact; maximum decoded size 25 MiB' })
   @IsString()
   @MaxLength(35_000_000)
   artifactBase64!: string;
 
-  @ApiPropertyOptional({ example: 'npm ci && npm run build', description: 'Runs in the isolated customer instance before the built artifact is frozen' })
+  @ApiPropertyOptional({ example: 'npm ci', description: 'Dependency installation command executed before the build command' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  installCommand?: string;
+
+  @ApiPropertyOptional({ example: 'npm run build', description: 'Runs in the isolated customer instance before the built artifact is frozen' })
   @IsOptional()
   @IsString()
   @MaxLength(2000)
   buildCommand?: string;
+
+  @ApiPropertyOptional({ example: 'dist', description: 'Relative path to the generated application output' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  outputDirectory?: string;
 
   @ApiPropertyOptional({ example: 'apps/web' })
   @IsOptional()
@@ -128,6 +146,12 @@ class SubmitReleaseDto {
   @IsString()
   @MaxLength(256)
   healthPath?: string;
+
+  @ApiPropertyOptional({ type: [String], example: ['example.com', 'www.example.com'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  customDomains?: string[] | null;
 }
 
 @ApiTags('Partners')

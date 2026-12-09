@@ -361,7 +361,7 @@ off. Changing either file requires rebuilding + re-releasing the agent (§8.2).
 | Go private | `POST /admin/nodes/:id/toggle-private` | flips `isPrivate` | excluded from automatic provisioning |
 | Set allowlist | `POST /admin/nodes/:id/private-allowlist` | `{ emails: [...] }` — which users may be scheduled onto a private node | also forces `isPrivate = true`; unknown emails → 404 |
 | Set purpose | `PATCH /admin/nodes/:id/purpose` | `{ purpose: "public"\|"partner"\|"private"\|"dedicated" }` | anything but `public` also forces `isPrivate = true` |
-| Set Docker pool | `PATCH /admin/nodes/:id/containerization` | `{ allowsContainerization: true\|false }` | `true` = Docker/DinD plans only; `false` = no-Docker plans only; re-syncs agent when flipped |
+| Set Docker pool | `PATCH /admin/nodes/:id/containerization` | `{ allowsContainerization: true\|false }` | Enables Docker-capable runtime; elevated DinD profiles still require `purpose=dedicated`; re-syncs agent when flipped |
 | **Unboard** | `DELETE /admin/nodes/:id` | **permanently remove** the node; refuses if it has active instances; exports a backup snapshot first | node gone from the control plane |
 
 **Key rule:** provisioning has **no manual-assign path**. An instance lands on a node only through the
@@ -381,12 +381,15 @@ curl -s -b "$JAR" -H "x-csrf-token: $CSRF" -X POST "$API/admin/nodes/<nodeId>/ma
 
 - `isPrivate = true` and **empty** allowlist ⇒ `deadCapacity: true`: nobody can ever be scheduled onto it.
   This is intentional ("reserved" is a lie; it's dead) and the UI surfaces it in red.
-- `purpose` is a **label only** for tenancy/allowlist UX — the scheduler keys off `isPrivate` for
-  private placement, never `purpose` alone. Setting purpose `partner` on a node and expecting partner
-  traffic to land there does nothing on its own; set the allowlist.
-- `allowsContainerization` is the **Docker vs no-Docker pool** switch. Docker (`capSet=docker|full`)
-  and no-Docker (`capSet=minimal`) clusters **never share a node**. Set it at onboard or via
-  `PATCH /admin/nodes/:id/containerization`. Incus nodes stay no-Docker.
+- `purpose` controls administrative tenancy classification. `dedicated` is an explicit assertion
+  that the host is single-customer and is required for elevated `docker`/`full` profiles. The scheduler
+  still keys off `isPrivate` and the allowlist for private placement; setting `partner` or `private`
+  alone does not select a customer's node.
+- `allowsContainerization` is a **runtime capability/pool flag, not a tenancy boundary**. `docker` and
+  `full` profiles (which grant `SYS_ADMIN`/`NET_ADMIN` or `--privileged`) are eligible only on nodes
+  with `purpose=dedicated` **and** Docker-pool support enabled. Shared Docker-pool nodes run only
+  `minimal` workloads. Set the pool flag at onboard or via `PATCH /admin/nodes/:id/containerization`.
+  Incus nodes stay no-Docker.
 
 ### 5.4 Per-instance fate from the Instances page
 
@@ -586,11 +589,11 @@ Verified against the code at the time of writing. Rows 1–3 were fixed on `main
 > `NairaCloud Sensitive Mount Detected` already is — the genuinely escape-only signals
 > (kernel module load, `/dev/mem`, KVM/GPU devices, raw I/O) keep enforcing quarantine.
 
-> **Docker-in-Docker is opt-in per node pool.** Mark a host with `allowsContainerization: true`
-> (`PATCH /admin/nodes/:id/containerization` or the onboard checkbox). That node then accepts **only**
-> `docker`/`full` plans. Nodes with the flag off accept **only** `minimal` (no nested Docker) plans.
-> The two pools never mix. Legacy: if the flag is unset, `purpose=dedicated` still counts as Docker pool.
-> Existing *running* instances keep their current caps until recreated.
+> **Docker-in-Docker requires a dedicated node.** `allowsContainerization: true` only marks Docker-pool
+> support; it does not prove single tenancy. The scheduler places `docker`/`full` plans only on nodes
+> with `purpose=dedicated` and Docker-pool support enabled. Shared Docker-pool nodes can run `minimal`
+> workloads but cannot receive elevated profiles. Existing *running* instances keep their current caps
+> until they are safely recreated or migrated.
 
 ---
 

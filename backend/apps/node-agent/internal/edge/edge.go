@@ -54,8 +54,29 @@ func (m *Manager) Update(nodeIPv4, nodeIPv6 string, sites []Site) {
 	// name, keep the first and drop the duplicate. Letting both through makes
 	// Caddy reject the whole Caddyfile ("duplicate site address"), which takes
 	// every site on the node offline — including ones that were already fine.
-	claimed := make(map[string]string, len(sites))
+	//
+	// Host-origin routes (app launched via SSH on the node) take priority over
+	// container-origin routes for the same hostname: container routes point at
+	// containerIP:port which may be dead if nothing listens inside the guest,
+	// while host-origin routes point at 127.0.0.1:port where the app actually
+	// runs.
+	type siteWithOrigin struct {
+		site       Site
+		hostOrigin bool
+	}
+	ordered := make([]siteWithOrigin, 0, len(sites))
 	for _, s := range sites {
+		ordered = append(ordered, siteWithOrigin{site: s, hostOrigin: strings.HasPrefix(s.Upstream, "127.0.0.1:")})
+	}
+	// Sort so host-origin sites come first (stable sort preserves relative order
+	// within each group).
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].hostOrigin && !ordered[j].hostOrigin
+	})
+
+	claimed := make(map[string]string, len(sites))
+	for _, o := range ordered {
+		s := o.site
 		if strings.TrimSpace(s.Upstream) == "" {
 			continue
 		}
@@ -69,7 +90,7 @@ func (m *Manager) Update(nodeIPv4, nodeIPv6 string, sites []Site) {
 			claimed[h] = s.InstanceID
 			kept = append(kept, h)
 		}
-		if len(kept) == 0 && len(sites) > 1 {
+		if len(kept) == 0 && len(ordered) > 1 {
 			// Multi-tenant: a site with no unique hostname cannot be routed by Host.
 			continue
 		}

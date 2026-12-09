@@ -403,20 +403,19 @@ var dockerExtraCaps = []string{
 	"NET_ADMIN", "SYS_ADMIN", "SETFCAP", "NET_RAW",
 }
 
-// clampCapSet enforces the node's Docker-pool boundary on a resolved profile.
-// SYS_ADMIN/NET_ADMIN ("docker") and --privileged ("full") are only allowed on
-// nodes in the Docker/DinD pool (AllowsContainerization or legacy Dedicated).
-// No-Docker pool nodes always clamp to minimal.
+// clampCapSet enforces the tenant boundary for profiles that grant
+// kernel-sensitive capabilities. AllowsContainerization only describes node
+// functionality; it is not proof that the node is single-tenant. SYS_ADMIN,
+// NET_ADMIN, and --privileged are therefore restricted to explicitly dedicated
+// nodes. Shared Docker/DinD pool nodes must remain on the minimal profile.
 func (d *DockerRuntime) clampCapSet(profile string) string {
-	if d.cfg.AllowsContainerization || d.cfg.Dedicated {
+	if profile != "docker" && profile != "full" {
 		return profile
 	}
-	switch profile {
-	case "docker", "full":
-		return "minimal"
-	default:
+	if d.cfg.Dedicated {
 		return profile
 	}
+	return "minimal"
 }
 
 // containerCapabilities returns the --cap-add list and whether to use

@@ -247,6 +247,7 @@ export class InstancesService {
       managedServices?: string[];
     },
     workspaceId?: string,
+    callerAuthMethod?: string,
   ) {
     if (!ALL_IMAGES.includes(dto.image as (typeof ALL_IMAGES)[number])) {
       throw new AppError('INVALID_IMAGE', 'Image is not supported', 400);
@@ -325,14 +326,15 @@ export class InstancesService {
       portMappings: (plan as any).portMappings,
     });
 
-    // Detect partner provisioning: a PARTNER user passes the partner program
-    // id as orgId. Partners get wholesale pricing, skip per-instance payment
-    // gates, and instances are billed to the partner in bulk.
-    const user = (await UserModel.findOne({ _id: userId })
-      .select({ role: 1 })
-      .lean()) as unknown as { role?: string } | null;
+    // Partner-token principals are virtual identities backed by PartnerProgram,
+    // not UserModel rows. Preserve the interactive PARTNER-user path as well.
+    const user = callerAuthMethod === 'partner_token'
+      ? null
+      : ((await UserModel.findOne({ _id: userId })
+          .select({ role: 1 })
+          .lean()) as unknown as { role?: string } | null);
     let partnerProgram = null;
-    if (user?.role === Role.PARTNER && orgId) {
+    if ((callerAuthMethod === 'partner_token' || user?.role === Role.PARTNER) && orgId) {
       partnerProgram = await PartnerProgramModel.findOne({ _id: orgId, isActive: true }).lean();
       if (!partnerProgram) {
         throw new AppError('PARTNER_PROGRAM_NOT_FOUND', 'Partner program not found', 404);

@@ -46,7 +46,7 @@ export interface ProviderAdapter {
   ): Promise<void>;
   setInstanceRoutes?(
     ref: ProviderInstanceRef,
-    routes: Array<{ label: string; originPort: number; hosts: string[] }>,
+    routes: Array<{ label: string; originPort: number; hosts: string[]; hostOrigin?: boolean }>,
   ): Promise<void>;
 
   /**

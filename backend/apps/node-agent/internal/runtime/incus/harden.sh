@@ -10,7 +10,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 log "Installing ufw fail2ban unattended-upgrades..."
 apt-get update -qq
-apt-get install -y --no-install-recommends ufw fail2ban unattended-upgrades apt-listchanges sudo nodejs python3 golang-go curl
+apt-get install -y --no-install-recommends ufw fail2ban unattended-upgrades apt-listchanges sudo nodejs python3 python3-pip golang-go curl ca-certificates libatomic1 build-essential php-cli ruby perl lua5.3 default-jdk-headless rustc cargo dotnet-sdk-8.0 r-base-core
 
 # --- UFW: allow SSH first, then web, then enable ---
 log "Configuring UFW (22/80/443 only by default)..."

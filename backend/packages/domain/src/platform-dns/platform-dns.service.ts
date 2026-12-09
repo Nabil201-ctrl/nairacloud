@@ -18,6 +18,22 @@ type InstanceRef = {
 
 const PLATFORM_MANAGED_TYPES = new Set(['A', 'AAAA', 'CNAME', 'ALIAS']);
 
+/** Only publish publicly routable IPv4 addresses to DNS. */
+function isPublicIpv4(value: string): boolean {
+  const match = value.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!match) return false;
+  const octets = match.slice(1).map(Number);
+  if (octets.some((part) => part < 0 || part > 255)) return false;
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 198 && (b === 18 || b === 19)) return false;
+  return true;
+}
+
 /**
  * Keeps the public DNS records for a node's site hostnames in sync with the
  * control plane. Site hostnames get explicit A records (and AAAA records when
@@ -62,7 +78,13 @@ export class PlatformDnsService {
     if (!this.enabled) return;
     const ip = String(nodeIp ?? '').trim();
     const ipv6 = String(nodeIpv6 ?? '').trim();
-    const hasIpv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(ip);
+    const looksLikeIpv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(ip);
+    const hasIpv4 = looksLikeIpv4 && isPublicIpv4(ip);
+    if (looksLikeIpv4 && !hasIpv4) {
+      this.logger.warn(
+        `DNS sync skipped private IPv4 ${ip} for ${instance.id}; use the node's public address`,
+      );
+    }
     const hasIpv6 = ipv6 !== '' && /^[0-9a-fA-F:]+$/.test(ipv6);
     if (!hasIpv4 && !hasIpv6) {
       this.logger.warn(`DNS sync skipped for ${instance.id}: node has no IPv4 or IPv6 address`);

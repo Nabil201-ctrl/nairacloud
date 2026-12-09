@@ -157,7 +157,7 @@ describe('SchedulerService', () => {
     find.mockRestore();
   });
 
-  it('pins docker (DinD) plans to Docker-pool nodes only', async () => {
+  it('pins docker (DinD) plans to dedicated Docker-pool nodes only', async () => {
     const shared = node({ id: 'shared-1' });
     const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([shared] as any);
     const svc = new SchedulerService(fakeDb as any);
@@ -172,7 +172,7 @@ describe('SchedulerService', () => {
     find.mockRestore();
   });
 
-  it('pins full (privileged) plans to Docker-pool nodes only', async () => {
+  it('pins full (privileged) plans to dedicated Docker-pool nodes only', async () => {
     const shared = node({ id: 'shared-1' });
     const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([shared] as any);
     const svc = new SchedulerService(fakeDb as any);
@@ -192,7 +192,7 @@ describe('SchedulerService', () => {
     find.mockRestore();
   });
 
-  it('places docker plans on allowsContainerization nodes even when public', async () => {
+  it('rejects elevated Docker plans on shared Docker-pool nodes', async () => {
     const dockerPool = {
       ...node({ id: 'dind-1' }),
       purpose: 'public',
@@ -201,22 +201,41 @@ describe('SchedulerService', () => {
     const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dockerPool] as any);
     const svc = new SchedulerService(fakeDb as any);
     const result = await svc.selectNode(ask, { capSet: 'docker' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('RUNTIME_INCOMPATIBLE');
+      expect(result.skipped).toEqual([
+        { nodeId: 'dind-1', name: 'NODE-01', reason: 'pool-mismatch' },
+      ]);
+    }
+    find.mockRestore();
+  });
+
+  it('allows minimal workloads on shared Docker-pool nodes', async () => {
+    const dockerPool = {
+      ...node({ id: 'dind-1' }),
+      purpose: 'public',
+      allowsContainerization: true,
+    };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dockerPool] as any);
+    const svc = new SchedulerService(fakeDb as any);
+    const result = await svc.selectNode(ask, { capSet: 'minimal' });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.node.id).toBe('dind-1');
     find.mockRestore();
   });
 
-  it('keeps minimal plans off Docker-pool nodes', async () => {
-    const dockerPool = { ...node({ id: 'dind-1' }), allowsContainerization: true };
-    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dockerPool] as any);
+  it('places Docker plans on explicitly dedicated Docker-pool nodes', async () => {
+    const dedicated = {
+      ...node({ id: 'ded-dind-1' }),
+      purpose: 'dedicated',
+      allowsContainerization: true,
+    };
+    const find = jest.spyOn(NodeModel, 'find').mockResolvedValue([dedicated] as any);
     const svc = new SchedulerService(fakeDb as any);
-    const result = await svc.selectNode(ask, { capSet: 'minimal' });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.skipped).toEqual([
-        { nodeId: 'dind-1', name: 'NODE-01', reason: 'pool-mismatch' },
-      ]);
-    }
+    const result = await svc.selectNode(ask, { capSet: 'docker' });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.node.id).toBe('ded-dind-1');
     find.mockRestore();
   });
 

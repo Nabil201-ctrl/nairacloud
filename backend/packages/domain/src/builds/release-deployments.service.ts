@@ -19,15 +19,19 @@ export interface SubmitReleaseInput {
   deploymentId: string;
   instanceId: string;
   projectId: string;
+  projectName?: string;
   artifactBase64: string;
   sha256: string;
+  installCommand?: string;
   buildCommand?: string;
+  outputDirectory?: string;
   rootDirectory?: string;
   stripTopLevel?: boolean;
   env?: Record<string, string>;
   startCommand: string;
   port: number;
   healthPath?: string;
+  customDomains?: string[] | null;
 }
 
 @Injectable()
@@ -117,7 +121,15 @@ export class ReleaseDeploymentsService implements OnModuleInit {
           { deplogramProjectId: input.projectId },
         ],
       },
-      { $set: { deplogramProjectId: input.projectId, updatedAt: new Date() } },
+      {
+        $set: {
+          deplogramProjectId: input.projectId,
+          ...(input.projectName && instance.deplogramProjectId !== input.projectId
+            ? { hostname: this.sanitizeHostname(input.projectName) }
+            : {}),
+          updatedAt: new Date(),
+        },
+      },
       { new: true },
     ).lean();
     if (!assignedInstance) {
@@ -161,6 +173,37 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       });
     }
 
+    // A new submission supersedes an older pending release. Otherwise a failed
+    // or crashed release keeps the instance lock and blocks every future
+    // deployment. Never interrupt a release whose job is actively running.
+    const stalePendingId = (assignedInstance as any)?.deplogramPendingReleaseId
+      ? String((assignedInstance as any).deplogramPendingReleaseId)
+      : null;
+    if (stalePendingId) {
+      const staleJob = await this.builds.getJob(`deplogram-release-${stalePendingId}`);
+      const staleState = staleJob ? await staleJob.getState() : 'missing';
+      if (staleState !== 'active') {
+        const stale = await releases.findOne({ _id: this.objectId(stalePendingId), partnerId });
+        if (stale && stale.status !== 'ACTIVE') {
+          await releases.updateOne(
+            { _id: stale._id, partnerId, status: { $ne: 'ACTIVE' } },
+            {
+              $set: {
+                status: 'SUPERSEDED',
+                error: 'Superseded by a newer deployment',
+                updatedAt: new Date(),
+              },
+            },
+          );
+        }
+        if (staleJob) await staleJob.remove().catch(() => undefined);
+        await InstanceModel.updateOne(
+          { _id: input.instanceId, partnerId, deplogramPendingReleaseId: stalePendingId },
+          { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+        );
+      }
+    }
+
     const sourceArtifactFileId = await this.storeSourceArtifact(
       partnerId,
       input.deploymentId,
@@ -178,14 +221,18 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactFileId: null,
       artifactSha256: null,
       artifactBytes: null,
+      installCommand: input.installCommand?.trim() || null,
       buildCommand: input.buildCommand?.trim() || null,
+      outputDirectory: input.outputDirectory?.trim() || null,
       rootDirectory: input.rootDirectory?.trim() || '',
       stripTopLevel: input.stripTopLevel === true,
       envEnc: aes256GcmEncrypt(JSON.stringify(input.env ?? {}), this.config.getOrThrow<string>('ONBOARD_ENC_KEY')),
       startCommand: input.startCommand.trim(),
       port: input.port,
       healthPath: input.healthPath ?? '/',
+      customDomains: input.customDomains ?? null,
       status: 'PENDING',
+      events: [],
       previousRoutes: null,
       previousReleaseId: null,
       previousReleasePort: null,
@@ -197,6 +244,100 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const result = await releases.insertOne(doc);
     await this.enqueueRelease(String(result.insertedId), partnerId);
     return this.publicRelease({ ...doc, _id: result.insertedId }, this.instanceUrl(instance));
+  }
+
+  /**
+   * Platform (Deplogram) submissions authenticate as the platform service and
+   * identify a workspace, not a partner program. Resolve the workspace-owned
+   * instance and the platform partner, then reuse the standard release path.
+   */
+  async submitForWorkspace(workspaceId: string, input: SubmitReleaseInput) {
+    const partnerId = await this.partnerIdForWorkspaceInstance(workspaceId, input.instanceId);
+    return this.submit(partnerId, input);
+  }
+
+  /**
+   * Release a workspace-owned instance from its Deplogram project binding so a
+   * different project in the same workspace can deploy to it. Any release that
+   * is still running is left untouched and will be superseded by the next
+   * deploy, so a project deletion or teardown does not take the app down
+   * abruptly.
+   */
+  async releaseInstanceForWorkspace(workspaceId: string, instanceId: string) {
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      deletedAt: null,
+      $or: [{ workspaceId }, { userId: workspaceId }],
+    }).select({ _id: 1, deplogramProjectId: 1 }).lean() as any;
+    if (!instance) throw new NotFoundException('Instance not found');
+    await InstanceModel.updateOne(
+      { _id: instance._id },
+      { $set: { deplogramProjectId: null, updatedAt: new Date() } },
+    );
+    return {
+      released: true,
+      id: String(instance._id),
+      previousProjectId: instance.deplogramProjectId ?? null,
+    };
+  }
+
+  async getForWorkspace(workspaceId: string, releaseId: string) {
+    const release = await this.findWorkspaceRelease(workspaceId, releaseId);
+    return this.get(releaseId, String(release.partnerId));
+  }
+
+  async rollbackForWorkspace(workspaceId: string, releaseId: string, deploymentId: string) {
+    const release = await this.findWorkspaceRelease(workspaceId, releaseId);
+    return this.rollback(String(release.partnerId), releaseId, deploymentId);
+  }
+
+  private async findWorkspaceRelease(workspaceId: string, releaseId: string) {
+    const release = await this.db().collection('deplogramReleases').findOne({
+      _id: this.objectId(releaseId),
+    });
+    if (!release) throw new NotFoundException('Release not found');
+    const instance = await InstanceModel.findOne({
+      _id: release.instanceId,
+      deletedAt: null,
+      $or: [{ workspaceId }, { userId: workspaceId }],
+    }).select({ _id: 1 }).lean();
+    if (!instance) throw new NotFoundException('Release not found');
+    return release;
+  }
+
+  private async partnerIdForWorkspaceInstance(workspaceId: string, instanceId: string): Promise<string> {
+    const instance = await InstanceModel.findOne({
+      _id: instanceId,
+      deletedAt: null,
+      status: 'RUNNING',
+      $or: [{ workspaceId }, { userId: workspaceId }],
+    }).select({ partnerId: 1 }).lean() as any;
+    if (!instance) {
+      throw new NotFoundException('A running instance for this workspace was not found');
+    }
+    if (instance.partnerId) {
+      const existing = await PartnerProgramModel.findOne({ _id: instance.partnerId, isActive: true }).lean();
+      if (existing) return String(instance.partnerId);
+    }
+    const partnerId = await this.resolvePlatformPartnerId();
+    // Existing Deplogram instances were created before partner attribution was
+    // recorded; attach them to the wholesale platform partner on first release.
+    await InstanceModel.updateOne({ _id: instance._id }, { $set: { partnerId } });
+    return partnerId;
+  }
+
+  private async resolvePlatformPartnerId(): Promise<string> {
+    const configured = this.config.get<string>('DEPLOGRAM_PARTNER_PROGRAM_ID')?.trim();
+    if (configured) {
+      const partner = await PartnerProgramModel.findOne({ _id: configured, isActive: true }).lean();
+      if (partner) return configured;
+    }
+    const fallback = await PartnerProgramModel.findOne({ isActive: true }).sort({ createdAt: 1 }).lean();
+    const fallbackId = fallback ? String((fallback as any)._id) : '';
+    if (!fallbackId) {
+      throw new NotFoundException('No active partner program is available for platform deployments.');
+    }
+    return fallbackId;
   }
 
   async rollback(partnerId: string, releaseId: string, deploymentId: string) {
@@ -245,7 +386,9 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       artifactFileId: source.artifactFileId,
       artifactSha256: source.artifactSha256,
       artifactBytes: source.artifactBytes,
+      installCommand: source.installCommand ?? null,
       buildCommand: null,
+      outputDirectory: source.outputDirectory ?? null,
       rootDirectory: source.rootDirectory ?? '',
       stripTopLevel: false,
       envEnc: source.envEnc,
@@ -440,6 +583,14 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     );
   }
 
+  /** Append one build/runtime event without mixing `$push` into a `$set` update. */
+  async pushEvent(releaseId: string, partnerId: string, event: Record<string, unknown>) {
+    await this.db().collection('deplogramReleases').updateOne(
+      { _id: this.objectId(releaseId), partnerId },
+      { $push: { events: event }, $set: { updatedAt: new Date() } } as Record<string, unknown>,
+    );
+  }
+
   private validate(input: SubmitReleaseInput): void {
     if (!RELEASE_ID_RE.test(input.deploymentId)) throw new ConflictException('Invalid deployment ID');
     if (!input.instanceId || input.instanceId.length > 128) throw new ConflictException('Invalid instance ID');
@@ -462,7 +613,13 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         throw new ConflictException(`Invalid environment variable: ${key}`);
       }
     }
+    if (input.installCommand && input.installCommand.length > 2000) throw new ConflictException('Install command is too long');
     if (input.buildCommand && input.buildCommand.length > 2000) throw new ConflictException('Build command is too long');
+    if (input.outputDirectory && (
+      input.outputDirectory.length > 256 ||
+      input.outputDirectory.startsWith('/') ||
+      input.outputDirectory.split(/[\\/]/).some((part) => part === '..' || part === '.' || !/^[A-Za-z0-9._-]+$/.test(part))
+    )) throw new ConflictException('Output directory must be a safe relative path');
     if (input.rootDirectory && (
       input.rootDirectory.length > 256 ||
       input.rootDirectory.startsWith('/') ||
@@ -486,6 +643,17 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const hostname = String(instance?.hostname ?? '').trim().toLowerCase();
     if (!hostname || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) return null;
     return `https://${hostname}.nairacloud.xyz`;
+  }
+
+  /** Sanitize a project name into a valid DNS hostname label. */
+  private sanitizeHostname(name: string): string {
+    return String(name ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/-{2,}/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 63)
+      || 'app';
   }
 
   private publicRelease(release: any, url: string | null = null) {

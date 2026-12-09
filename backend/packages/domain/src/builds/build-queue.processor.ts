@@ -1,7 +1,7 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
-import { Job } from 'bullmq';
+import { Job, type Queue } from 'bullmq';
 import { JOBS, QUEUES } from '@nairacloud/common';
 import { aes256GcmDecrypt } from '@nairacloud/common';
 import { BuildJobModel, InstanceModel, InstanceStatus, NodeModel, PlanModel } from '@nairacloud/mongoose';
@@ -28,6 +28,7 @@ export class BuildQueueProcessor extends WorkerHost {
     private readonly releases: ReleaseDeploymentsService,
     private readonly adapters: AdapterRegistry,
     private readonly config: ConfigService,
+    @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
   ) {
     super();
   }
@@ -42,6 +43,20 @@ export class BuildQueueProcessor extends WorkerHost {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.logger.error(`release deployment failed: release=${job.data.releaseId ?? 'unknown'} error=${message}`);
+        const { releaseId, partnerId } = job.data;
+        if (releaseId && partnerId) {
+          const isFinalAttempt = job.attemptsMade + 1 >= Number(job.opts.attempts ?? 1);
+          // Persist the terminal state and release the instance lock so a
+          // failed release cannot block every future deployment.
+          await this.releases.update(releaseId, partnerId, {
+            status: isFinalAttempt ? 'FAILED' : 'RETRYING',
+            error: message.slice(0, 2000),
+          }).catch(() => undefined);
+          await InstanceModel.updateOne(
+            { partnerId, deplogramPendingReleaseId: releaseId },
+            { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+          ).catch(() => undefined);
+        }
         throw err;
       }
       return;
@@ -114,6 +129,32 @@ export class BuildQueueProcessor extends WorkerHost {
     }).lean() as any;
     if (!instance) throw new Error('Target instance is not running or is not owned by this partner');
 
+    // Recover from a release that crashed or exhausted its retries while
+    // holding the instance lock. Only a release whose job is still queued or
+    // running may block a new activation; anything else is stale state.
+    const pendingId = instance.deplogramPendingReleaseId
+      ? String(instance.deplogramPendingReleaseId)
+      : null;
+    if (pendingId && pendingId !== String(release._id)) {
+      let blocking = false;
+      try {
+        const pendingJob = await this.builds.getJob(`deplogram-release-${pendingId}`);
+        if (pendingJob) {
+          const pendingState = await pendingJob.getState();
+          blocking = ['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(pendingState);
+        }
+      } catch {
+        // An unreadable job cannot be actively running; treat it as stale.
+      }
+      if (!blocking) {
+        await InstanceModel.updateOne(
+          { _id: instance._id, partnerId, deplogramPendingReleaseId: pendingId },
+          { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+        );
+        instance.deplogramPendingReleaseId = null;
+      }
+    }
+
     // A previous worker attempt may have switched the edge route and committed
     // the instance pointer, then crashed before persisting release.status=ACTIVE.
     // The pointer is only committed after the candidate passed health checks;
@@ -142,6 +183,8 @@ export class BuildQueueProcessor extends WorkerHost {
     }
 
     const releaseKey = String(release._id);
+    const releaseDir = `/opt/nairacloud/deplogram/releases/${releaseKey}`;
+    const pidPath = `${releaseDir}/app.pid`;
 
     // A compare-and-set lock prevents two releases from racing on one instance.
     const locked = await InstanceModel.findOneAndUpdate(
@@ -164,28 +207,32 @@ export class BuildQueueProcessor extends WorkerHost {
     const lockedInstance = locked as any;
     const originalRoutes = normalizeRoutes(lockedInstance.routes, {
       webOriginPort: lockedInstance.webOriginPort,
-      customDomains: lockedInstance.customDomains,
+      customDomains: release.customDomains,
     });
     const previousReleaseId = lockedInstance.deplogramActiveReleaseId ?? null;
-    const previousReleasePort = lockedInstance.deplogramActiveReleasePort ?? null;
+    const previousReleasePort = lockedInstance.declaredActiveReleasePort ?? lockedInstance.deplogramActiveReleasePort ?? null;
     const previousRoutes = originalRoutes.map((route) => ({
       ...route,
       customDomains: [...(route.customDomains ?? [])],
     }));
 
+    // Emit clone event — source archive is being extracted onto the instance.
+    await this.addReleaseEvent(releaseKey, partnerId, 'clone', 'running', 'Fetching source archive');
+
     let ssh: SshSession | null = null;
     let edgeAdapter: any = null;
     let edgeRef: any = null;
     let activationAttempted = false;
+
+    try {
     let candidatePort = Number(release.candidatePort) || this.candidatePort(releaseKey);
-    const releaseDir = `/opt/nairacloud/deplogram/releases/${releaseKey}`;
     const archivePath = `/tmp/deplogram-${releaseKey}.tar.gz`;
     const pidPath = `${releaseDir}/app.pid`;
     const logPath = `${releaseDir}/app.log`;
     const envFilePath = `/opt/nairacloud/deplogram/env/${releaseKey}.env`;
+    const builtArchivePath = `/tmp/deplogram-${releaseKey}.release.tar.gz`;
 
-    try {
-      await this.releases.update(releaseKey, partnerId, {
+    await this.releases.update(releaseKey, partnerId, {
         status: 'RUNNING',
         previousReleaseId,
         previousReleasePort,
@@ -305,31 +352,126 @@ export class BuildQueueProcessor extends WorkerHost {
         if (names.out.split('\n').some((name) => name.startsWith('/') || name.split(/[\\/]/).includes('..') || name.includes('\\'))) {
           throw new Error('Artifact contains an unsafe path');
         }
+        // Extract the source snapshot into the release directory. When the
+        // archive has a single top-level folder, strip it so rootDirectory
+        // paths line up with the repository layout.
         await ssh.mustExec(
           `tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1' : ''} -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
           120_000,
         );
 
-        if (!hasBuiltArtifact && release.buildCommand) {
-          const buildDirectory = release.rootDirectory
-            ? `${releaseDir}/${release.rootDirectory}`
-            : releaseDir;
+        await this.addReleaseEvent(releaseKey, partnerId, 'clone', 'succeeded', 'Source archive extracted');
+
+        const appDirectory = release.rootDirectory
+          ? `${releaseDir}/${release.rootDirectory}`
+          : releaseDir;
+
+        // A Node project needs its dependencies even when the client only sent
+        // a start command. Default the install step instead of failing later
+        // with a missing node_modules directory.
+        const hasPackageJson = !hasBuiltArtifact && (
+          await ssh.exec(`test -f ${this.shellQuote(`${appDirectory}/package.json`)}`, 10_000, { enableGroqObserver: false })
+        ).code === 0;
+
+        // Fresh instances start from a minimal Ubuntu image without a language
+        // runtime. Install Node.js on demand so a JavaScript deployment does not
+        // fail with exit code 127 (command not found).
+        const needsNode = !hasBuiltArtifact && (
+          hasPackageJson ||
+          /^(npm|npx|yarn|pnpm|bun|node)\b/.test((release.installCommand ?? '').trim()) ||
+          /^(npm|npx|yarn|pnpm|bun|node)\b/.test((release.startCommand ?? '').trim())
+        );
+        if (needsNode) {
+          const nodeCheck = await ssh.exec(
+            `sh -lc 'command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1'`,
+            10_000,
+            { enableGroqObserver: false },
+          );
+          if (nodeCheck.code !== 0) {
+            await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'running', 'Installing Node.js runtime');
+            const runtimeInstall = await ssh.exec(
+              `sh -lc 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends nodejs npm'`,
+              600_000,
+              { enableGroqObserver: false },
+            );
+            if (runtimeInstall.code !== 0) {
+              await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', `Node.js install failed with exit code ${runtimeInstall.code}`);
+              throw new Error(`Could not install the Node.js runtime (exit code ${runtimeInstall.code})`);
+            }
+            await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'succeeded', 'Node.js runtime installed');
+          }
+        }
+
+        let installCommand = release.installCommand;
+        if (!hasBuiltArtifact && !installCommand && hasPackageJson) {
+          installCommand = 'npm install --no-audit --no-fund';
+        }
+        if (!hasBuiltArtifact && installCommand) {
+          await this.addReleaseEvent(releaseKey, partnerId, 'install', 'running', 'Installing dependencies');
+          // Use a login shell so npm/node installed by nvm or a profile script
+          // are on PATH. A non-login shell returns exit code 127 (not found).
+          const installScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${installCommand}`;
+          const install = await ssh.exec(
+            `sh -lc ${this.shellQuote(installScript)}`,
+            BUILD_TIMEOUT_MS,
+            { enableGroqObserver: false },
+          );
+          if (install.code !== 0) {
+            await this.addReleaseEvent(releaseKey, partnerId, 'install', 'failed', `Install failed with exit code ${install.code}`);
+            throw new Error(`Release dependency installation failed with exit code ${install.code}; application output was withheld to protect environment secrets`);
+          }
+          await this.addReleaseEvent(releaseKey, partnerId, 'install', 'succeeded', 'Dependencies installed');
+        }
+
+        let buildCommand = release.buildCommand;
+        // A default `npm run build` must not fail an app whose package.json has
+        // no build script (plain Express/Node services).
+        if (!hasBuiltArtifact && buildCommand && hasPackageJson && /^npm\s+run\s+build(?:\s|$)/.test(buildCommand.trim())) {
+          const scriptCheck = await ssh.exec(
+            `sh -lc ${this.shellQuote(`cd ${this.shellQuote(appDirectory)} && node -e "const s=(require('./package.json').scripts||{}); process.exit(s.build?0:1)"`)}`,
+            10_000,
+            { enableGroqObserver: false },
+          );
+          if (scriptCheck.code !== 0) {
+            buildCommand = null;
+            await this.addReleaseEvent(releaseKey, partnerId, 'build', 'skipped', 'No build script in package.json');
+          }
+        }
+        if (!hasBuiltArtifact && buildCommand) {
+          await this.addReleaseEvent(releaseKey, partnerId, 'build', 'running', 'Running build command');
+          const buildScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${buildCommand}`;
           const build = await ssh.exec(
-            `cd ${this.shellQuote(buildDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${release.buildCommand}`,
+            `sh -lc ${this.shellQuote(buildScript)}`,
             BUILD_TIMEOUT_MS,
             { enableGroqObserver: false },
           );
           if (build.code !== 0) {
+            await this.addReleaseEvent(releaseKey, partnerId, 'build', 'failed', `Build failed with exit code ${build.code}`);
             throw new Error(`Release build failed with exit code ${build.code}; application output was withheld to protect environment secrets`);
+          }
+          await this.addReleaseEvent(releaseKey, partnerId, 'build', 'succeeded', 'Build completed');
+        }
+
+        if (!hasBuiltArtifact && release.outputDirectory) {
+          const outputBase = release.rootDirectory
+            ? `${releaseDir}/${release.rootDirectory}`
+            : releaseDir;
+          const outputPath = `${outputBase}/${release.outputDirectory}`;
+          const outputCheck = await ssh.exec(
+            `test -d ${this.shellQuote(outputPath)} && test -n "$(find ${this.shellQuote(outputPath)} -mindepth 1 -maxdepth 1 -print -quit)"`,
+            10_000,
+            { enableGroqObserver: false },
+          );
+          if (outputCheck.code !== 0) {
+            throw new Error(`Configured output directory '${release.outputDirectory}' does not exist or is empty after the build`);
           }
         }
 
         if (!hasBuiltArtifact) {
           // Freeze the exact post-build filesystem into GridFS. A retry or
           // rollback will restore these bytes rather than rebuilding source.
-          const builtArchivePath = `/tmp/deplogram-${releaseKey}.release.tar.gz`;
           await ssh.mustExec(
-            `tar -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
+            `tar --no-same-owner --no-same-permissions --warning=no-file-changed -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
             120_000,
           );
           const builtArchive = await ssh.readFile(builtArchivePath);
@@ -342,17 +484,24 @@ export class BuildQueueProcessor extends WorkerHost {
       const runDirectory = release.rootDirectory
         ? `${releaseDir}/${release.rootDirectory}`
         : releaseDir;
-      const start = `cd ${this.shellQuote(runDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && export PORT=${candidatePort} NODE_ENV=production && ${release.startCommand}`;
+      // The node edge proxies to the guest's candidate port. Force the
+      // conventional host binding so frameworks that honor HOST do not bind
+      // only to loopback; a localhost-only process passes the local health
+      // check but still produces a public 502 from the edge.
+      const start = `cd ${this.shellQuote(runDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && export PORT=${candidatePort} HOST=0.0.0.0 NODE_ENV=production && ${release.startCommand}`;
       if (!candidateAlreadyHealthy) {
         await ssh.mustExec(
           `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
           15_000,
         );
+        await this.addReleaseEvent(releaseKey, partnerId, 'deploy', 'succeeded', 'Application started');
       }
 
       const healthUrl = `http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`;
       let healthy = false;
-      for (let attempt = 0; attempt < 30; attempt += 1) {
+      // Cold starts on a shared node can take well over a minute (dependency
+      // installs and a busy CPU), so allow up to two minutes before failing.
+      for (let attempt = 0; attempt < 60; attempt += 1) {
         const probe = await ssh.exec(
           `curl -fsS --max-time 2 ${this.shellQuote(healthUrl)} >/dev/null`,
           5_000,
@@ -365,8 +514,10 @@ export class BuildQueueProcessor extends WorkerHost {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
       if (!healthy) {
+        await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', 'Health check failed');
         throw new Error('Candidate release failed its health check; application output was withheld to protect environment secrets');
       }
+      await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'succeeded', 'Runtime healthy');
 
       const hmacSecret = aes256GcmDecrypt(
         node.agentHmacSecret,
@@ -398,6 +549,7 @@ export class BuildQueueProcessor extends WorkerHost {
           label: route.label,
           originPort: route.originPort,
           hosts: hostsForRoute(route, instance.hostname, node.ip, node.ipv6),
+          hostOrigin: true,
         }));
 
       activationAttempted = true;
@@ -431,6 +583,27 @@ export class BuildQueueProcessor extends WorkerHost {
         activatedAt: new Date(),
         error: null,
       });
+
+      // Notify Deplogram to sync platform DNS (custom domains) immediately
+      // after activation instead of waiting for the next dashboard poll.
+      try {
+        const deplogramApiUrl = this.config.get<string>('DEPLOGRAM_API_URL');
+        const internalKey = this.config.get<string>('INTERNAL_API_KEY');
+        if (deplogramApiUrl && internalKey) {
+          await fetch(`${deplogramApiUrl}/v1/deployments/internal/${release.deploymentId}/sync-dns`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-internal-key': internalKey,
+            },
+            signal: AbortSignal.timeout(10_000),
+          }).catch(() => {
+            // DNS sync is best-effort; deployment is already live.
+          });
+        }
+      } catch {
+        // DNS sync is best-effort; deployment is already live.
+      }
       if (previousReleaseId) {
         await this.releases.update(previousReleaseId, partnerId, {
           status: 'SUPERSEDED',
@@ -497,12 +670,28 @@ export class BuildQueueProcessor extends WorkerHost {
         error: message.slice(0, 2000),
       });
       throw error;
-    } finally {
-      ssh?.end();
+      } finally {
+        ssh?.end();
+      }
     }
-  }
 
-  private candidatePort(seed: string): number {
+    private async addReleaseEvent(
+      releaseId: string,
+      partnerId: string,
+      step: 'clone' | 'install' | 'build' | 'deploy' | 'runtime',
+      state: 'running' | 'succeeded' | 'failed' | 'skipped',
+      message: string,
+    ): Promise<void> {
+      await this.releases.pushEvent(releaseId, partnerId, {
+        sequence: Date.now(),
+        step,
+        state,
+        message,
+        at: new Date(),
+      });
+    }
+
+    private candidatePort(seed: string): number {
     let hash = 2166136261;
     for (const char of seed) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
     return 31000 + (hash >>> 0) % 12000;
