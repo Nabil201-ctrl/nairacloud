@@ -301,7 +301,12 @@ export class InternalController {
     @Param('instanceId') instanceId: string,
   ) {
     const instance = await InstanceModel.findById(instanceId).lean() as LeanDoc | null;
-    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    if (
+      !instance ||
+      String(instance.workspaceId ?? '') !== workspaceId ||
+      String(instance.organizationId ?? '') !== organizationId ||
+      instance.deletedAt
+    ) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     const plan = instance.planId ? await PlanModel.findById(instance.planId).lean() as LeanDoc | null : null;
     // The instance IP is the guest's private container address. Platform DNS
     // must point at the node's public address, so expose it explicitly.
@@ -387,7 +392,12 @@ export class InternalController {
     @Body() dto: InstanceActionDto,
   ) {
     const instance = await InstanceModel.findById(instanceId);
-    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    if (
+      !instance ||
+      String((instance as any).workspaceId ?? '') !== workspaceId ||
+      String((instance as any).organizationId ?? '') !== organizationId ||
+      (instance as any).deletedAt
+    ) throw new AppError('NOT_FOUND', 'Instance not found', 404);
 
     const statusMap: Record<string, string> = {
       start: 'BOOTING',
@@ -406,7 +416,12 @@ export class InternalController {
     @Param('organizationId') organizationId: string,
     @Param('instanceId') instanceId: string,
   ) {
-    const result = await InstanceModel.findByIdAndDelete(instanceId);
+    const result = await InstanceModel.findOneAndDelete({
+      _id: instanceId,
+      workspaceId,
+      organizationId,
+      deletedAt: null,
+    });
     if (!result) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     return { deleted: true, id: instanceId };
   }
