@@ -8,15 +8,18 @@ import {
   Post,
   StreamableFile,
   UseGuards,
+  Inject,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { AppError, Public, aes256GcmEncrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
-import { randomBytes } from 'node:crypto';
+import { AppError, Public, aes256GcmEncrypt, rawResponse, SkipCsrf, REDIS_KEYS, CONSOLE_TOKEN_TTL_SECONDS } from '@nairacloud/common';
+import { createHmac, randomBytes } from 'node:crypto';
+import type Redis from 'ioredis';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
 import { InstanceModel, NodeModel, PlanModel } from '@nairacloud/mongoose';
 import { NodesService } from '../nodes/nodes.service';
+import { REDIS } from '../redis/redis.module';
 import { UsageService } from '../usage/usage.service';
 import { ReleaseDeploymentsService } from '../builds/release-deployments.service';
 import type { SubmitReleaseInput } from '../builds/release-deployments.service';
@@ -106,6 +109,7 @@ export class InternalController {
     private readonly nodes: NodesService,
     private readonly usage: UsageService,
     private readonly releases: ReleaseDeploymentsService,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   // ── node agent endpoints (existing) ─────────────────────────────────────
@@ -319,6 +323,59 @@ export class InternalController {
       cpu: plan?.cpu,
       ramMb: plan?.ramMb,
       storageGb: plan?.storageGb,
+    };
+  }
+
+  /**
+   * Mint a short-lived, workspace-scoped console capability for Deplogram.
+   * The HMAC guard authenticates the caller; this method independently checks
+   * the instance belongs to the requested workspace and organization before
+   * issuing a socket JWT and the existing one-time console token.
+   */
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId/console-session')
+  async createPlatformConsoleSession(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('instanceId') instanceId: string,
+  ) {
+    const instance = await InstanceModel.findById(instanceId).lean() as LeanDoc | null;
+    if (
+      !instance ||
+      String(instance.workspaceId ?? '') !== workspaceId ||
+      String(instance.organizationId ?? '') !== organizationId ||
+      String(instance.status ?? '').toUpperCase() !== 'RUNNING' ||
+      instance.deletedAt
+    ) {
+      throw new AppError('NOT_FOUND', 'Running workspace instance not found', 404);
+    }
+
+    const socketUserId = String(instance.userId ?? '');
+    const jwtSecret = process.env.JWT_ACCESS_SECRET;
+    if (!socketUserId || !jwtSecret) {
+      throw new AppError('INTERNAL', 'Console delegation is not configured', 503);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const jwtHeader = encode({ alg: 'HS256', typ: 'JWT' });
+    const jwtPayload = encode({ sub: socketUserId, role: 'PARTNER', iss: 'nairacloud-codepad', iat: now, exp: now + 300 });
+    const unsigned = jwtHeader + '.' + jwtPayload;
+    const socketAuthToken = unsigned + '.' + createHmac('sha256', jwtSecret).update(unsigned).digest('base64url');
+
+    const consoleToken = randomBytes(24).toString('hex');
+    await this.redis.set(
+      REDIS_KEYS.consoleToken(consoleToken),
+      JSON.stringify({ instanceId, userId: socketUserId }),
+      'EX',
+      CONSOLE_TOKEN_TTL_SECONDS,
+    );
+
+    return {
+      instanceId,
+      consoleToken,
+      socketAuthToken,
+      expiresIn: Math.min(CONSOLE_TOKEN_TTL_SECONDS, 300),
+      namespace: '/ws',
     };
   }
 
