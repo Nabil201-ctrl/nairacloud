@@ -6,7 +6,7 @@ const API_URL =
   process.env.API_URL ||
   (process.env.NODE_ENV === "development"
     ? ""
-    : "https://api.deplogram.app")
+    : "https://api.nairacloud.xyz")
 
 export type SessionUser = {
   id: string

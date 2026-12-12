@@ -43,6 +43,27 @@ async function bootstrap() {
   }
 
   const port = Number(config.get('WS_PORT', 3002));
+
+  // CORS for browser clients (console.deplogram.app, deplogram.app, etc.)
+  const allowedOrigins = [
+    ...(process.env.CORS_ORIGIN ?? '').split(',').map((origin) => origin.trim()).filter(Boolean),
+    'https://deplogram.app',
+    'https://www.deplogram.app',
+    'https://console.deplogram.app',
+    'https://deplogram.onrender.com',
+    'http://localhost:3000',
+  ];
+  app.enableCors({
+    origin: allowedOrigins.length
+      ? (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+          callback(null, !origin || allowedOrigins.includes(origin));
+        }
+      : true,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With'],
+  });
+
   await app.listen(port, '0.0.0.0');
 }
 

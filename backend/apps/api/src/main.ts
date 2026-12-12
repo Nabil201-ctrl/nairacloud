@@ -100,16 +100,17 @@ async function bootstrap() {
 
   const applyCors = (req: any, res: any) => {
     const origin = req.headers.origin;
+    res.vary('Origin');
     if (origin && isAllowedOrigin(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email,Content-Encoding',
+        'Origin,X-Requested-With,Content-Type,Accept,Authorization,X-CSRF-Token,X-Workspace-Id,X-NairaCloud-Customer-Id,X-NairaCloud-Customer-Email,Content-Encoding',
       );
+      res.setHeader('Access-Control-Expose-Headers', 'X-CSRF-Token');
       res.setHeader('Access-Control-Max-Age', '86400');
-      res.setHeader('Vary', 'Origin');
     }
   };
 
