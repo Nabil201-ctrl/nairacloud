@@ -1212,6 +1212,52 @@ export class NodeOnboardingProcessor extends WorkerHost {
     }
   }
 
+  /** Install popular language runtimes on every onboarded host so user
+   *  deployments don't need to download a toolchain on every deploy.
+   *  All installs are best-effort — one failure never aborts onboarding.
+   */
+  private async installLanguageRuntimes(
+    exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
+    mustExec: (cmd: string, timeoutMs?: number) => Promise<string>,
+    isDnf: boolean,
+  ): Promise<void> {
+    const runtimes = isDnf
+      ? [
+          'bun',
+          'deno',
+          'crystal',
+          'elixir',
+          'ghc',
+          'ocaml',
+          'sbt',
+          'kotlin',
+          'zig',
+        ]
+      : [
+          'bun',
+          'deno',
+          'crystal',
+          'elixir',
+          'ghc',
+          'ocaml',
+          'sbt',
+          'kotlin',
+          'zig',
+        ];
+    for (const pkg of runtimes) {
+      const cmd = isDnf
+        ? `dnf -y install ${pkg}`
+        : `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkg}`;
+      try {
+        await mustExec(cmd, 300_000);
+        this.logger.log(`installed language runtime: ${pkg}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`language runtime ${pkg} not installed: ${msg.slice(0, 200)}`);
+      }
+    }
+  }
+
   /** Ensure a 2 GiB swapfile. Idempotent; safe on every onboard. */
   private async ensureSwap(
     exec: (cmd: string, timeoutMs?: number) => Promise<ExecResult>,
@@ -1252,6 +1298,12 @@ export class NodeOnboardingProcessor extends WorkerHost {
 
     // Standard toolkit on every node (sudo, nodejs, python3, golang, curl).
     await this.installStandardToolkit(exec, mustExec, isDnf);
+
+    // Install additional popular language runtimes during onboarding so that
+    // user deployments don't have to install a language toolchain on every
+    // deploy. Each language is installed best-effort — a missing package or
+    // unsupported distro never aborts node onboarding.
+    await this.installLanguageRuntimes(exec, mustExec, isDnf);
 
     const dockerCheck = await exec('docker --version');
     if (dockerCheck.code !== 0) {
