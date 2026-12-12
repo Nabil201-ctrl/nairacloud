@@ -315,10 +315,12 @@ const PLANS = [
   {
     name: "STARTER",
     slug: "starter",
-    description: "1 GB RAM · 1 vCPU · 20 GB disk · shared cluster",
+    description: "1 GB RAM · 1 vCPU · 20 GB disk (5 GB build artifact · 10 GB object storage · 5 GB remaining) · shared cluster",
     cpu: 1,
     ramMb: 1024,
     storageGb: 20,
+    buildArtifactStorageGb: 5,
+    objectStorageGb: 10,
     priceNgn: 4000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
@@ -327,10 +329,12 @@ const PLANS = [
   {
     name: "STARTER DEDICATED",
     slug: "starter-dedicated",
-    description: "1 GB RAM · 1 vCPU · 20 GB disk · dedicated node",
+    description: "1 GB RAM · 1 vCPU · 20 GB disk (5 GB build artifact · 10 GB object storage · 5 GB remaining) · dedicated node",
     cpu: 1,
     ramMb: 1024,
     storageGb: 20,
+    buildArtifactStorageGb: 5,
+    objectStorageGb: 10,
     priceNgn: 4500, // ₦/month — dedicated node premium
     networkMode: "routed",
     dedicated: true,
@@ -339,10 +343,12 @@ const PLANS = [
   {
     name: "BASIC",
     slug: "basic",
-    description: "2 GB RAM · 2 vCPU · 40 GB disk · shared cluster",
+    description: "2 GB RAM · 2 vCPU · 40 GB disk (10 GB build artifact · 20 GB object storage · 10 GB remaining) · shared cluster",
     cpu: 2,
     ramMb: 2048,
     storageGb: 40,
+    buildArtifactStorageGb: 10,
+    objectStorageGb: 20,
     priceNgn: 6000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
@@ -351,10 +357,12 @@ const PLANS = [
   {
     name: "BASIC DEDICATED",
     slug: "basic-dedicated",
-    description: "2 GB RAM · 2 vCPU · 40 GB disk · dedicated node",
+    description: "2 GB RAM · 2 vCPU · 40 GB disk (10 GB build artifact · 20 GB object storage · 10 GB remaining) · dedicated node",
     cpu: 2,
     ramMb: 2048,
     storageGb: 40,
+    buildArtifactStorageGb: 10,
+    objectStorageGb: 20,
     priceNgn: 7000, // ₦/month — dedicated node premium
     networkMode: "routed",
     dedicated: true,
@@ -363,10 +371,12 @@ const PLANS = [
   {
     name: "STANDARD",
     slug: "standard",
-    description: "4 GB RAM · 4 vCPU · 80 GB disk · shared cluster",
+    description: "4 GB RAM · 4 vCPU · 80 GB disk (20 GB build artifact · 40 GB object storage · 20 GB remaining) · shared cluster",
     cpu: 4,
     ramMb: 4096,
     storageGb: 80,
+    buildArtifactStorageGb: 20,
+    objectStorageGb: 40,
     priceNgn: 13000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
@@ -375,10 +385,12 @@ const PLANS = [
   {
     name: "STANDARD DEDICATED",
     slug: "standard-dedicated",
-    description: "4 GB RAM · 4 vCPU · 80 GB disk · dedicated node",
+    description: "4 GB RAM · 4 vCPU · 80 GB disk (20 GB build artifact · 40 GB object storage · 20 GB remaining) · dedicated node",
     cpu: 4,
     ramMb: 4096,
     storageGb: 80,
+    buildArtifactStorageGb: 20,
+    objectStorageGb: 40,
     priceNgn: 14000, // ₦/month — dedicated node premium
     networkMode: "routed",
     dedicated: true,
@@ -387,10 +399,12 @@ const PLANS = [
   {
     name: "PRO",
     slug: "pro",
-    description: "8 GB RAM · 4 vCPU · 100 GB disk · shared cluster",
+    description: "8 GB RAM · 4 vCPU · 100 GB disk (25 GB build artifact · 50 GB object storage · 25 GB remaining) · shared cluster",
     cpu: 4,
     ramMb: 8192,
     storageGb: 100,
+    buildArtifactStorageGb: 25,
+    objectStorageGb: 50,
     priceNgn: 19000, // ₦/month — shared cluster
     networkMode: "shared",
     dedicated: false,
@@ -399,10 +413,12 @@ const PLANS = [
   {
     name: "PRO DEDICATED",
     slug: "pro-dedicated",
-    description: "8 GB RAM · 4 vCPU · 100 GB disk · dedicated node",
+    description: "8 GB RAM · 4 vCPU · 100 GB disk (25 GB build artifact · 50 GB object storage · 25 GB remaining) · dedicated node",
     cpu: 4,
     ramMb: 8192,
     storageGb: 100,
+    buildArtifactStorageGb: 25,
+    objectStorageGb: 50,
     priceNgn: 20000, // ₦/month — dedicated node premium
     networkMode: "routed",
     dedicated: true,
