@@ -1,6 +1,6 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
-import { Logger } from '@nestjs/common';
+import { Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { Job, type Queue } from 'bullmq';
 import { JOBS, QUEUES } from '@nairacloud/common';
 import { aes256GcmDecrypt } from '@nairacloud/common';
@@ -16,10 +16,25 @@ import { BillingService } from '../billing/billing.service';
 const BUILD_TIMEOUT_MS = 300_000;
 const INSTANCE_READY_TIMEOUT_MS = 300_000;
 const INSTANCE_READY_POLL_MS = 2_000;
+/** A runtime tail is refreshed by the worker; cap a single SSH channel at 24h. */
+const RUNTIME_TAIL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+const RUNTIME_TAIL_HEARTBEAT_MS = 30_000;
+
+type ReleaseLiveLogWriter = {
+  step: (step: 'clone' | 'install' | 'build' | 'deploy' | 'runtime') => void;
+  command: (command: string) => void;
+  write: (text: string) => void;
+  flush: () => Promise<void>;
+  close: () => Promise<void>;
+};
+
+type RuntimeTail = { stop: () => void };
 
 @Processor(QUEUES.BUILDS, { concurrency: 10 })
-export class BuildQueueProcessor extends WorkerHost {
+export class BuildQueueProcessor extends WorkerHost implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(BuildQueueProcessor.name);
+  /** One app-log tail per instance; a new release replaces the old stream. */
+  private readonly runtimeTails = new Map<string, RuntimeTail>();
 
   constructor(
     private readonly provisioning: ProvisioningService,
@@ -31,6 +46,19 @@ export class BuildQueueProcessor extends WorkerHost {
     @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
   ) {
     super();
+  }
+
+  onApplicationBootstrap(): void {
+    // Let MongoDB/Redis finish connecting and avoid racing an in-flight job.
+    const timer = setTimeout(() => {
+      void this.rehydrateRuntimeTails();
+    }, 15_000);
+    timer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    for (const tail of this.runtimeTails.values()) tail.stop();
+    this.runtimeTails.clear();
   }
 
   async process(job: Job<{ buildId?: string; instanceId?: string; releaseId?: string; partnerId?: string }>): Promise<void> {
@@ -123,7 +151,8 @@ export class BuildQueueProcessor extends WorkerHost {
     const instance = await InstanceModel.findOne({
       _id: release.instanceId,
       partnerId,
-      deplogramProjectId: release.projectId,
+      // A free-tier workspace shares one instance between several projects, so
+      // the instance is not owned by a single deplogramProjectId.
       deletedAt: null,
       status: InstanceStatus.RUNNING,
     }).lean() as any;
@@ -186,31 +215,34 @@ export class BuildQueueProcessor extends WorkerHost {
     const releaseDir = `/opt/nairacloud/deplogram/releases/${releaseKey}`;
     const pidPath = `${releaseDir}/app.pid`;
 
-    // A compare-and-set lock prevents two releases from racing on one instance.
-    const locked = await InstanceModel.findOneAndUpdate(
-      {
-        _id: instance._id,
-        partnerId,
-        status: InstanceStatus.RUNNING,
-        $or: [
-          { deplogramPendingReleaseId: null },
-          { deplogramPendingReleaseId: releaseKey },
-        ],
-      },
-      { $set: { deplogramPendingReleaseId: releaseKey, updatedAt: new Date() } },
-      { new: true },
-    ).lean();
-    if (!locked) throw new Error('Another deployment is already activating on this instance');
+    // A compare-and-set lock serializes deployments on one instance. A second
+    // project sharing a free instance waits for the first build instead of
+    // failing its job after a few seconds of retries.
+    const locked = await this.acquireInstanceLock(instance, partnerId, releaseKey);
 
     // Use the document returned by the lock operation, not the earlier read:
     // a release may have completed between the initial read and lock acquisition.
     const lockedInstance = locked as any;
+    // Guarantee this project never takes another project's live route. Two
+    // concurrent submissions may have computed the same label before either
+    // release existed; the check runs now, when both records are visible.
+    const routeLabel = await this.releases.ensureExclusiveRouteLabel(release, partnerId);
     const originalRoutes = normalizeRoutes(lockedInstance.routes, {
       webOriginPort: lockedInstance.webOriginPort,
       customDomains: release.customDomains,
     });
-    const previousReleaseId = lockedInstance.deplogramActiveReleaseId ?? null;
-    const previousReleasePort = lockedInstance.declaredActiveReleasePort ?? lockedInstance.deplogramActiveReleasePort ?? null;
+    const instanceActiveBefore = lockedInstance.deplogramActiveReleaseId ?? null;
+    // Only the previous release of THIS project is superseded/stopped. Other
+    // projects sharing the same free instance keep serving traffic.
+    const previousForProject = await this.releases.findActiveForProject(
+      String(lockedInstance._id ?? lockedInstance.id),
+      release.projectId,
+      releaseKey,
+    );
+    const previousReleaseId = previousForProject ? String(previousForProject._id) : null;
+    const previousReleasePort = previousForProject?.candidatePort
+      ? Number(previousForProject.candidatePort)
+      : null;
     const previousRoutes = originalRoutes.map((route) => ({
       ...route,
       customDomains: [...(route.customDomains ?? [])],
@@ -223,6 +255,7 @@ export class BuildQueueProcessor extends WorkerHost {
     let edgeAdapter: any = null;
     let edgeRef: any = null;
     let activationAttempted = false;
+    let liveLog: ReleaseLiveLogWriter | null = null;
 
     try {
     let candidatePort = Number(release.candidatePort) || this.candidatePort(releaseKey);
@@ -262,6 +295,11 @@ export class BuildQueueProcessor extends WorkerHost {
       if (!environment || typeof environment !== 'object' || Array.isArray(environment)) {
         throw new Error('Stored release environment is invalid');
       }
+      liveLog = this.createReleaseLiveLog(releaseKey, partnerId, [
+        ...Object.values(environment).filter((value): value is string => typeof value === 'string'),
+        rootPassword,
+      ]);
+      liveLog.command(`# release ${releaseKey} on ${sshHost}:${sshPort}`);
       const envFile = Object.entries(environment)
         .map(([key, value]) => {
           if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || typeof value !== 'string' || value.includes('\0')) {
@@ -355,6 +393,8 @@ export class BuildQueueProcessor extends WorkerHost {
         // Extract the source snapshot into the release directory. When the
         // archive has a single top-level folder, strip it so rootDirectory
         // paths line up with the repository layout.
+        liveLog?.step('clone');
+        liveLog?.command(`tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1 ' : ''}-xzf ${archivePath} -C ${releaseDir}`);
         await ssh.mustExec(
           `tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1' : ''} -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
           120_000,
@@ -389,11 +429,20 @@ export class BuildQueueProcessor extends WorkerHost {
           );
           if (nodeCheck.code !== 0) {
             await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'running', 'Installing Node.js runtime');
+            liveLog?.step('runtime');
+            liveLog?.command('apt-get update && apt-get install -y nodejs npm');
             const runtimeInstall = await ssh.exec(
               `sh -lc 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends nodejs npm'`,
               600_000,
-              { enableGroqObserver: false },
+              {
+                enableGroqObserver: false,
+                onLive: (event) => {
+                  if (event.kind === 'chunk') liveLog?.write(event.text);
+                },
+              },
             );
+            await liveLog?.flush();
+            liveLog?.command(`# exit ${runtimeInstall.code}`);
             if (runtimeInstall.code !== 0) {
               await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', `Node.js install failed with exit code ${runtimeInstall.code}`);
               throw new Error(`Could not install the Node.js runtime (exit code ${runtimeInstall.code})`);
@@ -408,14 +457,23 @@ export class BuildQueueProcessor extends WorkerHost {
         }
         if (!hasBuiltArtifact && installCommand) {
           await this.addReleaseEvent(releaseKey, partnerId, 'install', 'running', 'Installing dependencies');
+          liveLog?.step('install');
+          liveLog?.command(installCommand);
           // Use a login shell so npm/node installed by nvm or a profile script
           // are on PATH. A non-login shell returns exit code 127 (not found).
           const installScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${installCommand}`;
           const install = await ssh.exec(
             `sh -lc ${this.shellQuote(installScript)}`,
             BUILD_TIMEOUT_MS,
-            { enableGroqObserver: false },
+            {
+              enableGroqObserver: false,
+              onLive: (event) => {
+                if (event.kind === 'chunk') liveLog?.write(event.text);
+              },
+            },
           );
+          await liveLog?.flush();
+          liveLog?.command(`# exit ${install.code}`);
           if (install.code !== 0) {
             await this.addReleaseEvent(releaseKey, partnerId, 'install', 'failed', `Install failed with exit code ${install.code}`);
             throw new Error(`Release dependency installation failed with exit code ${install.code}; application output was withheld to protect environment secrets`);
@@ -439,12 +497,21 @@ export class BuildQueueProcessor extends WorkerHost {
         }
         if (!hasBuiltArtifact && buildCommand) {
           await this.addReleaseEvent(releaseKey, partnerId, 'build', 'running', 'Running build command');
+          liveLog?.step('build');
+          liveLog?.command(buildCommand);
           const buildScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${buildCommand}`;
           const build = await ssh.exec(
             `sh -lc ${this.shellQuote(buildScript)}`,
             BUILD_TIMEOUT_MS,
-            { enableGroqObserver: false },
+            {
+              enableGroqObserver: false,
+              onLive: (event) => {
+                if (event.kind === 'chunk') liveLog?.write(event.text);
+              },
+            },
           );
+          await liveLog?.flush();
+          liveLog?.command(`# exit ${build.code}`);
           if (build.code !== 0) {
             await this.addReleaseEvent(releaseKey, partnerId, 'build', 'failed', `Build failed with exit code ${build.code}`);
             throw new Error(`Release build failed with exit code ${build.code}; application output was withheld to protect environment secrets`);
@@ -490,14 +557,27 @@ export class BuildQueueProcessor extends WorkerHost {
       // check but still produces a public 502 from the edge.
       const start = `cd ${this.shellQuote(runDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && export PORT=${candidatePort} HOST=0.0.0.0 NODE_ENV=production && ${release.startCommand}`;
       if (!candidateAlreadyHealthy) {
-        await ssh.mustExec(
+        await this.addReleaseEvent(releaseKey, partnerId, 'deploy', 'running', 'Starting application');
+        liveLog?.step('deploy');
+        liveLog?.command(release.startCommand);
+        const startResult = await ssh.exec(
           `nohup sh -lc ${this.shellQuote(start)} > ${this.shellQuote(logPath)} 2>&1 < /dev/null & echo $! > ${this.shellQuote(pidPath)}`,
           15_000,
+          {
+            enableGroqObserver: false,
+            onLive: (event) => {
+              if (event.kind === 'chunk') liveLog?.write(event.text);
+            },
+          },
         );
+        await liveLog?.flush();
+        liveLog?.command(`# started (exit ${startResult.code})`);
         await this.addReleaseEvent(releaseKey, partnerId, 'deploy', 'succeeded', 'Application started');
       }
 
       const healthUrl = `http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`;
+      liveLog?.step('runtime');
+      liveLog?.command(`curl -fsS --max-time 2 ${healthUrl}`);
       let healthy = false;
       // Cold starts on a shared node can take well over a minute (dependency
       // installs and a busy CPU), so allow up to two minutes before failing.
@@ -513,6 +593,16 @@ export class BuildQueueProcessor extends WorkerHost {
         }
         await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
+      liveLog?.command(`# health check ${healthy ? 'passed' : 'failed'}`);
+      // The app is detached and writes to app.log; surface its first output
+      // lines so the deployment log shows what the process printed.
+      const appLog = await ssh.exec(
+        `tail -n 200 ${this.shellQuote(logPath)} 2>/dev/null || true`,
+        10_000,
+        { enableGroqObserver: false },
+      );
+      if (appLog.out) liveLog?.write(`${appLog.out}\n`);
+      await liveLog?.flush();
       if (!healthy) {
         await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', 'Health check failed');
         throw new Error('Candidate release failed its health check; application output was withheld to protect environment secrets');
@@ -539,11 +629,22 @@ export class BuildQueueProcessor extends WorkerHost {
         throw new Error('The configured node adapter does not support atomic site-route updates');
       }
 
-      const nextRoutes = originalRoutes.map((route) =>
-        route.label === 'web' || (!originalRoutes.some((r) => r.label === 'web') && route === originalRoutes[0])
-          ? { ...route, originPort: candidatePort }
-          : route,
-      );
+      // Activate only this project's route. The instance may host several
+      // projects (one shared free cluster per workspace), so a deploy must not
+      // steal the `web`/bare-hostname route from another live project.
+      const existingRouteIndex = originalRoutes.findIndex((route) => route.label === routeLabel);
+      const nextRoutes: SiteRoute[] = existingRouteIndex >= 0
+        ? originalRoutes.map((route, index) =>
+            index === existingRouteIndex ? { ...route, originPort: candidatePort } : route,
+          )
+        : [
+            ...originalRoutes,
+            {
+              label: routeLabel,
+              originPort: candidatePort,
+              customDomains: Array.isArray(release.customDomains) ? release.customDomains : [],
+            },
+          ];
       const edgePayload = (routes: SiteRoute[]) =>
         routes.map((route) => ({
           label: route.label,
@@ -569,7 +670,9 @@ export class BuildQueueProcessor extends WorkerHost {
             deplogramActiveReleaseId: releaseKey,
             deplogramActiveReleasePort: candidatePort,
             routes: nextRoutes,
-            webOriginPort: nextRoutes.find((route) => route.label === 'web')?.originPort ?? candidatePort,
+            webOriginPort: nextRoutes.find((route) => route.label === 'web')?.originPort
+              ?? lockedInstance.webOriginPort
+              ?? candidatePort,
             deplogramPendingReleaseId: null,
             updatedAt: new Date(),
           },
@@ -605,6 +708,7 @@ export class BuildQueueProcessor extends WorkerHost {
         // DNS sync is best-effort; deployment is already live.
       }
       if (previousReleaseId) {
+        this.stopRuntimeTail(previousReleaseId);
         await this.releases.update(previousReleaseId, partnerId, {
           status: 'SUPERSEDED',
           supersededAt: new Date(),
@@ -619,6 +723,27 @@ export class BuildQueueProcessor extends WorkerHost {
           10_000,
           { enableGroqObserver: false },
         ).catch(() => undefined);
+      }
+      // Start streaming the running app's stdout/stderr. Keep this best-effort:
+      // a failed tail must not turn a successful activation into a failure.
+      try {
+        await this.startRuntimeTail({
+          instanceId: String(instance._id ?? instance.id),
+          releaseId: releaseKey,
+          partnerId,
+          host: sshHost,
+          port: sshPort,
+          rootPassword,
+          logPath,
+          secrets: [
+            ...Object.values(environment).filter((value): value is string => typeof value === 'string'),
+            rootPassword,
+          ],
+        });
+      } catch (tailError) {
+        this.logger.warn(
+          `Could not start runtime log tail for ${releaseKey}: ${tailError instanceof Error ? tailError.message : 'unknown error'}`,
+        );
       }
       this.logger.log(`Deplogram release activated: deployment=${release.deploymentId} instance=${String(instance._id ?? instance.id)} port=${candidatePort}`);
     } catch (error) {
@@ -640,8 +765,8 @@ export class BuildQueueProcessor extends WorkerHost {
             {
               $set: {
                 routes: previousRoutes,
-                deplogramActiveReleaseId: previousReleaseId,
-                deplogramActiveReleasePort: previousReleasePort,
+                deplogramActiveReleaseId: instanceActiveBefore,
+                deplogramActiveReleasePort: previousReleasePort ?? lockedInstance.deplogramActiveReleasePort ?? null,
                 deplogramPendingReleaseId: null,
                 updatedAt: new Date(),
               },
@@ -671,7 +796,71 @@ export class BuildQueueProcessor extends WorkerHost {
       });
       throw error;
       } finally {
+        await liveLog?.close();
         ssh?.end();
+      }
+    }
+
+    /**
+     * Acquire the per-instance build lock. Builds on one shared free instance
+     * are serialized, so a second project's release waits for the first one to
+     * finish instead of failing the BullMQ job after a few short retries.
+     */
+    private async acquireInstanceLock(
+      instance: any,
+      partnerId: string,
+      releaseKey: string,
+      waitMs = 15 * 60 * 1000,
+    ): Promise<any> {
+      const deadline = Date.now() + waitMs;
+      for (;;) {
+        const locked = await InstanceModel.findOneAndUpdate(
+          {
+            _id: instance._id,
+            partnerId,
+            status: InstanceStatus.RUNNING,
+            $or: [
+              { deplogramPendingReleaseId: null },
+              { deplogramPendingReleaseId: releaseKey },
+            ],
+          },
+          { $set: { deplogramPendingReleaseId: releaseKey, updatedAt: new Date() } },
+          { new: true },
+        ).lean();
+        if (locked) return locked;
+
+        // A crashed worker can leave a pending pointer behind. If no live job
+        // owns it, clear it so the queue can make progress.
+        const current = await InstanceModel.findOne({ _id: instance._id, partnerId })
+          .select({ deplogramPendingReleaseId: 1 })
+          .lean() as any;
+        const holder = current?.deplogramPendingReleaseId
+          ? String(current.deplogramPendingReleaseId)
+          : null;
+        if (holder && holder !== releaseKey) {
+          let blocking = false;
+          try {
+            const job = await this.builds.getJob(`deplogram-release-${holder}`);
+            if (job) {
+              const state = await job.getState();
+              blocking = ['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(state);
+            }
+          } catch {
+            // An unreadable job cannot be actively running.
+          }
+          if (!blocking) {
+            await InstanceModel.updateOne(
+              { _id: instance._id, partnerId, deplogramPendingReleaseId: holder },
+              { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+            );
+            continue;
+          }
+        }
+
+        if (Date.now() >= deadline) {
+          throw new Error('Timed out waiting for another deployment to finish activating on this instance');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
       }
     }
 
@@ -689,6 +878,229 @@ export class BuildQueueProcessor extends WorkerHost {
         message,
         at: new Date(),
       });
+    }
+
+    /**
+     * Re-attach runtime app-log tails after a worker restart. Without this, a
+     * release that is already live would stop streaming until its next deploy.
+     */
+    private async rehydrateRuntimeTails(): Promise<void> {
+      try {
+        const releases = await this.releases.listActiveReleasesForLogs(50);
+        for (const release of releases) {
+          const instance = await InstanceModel.findOne({
+            _id: release.instanceId,
+            partnerId: release.partnerId,
+            deletedAt: null,
+            status: InstanceStatus.RUNNING,
+          }).lean() as any;
+          if (!instance) continue;
+
+          const node = instance.nodeId
+            ? (await NodeModel.findOne({ _id: instance.nodeId }).lean() as any)
+            : null;
+          const host = node?.ip ?? instance.ip;
+          const port = Number(instance.sshPort);
+          const rootPassword = this.decryptRootPassword(instance);
+          if (!host || !Number.isInteger(port) || !rootPassword) continue;
+
+          let environment: Record<string, string> = {};
+          try {
+            if (release.envEnc) {
+              environment = JSON.parse(aes256GcmDecrypt(
+                release.envEnc,
+                this.config.getOrThrow<string>('ONBOARD_ENC_KEY'),
+              ));
+            }
+          } catch {
+            // A failed environment read must not stop the tail.
+          }
+
+          await this.startRuntimeTail({
+            instanceId: String(instance._id),
+            releaseId: String(release._id),
+            partnerId: release.partnerId,
+            host,
+            port,
+            rootPassword,
+            logPath: `/opt/nairacloud/deplogram/releases/${String(release._id)}/app.log`,
+            secrets: [
+              ...Object.values(environment).filter((value): value is string => typeof value === 'string'),
+              rootPassword,
+            ],
+          });
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Could not rehydrate runtime log tails: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
+    }
+
+    private stopRuntimeTail(instanceId: string): void {
+      const tail = this.runtimeTails.get(instanceId);
+      if (!tail) return;
+      this.runtimeTails.delete(instanceId);
+      tail.stop();
+    }
+
+    /**
+     * Keep reading the live app's log and append it to the same ephemeral
+     * release stream used for build output. One tail per instance; deploying a
+     * new release stops the old one first.
+     */
+    private async startRuntimeTail(input: {
+      instanceId: string;
+      releaseId: string;
+      partnerId: string;
+      host: string;
+      port: number;
+      rootPassword: string;
+      logPath: string;
+      secrets: string[];
+    }): Promise<void> {
+      this.stopRuntimeTail(input.releaseId);
+
+      const ssh = new SshSession();
+      try {
+        await ssh.connect({
+          host: input.host,
+          port: input.port,
+          user: 'root',
+          password: input.rootPassword,
+          timeoutMs: 30_000,
+        });
+      } catch (error) {
+        ssh.end();
+        this.logger.warn(
+          `Could not attach runtime log tail for ${input.releaseId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+        return;
+      }
+
+      const writer = this.createReleaseLiveLog(input.releaseId, input.partnerId, input.secrets);
+      writer.step('runtime');
+      // Backfill recent app output when the ephemeral stream was lost (for
+      // example after a worker restart), but do not replay lines that are
+      // already in Redis right after a deploy.
+      const existing = await this.releases.readLiveLogs(input.releaseId, 0, 1);
+      const tailCount = existing.length > 0 ? 0 : 200;
+      let stopped = false;
+      // Refresh the Redis TTL while the app is idle so the stream remains
+      // readable for as long as the process is live.
+      const heartbeat = setInterval(() => {
+        void this.releases.touchLiveLog(input.releaseId);
+      }, RUNTIME_TAIL_HEARTBEAT_MS);
+      heartbeat.unref?.();
+
+      const tail: RuntimeTail = {
+        stop: () => {
+          if (stopped) return;
+          stopped = true;
+          clearInterval(heartbeat);
+          void writer.flush();
+          ssh.end();
+        },
+      };
+      this.runtimeTails.set(input.releaseId, tail);
+
+      void ssh.exec(
+        `tail -n ${tailCount} -F ${this.shellQuote(input.logPath)}`,
+        RUNTIME_TAIL_TIMEOUT_MS,
+        {
+          enableGroqObserver: false,
+          onLive: (event) => {
+            if (event.kind === 'chunk') writer.write(event.text);
+          },
+        },
+      ).catch(() => undefined).finally(async () => {
+        clearInterval(heartbeat);
+        if (stopped) return;
+        stopped = true;
+        if (this.runtimeTails.get(input.releaseId) === tail) {
+          this.runtimeTails.delete(input.releaseId);
+        }
+        await writer.flush();
+        ssh.end();
+      });
+    }
+
+    /**
+     * Streams the commands we run and their raw output into the ephemeral
+     * (Redis-only) release log. Lines are redacted against the release's
+     * environment values before leaving the worker.
+     */
+    private createReleaseLiveLog(
+      releaseId: string,
+      partnerId: string,
+      secrets: string[],
+    ): ReleaseLiveLogWriter {
+      let currentStep: 'clone' | 'install' | 'build' | 'deploy' | 'runtime' = 'clone';
+      let buffer = '';
+      let chain: Promise<void> = Promise.resolve();
+      let closed = false;
+
+      const redact = (text: string): string => {
+        let out = text;
+        for (const secret of secrets) {
+          if (typeof secret === 'string' && secret.length >= 4) {
+            out = out.split(secret).join('***');
+          }
+        }
+        return out;
+      };
+
+      const enqueue = (text: string, stream: 'stdout' | 'stderr' = 'stdout'): void => {
+        // Capture the step now: appends are serialized, so without this an
+        // output line could be attributed to a step that starts before it is
+        // actually written to Redis.
+        const step = currentStep;
+        chain = chain
+          .then(() => this.releases.appendLiveLog(releaseId, partnerId, { step, stream, text }))
+          .catch(() => undefined);
+      };
+
+      const emitLine = (line: string): void => {
+        const clean = line.replace(/\x1b\[[0-9;]*m/g, '').trimEnd();
+        if (clean.trim().length === 0) return;
+        // `tail -F` writes its own bookkeeping to stderr when the file is
+        // rotated/truncated; that is not application output.
+        if (/^tail: .*(file truncated|has been replaced|cannot open)/.test(clean)) return;
+        enqueue(clean.slice(0, 4_000));
+      };
+
+      const write = (text: string): void => {
+        buffer += redact(text).replace(/\r/g, '');
+        const parts = buffer.split('\n');
+        buffer = parts.pop() ?? '';
+        for (const part of parts) emitLine(part);
+        // A progress bar or long line with no newline must not grow unbounded.
+        if (buffer.length > 4_000) {
+          emitLine(buffer);
+          buffer = '';
+        }
+      };
+
+      return {
+        step: (step) => {
+          currentStep = step;
+        },
+        command: (command) => emitLine(`$ ${redact(command)}`),
+        write,
+        flush: async () => {
+          if (buffer.trim().length > 0) emitLine(buffer);
+          buffer = '';
+          await chain;
+        },
+        close: async () => {
+          if (closed) return;
+          closed = true;
+          if (buffer.trim().length > 0) emitLine(buffer);
+          buffer = '';
+          await chain;
+          await this.releases.closeLiveLog(releaseId);
+        },
+      };
     }
 
     private candidatePort(seed: string): number {

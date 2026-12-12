@@ -6,6 +6,7 @@ import {
   Header,
   Param,
   Post,
+  Query,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
@@ -15,7 +16,7 @@ import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-v
 import { AppError, Public, aes256GcmEncrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
 import { randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
-import { InstanceModel, NodeModel, PlanModel } from '@nairacloud/mongoose';
+import { InstanceModel, NodeModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
 import { ReleaseDeploymentsService } from '../builds/release-deployments.service';
@@ -362,39 +363,105 @@ export class InternalController {
     return this.releases.releaseInstanceForWorkspace(workspaceId, instanceId);
   }
 
-  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/usage')
-  async reconcilePlatformUsage(
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/telemetry/usage')
+  async platformTelemetryUsage(
     @Param('workspaceId') workspaceId: string,
-    @Param('organizationId') organizationId: string,
   ) {
-    const instances = await InstanceModel.find({ workspaceId }).lean() as LeanDoc[];
-    const running = instances.filter((i) => i.status === 'RUNNING').length;
-    const total = instances.length;
-    const estimatedMonthlyNgn = total * 5000;
+    const instances = (await InstanceModel.find({
+      workspaceId,
+      deletedAt: null,
+      status: { $ne: 'DELETED' },
+    }).lean()) as LeanDoc[];
+    const ids = instances.map((i) => String(i._id));
+    const since = new Date(Date.now() - 24 * 3600 * 1000);
+
+    // Aggregate the real node-agent samples Deplogram is allowed to see. Never
+    // synthesise numbers: an instance with no samples reports zeros and a
+    // sample count of zero so the caller can label it "unavailable".
+    const rows = ids.length
+      ? await UsageMetricModel.aggregate([
+          { $match: { instanceId: { $in: ids }, timestamp: { $gte: since } } },
+          { $sort: { timestamp: 1 } },
+          {
+            $group: {
+              _id: '$instanceId',
+              averageCpuPct: { $avg: '$cpuPct' },
+              peakRamMb: { $max: '$ramMb' },
+              peakDiskGb: { $max: '$diskGb' },
+              latestNetworkMb: { $last: '$networkMb' },
+              samples: { $sum: 1 },
+            },
+          },
+        ])
+      : [];
+    const byId = new Map<string, any>(rows.map((row: any) => [String(row._id), row]));
+
+    const planIds = [...new Set(instances.map((i) => i.planId).filter(Boolean))];
+    const plans = planIds.length
+      ? ((await PlanModel.find({ _id: { $in: planIds } }).lean()) as LeanDoc[])
+      : [];
+    const planById = new Map<string, LeanDoc>(plans.map((p) => [String(p._id), p]));
+
+    const round2 = (value: unknown) =>
+      Math.round((typeof value === 'number' && Number.isFinite(value) ? value : 0) * 100) / 100;
+    const round3 = (value: unknown) =>
+      Math.round((typeof value === 'number' && Number.isFinite(value) ? value : 0) * 1000) / 1000;
+
+    const items = instances.map((instance) => {
+      const row = byId.get(String(instance._id));
+      const plan = planById.get(String(instance.planId));
+      return {
+        instanceId: String(instance._id),
+        status: instance.status,
+        planId: instance.planId ?? null,
+        plan: (plan?.name as string | undefined) ?? '',
+        unitPriceNgn: (plan?.priceNgn as number | undefined) ?? 0,
+        usage: {
+          averageCpuPct: round2(row?.averageCpuPct),
+          peakRamMb: round2(row?.peakRamMb),
+          peakDiskGb: round3(row?.peakDiskGb),
+          latestNetworkMb: round2(row?.latestNetworkMb),
+          samples: (row?.samples as number | undefined) ?? 0,
+        },
+      };
+    });
 
     return {
       workspaceId,
       billingPrincipalId: `dplg_${workspaceId}`,
-      period: {
-        start: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString(),
-        asOf: new Date().toISOString(),
+      period: { start: since.toISOString(), asOf: new Date().toISOString() },
+      totals: {
+        instances: items.length,
+        running: items.filter((item) => item.status === 'RUNNING').length,
+        samples: items.reduce((total, item) => total + item.usage.samples, 0),
+        estimatedMonthlyNgn: items.reduce((total, item) => total + item.unitPriceNgn, 0),
       },
-      totals: { instances: total, running, samples: 0, estimatedMonthlyNgn },
-      items: instances.map((i: LeanDoc) => ({
-        instanceId: String(i._id),
-        status: i.status,
-        planId: i.planId,
-        plan: i.planId,
-        unitPriceNgn: 0,
-        usage: {
-          averageCpuPct: 0,
-          peakRamMb: 0,
-          peakDiskGb: 0,
-          latestNetworkMb: 0,
-          samples: 0,
-        },
-      })),
+      items,
     };
+  }
+
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/telemetry/usage/series')
+  async platformTelemetrySeries(
+    @Param('workspaceId') workspaceId: string,
+    @Query('range') range?: string,
+  ) {
+    const mapped: 'realtime' | '24h' | '7d' | '30d' =
+      range === '1h' || range === 'realtime'
+        ? 'realtime'
+        : range === '7d'
+          ? '7d'
+          : range === '30d'
+            ? '30d'
+            : '24h';
+    return this.usage.series('', mapped, workspaceId);
+  }
+
+  // Kept as an alias for older control-plane builds.
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/usage')
+  async reconcilePlatformUsage(
+    @Param('workspaceId') workspaceId: string,
+  ) {
+    return this.platformTelemetryUsage(workspaceId);
   }
 
   @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/releases')

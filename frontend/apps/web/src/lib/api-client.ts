@@ -1,9 +1,9 @@
 import { z } from "zod"
 
-/** Base URL of the deplogram API. Same origin (proxied via Next.js rewrites) in dev. */
+/** Base URL of the NairaCloud API. Same origin (proxied via Next.js rewrites) in dev. */
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ??
-  (process.env.NODE_ENV === "development" ? "" : "https://api.deplogram.app")
+  (process.env.NODE_ENV === "development" ? "" : "https://api.nairacloud.xyz")
 
 export class ApiError extends Error {
   readonly status: number

@@ -5,21 +5,39 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import type { Queue } from 'bullmq';
+import type Redis from 'ioredis';
 import { InstanceModel, PartnerProgramModel } from '@nairacloud/mongoose';
 import { JOBS, QUEUES } from '@nairacloud/common';
 import { MongooseService } from '@nairacloud/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { aes256GcmEncrypt } from '@nairacloud/common';
+import { injectRedis } from '../redis/redis.module';
+import { platformRouteHostname, validateRouteLabel } from '../instances/site-routes';
 
 const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024;
 const RELEASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
+
+/** Realtime build lines live only in Redis (TTL) — never in MongoDB. */
+const LIVE_LOG_TTL_SECONDS = 60 * 60;
+const MAX_LIVE_LOG_LINES = 2_000;
+
+export type ReleaseLiveLogStep = 'clone' | 'install' | 'build' | 'deploy' | 'runtime';
+export type ReleaseLiveLogLine = {
+  n: number;
+  at: string;
+  step: ReleaseLiveLogStep;
+  stream: 'stdout' | 'stderr';
+  text: string;
+};
 
 export interface SubmitReleaseInput {
   deploymentId: string;
   instanceId: string;
   projectId: string;
   projectName?: string;
+  /** Stable edge-route label for this project on a shared instance. */
+  routeLabel?: string;
   artifactBase64: string;
   sha256: string;
   installCommand?: string;
@@ -42,6 +60,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     private readonly mongoose: MongooseService,
     @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
     private readonly config: ConfigService,
+    @injectRedis() private readonly redis: Redis,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -107,33 +126,47 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       status: 'RUNNING',
     }).lean() as any;
     if (!instance) throw new NotFoundException('A running instance belonging to this partner was not found');
-    if (instance.deplogramProjectId && instance.deplogramProjectId !== input.projectId) {
-      throw new ConflictException('This NairaCloud instance is already assigned to another Deplogram project. Use a separate instance for each project.');
-    }
+
+    const releases = this.db().collection('deplogramReleases');
+    // A free-tier workspace shares ONE compute instance between up to three
+    // projects. Never let a single project claim exclusive ownership of the
+    // instance: each project instead receives its own edge route (derived from
+    // the project name) on the shared instance.
+    const routeLabel = await this.uniqueRouteLabel(input.instanceId, input.projectId, input);
+
+    // Only the first project on a fresh instance renames the instance hostname.
+    // Renaming it later would invalidate every public URL already handed out.
+    const hasReleases = Boolean(await releases.findOne(
+      {
+        instanceId: input.instanceId,
+        status: { $in: ['PENDING', 'RUNNING', 'ACTIVE', 'SUPERSEDED', 'RECOVERY_REQUIRED'] },
+      },
+      { projection: { _id: 1 } },
+    ));
+    const hostnameUpdate =
+      !hasReleases && input.projectName && instance.hostname !== this.sanitizeHostname(input.projectName)
+        ? { hostname: this.sanitizeHostname(input.projectName) }
+        : {};
+
     const assignedInstance = await InstanceModel.findOneAndUpdate(
       {
         _id: input.instanceId,
         partnerId,
         deletedAt: null,
         status: 'RUNNING',
-        $or: [
-          { deplogramProjectId: null },
-          { deplogramProjectId: input.projectId },
-        ],
       },
       {
         $set: {
-          deplogramProjectId: input.projectId,
-          ...(input.projectName && instance.deplogramProjectId !== input.projectId
-            ? { hostname: this.sanitizeHostname(input.projectName) }
-            : {}),
+          ...hostnameUpdate,
+          // Retained for older control-plane builds; no longer exclusive.
+          ...(instance.deplogramProjectId ? {} : { deplogramProjectId: input.projectId }),
           updatedAt: new Date(),
         },
       },
       { new: true },
     ).lean();
     if (!assignedInstance) {
-      throw new ConflictException('This instance was assigned to another Deplogram project concurrently.');
+      throw new ConflictException('This NairaCloud instance is no longer running. Redeploy to provision it again.');
     }
 
     const buffer = Buffer.from(input.artifactBase64, 'base64');
@@ -145,7 +178,6 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       throw new ConflictException('Artifact SHA-256 does not match the uploaded bytes');
     }
 
-    const releases = this.db().collection('deplogramReleases');
     const existing = await releases.findOne({ partnerId, deploymentId: input.deploymentId });
     if (existing) {
       if (existing.instanceId !== input.instanceId || existing.projectId !== input.projectId) {
@@ -154,11 +186,12 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       if (existing.sourceArtifactSha256 !== actualSha) {
         throw new ConflictException('A deployment ID is immutable and already has a different artifact');
       }
+      const existingUrl = this.releaseUrl(assignedInstance, existing.routeLabel ?? routeLabel);
       if (['ACTIVE', 'SUPERSEDED', 'RECOVERY_REQUIRED'].includes(existing.status)) {
-        return this.publicRelease(existing);
+        return this.publicRelease(existing, existingUrl);
       }
       if (!['PENDING', 'RUNNING', 'FAILED'].includes(existing.status)) {
-        return this.publicRelease(existing);
+        return this.publicRelease(existing, existingUrl);
       }
       if (existing.status === 'FAILED') {
         await releases.updateOne(
@@ -170,12 +203,47 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       return this.publicRelease({
         ...existing,
         status: existing.status === 'RUNNING' ? 'RUNNING' : 'PENDING',
-      });
+      }, existingUrl);
     }
 
-    // A new submission supersedes an older pending release. Otherwise a failed
-    // or crashed release keeps the instance lock and blocks every future
-    // deployment. Never interrupt a release whose job is actively running.
+    // A new submission supersedes any older PENDING release of the SAME
+    // project, even when the instance's pending pointer no longer references it
+    // (for example a release queued before the pointer was set). Two rapid
+    // deploys of one project must not both run, while a queued deployment of
+    // another project on the shared instance keeps running independently.
+    const olderPending = await releases.find(
+      {
+        instanceId: input.instanceId,
+        projectId: input.projectId,
+        status: 'PENDING',
+        deploymentId: { $ne: input.deploymentId },
+      },
+      { projection: { _id: 1 } },
+    ).toArray();
+    for (const pending of olderPending) {
+      const pendingId = String(pending._id);
+      const pendingJob = await this.builds.getJob(`deplogram-release-${pendingId}`);
+      let pendingState = 'missing';
+      if (pendingJob) {
+        try { pendingState = await pendingJob.getState(); } catch { pendingState = 'missing'; }
+      }
+      // Never supersede a job that is already running; it may still activate.
+      if (pendingState === 'active') continue;
+      await releases.updateOne(
+        { _id: pending._id, partnerId, status: 'PENDING' },
+        {
+          $set: {
+            status: 'SUPERSEDED',
+            error: 'Superseded by a newer deployment',
+            updatedAt: new Date(),
+          },
+        },
+      );
+      if (pendingJob) await pendingJob.remove().catch(() => undefined);
+    }
+
+    // Clear a stale instance lock that belongs to this project and is not held
+    // by a live job, so a crashed release cannot block future deployments.
     const stalePendingId = (assignedInstance as any)?.deplogramPendingReleaseId
       ? String((assignedInstance as any).deplogramPendingReleaseId)
       : null;
@@ -184,7 +252,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       const staleState = staleJob ? await staleJob.getState() : 'missing';
       if (staleState !== 'active') {
         const stale = await releases.findOne({ _id: this.objectId(stalePendingId), partnerId });
-        if (stale && stale.status !== 'ACTIVE') {
+        if (stale && stale.projectId === input.projectId && stale.status !== 'ACTIVE') {
           await releases.updateOne(
             { _id: stale._id, partnerId, status: { $ne: 'ACTIVE' } },
             {
@@ -195,12 +263,12 @@ export class ReleaseDeploymentsService implements OnModuleInit {
               },
             },
           );
+          if (staleJob) await staleJob.remove().catch(() => undefined);
+          await InstanceModel.updateOne(
+            { _id: input.instanceId, partnerId, deplogramPendingReleaseId: stalePendingId },
+            { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+          );
         }
-        if (staleJob) await staleJob.remove().catch(() => undefined);
-        await InstanceModel.updateOne(
-          { _id: input.instanceId, partnerId, deplogramPendingReleaseId: stalePendingId },
-          { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
-        );
       }
     }
 
@@ -216,6 +284,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       deploymentId: input.deploymentId,
       instanceId: input.instanceId,
       projectId: input.projectId,
+      routeLabel,
       sourceArtifactFileId,
       sourceArtifactSha256: actualSha,
       artifactFileId: null,
@@ -243,7 +312,123 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     };
     const result = await releases.insertOne(doc);
     await this.enqueueRelease(String(result.insertedId), partnerId);
-    return this.publicRelease({ ...doc, _id: result.insertedId }, this.instanceUrl(instance));
+    return this.publicRelease({ ...doc, _id: result.insertedId }, this.releaseUrl(assignedInstance, routeLabel));
+  }
+
+  /**
+   * Pick a stable, DNS-safe route label for a project and keep it unique among
+   * the projects sharing this instance. Colliding names get a deterministic
+   * suffix derived from the project id so a later deploy keeps the same URL.
+   */
+  private async uniqueRouteLabel(
+    instanceId: string,
+    projectId: string,
+    input: SubmitReleaseInput,
+  ): Promise<string> {
+    const releases = this.db().collection('deplogramReleases');
+
+    // A project keeps the route label it already published on this instance so
+    // later deploys keep the same public URL.
+    const existingForProject = await releases.findOne(
+      {
+        instanceId,
+        projectId,
+        routeLabel: { $nin: [null, ''] },
+        status: { $in: ['PENDING', 'RUNNING', 'ACTIVE', 'SUPERSEDED', 'RECOVERY_REQUIRED'] },
+      },
+      { sort: { createdAt: -1 }, projection: { routeLabel: 1 } },
+    );
+    const existingLabel = String(existingForProject?.routeLabel ?? '').trim().toLowerCase();
+    if (existingLabel) return existingLabel;
+
+    const raw = String(input.routeLabel || input.projectName || '').trim().toLowerCase();
+    let base = raw
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/-{2,}/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24);
+    // `web` is the instance's bare-hostname route, not a per-project label.
+    if (!base || base === 'web' || validateRouteLabel(base)) base = 'app';
+
+    const used = await releases
+      .find(
+        {
+          instanceId,
+          projectId: { $ne: projectId },
+          status: { $in: ['PENDING', 'RUNNING', 'ACTIVE', 'SUPERSEDED', 'RECOVERY_REQUIRED'] },
+        },
+        { projection: { routeLabel: 1 } },
+      )
+      .toArray();
+    const taken = new Set(
+      used.map((release: any) => String(release.routeLabel ?? '').trim().toLowerCase()).filter(Boolean),
+    );
+    if (!taken.has(base)) return base;
+
+    return this.hashRouteLabel(base, projectId, taken);
+  }
+
+  /** Deterministic collision-free label: `name-<project hash>`. */
+  private hashRouteLabel(base: string, projectId: string, taken: Set<string>): string {
+    const suffix = createHash('sha256').update(projectId).digest('hex').slice(0, 6);
+    let candidate = `${base.slice(0, 25)}-${suffix}`;
+    if (taken.has(candidate)) {
+      candidate = `app-${createHash('sha256').update(projectId).digest('hex').slice(0, 12)}`;
+    }
+    return candidate.slice(0, 32);
+  }
+
+  /**
+   * Guarantee that a release's route label is not already used by another
+   * project's live/pending release on the same instance. Two submissions can
+   * compute the same label concurrently before either record exists; this
+   * check runs at activation time (after both records are visible) and moves
+   * the label to a deterministic project-suffixed value when needed.
+   */
+  async ensureExclusiveRouteLabel(release: any, partnerId: string): Promise<string> {
+    const releases = this.db().collection('deplogramReleases');
+    const instanceId = String(release.instanceId);
+    const projectId = String(release.projectId);
+    const original = String(release.routeLabel ?? '').trim().toLowerCase() || 'web';
+    let label = original;
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const clash = await releases.findOne({
+        instanceId,
+        projectId: { $ne: projectId },
+        routeLabel: label,
+        status: { $in: ['PENDING', 'RUNNING', 'ACTIVE', 'RECOVERY_REQUIRED'] },
+      });
+      if (!clash) {
+        if (label !== original) {
+          await releases.updateOne(
+            { _id: release._id, partnerId },
+            { $set: { routeLabel: label, updatedAt: new Date() } },
+          );
+          release.routeLabel = label;
+        }
+        return label;
+      }
+
+      const used = await releases
+        .find(
+          { instanceId, projectId: { $ne: projectId }, routeLabel: { $nin: [null, ''] } },
+          { projection: { routeLabel: 1 } },
+        )
+        .toArray();
+      const taken = new Set(
+        used.map((r: any) => String(r.routeLabel).trim().toLowerCase()).filter(Boolean),
+      );
+      taken.add(label);
+      label = this.hashRouteLabel(label, projectId, taken);
+    }
+
+    await releases.updateOne(
+      { _id: release._id, partnerId },
+      { $set: { routeLabel: label, updatedAt: new Date() } },
+    );
+    release.routeLabel = label;
+    return label;
   }
 
   /**
@@ -284,6 +469,117 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   async getForWorkspace(workspaceId: string, releaseId: string) {
     const release = await this.findWorkspaceRelease(workspaceId, releaseId);
     return this.get(releaseId, String(release.partnerId));
+  }
+
+  // ── Realtime release logs (ephemeral, Redis only) ───────────────────────────
+
+  private liveLogKey(releaseId: string): string {
+    return `deplogram:release:logs:${releaseId}`;
+  }
+
+  private liveLogSeqKey(releaseId: string): string {
+    return `${this.liveLogKey(releaseId)}:seq`;
+  }
+
+  /**
+   * Append one line of live build/runtime output. This deliberately does not
+   * touch MongoDB: the log is a realtime stream with a short TTL, so finished
+   * builds do not accumulate log rows in the durable database.
+   */
+  async appendLiveLog(
+    releaseId: string,
+    _partnerId: string,
+    input: { step: ReleaseLiveLogStep; stream: 'stdout' | 'stderr'; text: string },
+  ): Promise<void> {
+    try {
+      const key = this.liveLogKey(releaseId);
+      const seqKey = this.liveLogSeqKey(releaseId);
+      const seq = await this.redis.incr(seqKey);
+      // A degraded/no-op Redis client returns null; logs are best-effort.
+      if (!seq) return;
+      const line: ReleaseLiveLogLine = {
+        n: seq,
+        at: new Date().toISOString(),
+        step: input.step,
+        stream: input.stream,
+        text: input.text.slice(0, 8_000),
+      };
+      const pipe = this.redis.pipeline();
+      pipe.rpush(key, JSON.stringify(line));
+      pipe.ltrim(key, -MAX_LIVE_LOG_LINES, -1);
+      pipe.expire(key, LIVE_LOG_TTL_SECONDS);
+      pipe.expire(seqKey, LIVE_LOG_TTL_SECONDS);
+      await pipe.exec();
+    } catch {
+      // Realtime logs must never fail a deployment.
+    }
+  }
+
+  async readLiveLogs(releaseId: string, after = 0, limit = MAX_LIVE_LOG_LINES): Promise<ReleaseLiveLogLine[]> {
+    try {
+      const raw = (await this.redis.lrange(this.liveLogKey(releaseId), 0, -1)) ?? [];
+      const lines: ReleaseLiveLogLine[] = [];
+      for (const entry of raw) {
+        try {
+          const line = JSON.parse(entry) as ReleaseLiveLogLine;
+          if (line && typeof line.n === 'number' && line.n > after) lines.push(line);
+        } catch {
+          // Skip a torn/oversized entry rather than hiding the whole stream.
+        }
+      }
+      return lines.sort((a, b) => a.n - b.n).slice(0, limit);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * A finished build keeps its output readable for the full TTL, then the
+   * key expires. This is still ephemeral: nothing is written to MongoDB.
+   */
+  async closeLiveLog(releaseId: string): Promise<void> {
+    try {
+      await this.redis.expire(this.liveLogKey(releaseId), LIVE_LOG_TTL_SECONDS);
+      await this.redis.expire(this.liveLogSeqKey(releaseId), LIVE_LOG_TTL_SECONDS);
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Keep a live tail's output available while the app keeps running. */
+  async touchLiveLog(releaseId: string): Promise<void> {
+    try {
+      await this.redis.expire(this.liveLogKey(releaseId), LIVE_LOG_TTL_SECONDS);
+      await this.redis.expire(this.liveLogSeqKey(releaseId), LIVE_LOG_TTL_SECONDS);
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Active releases whose runtime output may still be worth tailing. Used by
+   * the worker to re-attach app-log streams after a worker restart.
+   */
+  async listActiveReleasesForLogs(limit = 50): Promise<Array<{
+    _id: unknown;
+    partnerId: string;
+    instanceId: string;
+    envEnc?: string;
+  }>> {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const releases = await this.db()
+      .collection('deplogramReleases')
+      .find({ status: 'ACTIVE', updatedAt: { $gte: since } })
+      .sort({ updatedAt: -1 })
+      .limit(limit)
+      .project({ partnerId: 1, instanceId: 1, envEnc: 1 })
+      .toArray();
+    return releases.map((release) => ({
+      _id: release._id,
+      partnerId: String(release.partnerId),
+      instanceId: String(release.instanceId),
+      envEnc: release.envEnc ? String(release.envEnc) : undefined,
+    }));
   }
 
   async rollbackForWorkspace(workspaceId: string, releaseId: string, deploymentId: string) {
@@ -358,11 +654,15 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       if (existing.artifactSha256 !== source.artifactSha256) {
         throw new ConflictException('Deployment ID already belongs to a different immutable artifact');
       }
+      const existingUrl = this.releaseUrl(
+        { hostname: await this.instanceHostname(source.instanceId, partnerId) },
+        existing.routeLabel ?? source.routeLabel,
+      );
       if (['ACTIVE', 'SUPERSEDED', 'RECOVERY_REQUIRED'].includes(existing.status)) {
-        return this.publicRelease(existing);
+        return this.publicRelease(existing, existingUrl);
       }
       if (!['PENDING', 'RUNNING', 'FAILED'].includes(existing.status)) {
-        return this.publicRelease(existing);
+        return this.publicRelease(existing, existingUrl);
       }
       if (existing.status === 'FAILED') {
         await this.db().collection('deplogramReleases').updateOne(
@@ -374,13 +674,14 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       return this.publicRelease({
         ...existing,
         status: existing.status === 'RUNNING' ? 'RUNNING' : 'PENDING',
-      });
+      }, existingUrl);
     }
     const doc = {
       partnerId,
       deploymentId,
       instanceId: source.instanceId,
       projectId: source.projectId,
+      routeLabel: source.routeLabel ?? null,
       sourceArtifactFileId: null,
       sourceArtifactSha256: null,
       artifactFileId: source.artifactFileId,
@@ -410,7 +711,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     const instance = await InstanceModel.findOne({ _id: source.instanceId, partnerId, deletedAt: null })
       .select({ hostname: 1 })
       .lean() as any;
-    return this.publicRelease({ ...doc, _id: result.insertedId }, this.instanceUrl(instance));
+    return this.publicRelease({ ...doc, _id: result.insertedId }, this.releaseUrl(instance, doc.routeLabel));
   }
 
   async get(releaseId: string, partnerId: string) {
@@ -423,11 +724,19 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       _id: release.instanceId,
       partnerId,
       deletedAt: null,
-    }).select({ deplogramActiveReleaseId: 1, hostname: 1 }).lean() as any;
-    return this.publicRelease({
-      ...release,
-      isActive: instance?.deplogramActiveReleaseId === String(release._id),
-    }, this.instanceUrl(instance));
+    }).select({ hostname: 1 }).lean() as any;
+    const liveLogs = await this.readLiveLogs(releaseId);
+    return {
+      ...this.publicRelease({
+        ...release,
+        // Multiple projects share one free instance, so "live" is a property
+        // of the release, not of the instance's single active pointer.
+        isActive: release.status === 'ACTIVE',
+      }, this.releaseUrl(instance, release.routeLabel)),
+      // Realtime command/output lines for the active build. Ephemeral: the
+      // durable release document below only carries lifecycle events.
+      logs: liveLogs,
+    };
   }
 
   async getArtifact(release: any): Promise<Buffer> {
@@ -576,6 +885,19 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     return release;
   }
 
+  /**
+   * The last live release for one project on a shared instance. A new deploy
+   * only supersedes/stops the previous process of the same project; releases
+   * belonging to other projects on the same instance stay live.
+   */
+  async findActiveForProject(instanceId: string, projectId: string, excludeReleaseId?: string) {
+    const filter: Record<string, unknown> = { instanceId, projectId, status: 'ACTIVE' };
+    if (excludeReleaseId) filter._id = { $ne: this.objectId(excludeReleaseId) };
+    return this.db()
+      .collection('deplogramReleases')
+      .findOne(filter, { sort: { activatedAt: -1, createdAt: -1 } });
+  }
+
   async update(releaseId: string, partnerId: string, updates: Record<string, unknown>) {
     await this.db().collection('deplogramReleases').updateOne(
       { _id: this.objectId(releaseId), partnerId },
@@ -639,6 +961,22 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     return new ObjectId(value);
   }
 
+  private async instanceHostname(instanceId: string, partnerId: string): Promise<string | null> {
+    const instance = await InstanceModel.findOne({ _id: instanceId, partnerId, deletedAt: null })
+      .select({ hostname: 1 })
+      .lean() as any;
+    return instance?.hostname ? String(instance.hostname) : null;
+  }
+
+  /** Public URL for one project's route on a (possibly shared) instance. */
+  private releaseUrl(instance: any, routeLabel?: string | null): string | null {
+    const hostname = String(instance?.hostname ?? '').trim().toLowerCase();
+    if (!hostname || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) return null;
+    const label = String(routeLabel ?? '').trim().toLowerCase() || 'web';
+    const host = platformRouteHostname(label, hostname);
+    return host ? `https://${host}` : this.instanceUrl(instance);
+  }
+
   private instanceUrl(instance: any): string | null {
     const hostname = String(instance?.hostname ?? '').trim().toLowerCase();
     if (!hostname || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname)) return null;
@@ -661,12 +999,16 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       id: String(release._id),
       deploymentId: release.deploymentId,
       instanceId: release.instanceId,
+      routeLabel: release.routeLabel ?? null,
       url,
       artifactSha256: release.artifactSha256 ?? release.sourceArtifactSha256 ?? null,
       artifactBytes: release.artifactBytes ?? null,
       status: release.status,
       isActive: release.isActive === true,
       error: release.error ?? null,
+      // Build/runtime lifecycle events are consumed by Deplogram's live log
+      // views. Without them the release looks healthy but its log is empty.
+      events: release.events ?? [],
       createdAt: release.createdAt,
       updatedAt: release.updatedAt,
     };

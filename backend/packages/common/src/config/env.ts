@@ -54,6 +54,16 @@ export const envSchema = z.object({
   MAILTRAP_API_TOKEN: z.string().optional().default(''),
 
   AGENT_HMAC_SECRET: z.string().min(16),
+  /** Deplogram control-plane service identity allowed to call the private API. */
+  DEPLOGRAM_SERVICE_ID: z.string().optional().default('deplogram-platform'),
+  /** Shared HMAC secret Deplogram uses to sign private API requests. */
+  DEPLOGRAM_SERVICE_SECRET: z.string().optional().default(''),
+  /** Wholesale partner program that owns Deplogram-created compute and releases. */
+  DEPLOGRAM_PARTNER_PROGRAM_ID: z.string().optional().default(''),
+  /** Deplogram API base URL for activation callbacks (DNS sync). */
+  DEPLOGRAM_API_URL: z.string().optional().default(''),
+  /** Shared key for NairaCloud → Deplogram internal callbacks. */
+  INTERNAL_API_KEY: z.string().optional().default(''),
   AGENT_MTLS_ENABLED: z
     .union([z.boolean(), z.string()])
     .transform((v) => v === true || v === 'true')
