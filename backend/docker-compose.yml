@@ -8,10 +8,11 @@ services:
     env_file: .env
     environment:
       - NODE_OPTIONS=--max-old-space-size=1024
+      - API_PORT=3000
       - REDIS_HOST=redis
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3301:3000"
     volumes:
       - ./certs:/etc/nairacloud/certs:ro
     depends_on:

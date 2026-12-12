@@ -13,7 +13,7 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { AppError, Public, aes256GcmEncrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
+import { AppError, Public, aes256GcmDecrypt, aes256GcmEncrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
 import { randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
 import { InstanceModel, NodeModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
@@ -22,8 +22,25 @@ import { UsageService } from '../usage/usage.service';
 import { ReleaseDeploymentsService } from '../builds/release-deployments.service';
 import type { SubmitReleaseInput } from '../builds/release-deployments.service';
 import { AgentHmacGuard } from './agent-hmac.guard';
+import { injectRedis } from '../redis/redis.module';
+import type Redis from 'ioredis';
+import { Client } from 'ssh2';
 
 type LeanDoc = Record<string, unknown>;
+
+// ── CodePad remote exec sessions (module-level, in-memory) ────────────────
+
+interface ExecSession {
+  id: string;
+  instanceId: string;
+  conn: Client;
+  output: Array<{ n: number; at: string; level: string; source: string; text: string }>;
+  n: number;
+  done: boolean;
+  exitCode: number | null;
+}
+
+const execSessions = new Map<string, ExecSession>();
 
 class RegisterDto {
   @IsString() name!: string;
@@ -99,6 +116,10 @@ class InstanceActionDto {
 
 @ApiExcludeController()
 @Public()
+class ExecStartDto {
+  @IsString() command!: string;
+}
+
 @SkipCsrf()
 @UseGuards(AgentHmacGuard)
 @Controller('internal')
@@ -107,14 +128,8 @@ export class InternalController {
     private readonly nodes: NodesService,
     private readonly usage: UsageService,
     private readonly releases: ReleaseDeploymentsService,
+    @injectRedis() private readonly redis: Redis,
   ) {}
-
-  // ── node agent endpoints (existing) ─────────────────────────────────────
-
-  @Post('nodes/register')
-  register(@Body() dto: RegisterDto) {
-    return this.nodes.register(dto);
-  }
 
   @Post('nodes/:id/heartbeat')
   heartbeat(@Param('id') id: string, @Body() dto: HeartbeatDto) {
@@ -218,6 +233,8 @@ export class InternalController {
       cpu: p.cpu,
       ramMb: p.ramMb,
       storageGb: p.storageGb,
+      buildArtifactStorageGb: p.buildArtifactStorageGb ?? 0,
+      objectStorageGb: p.objectStorageGb ?? 0,
       dedicated: p.dedicated,
     }));
   }
@@ -291,6 +308,31 @@ export class InternalController {
     };
   }
 
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances')
+  async listPlatformInstances(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 100,
+  ) {
+    const skip = (Math.max(page, 1) - 1) * Math.max(limit, 1);
+    const instances = await InstanceModel.find({ workspaceId }).skip(skip).limit(limit).lean() as LeanDoc[];
+    return {
+      items: instances.map((i) => ({
+        id: String(i._id),
+        hostname: i.hostname,
+        status: i.status,
+        region: i.region ?? null,
+        ip: i.ip ?? null,
+        image: i.image ?? null,
+        plan: i.planId ? { cpu: 0, ramMb: 0, storageGb: 0 } : undefined,
+        cpu: 0,
+        ramMb: 0,
+        storageGb: 0,
+      })),
+    };
+  }
+
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId')
   async getPlatformInstance(
     @Param('workspaceId') workspaceId: string,
@@ -353,6 +395,149 @@ export class InternalController {
     const result = await InstanceModel.findByIdAndDelete(instanceId);
     if (!result) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     return { deleted: true, id: instanceId };
+  }
+
+  // ── CodePad remote exec endpoints ─────────────────────────────────────────
+
+  @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId/exec')
+  async execInstanceStart(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('instanceId') instanceId: string,
+    @Body() body: ExecStartDto,
+  ): Promise<{ sessionId: string }> {
+    const instance = await InstanceModel.findById(instanceId);
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+
+    const status = String(instance.status ?? '').toUpperCase();
+    if (status !== 'RUNNING' && status !== 'ACTIVE') {
+      throw new AppError('INSTANCE_NOT_READY', 'Instance is not running', 409);
+    }
+
+    // Resolve the SSH target the same way deployments do: connect via the node
+    // host that maps the container's SSH port, not the container's internal IP.
+    const node = instance.nodeId ? await NodeModel.findById(instance.nodeId) : null;
+    const host = node?.ip ?? instance.ip ?? null;
+    const sshPort = instance.sshPort ?? node?.sshPort ?? 22;
+    if (!host) throw new AppError('NO_SSH_ADDRESS', 'Instance has no SSH address', 409);
+    if (!sshPort) throw new AppError('NO_SSH_PORT', 'Instance has no SSH port', 409);
+
+    const encKey = process.env.ONBOARD_ENC_KEY ?? '';
+    const rootPassword = instance.rootPasswordEnc && encKey
+      ? aes256GcmDecrypt(instance.rootPasswordEnc, encKey)
+      : null;
+    if (!rootPassword) throw new AppError('NO_SSH_CREDENTIALS', 'Instance has no SSH credentials', 409);
+
+    const sessionId = `exec_${randomBytes(16).toString('hex')}`;
+    const conn = new Client();
+    const output: Array<{ n: number; at: string; level: string; source: string; text: string }> = [];
+    let n = 0;
+    let done = false;
+    let exitCode: number | null = null;
+    let shellStream: any = null;
+
+    conn.on('ready', () => {
+      conn.exec(`sh -c ${JSON.stringify(body.command)}`, { pty: true }, (err, stream) => {
+        if (err) {
+          done = true;
+          exitCode = 1;
+          return;
+        }
+        shellStream = stream;
+        stream.on('data', (chunk: Buffer) => {
+          const text = chunk.toString('utf8');
+          const lines = text.split('\n');
+          for (const line of lines) {
+            if (line === '') continue;
+            n += 1;
+            output.push({ n, at: new Date().toISOString(), level: 'info', source: 'exec', text: line });
+          }
+          this.redis.setex(`exec:out:${sessionId}`, 3600, JSON.stringify(output)).catch(() => undefined);
+        });
+        stream.on('close', () => { done = true; });
+        stream.on('exit', (code: number | null) => { exitCode = code ?? null; done = true; });
+      });
+    });
+
+    conn.on('error', () => { done = true; exitCode = 1; });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        conn.connect({
+          host,
+          port: sshPort,
+          username: 'root',
+          password: rootPassword,
+          tryKeyboard: true,
+          readyTimeout: 15_000,
+          keepaliveInterval: 15_000,
+        });
+        conn.once('ready', resolve);
+        conn.once('error', (err: Error) => reject(err));
+        setTimeout(() => reject(new Error('SSH connect timeout')), 15_000);
+      });
+    } catch (err: any) {
+      try { conn.end(); } catch { /* ignore */ }
+      throw new AppError('SSH_CONNECT_FAILED', `Cannot connect to instance: ${err?.message ?? 'unknown error'}`, 502);
+    }
+
+    execSessions.set(sessionId, { id: sessionId, instanceId, conn, output, n, done, exitCode });
+    return { sessionId };
+  }
+
+  @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/exec/:sessionId/input')
+  async execInstanceInput(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('sessionId') sessionId: string,
+    @Body() body: { input?: string },
+  ) {
+    const session = execSessions.get(sessionId);
+    if (!session) throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+    if (session.done) throw new AppError('SESSION_ENDED', 'Exec session has ended', 409);
+
+    const input = body?.input ?? '';
+    try {
+      if (session.conn && !session.done) {
+        session.conn.shell((_err: any, stream: any) => {
+          if (stream) stream.write(input);
+        });
+      }
+    } catch {
+      /* ignore write errors */
+    }
+    return { ok: true };
+  }
+
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/exec/:sessionId/logs')
+  async execInstanceLogs(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('sessionId') sessionId: string,
+    @Query('after') after?: string,
+  ) {
+    const session = execSessions.get(sessionId);
+    if (!session) throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+
+    const afterN = Number(after ?? 0);
+    const lines = session.output.filter((l) => l.n > afterN);
+    return { lines, done: session.done, exitCode: session.exitCode };
+  }
+
+  @Delete('v1/platform/workspaces/:workspaceId/organizations/:organizationId/exec/:sessionId')
+  async execInstanceKill(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('sessionId') sessionId: string,
+  ) {
+    const session = execSessions.get(sessionId);
+    if (!session) throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+
+    try { session.conn.end(); } catch { /* ignore */ }
+    session.done = true;
+    session.exitCode = 143;
+    execSessions.delete(sessionId);
+    return { killed: true };
   }
 
   @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId/release')

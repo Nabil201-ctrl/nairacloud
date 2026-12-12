@@ -27,7 +27,7 @@ export class CombinedAuthGuard implements CanActivate {
 
     const req = context.switchToHttp().getRequest<Request>();
     const path = (req.path ?? '').split('?')[0];
-    if (path === '/metrics' || path === '/health' || path === '/ready') {
+    if (path === '/metrics' || path === '/health' || path === '/ready' || path.startsWith('/internal/')) {
       return true;
     }
 

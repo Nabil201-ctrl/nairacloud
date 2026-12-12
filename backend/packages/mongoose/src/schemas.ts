@@ -182,6 +182,8 @@ const planSchema = new Schema(
     cpu: { type: Number },
     ramMb: { type: Number },
     storageGb: { type: Number },
+    buildArtifactStorageGb: { type: Number, default: 0 },
+    objectStorageGb: { type: Number, default: 0 },
     priceNgn: { type: Number },
     /**
      * Usage-aware pricing.

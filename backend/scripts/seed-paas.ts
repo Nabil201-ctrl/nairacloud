@@ -287,10 +287,12 @@ const PLANS = [
   {
     name: "FREE",
     slug: "free",
-    description: "512 MB RAM · 0.5 vCPU · 10 GB disk · shared cluster",
+    description: "512 MB RAM · 0.5 vCPU · 5 GB disk (2 GB build artifact · 3 GB object storage) · shared cluster",
     cpu: 0.5,
     ramMb: 512,
-    storageGb: 10,
+    storageGb: 5,
+    buildArtifactStorageGb: 2,
+    objectStorageGb: 3,
     priceNgn: 0, // ₦/month
     networkMode: "shared",
     dedicated: false,
@@ -299,10 +301,12 @@ const PLANS = [
   {
     name: "FREE DEDICATED",
     slug: "free-dedicated",
-    description: "512 MB RAM · 0.5 vCPU · 10 GB disk · dedicated node",
+    description: "512 MB RAM · 0.5 vCPU · 5 GB disk (2 GB build artifact · 3 GB object storage) · dedicated node",
     cpu: 0.5,
     ramMb: 512,
-    storageGb: 10,
+    storageGb: 5,
+    buildArtifactStorageGb: 2,
+    objectStorageGb: 3,
     priceNgn: 0, // ₦/month
     networkMode: "routed",
     dedicated: true,

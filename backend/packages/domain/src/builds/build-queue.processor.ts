@@ -337,11 +337,11 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         // persist a free candidate port before starting anything.
         for (let offset = 0; offset < 12000; offset += 1) {
           const candidate = 31000 + ((candidatePort - 31000 + offset) % 12000);
-          const occupied = await ssh.exec(
-            `ss -ltnH | grep -E '[:.]${candidate}([[:space:]]|$)'`,
-            5_000,
-            { enableGroqObserver: false },
-          );
+        const occupied = await ssh.exec(
+          `ss -ltnH | grep -E '[:.]${candidate}([[:space:]]|$)'`,
+          2_000,
+          { enableGroqObserver: false },
+        );
           if (occupied.code !== 0) {
             candidatePort = candidate;
             break;
@@ -453,15 +453,18 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
 
         let installCommand = release.installCommand;
         if (!hasBuiltArtifact && !installCommand && hasPackageJson) {
-          installCommand = 'npm install --no-audit --no-fund';
+          installCommand = 'npm install --no-audit --no-fund --prefer-offline';
         }
         if (!hasBuiltArtifact && installCommand) {
           await this.addReleaseEvent(releaseKey, partnerId, 'install', 'running', 'Installing dependencies');
           liveLog?.step('install');
           liveLog?.command(installCommand);
+          // Use a persistent npm cache so repeat deploys of the same project
+          // reuse downloaded packages instead of re-downloading them.
+          await ssh.mustExec(`mkdir -p /opt/nairacloud/.npm-cache && chmod 700 /opt/nairacloud/.npm-cache`, 10_000);
           // Use a login shell so npm/node installed by nvm or a profile script
           // are on PATH. A non-login shell returns exit code 127 (not found).
-          const installScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && ${installCommand}`;
+          const installScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && npm_config_cache=/opt/nairacloud/.npm-cache ${installCommand}`;
           const install = await ssh.exec(
             `sh -lc ${this.shellQuote(installScript)}`,
             BUILD_TIMEOUT_MS,
@@ -579,8 +582,8 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       liveLog?.step('runtime');
       liveLog?.command(`curl -fsS --max-time 2 ${healthUrl}`);
       let healthy = false;
-      // Cold starts on a shared node can take well over a minute (dependency
-      // installs and a busy CPU), so allow up to two minutes before failing.
+      // Poll every 500ms; a healthy app responds in the first probe. Give slow
+      // cold starts up to 30 seconds before failing.
       for (let attempt = 0; attempt < 60; attempt += 1) {
         const probe = await ssh.exec(
           `curl -fsS --max-time 2 ${this.shellQuote(healthUrl)} >/dev/null`,
@@ -591,7 +594,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           healthy = true;
           break;
         }
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        await new Promise((resolve) => setTimeout(resolve, 500));
       }
       liveLog?.command(`# health check ${healthy ? 'passed' : 'failed'}`);
       // The app is detached and writes to app.log; surface its first output

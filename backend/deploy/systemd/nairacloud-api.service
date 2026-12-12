@@ -4,9 +4,9 @@ After=network.target postgresql.service redis.service
 
 [Service]
 Type=simple
-WorkingDirectory=/root/nairacloud/Backend/backend
-EnvironmentFile=/root/nairacloud/Backend/backend/.env
-ExecStart=/usr/bin/node dist/apps/api/main.js
+WorkingDirectory=/root/nairacloud/backend
+EnvironmentFile=/root/nairacloud/backend/.env
+ExecStart=/usr/local/bin/node dist/apps/api/main.js
 Restart=always
 RestartSec=3
 KillSignal=SIGTERM

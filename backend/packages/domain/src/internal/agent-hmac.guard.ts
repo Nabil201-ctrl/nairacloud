@@ -1,5 +1,9 @@
 import { createHash } from 'crypto';
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import Redis from 'ioredis';
@@ -93,8 +97,6 @@ export class AgentHmacGuard implements CanActivate {
 
     const nowSeconds = Date.now() / 1000;
     const tsNum = Number(timestamp);
-    // Accept both seconds and milliseconds so a client that sends a 13-digit
-    // timestamp is not rejected as stale. Normalize for the window and TTL.
     const tsSeconds = tsNum > 1e12 ? tsNum / 1000 : tsNum;
     if (!Number.isFinite(tsSeconds) || Math.abs(nowSeconds - tsSeconds) > FIVE_MINUTES_SECONDS) {
       throw new AppError('DEPLOGRAM_AUTH', 'Stale deplogram timestamp', 401);
