@@ -12,7 +12,7 @@ import { injectRedis } from '../redis/redis.module';
 
 const FIVE_MINUTES_SECONDS = 300;
 
-function sha256Hex(input: string): string {
+function sha256Hex(input: string | Buffer): string {
   return createHash('sha256').update(input).digest('hex');
 }
 
@@ -28,8 +28,10 @@ export class AgentHmacGuard implements CanActivate {
 
     // ── Deplogram control-plane HMAC ──────────────────────────────────────
     const serviceId = req.headers['x-nairacloud-service-id'];
-    if (typeof serviceId === 'string' && serviceId) {
-      return this.validateDeplogramHmac(req);
+    const isPlatform = req.originalUrl.toLowerCase().startsWith('/internal/v1/platform/');
+    if (isPlatform) return this.validateDeplogramHmac(req);
+    if (serviceId) {
+      throw new AppError('AGENT_AUTH', 'Node endpoints require agent authentication', 401);
     }
 
     // ── Node agent HMAC ───────────────────────────────────────────────────
@@ -103,9 +105,8 @@ export class AgentHmacGuard implements CanActivate {
     }
 
     const secret = this.config.getOrThrow<string>('DEPLOGRAM_SERVICE_SECRET');
-    const path = req.originalUrl.split('?')[0];
-    const body = req.rawBody ? req.rawBody.toString('utf8') : '';
-    const bodyHash = sha256Hex(body);
+    const path = req.originalUrl;
+    const bodyHash = sha256Hex(req.rawBody ?? Buffer.alloc(0));
     const canonical = [serviceId, timestamp, nonce, req.method.toUpperCase(), path, bodyHash].join('\n');
     const expected = hmacSha256Hex(secret, canonical);
     if (!timingSafeEqualStr(expected, signature)) {

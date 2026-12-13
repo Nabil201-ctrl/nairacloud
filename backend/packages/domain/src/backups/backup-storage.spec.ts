@@ -1,20 +1,13 @@
-import { backupAbsPath, backupManifestPath, backupRelPath, backupRoot } from './backup-storage';
+import { backupRelPath, nodeBackupPath } from './backup-storage';
 
-describe('backup-storage paths', () => {
-  it('keeps relative paths stable for catalog traceability', () => {
-    expect(backupRelPath('inst1', 'bak1')).toBe('inst1/bak1.tar.gz');
-    expect(backupAbsPath('inst1', 'bak1', '/var/lib/nairacloud/backups')).toBe(
-      '/var/lib/nairacloud/backups/inst1/bak1.tar.gz',
-    );
-    expect(backupManifestPath('inst1', 'bak1', '/var/lib/nairacloud/backups')).toBe(
-      '/var/lib/nairacloud/backups/inst1/bak1.manifest.json',
-    );
+describe('cluster backup paths', () => {
+  it('places each archive under its instance directory on the node', () => {
+    expect(backupRelPath('guest-1', 'backup-2')).toBe('guest-1/backup-2.tar.gz');
+    expect(nodeBackupPath('guest-1', 'backup-2')).toBe('/var/lib/nairacloud/workspace-backups/guest-1/backup-2.tar.gz');
   });
 
-  it('defaults BACKUP_ROOT', () => {
-    const prev = process.env.BACKUP_ROOT;
-    delete process.env.BACKUP_ROOT;
-    expect(backupRoot()).toBe('/var/lib/nairacloud/backups');
-    if (prev !== undefined) process.env.BACKUP_ROOT = prev;
+  it.each(['../other', '/root', 'file $(id)', 'file;cmd', ''])('rejects unsafe IDs %j', (id) => {
+    expect(() => nodeBackupPath(id, 'backup-2')).toThrow('Invalid cluster backup ID');
+    expect(() => nodeBackupPath('guest-1', id)).toThrow('Invalid cluster backup ID');
   });
 });

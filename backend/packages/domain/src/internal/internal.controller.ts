@@ -1,23 +1,27 @@
+import type { Request } from 'express';
 import {
   Body,
   Controller,
   Delete,
   Get,
-  Head,
   Header,
+  Headers,
   Param,
   Post,
+  Req,
   Query,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { AppError, Public, aes256GcmDecrypt, aes256GcmEncrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
-import { randomBytes } from 'node:crypto';
+import { AppError, Public, aes256GcmDecrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
+import { createHash, randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
 import { InstanceModel, NodeModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
+import { InstancesService } from '../instances/instances.service';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
 import { ReleaseDeploymentsService } from '../builds/release-deployments.service';
@@ -26,7 +30,8 @@ import { AgentHmacGuard } from './agent-hmac.guard';
 import { injectRedis } from '../redis/redis.module';
 import type Redis from 'ioredis';
 import { Client } from 'ssh2';
-import { ClusterObjectStore, type ClusterSshInfo } from '../cluster-object-store';
+import { workspaceUploadStorage, putWorkspaceUpload, guestSshEndpoint } from '../guest-cluster-storage';
+import { ObjectStoreError } from '../cluster-object-store';
 
 type LeanDoc = Record<string, unknown>;
 
@@ -40,6 +45,9 @@ interface ExecSession {
   n: number;
   done: boolean;
   exitCode: number | null;
+  workspaceId: string;
+  organizationId: string;
+  stream?: import('ssh2').ClientChannel;
 }
 
 const execSessions = new Map<string, ExecSession>();
@@ -110,6 +118,7 @@ class CreateInstanceDto {
   @IsOptional() @IsString() region?: string;
   @IsOptional() @IsString() authMethod?: 'ssh-key' | 'password';
   @IsOptional() @IsString() rootPassword?: string;
+  @IsOptional() @IsString() sshKeyId?: string;
   @IsOptional() env?: Record<string, string>;
   @IsOptional() managedServices?: string[];
 }
@@ -118,12 +127,12 @@ class InstanceActionDto {
   @IsString() action!: 'start' | 'stop' | 'restart';
 }
 
-@ApiExcludeController()
-@Public()
 class ExecStartDto {
   @IsString() command!: string;
 }
 
+@ApiExcludeController()
+@Public()
 @SkipCsrf()
 @UseGuards(AgentHmacGuard)
 @Controller('internal')
@@ -133,6 +142,8 @@ export class InternalController {
     private readonly usage: UsageService,
     private readonly releases: ReleaseDeploymentsService,
     @injectRedis() private readonly redis: Redis,
+    private readonly instances: InstancesService,
+    private readonly config: ConfigService,
   ) {}
 
   @Post('nodes/:id/heartbeat')
@@ -216,7 +227,7 @@ export class InternalController {
     const instanceCount = await InstanceModel.countDocuments();
     return {
       ok: true,
-      provisioningEnabled: true,
+      provisioningEnabled: this.platformProvisioningEnabled(),
       plans: planCount,
       instances: instanceCount,
     };
@@ -249,67 +260,28 @@ export class InternalController {
     @Param('organizationId') organizationId: string,
     @Body() dto: CreateInstanceDto,
   ) {
-    const plan = await PlanModel.findById(dto.planId).lean() as LeanDoc | null;
-    if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
-
-    let hostname = (dto.hostname ?? '').trim().toLowerCase();
-    if (hostname) {
-      if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(hostname)) {
-        throw new AppError('BAD_REQUEST', 'Invalid instance hostname', 400);
-      }
-      const clash = await InstanceModel.findOne({ hostname, deletedAt: null }).select({ _id: 1 }).lean();
-      if (clash) throw new AppError('CONFLICT', 'Hostname is already in use', 409);
-    } else {
-      for (let attempt = 0; attempt < 8 && !hostname; attempt += 1) {
-        const candidate = `vm-${randomBytes(4).toString('hex')}`;
-        const clash = await InstanceModel.findOne({ hostname: candidate, deletedAt: null }).select({ _id: 1 }).lean();
-        if (!clash) hostname = candidate;
-      }
-      if (!hostname) throw new AppError('CONFLICT', 'Could not allocate an instance hostname', 500);
+    this.workspaceInstanceScope(workspaceId, organizationId);
+    if (!this.platformProvisioningEnabled()) {
+      throw new AppError('PLATFORM_PROVISIONING_DISABLED', 'Platform provisioning is disabled.', 503);
     }
-
-    const rootPassword =
-      (dto.authMethod ?? 'ssh-key') === 'password'
-        ? dto.rootPassword || randomBytes(24).toString('base64url') + 'A1!'
-        : undefined;
-    const encKey = process.env.ONBOARD_ENC_KEY || '';
-
-    const instance = await InstanceModel.create({
-      userId: workspaceId,
-      organizationId,
-      workspaceId,
-      planId: dto.planId,
-      image: dto.image,
-      hostname,
-      authMethod: dto.authMethod ?? 'ssh-key',
-      rootPasswordEnc: rootPassword && encKey ? aes256GcmEncrypt(rootPassword, encKey) : undefined,
-      status: 'CREATING',
-    } as any);
-
+    const partnerId = this.config.get<string>('DEPLOGRAM_PARTNER_PROGRAM_ID')!.trim();
+    const authMethod = dto.authMethod ?? 'password';
+    const rootPassword = authMethod === 'password'
+      ? (dto.rootPassword && dto.rootPassword.length >= 8 ? dto.rootPassword : randomBytes(24).toString('base64url') + 'A1!')
+      : undefined;
+    const result = await this.instances.create(
+      workspaceId, partnerId, { ...dto, authMethod, rootPassword }, workspaceId, 'partner_token',
+    );
     return {
-      instance: {
-        id: String((instance as any)._id),
-        hostname: instance.hostname,
-        status: instance.status,
-        region: instance.region,
-        image: instance.image,
-        plan: {
-          cpu: plan.cpu,
-          ramMb: plan.ramMb,
-          storageGb: plan.storageGb,
-        },
-        cpu: plan.cpu,
-        ramMb: plan.ramMb,
-        storageGb: plan.storageGb,
-      },
-      credentials: dto.authMethod === 'password' && rootPassword
-        ? { username: 'root', password: rootPassword }
-        : undefined,
-      billing: {
-        principal: `dplg_${workspaceId}`,
-        mode: plan.dedicated ? 'dedicated' : 'shared',
-      },
+      ...result,
+      credentials: rootPassword ? { username: 'root', password: rootPassword } : undefined,
+      billing: { principal: partnerId, mode: 'partner-wholesale' },
     };
+  }
+
+  private platformProvisioningEnabled() {
+    return String(this.config.get('DEPLOGRAM_PLATFORM_PROVISIONING_ENABLED')).toLowerCase() === 'true'
+      && Boolean(this.config.get<string>('DEPLOGRAM_PARTNER_PROGRAM_ID')?.trim());
   }
 
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances')
@@ -320,7 +292,7 @@ export class InternalController {
     @Query('limit') limit: number = 100,
   ) {
     const skip = (Math.max(page, 1) - 1) * Math.max(limit, 1);
-    const instances = await InstanceModel.find({ workspaceId }).skip(skip).limit(limit).lean() as LeanDoc[];
+    const instances = await InstanceModel.find(this.workspaceInstanceScope(workspaceId, organizationId)).skip(skip).limit(limit).lean() as LeanDoc[];
     return {
       items: instances.map((i) => ({
         id: String(i._id),
@@ -343,7 +315,7 @@ export class InternalController {
     @Param('organizationId') organizationId: string,
     @Param('instanceId') instanceId: string,
   ) {
-    const instance = await InstanceModel.findById(instanceId).lean() as LeanDoc | null;
+    const instance = await InstanceModel.findOne({ ...this.workspaceInstanceScope(workspaceId, organizationId), _id: instanceId }).lean() as LeanDoc | null;
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     const plan = instance.planId ? await PlanModel.findById(instance.planId).lean() as LeanDoc | null : null;
     // The instance IP is the guest's private container address. Platform DNS
@@ -376,18 +348,15 @@ export class InternalController {
     @Param('instanceId') instanceId: string,
     @Body() dto: InstanceActionDto,
   ) {
-    const instance = await InstanceModel.findById(instanceId);
+    const instance = await InstanceModel.findOne({ ...this.workspaceInstanceScope(workspaceId, organizationId), _id: instanceId });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
 
-    const statusMap: Record<string, string> = {
-      start: 'BOOTING',
-      stop: 'STOPPING',
-      restart: 'RESTARTING',
-    };
-    instance.status = statusMap[dto.action];
-    await instance.save();
-
-    return { id: instanceId, action: dto.action, status: instance.status };
+    switch (dto.action) {
+      case 'start': return this.instances.start(instance.userId, instanceId);
+      case 'stop': return this.instances.stop(instance.userId, instanceId);
+      case 'restart': return this.instances.restart(instance.userId, instanceId);
+      default: throw new AppError('INVALID_ACTION', 'Unsupported instance action.', 400);
+    }
   }
 
   @Delete('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId')
@@ -396,9 +365,12 @@ export class InternalController {
     @Param('organizationId') organizationId: string,
     @Param('instanceId') instanceId: string,
   ) {
-    const result = await InstanceModel.findByIdAndDelete(instanceId);
-    if (!result) throw new AppError('NOT_FOUND', 'Instance not found', 404);
-    return { deleted: true, id: instanceId };
+    const instance = await InstanceModel.findOne({ ...this.workspaceInstanceScope(workspaceId, organizationId), _id: instanceId });
+    if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
+    if (await this.releases.hasStoredArtifacts(instanceId)) {
+      throw new AppError('CLUSTER_FILES_RETAINED', 'This cluster has retained release artifacts.', 409);
+    }
+    return this.instances.remove(instance.userId, instanceId);
   }
 
   // ── CodePad remote exec endpoints ─────────────────────────────────────────
@@ -410,7 +382,10 @@ export class InternalController {
     @Param('instanceId') instanceId: string,
     @Body() body: ExecStartDto,
   ): Promise<{ sessionId: string }> {
-    const instance = await InstanceModel.findById(instanceId);
+    const instance = await InstanceModel.findOne({
+      ...this.workspaceInstanceScope(workspaceId, organizationId),
+      _id: instanceId,
+    });
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
 
     const status = String(instance.status ?? '').toUpperCase();
@@ -421,10 +396,8 @@ export class InternalController {
     // Resolve the SSH target the same way deployments do: connect via the node
     // host that maps the container's SSH port, not the container's internal IP.
     const node = instance.nodeId ? await NodeModel.findById(instance.nodeId) : null;
-    const host = node?.ip ?? instance.ip ?? null;
-    const sshPort = instance.sshPort ?? node?.sshPort ?? 22;
-    if (!host) throw new AppError('NO_SSH_ADDRESS', 'Instance has no SSH address', 409);
-    if (!sshPort) throw new AppError('NO_SSH_PORT', 'Instance has no SSH port', 409);
+    if (instance.nodeId && !node) throw new AppError('CLUSTER_UNAVAILABLE', 'The workspace cluster node is unavailable.', 409);
+    const { host, port: sshPort } = guestSshEndpoint(instance, node);
 
     const encKey = process.env.ONBOARD_ENC_KEY ?? '';
     const rootPassword = instance.rootPasswordEnc && encKey
@@ -434,36 +407,32 @@ export class InternalController {
 
     const sessionId = `exec_${randomBytes(16).toString('hex')}`;
     const conn = new Client();
-    const output: Array<{ n: number; at: string; level: string; source: string; text: string }> = [];
-    let n = 0;
-    let done = false;
-    let exitCode: number | null = null;
-    let shellStream: any = null;
+    const session: ExecSession = { id: sessionId, workspaceId, organizationId, instanceId, conn, output: [], n: 0, done: false, exitCode: null };
 
     conn.on('ready', () => {
       conn.exec(`sh -c ${JSON.stringify(body.command)}`, { pty: true }, (err, stream) => {
         if (err) {
-          done = true;
-          exitCode = 1;
+          session.done = true;
+          session.exitCode = 1;
           return;
         }
-        shellStream = stream;
+        session.stream = stream;
         stream.on('data', (chunk: Buffer) => {
           const text = chunk.toString('utf8');
           const lines = text.split('\n');
           for (const line of lines) {
             if (line === '') continue;
-            n += 1;
-            output.push({ n, at: new Date().toISOString(), level: 'info', source: 'exec', text: line });
+            session.n += 1;
+            session.output.push({ n: session.n, at: new Date().toISOString(), level: 'info', source: 'exec', text: line });
           }
-          this.redis.setex(`exec:out:${sessionId}`, 3600, JSON.stringify(output)).catch(() => undefined);
+          this.redis.setex(`exec:out:${sessionId}`, 3600, JSON.stringify(session.output)).catch(() => undefined);
         });
-        stream.on('close', () => { done = true; });
-        stream.on('exit', (code: number | null) => { exitCode = code ?? null; done = true; });
+        stream.on('close', () => { session.done = true; });
+        stream.on('exit', (code: number | null) => { session.exitCode = code ?? null; session.done = true; });
       });
     });
 
-    conn.on('error', () => { done = true; exitCode = 1; });
+    conn.on('error', () => { session.done = true; session.exitCode = 1; });
 
     try {
       await new Promise<void>((resolve, reject) => {
@@ -485,7 +454,7 @@ export class InternalController {
       throw new AppError('SSH_CONNECT_FAILED', `Cannot connect to instance: ${err?.message ?? 'unknown error'}`, 502);
     }
 
-    execSessions.set(sessionId, { id: sessionId, instanceId, conn, output, n, done, exitCode });
+    execSessions.set(sessionId, session);
     return { sessionId };
   }
 
@@ -497,19 +466,13 @@ export class InternalController {
     @Body() body: { input?: string },
   ) {
     const session = execSessions.get(sessionId);
-    if (!session) throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+    if (!session || session.workspaceId !== workspaceId || session.organizationId !== organizationId) {
+      throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+    }
     if (session.done) throw new AppError('SESSION_ENDED', 'Exec session has ended', 409);
 
-    const input = body?.input ?? '';
-    try {
-      if (session.conn && !session.done) {
-        session.conn.shell((_err: any, stream: any) => {
-          if (stream) stream.write(input);
-        });
-      }
-    } catch {
-      /* ignore write errors */
-    }
+    if (!session.stream) throw new AppError('SESSION_STARTING', 'Exec session is still starting.', 409);
+    session.stream.write(body?.input ?? '');
     return { ok: true };
   }
 
@@ -521,7 +484,9 @@ export class InternalController {
     @Query('after') after?: string,
   ) {
     const session = execSessions.get(sessionId);
-    if (!session) throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+    if (!session || session.workspaceId !== workspaceId || session.organizationId !== organizationId) {
+      throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+    }
 
     const afterN = Number(after ?? 0);
     const lines = session.output.filter((l) => l.n > afterN);
@@ -535,7 +500,9 @@ export class InternalController {
     @Param('sessionId') sessionId: string,
   ) {
     const session = execSessions.get(sessionId);
-    if (!session) throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+    if (!session || session.workspaceId !== workspaceId || session.organizationId !== organizationId) {
+      throw new AppError('NOT_FOUND', 'Exec session not found', 404);
+    }
 
     try { session.conn.end(); } catch { /* ignore */ }
     session.done = true;
@@ -683,65 +650,60 @@ export class InternalController {
     return { bytes: await this.releases.storedArtifactBytesForWorkspace(workspaceId) };
   }
 
-  // ── Cluster-local storage uploads (stored on the user's cluster, not central S3) ──
-  @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/uploads/{*key}')
+  @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId/storage/uploads/:key')
   async uploadClusterStorage(
     @Param('workspaceId') workspaceId: string,
     @Param('organizationId') organizationId: string,
+    @Param('instanceId') instanceId: string,
     @Param('key') key: string,
-    @Body() body: any,
+    @Headers('x-nairacloud-service-id') serviceId: string,
+    @Req() request: Request,
   ) {
-    const ssh = await this.clusterSshForWorkspace(workspaceId);
-    const store = new ClusterObjectStore('CLUSTER_UPLOAD_BUCKET', ssh);
-    const payload = typeof body === 'string' ? Buffer.from(body) : Buffer.from(JSON.stringify(body));
-    await store.put(key, payload);
-    const stored = await store.head(key);
-    if (!stored) throw new AppError('STORE_FAILED', 'Could not confirm stored upload', 502);
-    return { stored: true, bytes: stored.size };
+    const store = await this.uploadStore(workspaceId, organizationId, instanceId, key, serviceId);
+    return putWorkspaceUpload(store, key, request.body);
   }
 
-  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/uploads/{*key}')
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId/storage/uploads/:key')
   async downloadClusterStorage(
     @Param('workspaceId') workspaceId: string,
     @Param('organizationId') organizationId: string,
+    @Param('instanceId') instanceId: string,
     @Param('key') key: string,
+    @Headers('x-nairacloud-service-id') serviceId: string,
   ) {
-    const ssh = await this.clusterSshForWorkspace(workspaceId);
-    const store = new ClusterObjectStore('CLUSTER_UPLOAD_BUCKET', ssh);
-    return store.get(key);
+    const store = await this.uploadStore(workspaceId, organizationId, instanceId, key, serviceId);
+    try {
+      return rawResponse(new StreamableFile(await store.get(key)));
+    } catch (error) {
+      if (error instanceof ObjectStoreError && error.status === 404) {
+        throw new AppError('MISSING_UPLOAD', 'Upload not found.', 404);
+      }
+      throw error;
+    }
   }
 
-  @Head('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/uploads/{*key}')
-  async headClusterStorage(
+  @Delete('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances/:instanceId/storage/uploads/:key')
+  async deleteClusterStorage(
     @Param('workspaceId') workspaceId: string,
     @Param('organizationId') organizationId: string,
+    @Param('instanceId') instanceId: string,
     @Param('key') key: string,
+    @Headers('x-nairacloud-service-id') serviceId: string,
   ) {
-    const ssh = await this.clusterSshForWorkspace(workspaceId);
-    const store = new ClusterObjectStore('CLUSTER_UPLOAD_BUCKET', ssh);
-    return store.head(key);
+    const store = await this.uploadStore(workspaceId, organizationId, instanceId, key, serviceId);
+    await store.delete(key);
+    return { deleted: true };
   }
 
-  private async clusterSshForWorkspace(workspaceId: string): Promise<ClusterSshInfo> {
-    const instance = await InstanceModel.findOne({ workspaceId, deletedAt: null }).lean();
-    if (!instance) throw new AppError('NO_INSTANCE', 'No instance found for workspace', 404);
-    const nodeId = (instance as any).nodeId;
-    let host = (instance as any).ip;
-    let sshPort = (instance as any).sshPort ?? 22;
-    if (nodeId) {
-      const node = await NodeModel.findById(nodeId).lean();
-      if (node) {
-        host = (node as any).ip ?? host;
-        sshPort = (node as any).sshPort ?? sshPort;
-      }
-    }
-    const encKey = process.env.ONBOARD_ENC_KEY ?? '';
-    const rootPasswordEnc = (instance as any).rootPasswordEnc;
-    const password = rootPasswordEnc && encKey ? aes256GcmDecrypt(rootPasswordEnc, encKey) : undefined;
-    if (!host || !password) {
-      throw new AppError('NO_SSH_CREDENTIALS', 'Instance has no SSH credentials', 409);
-    }
-    return { host, port: sshPort, username: 'root', password };
+  private async uploadStore(workspaceId: string, organizationId: string, instanceId: string, key: string, serviceId: string) {
+    if (!serviceId) throw new AppError('DEPLOGRAM_AUTH', 'Platform endpoints require service authentication', 401);
+    return workspaceUploadStorage(this.workspaceInstanceScope(workspaceId, organizationId), workspaceId, instanceId, key);
+  }
+
+  private workspaceInstanceScope(workspaceId: string, organizationId: string) {
+    const expected = `dplg_${createHash('sha256').update(workspaceId).digest('hex').slice(0, 40)}`;
+    if (organizationId !== expected) throw new AppError('INVALID_SCOPE', 'Invalid workspace scope.', 403);
+    return { deletedAt: null, $or: [{ workspaceId }, { userId: workspaceId }] };
   }
 
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/telemetry/egress')

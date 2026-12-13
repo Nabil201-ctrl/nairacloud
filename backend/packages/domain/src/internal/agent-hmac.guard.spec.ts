@@ -1,4 +1,4 @@
-import { createHmac } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import { ExecutionContext } from '@nestjs/common';
 import Redis from 'ioredis';
 import { ConfigService } from '@nestjs/config';
@@ -44,6 +44,29 @@ describe('AgentHmacGuard', () => {
       expect.any(Number),
       'NX',
     );
+  });
+
+  it('requires platform authentication and includes query parameters in the service signature', async () => {
+    const { guard, context } = setup();
+    const request = context.switchToHttp().getRequest();
+    request.originalUrl = '/internal/v1/platform/workspaces/ws/organizations/org/instances?page=2';
+    request.method = 'GET';
+    request.rawBody = undefined;
+    await expect(guard.canActivate(context)).rejects.toThrow('Missing deplogram authentication headers');
+
+    const timestamp = String(Date.now());
+    const nonce = 'platform-request';
+    const bodyHash = createHash('sha256').update('').digest('hex');
+    const canonical = [secret, timestamp, nonce, 'GET', request.originalUrl, bodyHash].join('\n');
+    request.headers = {
+      'x-nairacloud-service-id': secret,
+      'x-nairacloud-timestamp': timestamp,
+      'x-nairacloud-nonce': nonce,
+      'x-nairacloud-signature': createHmac('sha256', secret).update(canonical).digest('hex'),
+    };
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    request.originalUrl = request.originalUrl.replace('page=2', 'page=3');
+    await expect(guard.canActivate(context)).rejects.toThrow('Invalid deplogram signature');
   });
 
   it('rejects a signature that has already been used', async () => {
