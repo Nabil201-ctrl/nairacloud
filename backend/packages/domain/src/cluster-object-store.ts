@@ -32,19 +32,43 @@ export class ClusterObjectStore {
     try {
       return await new Promise<T>((resolve, reject) => {
         timer = setTimeout(() => reject(new ObjectStoreError(504, 'timeout')), 180_000);
+        // ssh2 can emit protocol/channel errors asynchronously; without a
+        // listener they surface as uncaught exceptions and kill the worker.
         client.on('error', reject);
+        client.once('close', () => reject(new ObjectStoreError(502, 'connection closed')));
         client.once('ready', () => {
           client.sftp((error, sftp) => {
-            if (error) reject(error);
-            else void operation(sftp).then(resolve, reject);
+            if (error) {
+              reject(error);
+              return;
+            }
+            sftp.on('error', reject);
+            void Promise.resolve().then(() => operation(sftp)).then(resolve, reject);
           });
         });
         client.connect({ ...this.ssh, readyTimeout: 15_000 });
       });
     } finally {
       clearTimeout(timer);
-      client.end();
+      try {
+        client.end();
+      } catch {
+        /* already closed */
+      }
     }
+  }
+
+  /**
+   * Wrap an SFTP read stream with a permanent error listener. ssh2 emits
+   * "No response from server" on a stream that is already fully consumed when
+   * the channel closes (normal close, timeout, or client.end()). Without a
+   * listener that late error is thrown from an event handler, which is
+   * uncaught and exits the whole BullMQ worker.
+   */
+  private readStream(sftp: SFTPWrapper, path: string) {
+    const stream = sftp.createReadStream(path);
+    stream.on('error', () => undefined);
+    return stream;
   }
 
   private async stat(sftp: SFTPWrapper, path: string) {
@@ -77,7 +101,9 @@ export class ClusterObjectStore {
       try {
         await new Promise<void>((resolve, reject) => {
           const stream = sftp.createWriteStream(temporary, { flags: 'wx', mode: 0o600 });
-          stream.once('error', reject);
+          // Keep the listener attached after settlement: a late channel-close
+          // error must not become an uncaught exception.
+          stream.on('error', reject);
           stream.once('close', resolve);
           stream.end(bytes);
         });
@@ -105,7 +131,7 @@ export class ClusterObjectStore {
       const chunks: Buffer[] = [];
       let size = 0;
       try {
-        for await (const chunk of sftp.createReadStream(path)) {
+        for await (const chunk of this.readStream(sftp, path)) {
           size += chunk.length;
           this.checkSize(size);
           chunks.push(Buffer.from(chunk));
@@ -126,7 +152,7 @@ export class ClusterObjectStore {
       if (!stat.isFile()) throw new ObjectStoreError(409, 'inspect');
       const hash = createHash('sha256');
       let size = 0;
-      for await (const chunk of sftp.createReadStream(path)) {
+      for await (const chunk of this.readStream(sftp, path)) {
         hash.update(chunk);
         size += chunk.length;
         this.checkSize(size);

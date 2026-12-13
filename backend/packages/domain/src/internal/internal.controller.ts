@@ -18,6 +18,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { AppError, Public, aes256GcmDecrypt, rawResponse, SkipCsrf } from '@nairacloud/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { createHash, randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
 import { InstanceModel, NodeModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
@@ -134,6 +135,11 @@ class ExecStartDto {
 @ApiExcludeController()
 @Public()
 @SkipCsrf()
+// Machine-to-machine control-plane traffic is authenticated with HMAC +
+// replay protection. The global 60 req/min per-IP throttle is meant for end
+// users; sharing it with internal calls made dashboards reconcile enough
+// deployments to exhaust it (HTTP 429), leaving deployments stuck mid-release.
+@SkipThrottle()
 @UseGuards(AgentHmacGuard)
 @Controller('internal')
 export class InternalController {

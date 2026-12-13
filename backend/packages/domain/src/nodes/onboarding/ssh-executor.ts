@@ -324,6 +324,9 @@ export class SshSession {
       new Promise((resolve, reject) => {
         this.conn.sftp((err, sftp: SFTPWrapper) => {
           if (err) return reject(err);
+          // A fatal SFTP protocol error is emitted asynchronously. Without a
+          // listener it becomes an uncaught exception and exits the worker.
+          sftp.on('error', () => undefined);
           const finish = (werr?: Error | null) => {
             try {
               sftp.end();
@@ -349,6 +352,7 @@ export class SshSession {
       new Promise((resolve, reject) => {
         this.conn.sftp((err, sftp: SFTPWrapper) => {
           if (err) return reject(err);
+          sftp.on('error', () => undefined);
           sftp.readFile(remotePath, (readError, data) => {
             try {
               sftp.end();

@@ -252,9 +252,10 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       const staleState = staleJob ? await staleJob.getState() : 'missing';
       if (staleState !== 'active') {
         const stale = await releases.findOne({ _id: this.objectId(stalePendingId), partnerId });
-        if (stale && stale.projectId === input.projectId && stale.status !== 'ACTIVE') {
-          await releases.updateOne(
-            { _id: stale._id, partnerId, status: { $ne: 'ACTIVE' } },
+        const supersedable = ['PENDING', 'RETRYING', 'FAILED', 'SUPERSEDED'];
+        if (stale && stale.projectId === input.projectId && supersedable.includes(stale.status)) {
+          const updated = await releases.updateOne(
+            { _id: stale._id, partnerId, status: { $in: supersedable } },
             {
               $set: {
                 status: 'SUPERSEDED',
@@ -263,8 +264,8 @@ export class ReleaseDeploymentsService implements OnModuleInit {
               },
             },
           );
-          if (staleJob) await staleJob.remove().catch(() => undefined);
-          await InstanceModel.updateOne(
+          if (updated.matchedCount && staleJob) await staleJob.remove().catch(() => undefined);
+          if (updated.matchedCount) await InstanceModel.updateOne(
             { _id: input.instanceId, partnerId, deplogramPendingReleaseId: stalePendingId },
             { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
           );
@@ -927,6 +928,14 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       { _id: this.objectId(releaseId), partnerId },
       { $set: { ...updates, updatedAt: new Date() } },
     );
+  }
+
+  async updateInProgress(releaseId: string, partnerId: string, updates: Record<string, unknown>): Promise<boolean> {
+    const result = await this.db().collection('deplogramReleases').updateOne(
+      { _id: this.objectId(releaseId), partnerId, status: { $in: ['PENDING', 'RUNNING', 'RETRYING'] } },
+      { $set: { ...updates, updatedAt: new Date() } },
+    );
+    return result.matchedCount === 1;
   }
 
   /** Append one build/runtime event without mixing `$push` into a `$set` update. */

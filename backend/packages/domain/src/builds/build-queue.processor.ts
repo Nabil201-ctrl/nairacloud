@@ -1,5 +1,5 @@
 import { guestSshEndpoint } from '../guest-cluster-storage';
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { Job, type Queue } from 'bullmq';
@@ -73,18 +73,19 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         const message = err instanceof Error ? err.message : String(err);
         this.logger.error(`release deployment failed: release=${job.data.releaseId ?? 'unknown'} error=${message}`);
         const { releaseId, partnerId } = job.data;
-        if (releaseId && partnerId) {
-          const isFinalAttempt = job.attemptsMade + 1 >= Number(job.opts.attempts ?? 1);
-          // Persist the terminal state and release the instance lock so a
-          // failed release cannot block every future deployment.
-          await this.releases.update(releaseId, partnerId, {
-            status: isFinalAttempt ? 'FAILED' : 'RETRYING',
+        const hasRetry = job.attemptsMade + 1 < Number(job.opts.attempts ?? 1);
+        if (releaseId && partnerId && hasRetry) {
+          // The terminal event checks the route before finalizing a failed job.
+          const changed = await this.releases.updateInProgress(releaseId, partnerId, {
+            status: 'RETRYING',
             error: message.slice(0, 2000),
-          }).catch(() => undefined);
-          await InstanceModel.updateOne(
-            { partnerId, deplogramPendingReleaseId: releaseId },
-            { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
-          ).catch(() => undefined);
+          }).catch(() => false);
+          if (changed) {
+            await InstanceModel.updateOne(
+              { partnerId, deplogramPendingReleaseId: releaseId, deplogramActiveReleaseId: { $ne: releaseId } },
+              { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+            ).catch(() => undefined);
+          }
         }
         throw err;
       }
@@ -101,6 +102,57 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       this.logger.error(`build job failed: build=${buildId} error=${message}`);
       throw err;
     }
+  }
+
+  @OnWorkerEvent('failed')
+  async onJobFailed(job: Job<{ releaseId?: string; partnerId?: string }> | undefined, error: Error): Promise<void> {
+    if (!job || job.name !== JOBS.DEPLOY_RELEASE) return;
+    const { releaseId, partnerId } = job.data ?? {};
+    if (!releaseId || !partnerId) return;
+    try {
+      // BullMQ also emits this event when a retry has been scheduled.
+      if (await job.getState() !== 'failed') return;
+      const release = await this.releases.findForWorker(releaseId, partnerId);
+      if (!['PENDING', 'RUNNING', 'RETRYING'].includes(release.status)) return;
+      const instance = await InstanceModel.findOne({
+        _id: release.instanceId, partnerId, deletedAt: null,
+      }).select({ deplogramPendingReleaseId: 1, deplogramActiveReleaseId: 1 })
+        .lean<{ deplogramPendingReleaseId?: string; deplogramActiveReleaseId?: string } | null>();
+      const committed = instance?.deplogramActiveReleaseId === releaseId;
+      // A stalled worker holding the lock may have changed the edge route
+      // before dying. Keep the lock until the operator verifies routing.
+      const needsRecovery = !committed && instance?.deplogramPendingReleaseId === releaseId;
+      const changed = await this.releases.updateInProgress(releaseId, partnerId, committed
+        ? { status: 'ACTIVE', error: null, activatedAt: release.activatedAt ?? new Date() }
+        : {
+          status: needsRecovery ? 'RECOVERY_REQUIRED' : 'FAILED',
+          error: `Deployment job failed: ${error.message}`.slice(0, 2000),
+        });
+      if (changed && committed) {
+        await InstanceModel.updateOne(
+          { _id: release.instanceId, partnerId, deplogramPendingReleaseId: releaseId },
+          { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Could not finalize failed release ${releaseId}: ${err instanceof Error ? err.message : 'unknown error'}`,
+      );
+    }
+  }
+
+  private async pendingReleaseBlocksActivation(releaseId: string, partnerId: string): Promise<boolean> {
+    const job = await this.builds.getJob(`deplogram-release-${releaseId}`);
+    if (job && ['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(await job.getState())) {
+      return true;
+    }
+    const release = await this.releases.findForWorker(releaseId, partnerId);
+    if (release.status === 'RECOVERY_REQUIRED') throw new Error('Another deployment requires manual route recovery');
+    if (release.status !== 'RUNNING') return false;
+    await this.releases.updateInProgress(releaseId, partnerId, {
+      status: 'RECOVERY_REQUIRED', error: 'Deployment job disappeared during activation',
+    });
+    throw new Error('Another deployment requires manual route recovery');
   }
 
   private async runBuild(buildId: string, inputInstanceId?: string): Promise<void> {
@@ -158,7 +210,8 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
     isFinalAttempt: boolean,
   ): Promise<void> {
     const release = await this.releases.findForWorker(releaseId, partnerId);
-    if (release.status === 'ACTIVE') return;
+    if (release.status === 'ACTIVE' || release.status === 'SUPERSEDED') return;
+    if (release.status === 'RECOVERY_REQUIRED') throw new Error('This release requires manual route recovery');
 
     const instance = await InstanceModel.findOne({
       _id: release.instanceId,
@@ -177,17 +230,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       ? String(instance.deplogramPendingReleaseId)
       : null;
     if (pendingId && pendingId !== String(release._id)) {
-      let blocking = false;
-      try {
-        const pendingJob = await this.builds.getJob(`deplogram-release-${pendingId}`);
-        if (pendingJob) {
-          const pendingState = await pendingJob.getState();
-          blocking = ['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(pendingState);
-        }
-      } catch {
-        // An unreadable job cannot be actively running; treat it as stale.
-      }
-      if (!blocking) {
+      if (!(await this.pendingReleaseBlocksActivation(pendingId, partnerId))) {
         await InstanceModel.updateOne(
           { _id: instance._id, partnerId, deplogramPendingReleaseId: pendingId },
           { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
@@ -801,7 +844,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       }
       const message = error instanceof Error ? error.message : String(error);
       await this.releases.update(releaseKey, partnerId, {
-        status: recoveryFailed && isFinalAttempt
+        status: recoveryFailed
           ? 'RECOVERY_REQUIRED'
           : isFinalAttempt
             ? 'FAILED'
@@ -852,17 +895,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           ? String(current.deplogramPendingReleaseId)
           : null;
         if (holder && holder !== releaseKey) {
-          let blocking = false;
-          try {
-            const job = await this.builds.getJob(`deplogram-release-${holder}`);
-            if (job) {
-              const state = await job.getState();
-              blocking = ['waiting', 'active', 'delayed', 'waiting-children', 'prioritized'].includes(state);
-            }
-          } catch {
-            // An unreadable job cannot be actively running.
-          }
-          if (!blocking) {
+          if (!(await this.pendingReleaseBlocksActivation(holder, partnerId))) {
             await InstanceModel.updateOne(
               { _id: instance._id, partnerId, deplogramPendingReleaseId: holder },
               { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
