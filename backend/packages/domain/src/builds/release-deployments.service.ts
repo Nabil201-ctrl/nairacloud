@@ -1,15 +1,15 @@
 import { ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { GridFSBucket, ObjectId } from 'mongodb';
-import { ClusterObjectStore, ObjectStoreError } from '../cluster-object-store';
+import { ClusterObjectStore, ObjectStoreError, type ClusterSshInfo } from '../cluster-object-store';
 import { createHash } from 'node:crypto';
 import type { Queue } from 'bullmq';
 import type Redis from 'ioredis';
-import { InstanceModel, PartnerProgramModel } from '@nairacloud/mongoose';
+import { InstanceModel, NodeModel, PartnerProgramModel } from '@nairacloud/mongoose';
 import { JOBS, QUEUES } from '@nairacloud/common';
 import { MongooseService } from '@nairacloud/mongoose';
 import { ConfigService } from '@nestjs/config';
-import { aes256GcmEncrypt } from '@nairacloud/common';
+import { aes256GcmDecrypt, aes256GcmEncrypt } from '@nairacloud/common';
 import { injectRedis } from '../redis/redis.module';
 import { platformRouteHostname, validateRouteLabel } from '../instances/site-routes';
 
@@ -54,7 +54,8 @@ export interface SubmitReleaseInput {
 @Injectable()
 export class ReleaseDeploymentsService implements OnModuleInit {
   private readonly bucketName = 'deplogramReleaseArtifacts';
-  private readonly clusterObjects = new ClusterObjectStore('CLUSTER_ARTIFACT_BUCKET');
+  private clusterObjects: ClusterObjectStore | null = null;
+  private clusterSshInfo: ClusterSshInfo | null = null;
 
   constructor(
     private readonly mongoose: MongooseService,
@@ -62,6 +63,29 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     private readonly config: ConfigService,
     @injectRedis() private readonly redis: Redis,
   ) {}
+
+  private async setClusterSsh(instanceId: string): Promise<void> {
+    const instance = await InstanceModel.findById(instanceId).lean();
+    if (!instance) throw new NotFoundException(`Instance ${instanceId} not found`);
+    const nodeId = (instance as any).nodeId;
+    let host = (instance as any).ip;
+    let sshPort = (instance as any).sshPort ?? 22;
+    if (nodeId) {
+      const node = await NodeModel.findById(nodeId).lean();
+      if (node) {
+        host = (node as any).ip ?? host;
+        sshPort = (node as any).sshPort ?? sshPort;
+      }
+    }
+    const encKey = process.env.ONBOARD_ENC_KEY ?? '';
+    const rootPasswordEnc = (instance as any).rootPasswordEnc;
+    const password = rootPasswordEnc && encKey ? aes256GcmDecrypt(rootPasswordEnc, encKey) : undefined;
+    if (!host || !password) {
+      throw new NotFoundException(`Instance ${instanceId} has no SSH credentials`);
+    }
+    this.clusterSshInfo = { host, port: sshPort, username: 'root', password };
+    this.clusterObjects = new ClusterObjectStore('CLUSTER_ARTIFACT_BUCKET', this.clusterSshInfo);
+  }
 
   async onModuleInit(): Promise<void> {
     const db = this.mongoose.connection.db;
@@ -116,6 +140,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
 
   async submit(partnerId: string, input: SubmitReleaseInput) {
     this.validate(input);
+    await this.setClusterSsh(input.instanceId);
     const partner = await PartnerProgramModel.findOne({ _id: partnerId, isActive: true }).lean();
     if (!partner) throw new NotFoundException('Partner program not found');
 
@@ -767,6 +792,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     if (!release.artifactFileId || !release.artifactSha256) {
       throw new Error('A built immutable release artifact is not available');
     }
+    await this.setClusterSsh(release.instanceId);
     return this.readVerifiedArtifact(release.artifactFileId, release.artifactSha256);
   }
 
@@ -774,13 +800,14 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     if (!release.sourceArtifactFileId || !release.sourceArtifactSha256) {
       throw new Error('Source artifact is not available for this release');
     }
+    await this.setClusterSsh(release.instanceId);
     return this.readVerifiedArtifact(release.sourceArtifactFileId, release.sourceArtifactSha256);
   }
 
   private async readVerifiedArtifact(fileId: string, expectedSha256: string): Promise<Buffer> {
     let buffer: Buffer;
     if (fileId.startsWith('cluster:')) {
-      buffer = await this.clusterObjects.get(fileId.slice('cluster:'.length));
+      buffer = await this.clusterObjects!.get(fileId.slice('cluster:'.length));
     } else {
       const id = this.objectId(fileId);
       const file = await this.db().collection(`${this.bucketName}.files`).findOne(
@@ -788,7 +815,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         { projection: { 'metadata.clusterObjectKey': 1 } },
       );
       if (typeof file?.metadata?.clusterObjectKey === 'string') {
-        buffer = await this.clusterObjects.get(file.metadata.clusterObjectKey);
+        buffer = await this.clusterObjects!.get(file.metadata.clusterObjectKey);
       } else {
         const stream = this.bucket().openDownloadStream(id);
         const chunks: Buffer[] = [];
@@ -819,12 +846,12 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   private async putImmutableArtifact(key: string, buffer: Buffer, checksum: string): Promise<string> {
     let conflict: ObjectStoreError | undefined;
     try {
-      await this.clusterObjects.put(key, buffer, checksum);
+      await this.clusterObjects!.put(key, buffer, checksum);
     } catch (error) {
       if (!(error instanceof ObjectStoreError) || ![409, 412].includes(error.status)) throw error;
       conflict = error;
     }
-    const stored = await this.clusterObjects.head(key);
+    const stored = await this.clusterObjects!.head(key);
     if (!stored) throw conflict ?? new Error('Stored build artifact could not be confirmed.');
     if (stored.checksum !== checksum || stored.size !== buffer.length) {
       if (conflict) throw new ConflictException('A different immutable artifact already exists for this deployment');
@@ -855,9 +882,10 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     artifactSha256: string;
     artifactBytes: number;
   } | null> {
+    await this.setClusterSsh(release.instanceId);
     const legacy = await this.legacyArtifact(partnerId, release.deploymentId, 'release');
     const key = this.artifactKey(partnerId, release.deploymentId, 'release');
-    const stored = legacy ? undefined : await this.clusterObjects.head(key);
+    const stored = legacy ? undefined : await this.clusterObjects!.head(key);
     if (!legacy && !stored) return null;
     const artifactFileId = legacy ? String(legacy._id) : `cluster:${key}`;
     const artifactSha256 = String(legacy?.metadata?.sha256 ?? stored?.checksum ?? '');
@@ -875,6 +903,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     partnerId: string,
     buffer: Buffer,
   ): Promise<{ artifactFileId: string; artifactSha256: string; artifactBytes: number }> {
+    await this.setClusterSsh(release.instanceId);
     if (!buffer.length || buffer.length > 512 * 1024 * 1024) {
       throw new Error('Built release artifact must be between 1 byte and 512 MiB');
     }

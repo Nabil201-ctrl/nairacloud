@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Head,
   Header,
   Param,
   Post,
@@ -25,6 +26,7 @@ import { AgentHmacGuard } from './agent-hmac.guard';
 import { injectRedis } from '../redis/redis.module';
 import type Redis from 'ioredis';
 import { Client } from 'ssh2';
+import { ClusterObjectStore, type ClusterSshInfo } from '../cluster-object-store';
 
 type LeanDoc = Record<string, unknown>;
 
@@ -679,6 +681,67 @@ export class InternalController {
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/artifacts')
   async getPlatformArtifactStorage(@Param('workspaceId') workspaceId: string) {
     return { bytes: await this.releases.storedArtifactBytesForWorkspace(workspaceId) };
+  }
+
+  // ── Cluster-local storage uploads (stored on the user's cluster, not central S3) ──
+  @Post('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/uploads/{*key}')
+  async uploadClusterStorage(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('key') key: string,
+    @Body() body: any,
+  ) {
+    const ssh = await this.clusterSshForWorkspace(workspaceId);
+    const store = new ClusterObjectStore('CLUSTER_UPLOAD_BUCKET', ssh);
+    const payload = typeof body === 'string' ? Buffer.from(body) : Buffer.from(JSON.stringify(body));
+    await store.put(key, payload);
+    const stored = await store.head(key);
+    if (!stored) throw new AppError('STORE_FAILED', 'Could not confirm stored upload', 502);
+    return { stored: true, bytes: stored.size };
+  }
+
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/uploads/{*key}')
+  async downloadClusterStorage(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('key') key: string,
+  ) {
+    const ssh = await this.clusterSshForWorkspace(workspaceId);
+    const store = new ClusterObjectStore('CLUSTER_UPLOAD_BUCKET', ssh);
+    return store.get(key);
+  }
+
+  @Head('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/uploads/{*key}')
+  async headClusterStorage(
+    @Param('workspaceId') workspaceId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('key') key: string,
+  ) {
+    const ssh = await this.clusterSshForWorkspace(workspaceId);
+    const store = new ClusterObjectStore('CLUSTER_UPLOAD_BUCKET', ssh);
+    return store.head(key);
+  }
+
+  private async clusterSshForWorkspace(workspaceId: string): Promise<ClusterSshInfo> {
+    const instance = await InstanceModel.findOne({ workspaceId, deletedAt: null }).lean();
+    if (!instance) throw new AppError('NO_INSTANCE', 'No instance found for workspace', 404);
+    const nodeId = (instance as any).nodeId;
+    let host = (instance as any).ip;
+    let sshPort = (instance as any).sshPort ?? 22;
+    if (nodeId) {
+      const node = await NodeModel.findById(nodeId).lean();
+      if (node) {
+        host = (node as any).ip ?? host;
+        sshPort = (node as any).sshPort ?? sshPort;
+      }
+    }
+    const encKey = process.env.ONBOARD_ENC_KEY ?? '';
+    const rootPasswordEnc = (instance as any).rootPasswordEnc;
+    const password = rootPasswordEnc && encKey ? aes256GcmDecrypt(rootPasswordEnc, encKey) : undefined;
+    if (!host || !password) {
+      throw new AppError('NO_SSH_CREDENTIALS', 'Instance has no SSH credentials', 409);
+    }
+    return { host, port: sshPort, username: 'root', password };
   }
 
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/telemetry/egress')
