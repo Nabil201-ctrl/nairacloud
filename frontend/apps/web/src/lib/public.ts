@@ -7,6 +7,8 @@ export type Plan = {
   cpu: number;
   ramMb: number;
   storageGb: number;
+  buildArtifactStorageGb?: number;
+  objectStorageGb?: number;
   priceNgn: number;
   status: "ACTIVE" | "LIMITED" | "DISABLED";
   sortOrder: number;

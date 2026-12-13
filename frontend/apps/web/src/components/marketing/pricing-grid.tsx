@@ -9,11 +9,20 @@ export function isFeaturedPlan(p: Plan): boolean {
 
 const ram = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB` : `${mb} MB`);
 
-function tierSpecs(tier: PlanTier): string[] {
+function tierSpecs(tier: PlanTier, plan: Plan) {
+  const buildStorage = plan.buildArtifactStorageGb ?? 0;
+  const objectStorage = plan.objectStorageGb ?? 0;
+  const allocatedStorage = buildStorage + objectStorage;
+  const hasSplit = buildStorage >= 0 && objectStorage >= 0 && allocatedStorage > 0 && allocatedStorage <= tier.storageGb;
   return [
-    `${tier.cpu} vCPU`,
-    `${ram(tier.ramMb)} RAM`,
-    `${tier.storageGb} GB storage`,
+    { label: "CPU", value: `${tier.cpu} vCPU` },
+    { label: "RAM", value: ram(tier.ramMb) },
+    { label: "Total storage", value: `${tier.storageGb} GB` },
+    ...(hasSplit ? [
+      { label: "Build artifacts", value: `${buildStorage} GB` },
+      { label: "Object storage", value: `${objectStorage} GB` },
+      { label: "Remaining disk", value: `${tier.storageGb - allocatedStorage} GB` },
+    ] : []),
   ];
 }
 
@@ -48,7 +57,7 @@ export function PricingGrid({
         const featured = isFeaturedPlan(plan);
         const limited = plan.status === "LIMITED";
         const free = plan.priceNgn === 0;
-        const specs = tierSpecs(tier);
+        const specs = tierSpecs(tier, plan);
 
         return (
           <article
@@ -92,12 +101,12 @@ export function PricingGrid({
             </header>
 
             <div className="mt-4 grid gap-2 border-t border-border-subtle pt-3 text-xs">
-              {specs.map((spec, index) => (
-                <div key={spec} className="flex items-center justify-between gap-3">
+              {specs.map(({ label, value }) => (
+                <div key={label} className="flex items-center justify-between gap-3">
                   <span className="text-text-muted">
-                    {index === 0 ? "CPU" : index === 1 ? "RAM" : "Storage"}
+                    {label}
                   </span>
-                  <span className="tabular-nums text-text">{spec}</span>
+                  <span className="tabular-nums text-text">{value}</span>
                 </div>
               ))}
             </div>

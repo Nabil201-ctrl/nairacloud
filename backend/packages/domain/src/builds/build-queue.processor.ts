@@ -137,7 +137,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
 
 
   /**
-   * Deploy a pre-built immutable artifact from GridFS. The previous process
+   * Deploy a pre-built immutable artifact from storage. The previous process
    * and edge route stay live while the candidate is staged on a separate port.
    */
   private async runReleaseDeployment(
@@ -538,16 +538,19 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         }
 
         if (!hasBuiltArtifact) {
-          // Freeze the exact post-build filesystem into GridFS. A retry or
+          // Freeze the exact post-build filesystem into cluster storage. A retry or
           // rollback will restore these bytes rather than rebuilding source.
-          await ssh.mustExec(
-            `tar --no-same-owner --no-same-permissions --warning=no-file-changed -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
-            120_000,
-          );
-          const builtArchive = await ssh.readFile(builtArchivePath);
-          const stored = await this.releases.storeBuiltArtifact(release, partnerId, builtArchive);
-          Object.assign(release, stored);
-          await ssh.exec(`rm -f ${this.shellQuote(builtArchivePath)}`, 10_000, { enableGroqObserver: false });
+          try {
+            await ssh.mustExec(
+              `tar --no-same-owner --no-same-permissions --warning=no-file-changed -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
+              120_000,
+            );
+            const builtArchive = await ssh.readFile(builtArchivePath);
+            const stored = await this.releases.storeBuiltArtifact(release, partnerId, builtArchive);
+            Object.assign(release, stored);
+          } finally {
+            await ssh.exec(`rm -f ${this.shellQuote(builtArchivePath)}`, 10_000, { enableGroqObserver: false }).catch(() => undefined);
+          }
         }
       }
 

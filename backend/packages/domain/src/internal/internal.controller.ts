@@ -92,6 +92,8 @@ class MetricsPushDto {
   @IsNumber() networkMb!: number;
   @IsOptional() @IsNumber() networkInMb?: number;
   @IsOptional() @IsNumber() networkOutMb?: number;
+  @IsOptional() @IsNumber() networkOutBytes?: number;
+  @IsOptional() @IsString() networkCounterId?: string;
   @IsOptional() @IsNumber() diskIoMb?: number;
   @IsOptional() @IsNumber() pids?: number;
 }
@@ -672,5 +674,15 @@ export class InternalController {
     @Param('releaseId') releaseId: string,
   ) {
     return this.releases.getForWorkspace(workspaceId, releaseId);
+  }
+
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/artifacts')
+  async getPlatformArtifactStorage(@Param('workspaceId') workspaceId: string) {
+    return { bytes: await this.releases.storedArtifactBytesForWorkspace(workspaceId) };
+  }
+
+  @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/telemetry/egress')
+  async getPlatformEgress(@Param('workspaceId') workspaceId: string) {
+    return this.usage.workspaceEgress({ $or: [{ workspaceId }, { userId: workspaceId }] });
   }
 }

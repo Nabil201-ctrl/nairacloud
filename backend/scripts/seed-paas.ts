@@ -3,7 +3,8 @@
  * Populates App and Plan models with the MVP catalog (Chatwoot, n8n, WordPress first).
  *
  * Usage:
- *   cd backend && DATABASE_URL=... npx ts-node scripts/seed-paas.ts
+ *   cd backend && DATABASE_URL=... npx ts-node -r tsconfig-paths/register scripts/seed-paas.ts
+ *   Set SEED_PLAN_STORAGE=1 to backfill only storage allowances on existing plans.
  */
 
 import mongoose from "mongoose";
@@ -440,10 +441,34 @@ async function main() {
   if (!uri) {
     throw new Error("DATABASE_URL env var is required");
   }
+  const seedPlanStorage = process.env.SEED_PLAN_STORAGE === "1";
+  if (seedPlanStorage && process.env.SEED_PLANS === "1") {
+    throw new Error("Choose either SEED_PLAN_STORAGE=1 or SEED_PLANS=1");
+  }
 
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 15_000 });
 
   try {
+    if (seedPlanStorage) {
+      for (const { slug, storageGb, buildArtifactStorageGb, objectStorageGb } of PLANS) {
+        const result = await PlanModel.updateMany(
+          {
+            slug,
+            storageGb,
+            buildArtifactStorageGb: { $in: [null, 0, buildArtifactStorageGb] },
+            objectStorageGb: { $in: [null, 0, objectStorageGb] },
+            $or: [
+              { buildArtifactStorageGb: { $ne: buildArtifactStorageGb } },
+              { objectStorageGb: { $ne: objectStorageGb } },
+            ],
+          },
+          { $set: { buildArtifactStorageGb, objectStorageGb, updatedAt: new Date() } },
+        );
+        console.log(`Backfilled storage for ${slug}: ${result.modifiedCount} plan(s).`);
+      }
+      return;
+    }
+
     // Seed apps
     for (const app of APPS) {
       await AppModel.findOneAndUpdate(
@@ -477,7 +502,7 @@ async function main() {
         console.log(`Seeded plan: ${plan.name} (${plan.slug}) — ₦${plan.priceNgn}/mo`);
       }
     } else {
-      console.log("Skipping plans (set SEED_PLANS=1 to update plan documents).");
+      console.log("Skipping plans (set SEED_PLAN_STORAGE=1 for storage only or SEED_PLANS=1 for a full seed).");
     }
 
     console.log("\nPaaS seed complete.");

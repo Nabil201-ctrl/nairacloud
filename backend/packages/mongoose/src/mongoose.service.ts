@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import mongoose, { type ClientSession } from 'mongoose';
+import { UsageMetricModel } from './schemas';
 import { InvoiceModel, PaymentModel, SubscriptionModel, WorkspaceModel } from './schemas';
 
 @Injectable()
@@ -18,6 +19,10 @@ export class MongooseService implements OnModuleInit, OnModuleDestroy {
     if (mongoose.connection.readyState === 0) {
       await mongoose.connect(uri, { serverSelectionTimeoutMS: 15_000 });
     }
+    await UsageMetricModel.collection.createIndex(
+      { instanceId: 1, timestamp: 1, networkOutBytes: 1 },
+      { name: 'workspace_network_egress', partialFilterExpression: { networkOutBytes: { $exists: true } } },
+    );
     // This model is new to the platform. Create its declared indexes explicitly because
     // autoIndex is disabled globally; createIndexes is additive and does not drop indexes.
     await WorkspaceModel.createIndexes();
