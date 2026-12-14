@@ -1,3 +1,4 @@
+import { projectNpmCache, stripArchiveTopLevel } from './release-performance';
 import { guestSshEndpoint } from '../guest-cluster-storage';
 import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -410,10 +411,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           if (recovered) Object.assign(release, recovered);
         }
         const hasBuiltArtifact = Boolean(release.artifactFileId && release.artifactSha256);
-        const artifact = hasBuiltArtifact
-          ? await this.releases.getArtifact(release)
-          : await this.releases.getSourceArtifact(release);
-        await ssh.writeFile(archivePath, artifact);
+        await this.releases.restoreReleaseArtifactOnGuest(release, hasBuiltArtifact, archivePath, ssh);
 
         const entryCount = await ssh.exec(
           `set -o pipefail; tar -tzf ${this.shellQuote(archivePath)} | wc -l`,
@@ -445,9 +443,9 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         // archive has a single top-level folder, strip it so rootDirectory
         // paths line up with the repository layout.
         liveLog?.step('clone');
-        liveLog?.command(`tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1 ' : ''}-xzf ${archivePath} -C ${releaseDir}`);
+        liveLog?.command(`tar --no-same-owner --no-same-permissions ${stripArchiveTopLevel(release.stripTopLevel === true, hasBuiltArtifact) ? '--strip-components=1 ' : ''}-xzf ${archivePath} -C ${releaseDir}`);
         await ssh.mustExec(
-          `tar --no-same-owner --no-same-permissions ${release.stripTopLevel ? '--strip-components=1' : ''} -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
+          `tar --no-same-owner --no-same-permissions ${stripArchiveTopLevel(release.stripTopLevel === true, hasBuiltArtifact) ? '--strip-components=1' : ''} -xzf ${this.shellQuote(archivePath)} -C ${this.shellQuote(releaseDir)} && rm -f ${this.shellQuote(archivePath)}`,
           120_000,
         );
 
@@ -512,10 +510,10 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           liveLog?.command(installCommand);
           // Use a persistent npm cache so repeat deploys of the same project
           // reuse downloaded packages instead of re-downloading them.
-          await ssh.mustExec(`mkdir -p /opt/nairacloud/.npm-cache && chmod 700 /opt/nairacloud/.npm-cache`, 10_000);
+          const npmCache = projectNpmCache(partnerId, release.projectId);
           // Use a login shell so npm/node installed by nvm or a profile script
           // are on PATH. A non-login shell returns exit code 127 (not found).
-          const installScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && npm_config_cache=/opt/nairacloud/.npm-cache ${installCommand}`;
+          const installScript = `cd ${this.shellQuote(appDirectory)} && set -a && . ${this.shellQuote(envFilePath)} && set +a && mkdir -p ${this.shellQuote(npmCache)} && chmod 700 ${this.shellQuote(npmCache)} && export npm_config_cache=${this.shellQuote(npmCache)} npm_config_prefer_offline=true && ${installCommand}`;
           const install = await ssh.exec(
             `sh -lc ${this.shellQuote(installScript)}`,
             BUILD_TIMEOUT_MS,
@@ -596,8 +594,9 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
               `tar --no-same-owner --no-same-permissions --warning=no-file-changed -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
               120_000,
             );
-            const builtArchive = await ssh.readFile(builtArchivePath);
-            const stored = await this.releases.storeBuiltArtifact(release, partnerId, builtArchive);
+            const artifactStartedAt = Date.now();
+            const stored = await this.releases.storeBuiltArtifactOnGuest(release, partnerId, builtArchivePath, ssh);
+            this.logger.log(`release artifact persisted: release=${releaseKey} bytes=${stored.artifactBytes} elapsedMs=${Date.now() - artifactStartedAt}`);
             Object.assign(release, stored);
           } finally {
             await ssh.exec(`rm -f ${this.shellQuote(builtArchivePath)}`, 10_000, { enableGroqObserver: false }).catch(() => undefined);
