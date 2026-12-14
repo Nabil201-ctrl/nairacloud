@@ -1,3 +1,4 @@
+import { buildWorkerConcurrency } from './worker-capacity';
 import { projectNpmCache, stripArchiveTopLevel } from './release-performance';
 import { guestSshEndpoint } from '../guest-cluster-storage';
 import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
@@ -32,7 +33,7 @@ type ReleaseLiveLogWriter = {
 
 type RuntimeTail = { stop: () => void };
 
-@Processor(QUEUES.BUILDS, { concurrency: 10 })
+@Processor(QUEUES.BUILDS, { concurrency: buildWorkerConcurrency(process.env.BUILD_WORKER_CONCURRENCY) })
 export class BuildQueueProcessor extends WorkerHost implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(BuildQueueProcessor.name);
   /** One app-log tail per instance; a new release replaces the old stream. */
