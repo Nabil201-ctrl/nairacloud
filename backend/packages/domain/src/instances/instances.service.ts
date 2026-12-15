@@ -71,6 +71,7 @@ import {
 import { marketplaceAppPort } from '../provisioning/marketplace-app-install';
 import { SchedulerService } from '../scheduler/scheduler.service';
 import { isManualAllocation } from '../plans/allocation-mode';
+import { rateCardPrice, type RateCard } from './rate-card';
 
 /** Primary public website URL (web route on nairacloud.xyz). */
 export function platformWebsiteUrl(
@@ -430,8 +431,8 @@ export class InstancesService {
     // partner invoices. The instance is linked to the partner via partnerId.
     if (partnerProgram) {
       const pp = partnerProgram as any;
-      const rateCardPrice = pp.rateCard?.get(plan.slug);
-      const effectivePrice = rateCardPrice ?? plan.priceNgn * (1 - pp.wholesaleDiscount);
+      const overridePrice = rateCardPrice(pp.rateCard as RateCard, plan.slug);
+      const effectivePrice = overridePrice ?? plan.priceNgn * (1 - pp.wholesaleDiscount);
       const instance = await InstanceModel.create({
         userId,
         organizationId: orgId,
