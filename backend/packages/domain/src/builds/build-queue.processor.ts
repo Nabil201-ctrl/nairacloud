@@ -1,3 +1,4 @@
+import { deferContendedRelease, ReleaseLockBusyError } from './release-contention';
 import { buildWorkerConcurrency } from './worker-capacity';
 import { projectNpmCache, stripArchiveTopLevel } from './release-performance';
 import { guestSshEndpoint } from '../guest-cluster-storage';
@@ -64,7 +65,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
     this.runtimeTails.clear();
   }
 
-  async process(job: Job<{ buildId?: string; instanceId?: string; releaseId?: string; partnerId?: string }>): Promise<void> {
+  async process(job: Job<{ buildId?: string; instanceId?: string; releaseId?: string; partnerId?: string }>, token?: string): Promise<void> {
     if (job.name === JOBS.DEPLOY_RELEASE) {
       try {
         if (!job.data.releaseId || !job.data.partnerId) throw new Error('Release job is missing its release or partner ID');
@@ -72,6 +73,9 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
         await this.runReleaseDeployment(job.data.releaseId, job.data.partnerId, isFinalAttempt);
       } catch (err) {
+        if (err instanceof ReleaseLockBusyError) {
+          await deferContendedRelease(job, token, err);
+        }
         const message = err instanceof Error ? err.message : String(err);
         this.logger.error(`release deployment failed: release=${job.data.releaseId ?? 'unknown'} error=${message}`);
         const { releaseId, partnerId } = job.data;
@@ -269,8 +273,8 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
     const pidPath = `${releaseDir}/app.pid`;
 
     // A compare-and-set lock serializes deployments on one instance. A second
-    // project sharing a free instance waits for the first build instead of
-    // failing its job after a few seconds of retries.
+    // project is returned to the delayed queue, freeing the worker for other
+    // customers while the current release remains in control.
     const locked = await this.acquireInstanceLock(instance, partnerId, releaseKey);
 
     // Use the document returned by the lock operation, not the earlier read:
@@ -858,57 +862,46 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       }
     }
 
-    /**
-     * Acquire the per-instance build lock. Builds on one shared free instance
-     * are serialized, so a second project's release waits for the first one to
-     * finish instead of failing the BullMQ job after a few short retries.
-     */
+    /** Acquire the lock without holding a worker slot while another release
+     * builds. Stale-lock recovery retains the same ownership and route checks. */
     private async acquireInstanceLock(
       instance: any,
       partnerId: string,
       releaseKey: string,
-      waitMs = 15 * 60 * 1000,
     ): Promise<any> {
-      const deadline = Date.now() + waitMs;
-      for (;;) {
-        const locked = await InstanceModel.findOneAndUpdate(
-          {
-            _id: instance._id,
-            partnerId,
-            status: InstanceStatus.RUNNING,
-            $or: [
-              { deplogramPendingReleaseId: null },
-              { deplogramPendingReleaseId: releaseKey },
-            ],
-          },
-          { $set: { deplogramPendingReleaseId: releaseKey, updatedAt: new Date() } },
-          { new: true },
-        ).lean();
-        if (locked) return locked;
+      const claim = () => InstanceModel.findOneAndUpdate(
+        {
+          _id: instance._id,
+          partnerId,
+          deletedAt: null,
+          status: InstanceStatus.RUNNING,
+          $or: [
+            { deplogramPendingReleaseId: null },
+            { deplogramPendingReleaseId: releaseKey },
+          ],
+        },
+        { $set: { deplogramPendingReleaseId: releaseKey, updatedAt: new Date() } },
+        { new: true },
+      ).lean();
+      const locked = await claim();
+      if (locked) return locked;
 
-        // A crashed worker can leave a pending pointer behind. If no live job
-        // owns it, clear it so the queue can make progress.
-        const current = await InstanceModel.findOne({ _id: instance._id, partnerId })
-          .select({ deplogramPendingReleaseId: 1 })
-          .lean() as any;
-        const holder = current?.deplogramPendingReleaseId
-          ? String(current.deplogramPendingReleaseId)
-          : null;
-        if (holder && holder !== releaseKey) {
-          if (!(await this.pendingReleaseBlocksActivation(holder, partnerId))) {
-            await InstanceModel.updateOne(
-              { _id: instance._id, partnerId, deplogramPendingReleaseId: holder },
-              { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
-            );
-            continue;
-          }
-        }
-
-        if (Date.now() >= deadline) {
-          throw new Error('Timed out waiting for another deployment to finish activating on this instance');
-        }
-        await new Promise((resolve) => setTimeout(resolve, 5_000));
+      const current = await InstanceModel.findOne({
+        _id: instance._id, partnerId, deletedAt: null, status: InstanceStatus.RUNNING,
+      }).select({ deplogramPendingReleaseId: 1 }).lean() as any;
+      if (!current) throw new Error('Target instance is no longer running or owned by this partner');
+      const holder = current.deplogramPendingReleaseId ? String(current.deplogramPendingReleaseId) : null;
+      if (holder && holder !== releaseKey && !(await this.pendingReleaseBlocksActivation(holder, partnerId))) {
+        await InstanceModel.updateOne(
+          { _id: instance._id, partnerId, deplogramPendingReleaseId: holder, deletedAt: null, status: InstanceStatus.RUNNING },
+          { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
+        );
+        // Retry only once after safe stale-lock recovery; a racing claim is
+        // handled by the same queue deferral.
+        const recovered = await claim();
+        if (recovered) return recovered;
       }
+      throw new ReleaseLockBusyError();
     }
 
     private async addReleaseEvent(
