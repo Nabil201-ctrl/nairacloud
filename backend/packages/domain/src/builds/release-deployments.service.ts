@@ -1,3 +1,4 @@
+import { acquireWorkspaceSlot, workspaceAdmissionKey, workspaceBuildConcurrency, WORKSPACE_ADMISSION_COLLECTION, type WorkspaceOwner, type WorkspaceSlot } from './workspace-admission';
 import { guestArtifactCommitCommand, guestArtifactRestoreCommand, parseGuestArtifactCommit } from './release-performance';
 import type { SshSession } from '../nodes/onboarding/ssh-executor';
 import { ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
@@ -65,9 +66,23 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     @injectRedis() private readonly redis: Redis,
   ) {}
 
+  acquireWorkspaceAdmission(instance: WorkspaceOwner, partnerId: string, warn: (message: string) => void) {
+    return acquireWorkspaceSlot(
+      this.db().collection<WorkspaceSlot>(WORKSPACE_ADMISSION_COLLECTION),
+      workspaceAdmissionKey(instance, partnerId),
+      workspaceBuildConcurrency(this.config.get<string>('BUILD_WORKSPACE_CONCURRENCY')),
+      warn,
+    );
+  }
+
   async onModuleInit(): Promise<void> {
+    workspaceBuildConcurrency(this.config.get<string>('BUILD_WORKSPACE_CONCURRENCY'));
     const db = this.mongoose.connection.db;
     if (!db) throw new Error('MongoDB is not connected');
+    await db.collection(WORKSPACE_ADMISSION_COLLECTION).createIndex(
+      { expiresAt: 1 },
+      { expireAfterSeconds: 0, name: 'workspace_release_admission_expiry' },
+    );
     await db.collection('deplogramReleases').createIndex(
       { partnerId: 1, deploymentId: 1 },
       { unique: true, name: 'deplogram_release_partner_deployment_unique' },
