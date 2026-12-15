@@ -1,4 +1,4 @@
-import { deferContendedRelease, ReleaseLockBusyError } from './release-contention';
+import { deferContendedRelease, ReleaseContentionError, ReleaseLockBusyError, WorkspaceAdmissionBusyError } from './release-contention';
 import { buildWorkerConcurrency } from './worker-capacity';
 import { projectNpmCache, stripArchiveTopLevel } from './release-performance';
 import { guestSshEndpoint } from '../guest-cluster-storage';
@@ -73,7 +73,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
         await this.runReleaseDeployment(job.data.releaseId, job.data.partnerId, isFinalAttempt);
       } catch (err) {
-        if (err instanceof ReleaseLockBusyError) {
+        if (err instanceof ReleaseContentionError) {
           await deferContendedRelease(job, token, err);
         }
         const message = err instanceof Error ? err.message : String(err);
@@ -228,6 +228,24 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       status: InstanceStatus.RUNNING,
     }).lean() as any;
     if (!instance) throw new Error('Target instance is not running or is not owned by this partner');
+
+    const admission = await this.releases.acquireWorkspaceAdmission(
+      instance, partnerId, (message) => this.logger.warn(message),
+    );
+    if (!admission) throw new WorkspaceAdmissionBusyError();
+    try {
+      await this.activateRelease(release, instance, partnerId, isFinalAttempt);
+    } finally {
+      await admission.release();
+    }
+  }
+
+  private async activateRelease(
+    release: Awaited<ReturnType<ReleaseDeploymentsService['findForWorker']>>,
+    instance: any,
+    partnerId: string,
+    isFinalAttempt: boolean,
+  ): Promise<void> {
 
     // Recover from a release that crashed or exhausted its retries while
     // holding the instance lock. Only a release whose job is still queued or
