@@ -6,8 +6,9 @@ import {
 } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { apiFetch, ApiError } from "@/lib/api-client";
+import { apiFetch } from "@/lib/api-client";
 import { notifyError } from "@/lib/notify-error";
+import { deploymentInProgress, deploymentKeys, deploymentSchema } from "@/features/deployments/deployments";
 
 export const projectEnvVarSchema = z.object({
   key: z.string().min(1),
@@ -58,7 +59,7 @@ export const projectListQuery = () =>
     queryKey: projectKeys.list(),
     queryFn: () =>
       apiFetch<ProjectList>("/v1/projects", { schema: projectListSchema }),
-    staleTime: 30_000,
+    refetchInterval: (query) => query.state.data?.some(({ state }) => deploymentInProgress(state)) ? 5000 : false,
   });
 
 export function useProjects() {
@@ -84,15 +85,14 @@ export const createProjectSchema = z.object({
   runtime: z.string().min(1).optional(),
   config: projectConfigSchema,
   env: z.array(projectEnvVarSchema),
-  /** Optional: deploy onto an existing running instance you already own. */
-  targetInstanceId: z.string().min(1).optional(),
+  targetInstanceId: z.string().min(1),
 });
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 
 export const createProjectResponseSchema = z.object({
   project: projectSchema,
-  deployment: z.any(),
+  deployment: deploymentSchema,
 });
 
 export type CreateProjectResponse = z.infer<typeof createProjectResponseSchema>;
@@ -108,10 +108,28 @@ export function useCreateProject() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: projectKeys.all });
+      void queryClient.invalidateQueries({ queryKey: deploymentKeys.all });
     },
     onError: (error) => {
       notifyError(error, "We couldn't create your project.");
     },
+  });
+}
+
+export function useDeployProject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, targetInstanceId }: { id: string; targetInstanceId?: string }) =>
+      apiFetch(`/v1/projects/${encodeURIComponent(id)}/deploy`, {
+        method: "POST",
+        json: { targetInstanceId },
+        schema: deploymentSchema,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.all });
+      void queryClient.invalidateQueries({ queryKey: deploymentKeys.all });
+    },
+    onError: (error) => notifyError(error, "We couldn't deploy your project."),
   });
 }
 
@@ -128,10 +146,10 @@ export function useUpdateProject() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...input }: { id: string } & UpdateProjectInput) =>
-      apiFetch<{ project: Project }>(`/v1/projects/${id}`, {
+      apiFetch<Project>(`/v1/projects/${id}`, {
         method: "PATCH",
         json: input,
-        schema: z.object({ project: projectSchema }),
+        schema: projectSchema,
       }),
     onSuccess: (_, { id }) => {
       void queryClient.invalidateQueries({ queryKey: projectKeys.all });

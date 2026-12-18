@@ -1,3 +1,4 @@
+import type { Deployment } from '@nairacloud/mongoose';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString, IsIn } from 'class-validator';
 
@@ -17,7 +18,7 @@ export class DeploymentCommitDto {
 
 export class DeploymentConfigSnapshotDto {
   @ApiProperty({ example: '22.14.0' })
-  runtimeVersion!: string;
+  runtimeVersion!: string | null;
 
   @ApiPropertyOptional({ example: 'npm run build' })
   buildCommand!: string | null;
@@ -156,4 +157,33 @@ export class NameAvailabilityDto {
 
   @ApiPropertyOptional({ example: 'storefront-2' })
   suggestion!: string | null;
+}
+
+export function toDeploymentDto(deployment: Deployment): DeploymentDto {
+  return {
+    id: deployment.id,
+    projectId: deployment.projectId,
+    projectName: deployment.projectName,
+    runtime: deployment.runtime,
+    state: deployment.state,
+    live: deployment.live,
+    commit: {
+      sha: deployment.commit?.sha ?? '',
+      message: deployment.commit?.message ?? '',
+      branch: deployment.commit?.branch ?? '',
+      author: { name: deployment.commit?.author?.name ?? 'GitHub', avatarUrl: deployment.commit?.author?.avatarUrl ?? null },
+    },
+    trigger: deployment.trigger,
+    createdAt: deployment.createdAt.toISOString(),
+    durationSeconds: deployment.durationSeconds ?? null,
+    url: deployment.url ?? null,
+    config: {
+      runtimeVersion: deployment.config?.runtimeVersion ?? null,
+      buildCommand: deployment.config?.buildCommand ?? null,
+      startCommand: deployment.config?.startCommand ?? null,
+      port: deployment.config?.port ?? null,
+    },
+    previousLiveId: deployment.previousLiveId ?? null,
+    instanceId: deployment.instanceId ?? null,
+  };
 }

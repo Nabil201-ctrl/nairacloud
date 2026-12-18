@@ -1685,6 +1685,7 @@ const deploymentSchema = new Schema(
     /** NairaCloud instance this deployment runs on. */
     instanceId: { type: String, index: true },
     previousLiveId: { type: String },
+    submissionError: { type: String },
     durationSeconds: { type: Number },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },

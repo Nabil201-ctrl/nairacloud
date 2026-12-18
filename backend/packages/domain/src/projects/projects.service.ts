@@ -1,12 +1,14 @@
-import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AppError } from '@nairacloud/common';
 import {
-  InstanceModel,
   ProjectModel,
-  DeploymentModel,
   type Project,
   type Deployment,
 } from '@nairacloud/mongoose';
+import { DeploymentsService } from '../deployments/deployments.service';
+import { githubRepository } from '../deployments/github-source';
+
+type ProjectRow = Omit<Project, 'id'> & { _id: string };
 
 type ProjectSummary = {
   id: string;
@@ -18,27 +20,31 @@ type ProjectSummary = {
   branch: string;
   targetInstanceId: string | null;
   updatedAt: Date;
+  config: Project['config'];
+  env: Project['env'];
+  envCount: number;
   latest: Deployment | null;
   recent: string[];
 };
 
 @Injectable()
 export class ProjectsService {
+  constructor(private readonly deployments: DeploymentsService) {}
   async listProjects(userId: string, workspaceId: string): Promise<ProjectSummary[]> {
     const projects = await ProjectModel.find({ userId, workspaceId })
       .sort({ updatedAt: -1 })
-      .lean();
+      .lean<ProjectRow[]>();
     const summaries: ProjectSummary[] = [];
     for (const project of projects) {
-      summaries.push(await this.summarize(project as unknown as Project, false));
+      summaries.push(await this.summarize({ ...project, id: String(project._id) } as Project));
     }
     return summaries;
   }
 
   async getProject(id: string, userId: string, workspaceId: string): Promise<Project | null> {
-    const project = await ProjectModel.findOne({ _id: id, userId, workspaceId }).lean();
+    const project = await ProjectModel.findOne({ _id: id, userId, workspaceId }).lean<ProjectRow | null>();
     if (!project) return null;
-    return project as unknown as Project;
+    return { ...project, id: String(project._id) } as Project;
   }
 
   async createProject(
@@ -73,32 +79,17 @@ export class ProjectsService {
     const clash = await ProjectModel.findOne({ workspaceId, slug }).lean();
     if (clash) throw new AppError('PROJECT_EXISTS', 'A project with that name already exists', 409);
 
-    let targetInstanceId: string | null = null;
+    const repository = githubRepository(input.repository);
+    const targetInstanceId = input.targetInstanceId;
+    await this.deployments.requireTarget({ userId, workspaceId, organizationId, targetInstanceId });
 
-    // Buy-and-run: deploy onto an existing running instance you already own.
-    if (input.targetInstanceId) {
-      const targetInstance = await InstanceModel.findOne({
-        _id: input.targetInstanceId,
-        workspaceId,
-      }).lean();
-      if (!targetInstance || (targetInstance as any).status !== 'RUNNING') {
-        throw new UnprocessableEntityException(
-          'Choose a running NairaCloud instance in the current workspace as the deploy target.',
-        );
-      }
-      targetInstanceId = input.targetInstanceId;
-    }
-
-    // GitHub-connect (Vercel-style) deploy: platform runs your app on its
-    // managed runtime. No cluster provisioning required up front — upgrade
-    // your plan / connect an instance later if needed.
     const project = await ProjectModel.create({
       organizationId,
       workspaceId,
       userId,
       name: input.name.trim(),
       slug,
-      repository: input.repository,
+      repository,
       branch: input.branch,
       runtime: input.runtime ?? 'nextjs',
       config: input.config ?? { buildCommand: null, startCommand: null, port: null, rootDirectory: null },
@@ -108,21 +99,35 @@ export class ProjectsService {
       pendingImage: null,
       status: 'ACTIVE',
     });
-    const projectDoc = project as unknown as Project;
+    const projectDoc = { ...project.toObject(), id: String(project._id) } as Project;
+    let deployment: Deployment;
+    try {
+      deployment = await this.deployments.start(projectDoc);
+    } catch (error) {
+      // Source validation failed before submission. Leave the name available for a corrected request.
+      await ProjectModel.deleteOne({ _id: projectDoc.id, userId, workspaceId });
+      throw error;
+    }
+    return { project: this.toSummary(projectDoc, [deployment]), deployment };
+  }
 
-    const deployment = await this.createDeployment(
-      userId,
-      workspaceId,
-      organizationId,
-      projectDoc,
-      {
-        trigger: 'git',
-        commitSha: 'seed',
-        commitMessage: 'Initial deploy',
-        author: { name: 'System' },
-      },
-    );
-    return { project: await this.summarize(projectDoc, false), deployment };
+  async deployProject(id: string, userId: string, workspaceId: string, targetInstanceId?: string) {
+    const project = await this.requireOwnedProject(id, userId, workspaceId);
+    if (targetInstanceId && project.targetInstanceId !== targetInstanceId) {
+      if (project.targetInstanceId) {
+        throw new ConflictException('This project already has a deployment target.');
+      }
+      await this.deployments.requireTarget({ ...project, targetInstanceId });
+      const bound = await ProjectModel.updateOne(
+        { _id: id, userId, workspaceId, targetInstanceId: null },
+        { $set: { targetInstanceId, updatedAt: new Date() } },
+      );
+      if (!bound.matchedCount) {
+        throw new ConflictException('The project was updated. Refresh it before deploying.');
+      }
+      project.targetInstanceId = targetInstanceId;
+    }
+    return this.deployments.start(project, { trigger: 'manual' });
   }
 
   async updateProject(
@@ -163,9 +168,9 @@ export class ProjectsService {
       { _id: id, userId, workspaceId },
       { $set: updates },
       { new: true },
-    ).lean();
+    ).lean<ProjectRow | null>();
     if (!updated) return null;
-    return updated as unknown as Project;
+    return { ...updated, id: String(updated._id) } as Project;
   }
 
   async deleteProject(id: string, userId: string, workspaceId: string): Promise<void> {
@@ -179,7 +184,7 @@ export class ProjectsService {
     workspaceId: string,
   ): Promise<{ key: string; value: string | null }[]> {
     await this.requireOwnedProject(id, userId, workspaceId);
-    const project = await ProjectModel.findOne({ _id: id, userId, workspaceId }).lean();
+    const project = await ProjectModel.findOne({ _id: id, userId, workspaceId }).lean<ProjectRow | null>();
     return (project as any)?.env ?? [];
   }
 
@@ -212,9 +217,9 @@ export class ProjectsService {
       .slice(0, 48);
     const exists = await ProjectModel.findOne({ workspaceId, slug }).lean();
     if (exists) {
-      return { available: false, url: `${slug}.nairacloud.app`, suggestion: null };
+      return { available: false, url: slug, suggestion: null };
     }
-    return { available: true, url: `${slug}.nairacloud.app`, suggestion: null };
+    return { available: true, url: slug, suggestion: null };
   }
 
   private async requireOwnedProject(
@@ -227,63 +232,33 @@ export class ProjectsService {
     return project;
   }
 
-  private async summarize(project: Project, _withConfig: boolean): Promise<ProjectSummary> {
-    const deployments = (await DeploymentModel.find({ projectId: project.id })
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .lean()) as any[];
+  async summarize(project: Project): Promise<ProjectSummary> {
+    return this.toSummary(project, await this.deployments.listDeployments(project.userId, project.workspaceId, project.id));
+  }
+
+  private toSummary(project: Project, deployments: Deployment[]): ProjectSummary {
     const latest = deployments[0] ?? null;
-    const state = latest?.state ?? 'QUEUED';
-    const url = state === 'RUNNING' && latest ? (latest.url ?? null) : null;
+    const env = project.env ?? [];
     return {
       id: project.id,
       name: project.name,
       runtime: project.runtime,
-      state,
-      url,
+      state: latest?.state ?? 'QUEUED',
+      url: deployments.find((deployment) => deployment.live)?.url ?? null,
       repository: project.repository,
       branch: project.branch,
       targetInstanceId: project.targetInstanceId ?? null,
       updatedAt: project.updatedAt,
-      latest: latest as any,
-      recent: deployments.map((d: any) => d.state),
-    };
-  }
-
-  private async createDeployment(
-    userId: string,
-    workspaceId: string,
-    organizationId: string,
-    project: Project,
-    input: { trigger: string; commitSha: string; commitMessage: string; author: any },
-  ): Promise<Deployment> {
-    const deployment = await DeploymentModel.create({
-      organizationId,
-      workspaceId,
-      userId,
-      projectId: project.id,
-      projectName: project.name,
-      runtime: project.runtime,
-      state: 'QUEUED',
-      trigger: input.trigger,
-      live: false,
-      commit: {
-        sha: input.commitSha,
-        message: input.commitMessage,
-        branch: project.branch,
-        author: input.author,
-      },
       config: {
-        runtimeVersion: null,
         buildCommand: project.config?.buildCommand ?? null,
         startCommand: project.config?.startCommand ?? null,
         port: project.config?.port ?? null,
+        rootDirectory: project.config?.rootDirectory ?? null,
       },
-      url: null,
-      instanceId: project.targetInstanceId ?? null,
-      previousLiveId: null,
-      durationSeconds: null,
-    });
-    return deployment as unknown as Deployment;
+      env,
+      envCount: env.length,
+      latest,
+      recent: deployments.slice(0, 10).map((deployment) => deployment.state),
+    };
   }
 }

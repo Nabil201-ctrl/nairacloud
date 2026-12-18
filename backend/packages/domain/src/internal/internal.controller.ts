@@ -21,7 +21,7 @@ import { AppError, Public, aes256GcmDecrypt, rawResponse, SkipCsrf } from '@nair
 import { SkipThrottle } from '@nestjs/throttler';
 import { createHash, randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
-import { InstanceModel, NodeModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
+import { effectiveNodeStatus, InstanceModel, NodeModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
 import { InstancesService } from '../instances/instances.service';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
@@ -299,19 +299,43 @@ export class InternalController {
   ) {
     const skip = (Math.max(page, 1) - 1) * Math.max(limit, 1);
     const instances = await InstanceModel.find(this.workspaceInstanceScope(workspaceId, organizationId)).skip(skip).limit(limit).lean() as LeanDoc[];
+    const nodeIds = [...new Set(instances.map((i) => i.nodeId).filter(Boolean).map(String))];
+    const nodes = nodeIds.length
+      ? await NodeModel.find({ _id: { $in: nodeIds } })
+        .select({ ip: 1, ipv6: 1, status: 1, lastHeartbeatAt: 1 })
+        .lean() as Array<{ _id: string; ip?: string; ipv6?: string; status?: string; lastHeartbeatAt?: Date }>
+      : [];
+    const nodeById = new Map(nodes.map((node) => [String(node._id), node]));
+    const planIds = [...new Set(instances.map((i) => i.planId).filter(Boolean).map(String))];
+    const plans = planIds.length
+      ? await PlanModel.find({ _id: { $in: planIds } }).lean() as LeanDoc[]
+      : [];
+    const planById = new Map(plans.map((plan) => [String(plan._id), plan]));
     return {
-      items: instances.map((i) => ({
-        id: String(i._id),
-        hostname: i.hostname,
-        status: i.status,
-        region: i.region ?? null,
-        ip: i.ip ?? null,
-        image: i.image ?? null,
-        plan: i.planId ? { cpu: 0, ramMb: 0, storageGb: 0 } : undefined,
-        cpu: 0,
-        ramMb: 0,
-        storageGb: 0,
-      })),
+      items: instances.map((i) => {
+        const node = i.nodeId ? nodeById.get(String(i.nodeId)) : undefined;
+        const plan = i.planId ? planById.get(String(i.planId)) : undefined;
+        return {
+          id: String(i._id),
+          hostname: i.hostname,
+          status: i.status,
+          region: i.region ?? null,
+          ip: i.ip ?? null,
+          image: i.image ?? null,
+          // Deplogram needs the host's health to avoid submitting to a cluster
+          // whose node is unreachable. The container can still report RUNNING
+          // long after its node has gone offline.
+          nodeStatus: node ? effectiveNodeStatus(node) : null,
+          nodeIp: node?.ip ?? null,
+          nodeIpv6: node?.ipv6 ?? null,
+          plan: plan
+            ? { cpu: plan.cpu, ramMb: plan.ramMb, storageGb: plan.storageGb }
+            : i.planId ? { cpu: 0, ramMb: 0, storageGb: 0 } : undefined,
+          cpu: plan?.cpu ?? 0,
+          ramMb: plan?.ramMb ?? 0,
+          storageGb: plan?.storageGb ?? 0,
+        };
+      }),
     };
   }
 
@@ -327,7 +351,7 @@ export class InternalController {
     // The instance IP is the guest's private container address. Platform DNS
     // must point at the node's public address, so expose it explicitly.
     const node = instance.nodeId
-      ? await NodeModel.findById(instance.nodeId).select({ ip: 1, ipv6: 1 }).lean() as LeanDoc | null
+      ? await NodeModel.findById(instance.nodeId).select({ ip: 1, ipv6: 1, status: 1, lastHeartbeatAt: 1 }).lean() as { ip?: string; ipv6?: string; status?: string; lastHeartbeatAt?: Date } | null
       : null;
     return {
       id: String(instance._id),
@@ -335,6 +359,7 @@ export class InternalController {
       status: instance.status,
       region: instance.region,
       ip: instance.ip,
+      nodeStatus: node ? effectiveNodeStatus(node) : null,
       nodeIp: node?.ip ?? null,
       nodeIpv6: node?.ipv6 ?? null,
       image: instance.image,
@@ -647,8 +672,9 @@ export class InternalController {
   async getPlatformRelease(
     @Param('workspaceId') workspaceId: string,
     @Param('releaseId') releaseId: string,
+    @Query('includeLogs') includeLogs?: string,
   ) {
-    return this.releases.getForWorkspace(workspaceId, releaseId);
+    return this.releases.getForWorkspace(workspaceId, releaseId, { includeLogs: includeLogs !== 'false' });
   }
 
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/storage/artifacts')

@@ -1,6 +1,8 @@
+import { isIP } from 'node:net';
+import { isAccountRelease, releaseInstanceScope } from './release-instance-scope';
 import { deferContendedRelease, ReleaseContentionError, ReleaseLockBusyError, WorkspaceAdmissionBusyError } from './release-contention';
 import { buildWorkerConcurrency } from './worker-capacity';
-import { projectNpmCache, stripArchiveTopLevel } from './release-performance';
+import { GUEST_ARCHIVE_VALIDATED, guestArchiveValidationCommand, guestArtifactArchiveCommand, guestBuiltArchiveValidationCommand, projectNpmCache, stripArchiveTopLevel } from './release-performance';
 import { guestSshEndpoint } from '../guest-cluster-storage';
 import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -10,12 +12,27 @@ import { JOBS, QUEUES } from '@nairacloud/common';
 import { aes256GcmDecrypt } from '@nairacloud/common';
 import { BuildJobModel, InstanceModel, InstanceStatus, NodeModel, PlanModel } from '@nairacloud/mongoose';
 import { AdapterRegistry } from '@nairacloud/provider-adapter';
-import { normalizeRoutes, hostsForRoute, type SiteRoute } from '../instances/site-routes';
+import { PlatformDnsService } from '../platform-dns/platform-dns.service';
+import { normalizeRoutes, hostsForRoute, platformRouteHostname, type SiteRoute } from '../instances/site-routes';
 import { ReleaseDeploymentsService } from './release-deployments.service';
 import { SshSession, SshLiveEvent } from '../nodes/onboarding/ssh-executor';
 import { ProvisioningService } from '../provisioning/provisioning.service';
 import { LogsService } from '../logs/logs.service';
 import { BillingService } from '../billing/billing.service';
+
+const NODE_RUNTIME_CHECK = "command -v npm >/dev/null && node -e 'process.exit(Number(process.versions.node.split(\".\")[0]) >= 22 ? 0 : 1)'";
+const NODE_RUNTIME_INSTALL = [
+  'set -eu',
+  'export DEBIAN_FRONTEND=noninteractive',
+  'apt-get update -qq',
+  'apt-get -o DPkg::Lock::Timeout=180 install -y -qq --no-install-recommends ca-certificates curl gnupg',
+  'installer=$(mktemp)',
+  "trap 'rm -f -- \"$installer\"' EXIT",
+  'curl -fsSL --max-time 60 https://deb.nodesource.com/setup_22.x -o "$installer"',
+  'bash "$installer"',
+  'apt-get -o DPkg::Lock::Timeout=180 install -y -qq --no-install-recommends nodejs',
+  NODE_RUNTIME_CHECK,
+].join('\n');
 
 const BUILD_TIMEOUT_MS = 300_000;
 const INSTANCE_READY_TIMEOUT_MS = 300_000;
@@ -47,6 +64,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
     private readonly releases: ReleaseDeploymentsService,
     private readonly adapters: AdapterRegistry,
     private readonly config: ConfigService,
+    private readonly platformDns: PlatformDnsService,
     @InjectQueue(QUEUES.BUILDS) private readonly builds: Queue,
   ) {
     super();
@@ -88,7 +106,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           }).catch(() => false);
           if (changed) {
             await InstanceModel.updateOne(
-              { partnerId, deplogramPendingReleaseId: releaseId, deplogramActiveReleaseId: { $ne: releaseId } },
+              { ...releaseInstanceScope(partnerId), deplogramPendingReleaseId: releaseId, deplogramActiveReleaseId: { $ne: releaseId } },
               { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
             ).catch(() => undefined);
           }
@@ -121,7 +139,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       const release = await this.releases.findForWorker(releaseId, partnerId);
       if (!['PENDING', 'RUNNING', 'RETRYING'].includes(release.status)) return;
       const instance = await InstanceModel.findOne({
-        _id: release.instanceId, partnerId, deletedAt: null,
+        _id: release.instanceId, ...releaseInstanceScope(partnerId), deletedAt: null,
       }).select({ deplogramPendingReleaseId: 1, deplogramActiveReleaseId: 1 })
         .lean<{ deplogramPendingReleaseId?: string; deplogramActiveReleaseId?: string } | null>();
       const committed = instance?.deplogramActiveReleaseId === releaseId;
@@ -136,7 +154,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         });
       if (changed && committed) {
         await InstanceModel.updateOne(
-          { _id: release.instanceId, partnerId, deplogramPendingReleaseId: releaseId },
+          { _id: release.instanceId, ...releaseInstanceScope(partnerId), deplogramPendingReleaseId: releaseId },
           { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
         );
       }
@@ -221,7 +239,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
 
     const instance = await InstanceModel.findOne({
       _id: release.instanceId,
-      partnerId,
+      ...releaseInstanceScope(partnerId),
       // A free-tier workspace shares one instance between several projects, so
       // the instance is not owned by a single deplogramProjectId.
       deletedAt: null,
@@ -256,7 +274,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
     if (pendingId && pendingId !== String(release._id)) {
       if (!(await this.pendingReleaseBlocksActivation(pendingId, partnerId))) {
         await InstanceModel.updateOne(
-          { _id: instance._id, partnerId, deplogramPendingReleaseId: pendingId },
+          { _id: instance._id, ...releaseInstanceScope(partnerId), deplogramPendingReleaseId: pendingId },
           { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
         );
         instance.deplogramPendingReleaseId = null;
@@ -274,7 +292,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         error: null,
       });
       await InstanceModel.updateOne(
-        { _id: instance._id, partnerId, deplogramPendingReleaseId: String(release._id) },
+        { _id: instance._id, ...releaseInstanceScope(partnerId), deplogramPendingReleaseId: String(release._id) },
         { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
       );
       return;
@@ -285,6 +303,9 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       : null;
     if (!node?.agentUrl || !node?.agentHmacSecret) throw new Error('Target instance node has no configured agent connection');
     const { host: sshHost, port: sshPort } = guestSshEndpoint(instance, node);
+    const guestIp = String(instance.ip ?? '');
+    const addressFamily = isIP(guestIp);
+    const healthHost = addressFamily === 6 ? `[${guestIp}]` : addressFamily === 4 ? guestIp : '127.0.0.1';
 
     const releaseKey = String(release._id);
     const releaseDir = `/opt/nairacloud/deplogram/releases/${releaseKey}`;
@@ -301,7 +322,6 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
     // Guarantee this project never takes another project's live route. Two
     // concurrent submissions may have computed the same label before either
     // release existed; the check runs now, when both records are visible.
-    const routeLabel = await this.releases.ensureExclusiveRouteLabel(release, partnerId);
     const originalRoutes = normalizeRoutes(lockedInstance.routes, {
       webOriginPort: lockedInstance.webOriginPort,
       customDomains: release.customDomains,
@@ -314,6 +334,13 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       release.projectId,
       releaseKey,
     );
+    const reservedLabels = isAccountRelease(partnerId)
+      ? originalRoutes.filter((route) => route.label !== previousForProject?.routeLabel).map((route) => route.label)
+      : [];
+    const routeLabel = await this.releases.ensureExclusiveRouteLabel(release, partnerId, reservedLabels);
+    if (!platformRouteHostname(routeLabel, instance.hostname)) {
+      throw new Error('The deployment route and instance hostname are too long for a public URL');
+    }
     const previousReleaseId = previousForProject ? String(previousForProject._id) : null;
     const previousReleasePort = previousForProject?.candidatePort
       ? Number(previousForProject.candidatePort)
@@ -397,7 +424,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       let candidateAlreadyHealthy = false;
       if (initialPid.code === 0) {
         const probe = await ssh.exec(
-          `curl -fsS --max-time 2 ${this.shellQuote(`http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`)} >/dev/null`,
+          `curl -fsS --max-time 2 ${this.shellQuote(`http://${healthHost}:${candidatePort}${release.healthPath || '/'}`)} >/dev/null`,
           5_000,
           { enableGroqObserver: false },
         );
@@ -436,31 +463,14 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         const hasBuiltArtifact = Boolean(release.artifactFileId && release.artifactSha256);
         await this.releases.restoreReleaseArtifactOnGuest(release, hasBuiltArtifact, archivePath, ssh);
 
-        const entryCount = await ssh.exec(
-          `set -o pipefail; tar -tzf ${this.shellQuote(archivePath)} | wc -l`,
-          60_000,
-          { enableGroqObserver: false },
-        );
-        const parsedEntryCount = Number(entryCount.out.trim());
-        if (entryCount.code !== 0 || !Number.isSafeInteger(parsedEntryCount) || parsedEntryCount < 1 || parsedEntryCount > 20_000) {
-          throw new Error('Artifact must contain between 1 and 20,000 filesystem entries');
-        }
-        const listing = await ssh.exec(`tar -tvzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
-        if (listing.code !== 0) throw new Error(`Artifact is not a readable gzip tar archive: ${listing.out.slice(-500)}`);
-        const entries = listing.out.split('\n').filter(Boolean);
-        if (entries.some((line) => !['-', 'd'].includes(line[0]))) {
-          throw new Error('Artifact contains a symbolic link, hard link, or special file; only regular files and directories are accepted');
-        }
-        const sizeCheck = await ssh.exec(
-          `tar -tvzf ${this.shellQuote(archivePath)} | awk '{ total += $3; if (total > 536870912) exit 1 } END { if (total > 536870912) exit 1 }'`,
-          60_000,
-          { enableGroqObserver: false },
-        );
-        if (sizeCheck.code !== 0) throw new Error('Expanded artifact exceeds the 512 MiB deployment limit');
-        const names = await ssh.exec(`tar -tzf ${this.shellQuote(archivePath)}`, 60_000, { enableGroqObserver: false });
-        if (names.code !== 0) throw new Error('Could not inspect artifact paths');
-        if (names.out.split('\n').some((name) => name.startsWith('/') || name.split(/[\\/]/).includes('..') || name.includes('\\'))) {
-          throw new Error('Artifact contains an unsafe path');
+        const validationCommand = hasBuiltArtifact
+          ? guestBuiltArchiveValidationCommand(archivePath)
+          : guestArchiveValidationCommand(archivePath);
+        const validation = await ssh.exec(validationCommand, hasBuiltArtifact ? BUILD_TIMEOUT_MS : 60_000, {
+          enableGroqObserver: false,
+        });
+        if (validation.code !== 0 || !validation.out.trimEnd().endsWith(GUEST_ARCHIVE_VALIDATED)) {
+          throw new Error(`Artifact validation failed: ${validation.out.slice(-500)}`);
         }
         // Extract the source snapshot into the release directory. When the
         // archive has a single top-level folder, strip it so rootDirectory
@@ -481,30 +491,35 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         // A Node project needs its dependencies even when the client only sent
         // a start command. Default the install step instead of failing later
         // with a missing node_modules directory.
-        const hasPackageJson = !hasBuiltArtifact && (
+        const hasPackageJson = (
           await ssh.exec(`test -f ${this.shellQuote(`${appDirectory}/package.json`)}`, 10_000, { enableGroqObserver: false })
         ).code === 0;
 
         // Fresh instances start from a minimal Ubuntu image without a language
         // runtime. Install Node.js on demand so a JavaScript deployment does not
         // fail with exit code 127 (command not found).
-        const needsNode = !hasBuiltArtifact && (
+        const needsNode = (
           hasPackageJson ||
           /^(npm|npx|yarn|pnpm|bun|node)\b/.test((release.installCommand ?? '').trim()) ||
-          /^(npm|npx|yarn|pnpm|bun|node)\b/.test((release.startCommand ?? '').trim())
+          /^\(?(npm|npx|yarn|pnpm|bun|node)\b/.test((release.startCommand ?? '').trim())
         );
         if (needsNode) {
+          // Every JavaScript release needs a current runtime. The distribution
+          // packages are too old for modern dependencies (Ubuntu 22.04 still
+          // ships Node 12, which cannot parse optional chaining), so the
+          // NodeSource build is installed for partner and account releases
+          // alike and the check rejects a preinstalled stale runtime.
           const nodeCheck = await ssh.exec(
-            `sh -lc 'command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1'`,
+            NODE_RUNTIME_CHECK,
             10_000,
             { enableGroqObserver: false },
           );
           if (nodeCheck.code !== 0) {
             await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'running', 'Installing Node.js runtime');
             liveLog?.step('runtime');
-            liveLog?.command('apt-get update && apt-get install -y nodejs npm');
+            liveLog?.command('# Installing the Node.js runtime and npm');
             const runtimeInstall = await ssh.exec(
-              `sh -lc 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends nodejs npm'`,
+              NODE_RUNTIME_INSTALL,
               600_000,
               {
                 enableGroqObserver: false,
@@ -525,7 +540,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
 
         let installCommand = release.installCommand;
         if (!hasBuiltArtifact && !installCommand && hasPackageJson) {
-          installCommand = 'npm install --no-audit --no-fund --prefer-offline';
+          installCommand = 'if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund --prefer-offline; fi';
         }
         if (!hasBuiltArtifact && installCommand) {
           await this.addReleaseEvent(releaseKey, partnerId, 'install', 'running', 'Installing dependencies');
@@ -557,15 +572,17 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         }
 
         let buildCommand = release.buildCommand;
-        // A default `npm run build` must not fail an app whose package.json has
-        // no build script (plain Express/Node services).
-        if (!hasBuiltArtifact && buildCommand && hasPackageJson && /^npm\s+run\s+build(?:\s|$)/.test(buildCommand.trim())) {
+        // Use the repository's build script for projects which leave Build
+        // blank. A plain Node service can start without a build script.
+        if (!hasBuiltArtifact && hasPackageJson && (!buildCommand || buildCommand.trim() === 'npm run build')) {
           const scriptCheck = await ssh.exec(
             `sh -lc ${this.shellQuote(`cd ${this.shellQuote(appDirectory)} && node -e "const s=(require('./package.json').scripts||{}); process.exit(s.build?0:1)"`)}`,
             10_000,
             { enableGroqObserver: false },
           );
-          if (scriptCheck.code !== 0) {
+          if (scriptCheck.code === 0) {
+            buildCommand ??= 'npm run build';
+          } else {
             buildCommand = null;
             await this.addReleaseEvent(releaseKey, partnerId, 'build', 'skipped', 'No build script in package.json');
           }
@@ -614,9 +631,16 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           // rollback will restore these bytes rather than rebuilding source.
           try {
             await ssh.mustExec(
-              `tar --no-same-owner --no-same-permissions --warning=no-file-changed -czf ${this.shellQuote(builtArchivePath)} --exclude='./.git' -C ${this.shellQuote(releaseDir)} .`,
+              guestArtifactArchiveCommand(releaseDir, builtArchivePath),
               120_000,
             );
+            // Fail now, with the reason, rather than during a later restore.
+            const artifactValidation = await ssh.exec(guestBuiltArchiveValidationCommand(builtArchivePath), BUILD_TIMEOUT_MS, {
+              enableGroqObserver: false,
+            });
+            if (artifactValidation.code !== 0 || !artifactValidation.out.trimEnd().endsWith(GUEST_ARCHIVE_VALIDATED)) {
+              throw new Error(`Artifact validation failed: ${artifactValidation.out.slice(-500)}`);
+            }
             const artifactStartedAt = Date.now();
             const stored = await this.releases.storeBuiltArtifactOnGuest(release, partnerId, builtArchivePath, ssh);
             this.logger.log(`release artifact persisted: release=${releaseKey} bytes=${stored.artifactBytes} elapsedMs=${Date.now() - artifactStartedAt}`);
@@ -654,7 +678,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         await this.addReleaseEvent(releaseKey, partnerId, 'deploy', 'succeeded', 'Application started');
       }
 
-      const healthUrl = `http://127.0.0.1:${candidatePort}${release.healthPath || '/'}`;
+      const healthUrl = `http://${healthHost}:${candidatePort}${release.healthPath || '/'}`;
       liveLog?.step('runtime');
       liveLog?.command(`curl -fsS --max-time 2 ${healthUrl}`);
       let healthy = false;
@@ -729,7 +753,6 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           label: route.label,
           originPort: route.originPort,
           hosts: hostsForRoute(route, instance.hostname, node.ip, node.ipv6),
-          hostOrigin: true,
         }));
 
       activationAttempted = true;
@@ -739,7 +762,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       const committed = await InstanceModel.findOneAndUpdate(
         {
           _id: instance._id,
-          partnerId,
+          ...releaseInstanceScope(partnerId),
           status: InstanceStatus.RUNNING,
           deletedAt: null,
           deplogramPendingReleaseId: releaseKey,
@@ -760,6 +783,9 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       ).lean();
       if (!committed) throw new Error('Production pointer changed during activation; restoring the previous edge route');
 
+      await this.platformDns.syncInstance({
+        id: edgeRef.instanceId, hostname: instance.hostname,
+      }, nextRoutes.filter((route) => route.label === routeLabel), node.ip, node.ipv6);
       await this.releases.update(releaseKey, partnerId, {
         status: 'ACTIVE',
         activatedAt: new Date(),
@@ -771,7 +797,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       try {
         const deplogramApiUrl = this.config.get<string>('DEPLOGRAM_API_URL');
         const internalKey = this.config.get<string>('INTERNAL_API_KEY');
-        if (deplogramApiUrl && internalKey) {
+        if (!isAccountRelease(partnerId) && deplogramApiUrl && internalKey) {
           await fetch(`${deplogramApiUrl}/v1/deployments/internal/${release.deploymentId}/sync-dns`, {
             method: 'POST',
             headers: {
@@ -840,7 +866,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           await edgeAdapter.setInstanceRoutes(edgeRef, oldPayload);
           safeToStopCandidate = true;
           await InstanceModel.updateOne(
-            { _id: instance._id, partnerId, $or: [{ deplogramPendingReleaseId: releaseKey }, { deplogramActiveReleaseId: releaseKey }] },
+            { _id: instance._id, ...releaseInstanceScope(partnerId), $or: [{ deplogramPendingReleaseId: releaseKey }, { deplogramActiveReleaseId: releaseKey }] },
             {
               $set: {
                 routes: previousRoutes,
@@ -857,7 +883,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         }
       } else {
         await InstanceModel.updateOne(
-          { _id: instance._id, partnerId, deplogramPendingReleaseId: releaseKey },
+          { _id: instance._id, ...releaseInstanceScope(partnerId), deplogramPendingReleaseId: releaseKey },
           { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
         );
       }
@@ -890,7 +916,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       const claim = () => InstanceModel.findOneAndUpdate(
         {
           _id: instance._id,
-          partnerId,
+          ...releaseInstanceScope(partnerId),
           deletedAt: null,
           status: InstanceStatus.RUNNING,
           $or: [
@@ -905,13 +931,13 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
       if (locked) return locked;
 
       const current = await InstanceModel.findOne({
-        _id: instance._id, partnerId, deletedAt: null, status: InstanceStatus.RUNNING,
+        _id: instance._id, ...releaseInstanceScope(partnerId), deletedAt: null, status: InstanceStatus.RUNNING,
       }).select({ deplogramPendingReleaseId: 1 }).lean() as any;
       if (!current) throw new Error('Target instance is no longer running or owned by this partner');
       const holder = current.deplogramPendingReleaseId ? String(current.deplogramPendingReleaseId) : null;
       if (holder && holder !== releaseKey && !(await this.pendingReleaseBlocksActivation(holder, partnerId))) {
         await InstanceModel.updateOne(
-          { _id: instance._id, partnerId, deplogramPendingReleaseId: holder, deletedAt: null, status: InstanceStatus.RUNNING },
+          { _id: instance._id, ...releaseInstanceScope(partnerId), deplogramPendingReleaseId: holder, deletedAt: null, status: InstanceStatus.RUNNING },
           { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
         );
         // Retry only once after safe stale-lock recovery; a racing claim is
@@ -948,7 +974,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         for (const release of releases) {
           const instance = await InstanceModel.findOne({
             _id: release.instanceId,
-            partnerId: release.partnerId,
+            ...releaseInstanceScope(release.partnerId),
             deletedAt: null,
             status: InstanceStatus.RUNNING,
           }).lean() as any;

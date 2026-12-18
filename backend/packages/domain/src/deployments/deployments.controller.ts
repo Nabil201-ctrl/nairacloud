@@ -3,7 +3,7 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AppError, Audit, CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
 import { DeploymentsService } from './deployments.service';
-import { RedeployDto, DeploymentDto } from './dto/deployment.dto';
+import { RedeployDto, toDeploymentDto } from './dto/deployment.dto';
 
 @ApiTags('Deployments (Deplogram)')
 @ApiCookieAuth('access-cookie')
@@ -19,7 +19,8 @@ export class DeploymentsController {
     const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
     if (!workspaceId)
       throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
-    return this.deployments.listDeployments(user.id, workspaceId, projectId);
+    const deployments = await this.deployments.listDeployments(user.id, workspaceId, projectId);
+    return deployments.map((deployment) => toDeploymentDto(deployment));
   }
 
   @Get(':id')
@@ -32,7 +33,7 @@ export class DeploymentsController {
       throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
     const deployment = await this.deployments.getDeployment(id, user.id, workspaceId);
     if (!deployment) throw new AppError('NOT_FOUND', 'Deployment not found', 404);
-    return this.toDto(deployment);
+    return toDeploymentDto(deployment);
   }
 
   @Post(':id/redeploy')
@@ -49,14 +50,8 @@ export class DeploymentsController {
       throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
     const deployment = await this.deployments.getDeployment(id, user.id, workspaceId);
     if (!deployment) throw new AppError('NOT_FOUND', 'Deployment not found', 404);
-    const redeployed = await this.deployments.redeploy(
-      user.id,
-      workspaceId,
-      user.orgId,
-      deployment.projectId,
-      { branch: dto.branch, trigger: dto.trigger },
-    );
-    return this.toDto(redeployed);
+    const redeployed = await this.deployments.redeploy(deployment, { branch: dto.branch, trigger: dto.trigger });
+    return toDeploymentDto(redeployed);
   }
 
   @Post(':id/rollback')
@@ -69,13 +64,8 @@ export class DeploymentsController {
       throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
     const deployment = await this.deployments.getDeployment(id, user.id, workspaceId);
     if (!deployment) throw new AppError('NOT_FOUND', 'Deployment not found', 404);
-    const rolled = await this.deployments.rollback(
-      user.id,
-      workspaceId,
-      user.orgId,
-      deployment.projectId,
-    );
-    return this.toDto(rolled);
+    const rolled = await this.deployments.rollback(deployment);
+    return toDeploymentDto(rolled);
   }
 
   @Get(':id/logs')
@@ -87,34 +77,5 @@ export class DeploymentsController {
     if (!workspaceId)
       throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
     return this.deployments.getLogs(id, user.id, workspaceId);
-  }
-
-  private toDto(deployment: any): DeploymentDto {
-    return {
-      id: deployment.id,
-      projectId: deployment.projectId,
-      projectName: deployment.projectName,
-      runtime: deployment.runtime,
-      state: deployment.state,
-      live: deployment.live,
-      commit: {
-        sha: deployment.commit?.sha ?? '',
-        message: deployment.commit?.message ?? '',
-        branch: deployment.commit?.branch ?? '',
-        author: deployment.commit?.author ?? { name: 'System', avatarUrl: null },
-      },
-      trigger: deployment.trigger,
-      createdAt: deployment.createdAt.toISOString(),
-      durationSeconds: deployment.durationSeconds ?? null,
-      url: deployment.url ?? null,
-      config: {
-        runtimeVersion: deployment.config?.runtimeVersion ?? null,
-        buildCommand: deployment.config?.buildCommand ?? null,
-        startCommand: deployment.config?.startCommand ?? null,
-        port: deployment.config?.port ?? null,
-      },
-      previousLiveId: deployment.previousLiveId ?? null,
-      instanceId: deployment.instanceId ?? null,
-    };
   }
 }

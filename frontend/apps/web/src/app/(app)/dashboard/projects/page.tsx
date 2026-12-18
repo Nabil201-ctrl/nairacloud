@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { StatusDot, EmptyState, TableSkeleton } from "@/components/ui";
 import { Page, PageHeader } from "@/components/app-shell/page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +19,7 @@ import {
   useDeleteProject,
   useCheckNameAvailability,
   useCreateProject,
+  useDeployProject,
   type Project,
 } from "@/features/projects/projects";
 import { useInstances, type Instance } from "@/features/instances/instances";
@@ -41,10 +42,23 @@ function statusLabel(state: string) {
 }
 
 export default function ProjectsPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const deployTo = searchParams.get("deployTo") || undefined;
   const { data, isPending, isError, error, refetch } = useProjects();
   const deleteProject = useDeleteProject();
+  const deployProject = useDeployProject();
+  const [unboundProject, setUnboundProject] = useState<Project | null>(null);
+  const [chosenInstanceId, setChosenInstanceId] = useState("");
+  const deploy = (project: Project, targetInstanceId?: string) => {
+    deployProject.mutate({ id: project.id, targetInstanceId }, {
+      onSuccess: (deployment) => {
+        setUnboundProject(null);
+        router.push(`/dashboard/deployments?projectId=${encodeURIComponent(project.id)}&deploymentId=${encodeURIComponent(deployment.id)}`);
+      },
+    });
+  };
+
 
   const projects: Project[] = data ?? [];
   const [open, setOpen] = useState(Boolean(deployTo));
@@ -137,7 +151,16 @@ export default function ProjectsPage() {
                       <span className="font-medium">{label}</span>
                     </div>
                   </div>
-                  <div className="mt-4 flex items-center gap-2">
+                  {p.url && (
+                    <a href={p.url} target="_blank" rel="noreferrer" className="mt-2 block truncate text-xs underline underline-offset-2">{p.url}</a>
+                  )}
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="outline" disabled={deployProject.isPending} onClick={() => {
+                      if (p.targetInstanceId) deploy(p);
+                      else { setChosenInstanceId(""); setUnboundProject(p); }
+                    }}>
+                      Deploy latest
+                    </Button>
                     <Link
                       href={`/dashboard/deployments?projectId=${p.id}`}
                       className="flex items-center gap-1 text-xs text-muted-foreground hover:text-accent"
@@ -158,6 +181,18 @@ export default function ProjectsPage() {
         </div>
       )}
 
+      {unboundProject && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
+          <div role="dialog" aria-modal="true" aria-label="Choose deploy target" className="grid w-full max-w-sm gap-4 rounded-lg border bg-background p-5">
+            <Label htmlFor="existing-project-target">Deploy {unboundProject.name} to an instance</Label>
+            <DeployTargetPicker id="existing-project-target" value={chosenInstanceId} onChange={(value) => setChosenInstanceId(value)} />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setUnboundProject(null)}>Cancel</Button>
+              <Button disabled={!chosenInstanceId || deployProject.isPending} onClick={() => deploy(unboundProject, chosenInstanceId)}>Deploy</Button>
+            </div>
+          </div>
+        </div>
+      )}
       <CreateProjectDialog
         open={open}
         onOpenChange={setOpen}
@@ -176,20 +211,23 @@ function CreateProjectDialog({
   onOpenChange: (open: boolean) => void;
   defaultTargetInstanceId?: string;
 }) {
+  const router = useRouter();
   const createProject = useCreateProject();
   const checkName = useCheckNameAvailability();
-  const { data: instanceList } = useInstances();
-  const instances: Instance[] =
-    instanceList?.items?.filter(
-      (i) => (i.status ?? "").toUpperCase() === "RUNNING",
-    ) ?? [];
+  const instances = useDeployTargets();
   const [name, setName] = useState("");
   const [repository, setRepository] = useState("");
   const [branch, setBranch] = useState("main");
   const [runtime, setRuntime] = useState("nextjs");
+  const [rootDirectory, setRootDirectory] = useState("");
+  const [buildCommand, setBuildCommand] = useState("");
+  const [startCommand, setStartCommand] = useState("");
+  const [port, setPort] = useState("");
   const [targetInstanceId, setTargetInstanceId] = useState(
     defaultTargetInstanceId ?? "",
   );
+  useEffect(() => setTargetInstanceId(defaultTargetInstanceId ?? ""), [defaultTargetInstanceId]);
+  const eligibleTarget = instances.some((instance) => instance.id === targetInstanceId);
   const [checking, setChecking] = useState(false);
   const [nameStatus, setNameStatus] = useState<{
     available: boolean;
@@ -214,32 +252,38 @@ function CreateProjectDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || !branch.trim() || !eligibleTarget || createProject.isPending) return;
     try {
-      await createProject.mutateAsync({
+      const { project, deployment } = await createProject.mutateAsync({
         name: name.trim(),
         repository: repository.trim(),
         branch: branch.trim(),
         runtime: runtime.trim() || undefined,
         config: {
-          buildCommand: null,
-          startCommand: null,
-          port: null,
-          rootDirectory: null,
+          buildCommand: buildCommand.trim() || null,
+          startCommand: startCommand.trim() || null,
+          port: port ? Number(port) : null,
+          rootDirectory: rootDirectory.trim() || null,
         },
         env: [],
-        targetInstanceId: targetInstanceId.trim() || undefined,
+        targetInstanceId,
       });
-      toast.success("Project created");
+      if (deployment.state === "FAILED") toast.error("The deployment could not be queued");
+      else toast.success("Deployment queued");
+      router.push(`/dashboard/deployments?projectId=${encodeURIComponent(project.id)}&deploymentId=${encodeURIComponent(deployment.id)}`);
       onOpenChange(false);
       setName("");
       setRepository("");
       setBranch("main");
       setRuntime("nextjs");
-      setTargetInstanceId("");
+      setRootDirectory("");
+      setBuildCommand("");
+      setStartCommand("");
+      setPort("");
+      setTargetInstanceId(defaultTargetInstanceId ?? "");
       setNameStatus(null);
     } catch {
-      toast.error("Failed to create project");
+      // The mutation surfaces the deployment API error.
     }
   };
 
@@ -256,7 +300,7 @@ function CreateProjectDialog({
       ) : null}
       <div
         className={cn(
-          "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg rounded-lg sm:p-8",
+          "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg max-h-[90vh] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg rounded-lg sm:p-8",
           open ? "" : "hidden",
         )}
         role="dialog"
@@ -269,13 +313,13 @@ function CreateProjectDialog({
               <Input
                 id="project-name"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => { setName(e.target.value); setNameStatus(null); }}
                 required
                 placeholder="storefront"
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="project-repo">Connect GitHub repository</Label>
+              <Label htmlFor="project-repo">Public GitHub repository</Label>
               <Input
                 id="project-repo"
                 value={repository}
@@ -284,8 +328,7 @@ function CreateProjectDialog({
                 placeholder="acme/storefront"
               />
               <p className="text-xs text-text-muted">
-                We connect to your GitHub repo and deploy on every push — just
-                like Vercel.
+                Enter owner/repository or a GitHub URL.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -295,48 +338,55 @@ function CreateProjectDialog({
                   id="project-branch"
                   value={branch}
                   onChange={(e) => setBranch(e.target.value)}
+                  required
                   placeholder="main"
                 />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="project-runtime">Runtime</Label>
-                <Input
+                <select
                   id="project-runtime"
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
                   value={runtime}
-                  onChange={(e) => setRuntime(e.target.value)}
-                  placeholder="nextjs"
-                />
+                  onChange={(event) => setRuntime(event.target.value)}
+                >
+                  <option value="nextjs">Next.js</option>
+                  <option value="node">Node.js</option>
+                  <option value="vite">Vite</option>
+                  <option value="static">Static site</option>
+                  <option value="custom">Custom command</option>
+                </select>
               </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="project-target">Deploy to instance (optional)</Label>
-              <Select
-                value={targetInstanceId}
-                onValueChange={(v) => setTargetInstanceId(v ?? "")}
-              >
-                <SelectTrigger id="project-target">
-                  <SelectValue placeholder="Managed runtime (default)" />
-                </SelectTrigger>
-                <SelectContent>
-                  {instances.length === 0 ? (
-                    <SelectItem disabled>
-                      No running instances. Create one at
-                      /dashboard/instances/new
-                    </SelectItem>
-                  ) : (
-                    instances.map((i) => (
-                      <SelectItem key={i.id} value={i.id}>
-                        {i.hostname ?? i.id} · {i.plan?.name ?? "—"}
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="project-target">Deploy to instance</Label>
+              <DeployTargetPicker id="project-target" value={targetInstanceId} onChange={setTargetInstanceId} />
               <p className="text-xs text-text-muted">
-                Leave default to run on NairaCloud's managed runtime. Connect an
-                instance to deploy onto a cluster you already own.
+                Choose an instance with password authentication.{" "}
+                <Link href="/dashboard/instances/new" className="underline underline-offset-2">Create an instance</Link>
               </p>
             </div>
+            <details className="rounded-md border p-3" open={runtime === "custom" || undefined}>
+              <summary className="cursor-pointer text-sm font-medium">Build and runtime settings</summary>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="project-root">Root directory</Label>
+                  <Input id="project-root" value={rootDirectory} onChange={(event) => setRootDirectory(event.target.value)} placeholder="apps/web" />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="project-port">Port</Label>
+                  <Input id="project-port" type="number" min={1} max={65535} value={port} onChange={(event) => setPort(event.target.value)} placeholder="3000" />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="project-build">Build command</Label>
+                  <Input id="project-build" value={buildCommand} onChange={(event) => setBuildCommand(event.target.value)} placeholder="npm run build" />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="project-start">Start command</Label>
+                  <Input id="project-start" required={runtime === "custom"} value={startCommand} onChange={(event) => setStartCommand(event.target.value)} placeholder="npm start" />
+                </div>
+              </div>
+            </details>
             {name.trim() && (
               <div className="grid gap-2">
                 <button
@@ -368,13 +418,34 @@ function CreateProjectDialog({
             </Button>
             <Button
               type="submit"
-              disabled={!name.trim() || !repository.trim() || createProject.isPending}
+              disabled={!name.trim() || !repository.trim() || !branch.trim() || !eligibleTarget || createProject.isPending}
             >
-              {createProject.isPending ? "Creating…" : "Create project"}
+              {createProject.isPending ? "Submitting…" : "Deploy project"}
             </Button>
           </div>
         </form>
       </div>
     </div>
+  );
+}
+
+
+function useDeployTargets(): Instance[] {
+  const { data } = useInstances();
+  return data?.items.filter((instance) => instance.status?.toUpperCase() === "RUNNING" && instance.authMethod === "password") ?? [];
+}
+
+function DeployTargetPicker({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+  const instances = useDeployTargets();
+  return (
+    <Select value={value} onValueChange={(selected) => onChange(selected ?? "")}>
+      <SelectTrigger id={id}><SelectValue placeholder="Choose a running instance" /></SelectTrigger>
+      <SelectContent>
+        {instances.length === 0 ? <SelectItem disabled>No eligible running instances</SelectItem> :
+          instances.map((instance) => (
+            <SelectItem key={instance.id} value={instance.id}>{instance.hostname ?? instance.id}</SelectItem>
+          ))}
+      </SelectContent>
+    </Select>
   );
 }

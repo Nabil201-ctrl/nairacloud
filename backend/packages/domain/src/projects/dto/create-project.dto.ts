@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsDefined, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class ProjectConfigDto {
@@ -16,6 +16,9 @@ export class ProjectConfigDto {
   @ApiPropertyOptional({ example: 3000 })
   @IsOptional()
   @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(65535)
   port?: number | null;
 
   @ApiPropertyOptional({ example: '' })
@@ -62,6 +65,7 @@ export class CreateProjectDto {
   runtime?: string | null;
 
   @ApiProperty({ type: ProjectConfigDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => ProjectConfigDto)
   config!: ProjectConfigDto;
@@ -73,14 +77,10 @@ export class CreateProjectDto {
   @Type(() => ProjectEnvVarDto)
   env?: ProjectEnvVarDto[];
 
-  /**
-   * Optional: deploy onto an existing running NairaCloud instance you already own.
-   * When omitted, the platform runs your app on its managed runtime.
-   */
-  @ApiPropertyOptional({ example: 'inst_123' })
-  @IsOptional()
+  @ApiProperty({ example: 'inst_123', description: 'Running instance owned by the account' })
   @IsString()
-  targetInstanceId?: string;
+  @IsNotEmpty()
+  targetInstanceId!: string;
 }
 
 export class UpdateProjectDto {
@@ -144,4 +144,12 @@ export class ProjectDto {
 
   @ApiProperty({ example: 0 })
   envCount!: number;
+}
+
+export class DeployProjectDto {
+  @ApiPropertyOptional({ example: 'inst_123' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  targetInstanceId?: string;
 }

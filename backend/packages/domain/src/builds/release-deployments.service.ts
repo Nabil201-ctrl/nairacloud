@@ -3,7 +3,7 @@ import { guestArtifactCommitCommand, guestArtifactRestoreCommand, parseGuestArti
 import type { SshSession } from '../nodes/onboarding/ssh-executor';
 import { ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
-import { GridFSBucket, ObjectId } from 'mongodb';
+import { GridFSBucket, ObjectId, type Document } from 'mongodb';
 import { type ClusterObjectStore, ObjectStoreError } from '../cluster-object-store';
 import { clusterStorageForInstance } from '../guest-cluster-storage';
 import { createHash } from 'node:crypto';
@@ -16,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { aes256GcmDecrypt, aes256GcmEncrypt } from '@nairacloud/common';
 import { injectRedis } from '../redis/redis.module';
 import { platformRouteHostname, validateRouteLabel } from '../instances/site-routes';
+import { accountReleaseOwner, isAccountRelease, releaseInstanceScope } from './release-instance-scope';
 
 const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024;
 const RELEASE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -135,14 +136,33 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     this.validate(input);
     const partner = await PartnerProgramModel.findOne({ _id: partnerId, isActive: true }).lean();
     if (!partner) throw new NotFoundException('Partner program not found');
+    return this.submitRelease(partnerId, input);
+  }
+
+  async submitForAccount(userId: string, input: SubmitReleaseInput) {
+    this.validate(input);
+    return this.submitRelease(accountReleaseOwner(userId), input);
+  }
+
+  private async submitRelease(partnerId: string, input: SubmitReleaseInput) {
+    const scope = releaseInstanceScope(partnerId);
 
     const instance = await InstanceModel.findOne({
       _id: input.instanceId,
-      partnerId,
+      ...scope,
       deletedAt: null,
       status: 'RUNNING',
     }).lean() as any;
     if (!instance) throw new NotFoundException('A running instance belonging to this partner was not found');
+
+    const buffer = Buffer.from(input.artifactBase64, 'base64');
+    if (!buffer.length || buffer.length > MAX_ARTIFACT_BYTES) {
+      throw new ConflictException('Artifact must be between 1 byte and 25 MiB');
+    }
+    const actualSha = createHash('sha256').update(buffer).digest('hex');
+    if (actualSha !== input.sha256.toLowerCase()) {
+      throw new ConflictException('Artifact SHA-256 does not match the uploaded bytes');
+    }
 
     const releases = this.db().collection('deplogramReleases');
     // A free-tier workspace shares ONE compute instance between up to three
@@ -161,14 +181,15 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       { projection: { _id: 1 } },
     ));
     const hostnameUpdate =
-      !hasReleases && input.projectName && instance.hostname !== this.sanitizeHostname(input.projectName)
+      !isAccountRelease(partnerId) && !hasReleases && input.projectName &&
+      instance.hostname !== this.sanitizeHostname(input.projectName)
         ? { hostname: this.sanitizeHostname(input.projectName) }
         : {};
 
     const assignedInstance = await InstanceModel.findOneAndUpdate(
       {
         _id: input.instanceId,
-        partnerId,
+        ...scope,
         deletedAt: null,
         status: 'RUNNING',
       },
@@ -176,7 +197,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         $set: {
           ...hostnameUpdate,
           // Retained for older control-plane builds; no longer exclusive.
-          ...(instance.deplogramProjectId ? {} : { deplogramProjectId: input.projectId }),
+          ...(!isAccountRelease(partnerId) && !instance.deplogramProjectId ? { deplogramProjectId: input.projectId } : {}),
           updatedAt: new Date(),
         },
       },
@@ -184,15 +205,6 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     ).lean();
     if (!assignedInstance) {
       throw new ConflictException('This NairaCloud instance is no longer running. Redeploy to provision it again.');
-    }
-
-    const buffer = Buffer.from(input.artifactBase64, 'base64');
-    if (!buffer.length || buffer.length > MAX_ARTIFACT_BYTES) {
-      throw new ConflictException('Artifact must be between 1 byte and 25 MiB');
-    }
-    const actualSha = createHash('sha256').update(buffer).digest('hex');
-    if (actualSha !== input.sha256.toLowerCase()) {
-      throw new ConflictException('Artifact SHA-256 does not match the uploaded bytes');
     }
 
     const existing = await releases.findOne({ partnerId, deploymentId: input.deploymentId });
@@ -283,7 +295,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
           );
           if (updated.matchedCount && staleJob) await staleJob.remove().catch(() => undefined);
           if (updated.matchedCount) await InstanceModel.updateOne(
-            { _id: input.instanceId, partnerId, deplogramPendingReleaseId: stalePendingId },
+            { _id: input.instanceId, ...scope, deplogramPendingReleaseId: stalePendingId },
             { $set: { deplogramPendingReleaseId: null, updatedAt: new Date() } },
           );
         }
@@ -404,7 +416,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
    * check runs at activation time (after both records are visible) and moves
    * the label to a deterministic project-suffixed value when needed.
    */
-  async ensureExclusiveRouteLabel(release: any, partnerId: string): Promise<string> {
+  async ensureExclusiveRouteLabel(release: any, partnerId: string, reservedLabels: readonly string[] = []): Promise<string> {
     const releases = this.db().collection('deplogramReleases');
     const instanceId = String(release.instanceId);
     const projectId = String(release.projectId);
@@ -418,7 +430,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         routeLabel: label,
         status: { $in: ['PENDING', 'RUNNING', 'ACTIVE', 'RECOVERY_REQUIRED'] },
       });
-      if (!clash) {
+      if (!clash && !reservedLabels.includes(label)) {
         if (label !== original) {
           await releases.updateOne(
             { _id: release._id, partnerId },
@@ -436,7 +448,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
         )
         .toArray();
       const taken = new Set(
-        used.map((r: any) => String(r.routeLabel).trim().toLowerCase()).filter(Boolean),
+        [...reservedLabels, ...used.map((r: any) => String(r.routeLabel).trim().toLowerCase()).filter(Boolean)],
       );
       taken.add(label);
       label = this.hashRouteLabel(label, projectId, taken);
@@ -485,9 +497,13 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     };
   }
 
-  async getForWorkspace(workspaceId: string, releaseId: string) {
-    const release = await this.findWorkspaceRelease(workspaceId, releaseId);
-    return this.get(releaseId, String(release.partnerId));
+  async getForWorkspace(workspaceId: string, releaseId: string, options?: { includeLogs?: boolean }) {
+    const { release, instance } = await this.findWorkspaceRelease(workspaceId, releaseId);
+    const url = this.releaseUrl(
+      String(instance.partnerId) === String(release.partnerId) ? instance : null,
+      release.routeLabel,
+    );
+    return this.releaseSnapshot(release, url, options?.includeLogs !== false);
   }
 
   async storedArtifactBytesForWorkspace(workspaceId: string): Promise<number> {
@@ -626,22 +642,37 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   }
 
   async rollbackForWorkspace(workspaceId: string, releaseId: string, deploymentId: string) {
-    const release = await this.findWorkspaceRelease(workspaceId, releaseId);
+    const { release } = await this.findWorkspaceRelease(workspaceId, releaseId);
     return this.rollback(String(release.partnerId), releaseId, deploymentId);
+  }
+
+  async getForAccount(userId: string, deploymentId: string, includeLogs = false) {
+    const partnerId = accountReleaseOwner(userId);
+    const release = await this.db().collection('deplogramReleases').findOne({ partnerId, deploymentId });
+    if (!release) return null;
+    const instance = await InstanceModel.findOne({
+      _id: release.instanceId, ...releaseInstanceScope(partnerId), deletedAt: null,
+    }).select({ hostname: 1 }).lean();
+    const snapshot = instance ? release : { ...release, status: 'SUPERSEDED' };
+    return this.releaseSnapshot(snapshot, this.releaseUrl(instance, release.routeLabel), includeLogs);
+  }
+
+  async rollbackForAccount(userId: string, releaseId: string, deploymentId: string) {
+    return this.rollback(accountReleaseOwner(userId), releaseId, deploymentId);
   }
 
   private async findWorkspaceRelease(workspaceId: string, releaseId: string) {
     const release = await this.db().collection('deplogramReleases').findOne({
       _id: this.objectId(releaseId),
     });
-    if (!release) throw new NotFoundException('Release not found');
+    if (!release || isAccountRelease(String(release.partnerId))) throw new NotFoundException('Release not found');
     const instance = await InstanceModel.findOne({
       _id: release.instanceId,
       deletedAt: null,
       $or: [{ workspaceId }, { userId: workspaceId }],
-    }).select({ _id: 1 }).lean();
+    }).select({ hostname: 1, partnerId: 1 }).lean<{ hostname?: string; partnerId?: string }>();
     if (!instance) throw new NotFoundException('Release not found');
-    return release;
+    return { release, instance };
   }
 
   private async partnerIdForWorkspaceInstance(workspaceId: string, instanceId: string): Promise<string> {
@@ -746,7 +777,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     };
     const result = await this.db().collection('deplogramReleases').insertOne(doc);
     await this.enqueueRelease(String(result.insertedId), partnerId);
-    const instance = await InstanceModel.findOne({ _id: source.instanceId, partnerId, deletedAt: null })
+    const instance = await InstanceModel.findOne({ _id: source.instanceId, ...releaseInstanceScope(partnerId), deletedAt: null })
       .select({ hostname: 1 })
       .lean() as any;
     return this.publicRelease({ ...doc, _id: result.insertedId }, this.releaseUrl(instance, doc.routeLabel));
@@ -763,17 +794,20 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       partnerId,
       deletedAt: null,
     }).select({ hostname: 1 }).lean() as any;
-    const liveLogs = await this.readLiveLogs(releaseId);
+    return this.releaseSnapshot(release, this.releaseUrl(instance, release.routeLabel), true);
+  }
+
+  private async releaseSnapshot(release: Document, url: string | null, includeLogs: boolean) {
     return {
       ...this.publicRelease({
         ...release,
         // Multiple projects share one free instance, so "live" is a property
         // of the release, not of the instance's single active pointer.
         isActive: release.status === 'ACTIVE',
-      }, this.releaseUrl(instance, release.routeLabel)),
+      }, url),
       // Realtime command/output lines for the active build. Ephemeral: the
       // durable release document below only carries lifecycle events.
-      logs: liveLogs,
+      logs: includeLogs ? await this.readLiveLogs(String(release._id)) : [],
     };
   }
 
@@ -839,7 +873,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   }
 
   private artifactStore(instanceId: string, partnerId: string) {
-    return clusterStorageForInstance(instanceId, 'CLUSTER_ARTIFACT_BUCKET', { partnerId });
+    return clusterStorageForInstance(instanceId, 'CLUSTER_ARTIFACT_BUCKET', releaseInstanceScope(partnerId));
   }
 
   private async putImmutableArtifact(store: ClusterObjectStore, key: string, buffer: Buffer, checksum: string): Promise<string> {
@@ -1005,10 +1039,12 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     if (!input.instanceId || input.instanceId.length > 128) throw new ConflictException('Invalid instance ID');
     if (!input.projectId || input.projectId.length > 128) throw new ConflictException('Invalid Deplogram project ID');
     if (!SHA256_RE.test(input.sha256)) throw new ConflictException('SHA-256 must be a 64-character hex digest');
+    const { artifactBase64 } = input;
     if (
-      !input.artifactBase64 ||
-      input.artifactBase64.length > 35_000_000 ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.artifactBase64)
+      typeof artifactBase64 !== 'string' ||
+      artifactBase64.length > Math.ceil(MAX_ARTIFACT_BYTES / 3) * 4 ||
+      artifactBase64.length % 4 !== 0 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(artifactBase64)
     ) {
       throw new ConflictException('Artifact must be valid base64 and must not exceed 25 MiB');
     }
@@ -1049,7 +1085,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
   }
 
   private async instanceHostname(instanceId: string, partnerId: string): Promise<string | null> {
-    const instance = await InstanceModel.findOne({ _id: instanceId, partnerId, deletedAt: null })
+    const instance = await InstanceModel.findOne({ _id: instanceId, ...releaseInstanceScope(partnerId), deletedAt: null })
       .select({ hostname: 1 })
       .lean() as any;
     return instance?.hostname ? String(instance.hostname) : null;

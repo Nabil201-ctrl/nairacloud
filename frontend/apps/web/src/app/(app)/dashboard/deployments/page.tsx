@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -18,7 +17,6 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/error-state";
 import {
@@ -34,7 +32,8 @@ function statusLabel(state: string) {
   if (key === "RUNNING") return { label: "Running", color: "default" as const };
   if (key === "QUEUED" || key === "BUILDING" || key === "DEPLOYING")
     return { label: "Deploying", color: "secondary" as const };
-  if (key === "FAILED" || key === "STOPPED")
+  if (key === "FAILED") return { label: "Failed", color: "destructive" as const };
+  if (key === "STOPPED")
     return { label: "Stopped", color: "destructive" as const };
   return { label: state || "—", color: "secondary" as const };
 }
@@ -44,30 +43,31 @@ export default function DeploymentsPage() {
   const projectId = searchParams.get("projectId") || undefined;
   const { data, isPending, isError, error, refetch } =
     useDeployments(projectId);
+  const [selectedId, setSelectedId] = useState(searchParams.get("deploymentId") ?? "");
   const redeploy = useRedeploy();
   const rollback = useRollback();
 
   const deployments: Deployment[] = data ?? [];
 
-  const handleRedeploy = async (id: string) => {
-    try {
-      await redeploy.mutateAsync({ id, input: { trigger: "redeploy" } });
-      toast.success("Redeploy queued");
-      void refetch();
-    } catch {
-      toast.error("Redeploy failed");
-    }
+  const handleRedeploy = (id: string) => {
+    redeploy.mutate({ id, input: { trigger: "redeploy" } }, {
+      onSuccess: (deployment) => {
+        setSelectedId(deployment.id);
+        if (deployment.state === "FAILED") toast.error("The redeploy could not be queued");
+        else toast.success("Redeploy queued");
+      },
+    });
   };
 
-  const handleRollback = async (id: string) => {
-    if (!window.confirm("Roll back to the previous live release?")) return;
-    try {
-      await rollback.mutateAsync({ id });
-      toast.success("Rollback queued");
-      void refetch();
-    } catch {
-      toast.error("Rollback failed");
-    }
+  const handleRollback = (id: string) => {
+    if (!window.confirm("Restore this deployment's build?")) return;
+    rollback.mutate({ id }, {
+      onSuccess: (deployment) => {
+        setSelectedId(deployment.id);
+        if (deployment.state === "FAILED") toast.error("The rollback could not be queued");
+        else toast.success("Rollback queued");
+      },
+    });
   };
 
   if (isPending) return <TableSkeleton rows={5} columns={6} />;
@@ -158,7 +158,9 @@ export default function DeploymentsPage() {
                     </TableCell>
                     <TableCell className="text-xs">
                       {d.live ? (
-                        <Badge variant="outline">Live</Badge>
+                        d.url ? (
+                          <a href={d.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open site</a>
+                        ) : <Badge variant="outline">Live</Badge>
                       ) : (
                         <span className="text-text-muted">—</span>
                       )}
@@ -172,13 +174,13 @@ export default function DeploymentsPage() {
                         >
                           Redeploy
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleRollback(d.id)}
-                          disabled={rollback.isPending}
-                        >
-                          Rollback
+                        {d.state === "STOPPED" && (
+                          <Button size="sm" variant="outline" onClick={() => handleRollback(d.id)} disabled={rollback.isPending}>
+                            Rollback
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => setSelectedId(selectedId === d.id ? "" : d.id)}>
+                          Logs
                         </Button>
                       </div>
                     </TableCell>
@@ -189,6 +191,28 @@ export default function DeploymentsPage() {
           </Table>
         </div>
       )}
+      {selectedId && <BuildLogs deploymentId={selectedId} live={deployments.some((deployment) => deployment.id === selectedId && deployment.live)} />}
     </Page>
+  );
+}
+
+
+function BuildLogs({ deploymentId, live }: { deploymentId: string; live: boolean }) {
+  const { data, isPending, isError, error, refetch } = useDeploymentLogs(deploymentId, live);
+  return (
+    <Card>
+      <CardHeader><CardTitle>Deployment logs</CardTitle></CardHeader>
+      <CardContent>
+        {isPending ? <p className="text-sm text-muted-foreground">Loading logs…</p> : isError ? (
+          <ErrorState title="Couldn’t load logs" message={error.message} onRetry={() => void refetch()} />
+        ) : data.lines.length ? (
+          <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">
+            {data.lines.map((line) => <span key={line.n} className={line.stream === "stderr" ? "block text-destructive" : "block"}>{line.text}</span>)}
+          </pre>
+        ) : (
+          <p className="text-sm text-muted-foreground">{data.done ? "This deployment has no available log output." : "Waiting for build output…"}</p>
+        )}
+      </CardContent>
+    </Card>
   );
 }

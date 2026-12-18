@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { apiFetch, ApiError } from "@/lib/api-client";
+import { apiFetch } from "@/lib/api-client";
 import { notifyError } from "@/lib/notify-error";
 
 export const deploymentCommitSchema = z.object({
@@ -52,6 +52,9 @@ export const deploymentListSchema = z.array(deploymentSchema);
 
 export type DeploymentList = z.infer<typeof deploymentListSchema>;
 
+export const deploymentInProgress = (state: string) =>
+  ["QUEUED", "BUILDING", "DEPLOYING"].includes(state);
+
 export const deploymentKeys = {
   all: ["deployments"] as const,
   list: (projectId?: string) =>
@@ -68,7 +71,7 @@ export const deploymentListQuery = (projectId?: string) =>
         `/v1/deployments${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`,
         { schema: deploymentListSchema },
       ),
-    staleTime: 30_000,
+    refetchInterval: (query) => query.state.data?.some(({ state }) => deploymentInProgress(state)) ? 4000 : false,
   });
 
 export function useDeployments(projectId?: string) {
@@ -89,23 +92,6 @@ export function useDeployment(id: string) {
   return useQuery(deploymentDetailQuery(id));
 }
 
-export const redeploySchema = z.object({
-  id: z.string(),
-  projectId: z.string(),
-  projectName: z.string(),
-  runtime: z.string(),
-  state: z.string(),
-  live: z.boolean(),
-  commit: deploymentCommitSchema,
-  trigger: z.string(),
-  createdAt: z.string(),
-  durationSeconds: z.number().nullable(),
-  url: z.string().nullable(),
-  config: deploymentConfigSchema,
-  previousLiveId: z.string().nullable(),
-  instanceId: z.string().nullable(),
-});
-
 export type RedeployInput = {
   branch?: string;
   trigger?: "git" | "manual" | "redeploy" | "rollback";
@@ -115,12 +101,12 @@ export function useRedeploy() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: RedeployInput }) =>
-      apiFetch<{ deployment: z.infer<typeof redeploySchema> }>(
+      apiFetch<Deployment>(
         `/v1/deployments/${id}/redeploy`,
         {
           method: "POST",
           json: input,
-          schema: z.object({ deployment: redeploySchema }),
+          schema: deploymentSchema,
         },
       ),
     onSuccess: (_, { id }) => {
@@ -139,11 +125,11 @@ export function useRollback() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id }: { id: string }) =>
-      apiFetch<{ deployment: z.infer<typeof redeploySchema> }>(
+      apiFetch<Deployment>(
         `/v1/deployments/${id}/rollback`,
         {
           method: "POST",
-          schema: z.object({ deployment: redeploySchema }),
+          schema: deploymentSchema,
         },
       ),
     onSuccess: (_, { id }) => {
@@ -182,7 +168,7 @@ export const deploymentLogsSchema = z.object({
 
 export type DeploymentLogs = z.infer<typeof deploymentLogsSchema>;
 
-export function useDeploymentLogs(deploymentId: string) {
+export function useDeploymentLogs(deploymentId: string, live = false) {
   return useQuery<DeploymentLogs>({
     queryKey: deploymentKeys.logs(deploymentId),
     queryFn: () =>
@@ -190,6 +176,6 @@ export function useDeploymentLogs(deploymentId: string) {
         schema: deploymentLogsSchema,
       }),
     enabled: Boolean(deploymentId),
-    refetchInterval: (q) => (q.state.data?.done ? false : 3000),
+    refetchInterval: (q) => (!live && q.state.data?.done ? false : 4000),
   });
 }

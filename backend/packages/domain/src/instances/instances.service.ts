@@ -284,18 +284,39 @@ export class InstancesService {
         priceNgn: 0,
         status: { $ne: PlanStatus.DISABLED },
       }).distinct('_id');
-      const existingFreeCount = await InstanceModel.countDocuments({
+      const existingFree = await InstanceModel.find({
         userId,
         planId: { $in: freePlanIds },
         deletedAt: null,
         status: { $ne: InstanceStatus.DELETED },
-      });
-      if (existingFreeCount > 0) {
-        throw new AppError(
-          'FREE_CLUSTER_LIMIT',
-          'You already have a free cluster. Each account can have only one free cluster. Delete your existing free cluster first.',
-          409,
-        );
+      }).select({ nodeId: 1, status: 1 }).lean() as Array<{ nodeId?: string | null; status?: string }>;
+      if (existingFree.length > 0) {
+        const nodeIds = [...new Set(existingFree.map((row) => row.nodeId).filter(Boolean).map(String))];
+        const nodes = nodeIds.length
+          ? await NodeModel.find({ _id: { $in: nodeIds } })
+            .select({ status: 1, lastHeartbeatAt: 1 })
+            .lean() as Array<{ _id: string; status?: string; lastHeartbeatAt?: Date }>
+          : [];
+        const nodeById = new Map(nodes.map((node) => [String(node._id), node]));
+        const usableFree = existingFree.filter((row) => {
+          // A failed bootstrap can never serve traffic; it must not permanently
+          // consume the account's single free-cluster slot. A retry creates a
+          // fresh instance instead of deadlocking on the broken one.
+          if (row.status === InstanceStatus.ERROR || row.status === InstanceStatus.DELETED) return false;
+          // Unallocated orders are still in flight and must keep their slot.
+          if (!row.nodeId) return true;
+          const node = nodeById.get(String(row.nodeId));
+          // A missing node record is an orphan; it can never boot this guest.
+          if (!node) return false;
+          return effectiveNodeStatus(node) !== NodeStatus.OFFLINE;
+        });
+        if (usableFree.length > 0) {
+          throw new AppError(
+            'FREE_CLUSTER_LIMIT',
+            'You already have a free cluster. Each account can have only one free cluster. Delete your existing free cluster first.',
+            409,
+          );
+        }
       }
     }
 

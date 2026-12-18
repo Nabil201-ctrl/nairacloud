@@ -4,8 +4,9 @@ import { Throttle } from '@nestjs/throttler';
 import { AppError, Audit, CurrentUser, type AuthenticatedUser } from '@nairacloud/common';
 import { Type } from 'class-transformer';
 import { IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { toDeploymentDto } from '../deployments/dto/deployment.dto';
 import { ProjectsService } from './projects.service';
-import { CreateProjectDto, ProjectDto, UpdateProjectDto } from './dto/create-project.dto';
+import { CreateProjectDto, DeployProjectDto, UpdateProjectDto } from './dto/create-project.dto';
 
 class PaginationDto {
   @ApiPropertyOptional({ example: 1 })
@@ -51,7 +52,7 @@ export class ProjectsController {
     const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
     if (!workspaceId)
       throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
-    return this.projects.createProject(user.id, workspaceId, user.orgId, {
+    const result = await this.projects.createProject(user.id, workspaceId, user.orgId, {
       name: dto.name,
       repository: dto.repository,
       branch: dto.branch,
@@ -65,6 +66,17 @@ export class ProjectsController {
       env: (dto.env ?? []).map((e) => ({ key: e.key, value: e.value ?? null })),
       targetInstanceId: dto.targetInstanceId,
     });
+    return { project: result.project, deployment: toDeploymentDto(result.deployment) };
+  }
+
+  @Post(':id/deploy')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Audit({ action: 'project.deploy', resource: 'Project' })
+  @ApiOperation({ summary: "Deploy the head of the project's branch" })
+  async deploy(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: DeployProjectDto) {
+    const workspaceId = (user as AuthenticatedUser & { workspaceId?: string }).workspaceId;
+    if (!workspaceId) throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
+    return toDeploymentDto(await this.projects.deployProject(id, user.id, workspaceId, dto.targetInstanceId));
   }
 
   @Get(':id')
@@ -77,7 +89,7 @@ export class ProjectsController {
       throw new AppError('WORKSPACE_REQUIRED', 'Workspace context is required', 400);
     const project = await this.projects.getProject(id, user.id, workspaceId);
     if (!project) throw new AppError('NOT_FOUND', 'Project not found', 404);
-    return this.toDto(project);
+    return this.projects.summarize(project);
   }
 
   @Patch(':id')
@@ -96,10 +108,10 @@ export class ProjectsController {
       name: dto.name,
       branch: dto.branch,
       config: dto.config,
-      env: (dto.env ?? []).map((e) => ({ key: e.key, value: e.value ?? null })),
+      env: dto.env?.map((e) => ({ key: e.key, value: e.value ?? null })),
     });
     if (!updated) throw new AppError('NOT_FOUND', 'Project not found', 404);
-    return this.toDto(updated);
+    return this.projects.summarize(updated);
   }
 
   @Delete(':id')
@@ -151,29 +163,4 @@ export class ProjectsController {
     return this.projects.saveEnvVars(id, user.id, workspaceId, body.env ?? []);
   }
 
-  private toDto(project: any): ProjectDto {
-    return {
-      id: project.id,
-      name: project.name,
-      runtime: project.runtime,
-      state: 'ACTIVE',
-      url: null,
-      repository: project.repository,
-      branch: project.branch,
-      targetInstanceId: project.targetInstanceId ?? null,
-      updatedAt: project.updatedAt.toISOString(),
-      config: {
-        buildCommand: project.config?.buildCommand ?? null,
-        startCommand: project.config?.startCommand ?? null,
-        port: project.config?.port ?? null,
-        rootDirectory: project.config?.rootDirectory ?? null,
-      },
-      env: (project.env ?? []).map((e: any) => ({
-        key: e.key,
-        value: e.value ?? null,
-        updatedAt: new Date().toISOString(),
-      })),
-      envCount: (project.env ?? []).length,
-    };
-  }
 }

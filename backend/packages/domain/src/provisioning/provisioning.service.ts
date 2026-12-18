@@ -105,7 +105,13 @@ export class ProvisioningService {
     if (!instance) throw new AppError('NOT_FOUND', 'Instance not found', 404);
     // A queued job may outlive the order (user cancelled, abandoned checkout
     // sweep, delete race). Never bring a removed order back to life.
-    if (instance.deletedAt || instance.status === InstanceStatus.DELETED) return;
+    if (instance.deletedAt || instance.status === InstanceStatus.DELETED || instance.status === InstanceStatus.RUNNING) return;
+    const bootCutoff = new Date(Date.now() - PROVISIONING_STUCK_MS);
+    if (instance.status === InstanceStatus.BOOTING && instance.updatedAt > bootCutoff) return;
+    const recoveryNodeId = instance.status === InstanceStatus.BOOTING ? instance.nodeId : null;
+    if (recoveryNodeId && opts?.nodeId && opts.nodeId !== recoveryNodeId) {
+      throw new AppError('ALREADY_ALLOCATED', 'This order was already allocated to another node', 409);
+    }
     const [plan, sshKey, user] = await Promise.all([
       PlanModel.findOne({ _id: instance.planId }),
       SshKeyModel.findOne({ _id: instance.sshKeyId }),
@@ -135,7 +141,7 @@ export class ProvisioningService {
     };
 
     // Dedicated / manual plans wait for an operator to pick the cluster.
-    if (isManualAllocation(plan) && !opts?.nodeId) {
+    if (isManualAllocation(plan) && !opts?.nodeId && !recoveryNodeId) {
       await this.waitlistInstance(
         instance,
         plan,
@@ -147,7 +153,9 @@ export class ProvisioningService {
 
     await this.progress(instance.id, instance.userId, 'scheduling');
     let selectedNodeId: string;
-    if (opts?.nodeId) {
+    if (recoveryNodeId) {
+      selectedNodeId = recoveryNodeId;
+    } else if (opts?.nodeId) {
       const node = await NodeModel.findOne({ _id: opts.nodeId });
       if (!node) throw new AppError('NOT_FOUND', 'Target node not found', 404);
       if (node.status !== 'ONLINE') {
@@ -179,80 +187,67 @@ export class ProvisioningService {
     }
 
     await this.progress(instance.id, instance.userId, 'reserving-capacity');
-    const reserved = await this.scheduler.reserveCapacity(selectedNodeId, ask);
-    if (!reserved) {
+    const selectedNode = await NodeModel.findOne({ _id: selectedNodeId });
+    if (!selectedNode) throw new AppError('NOT_FOUND', 'Target node not found', 404);
+    if (recoveryNodeId && selectedNode.status !== 'ONLINE') {
+      throw new AppError('NODE_UNAVAILABLE', `Node is ${selectedNode.status}, need ONLINE`, 409);
+    }
+
+    if (!recoveryNodeId && !await this.scheduler.reserveCapacity(selectedNodeId, ask)) {
       throw new AppError('NO_CAPACITY', 'Lost reservation race; retry', 409);
     }
 
-    const selectedNode = await NodeModel.findOne({ _id: selectedNodeId });
-    if (!selectedNode) {
-      await this.scheduler.releaseCapacity(selectedNodeId, ask);
-      throw new AppError('NOT_FOUND', 'Target node not found', 404);
-    }
-
+    let claimed = false;
+    const booting = { nodeId: selectedNode.id, status: InstanceStatus.BOOTING, updatedAt: new Date() };
     try {
       // Atomic claim: only one allocator may attach a node to a waitlisted/creating order.
-      const claimed = await InstanceModel.findOneAndUpdate(
-        {
+      claimed = Boolean(await InstanceModel.findOneAndUpdate(
+        recoveryNodeId ? {
+          _id: instance.id, deletedAt: null, status: InstanceStatus.BOOTING,
+          nodeId: recoveryNodeId, updatedAt: instance.updatedAt ?? null,
+        } : {
           _id: instance.id,
+          deletedAt: null,
           status: {
             $in: [InstanceStatus.WAITLISTED, InstanceStatus.CREATING],
           },
           $or: [{ nodeId: null }, { nodeId: { $exists: false } }, { nodeId: '' }],
         },
-        {
-          $set: { nodeId: selectedNode.id, status: InstanceStatus.BOOTING, updatedAt: new Date() },
-        },
+        { $set: booting },
         { new: true },
-      );
+      ));
       if (!claimed) {
-        await this.scheduler.releaseCapacity(selectedNodeId, ask);
-        const current = await InstanceModel.findOne({ _id: instance.id }).select({
+        if (recoveryNodeId) return;
+        const current = await InstanceModel.findOne({ _id: instance.id, deletedAt: null }).select({
           status: 1,
           nodeId: 1,
+          updatedAt: 1,
         });
-        if (current?.nodeId && String(current.nodeId) !== String(selectedNode.id)) {
-          throw new AppError(
-            'ALREADY_ALLOCATED',
-            'This order was already allocated to another node',
-            409,
-          );
-        }
-        if (
-          current?.status === InstanceStatus.BOOTING ||
-          current?.status === InstanceStatus.RUNNING
-        ) {
-          // A duplicate (or retried) job raced the in-flight one. A failure
-          // here used to flip the instance to ERROR and release the real
-          // job's capacity, leaving orders stuck between BOOTING and ERROR.
-          // Only skip while the original attempt is still fresh; allow a
-          // retry if it looks abandoned.
-          const updatedAt = (instance as unknown as { updatedAt?: Date }).updatedAt;
-          const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Infinity;
-          if (
-            current.status === InstanceStatus.RUNNING ||
-            ageMs < PROVISIONING_STUCK_MS
-          ) {
-            this.logger.warn(
-              `provision ${instance.id}: already ${current.status} on node ${current.nodeId ?? 'unknown'} — skipping duplicate job`,
-            );
-            return;
+        if (!current) return;
+        if (current.nodeId && String(current.nodeId) !== String(selectedNode.id)) {
+          if (opts?.nodeId) {
+            throw new AppError('ALREADY_ALLOCATED', 'This order was already allocated to another node', 409);
           }
-          this.logger.warn(
-            `provision ${instance.id}: stale BOOTING for ${Math.round(ageMs / 60_000)}m — retrying`,
-          );
+          return;
         }
-        // Fallback for non-waitlist paths that already had a nodeId (rebuild/retry).
-        await InstanceModel.updateOne(
-          { _id: instance.id },
+
+        const staleBoot = current.status === InstanceStatus.BOOTING && current.updatedAt <= bootCutoff;
+        if (!staleBoot && current.status !== InstanceStatus.ERROR &&
+            current.status !== InstanceStatus.CREATING && current.status !== InstanceStatus.WAITLISTED) return;
+
+        claimed = Boolean(await InstanceModel.findOneAndUpdate(
           {
-            $set: {
-              nodeId: selectedNode.id,
-              status: InstanceStatus.BOOTING,
-              updatedAt: new Date(),
-            },
+            _id: instance.id, deletedAt: null, status: current.status,
+            nodeId: current.nodeId ?? null, updatedAt: current.updatedAt ?? null,
           },
-        );
+          { $set: booting },
+          { new: true },
+        ));
+        if (!claimed) return;
+        if (staleBoot && current.nodeId) {
+          // A stale boot already holds capacity on this node.
+          await this.scheduler.releaseCapacity(selectedNodeId, ask);
+        }
       }
       await this.progress(instance.id, instance.userId, 'creating-runtime');
 
@@ -476,6 +471,7 @@ export class ProvisioningService {
       // Dedicated "order processed" email when the guest is live (not a generic status ping).
       if (user) await this.notifications.orderReady(instance.id);
     } catch (err) {
+      if (!claimed) throw err;
       this.logger.error(err);
       await this.scheduler.releaseCapacity(selectedNode.id, ask);
       await InstanceModel.updateOne(
@@ -489,6 +485,9 @@ export class ProvisioningService {
       );
       await this.realtime.instanceStatus(instance.id, instance.userId, InstanceStatus.ERROR);
       throw err;
+    } finally {
+      // The order still belongs to the allocator that won the claim.
+      if (!claimed && !recoveryNodeId) await this.scheduler.releaseCapacity(selectedNodeId, ask);
     }
   }
 
@@ -500,10 +499,14 @@ export class ProvisioningService {
     detail: string,
     notifyClusterFull = false,
   ): Promise<void> {
-    await InstanceModel.updateOne(
-      { _id: instance.id },
+    const parked = await InstanceModel.updateOne(
+      {
+        _id: instance.id, deletedAt: null,
+        status: { $in: [InstanceStatus.CREATING, InstanceStatus.WAITLISTED, InstanceStatus.ERROR] },
+      },
       { $set: { status: InstanceStatus.WAITLISTED } },
     );
+    if (!parked.matchedCount) return;
     const existing = await WaitlistEntryModel.findOne({ instanceId: instance.id });
     await WaitlistEntryModel.findOneAndUpdate(
       { instanceId: instance.id },
