@@ -3,6 +3,7 @@ import { isAccountRelease, releaseInstanceScope } from './release-instance-scope
 import { deferContendedRelease, ReleaseContentionError, ReleaseLockBusyError, WorkspaceAdmissionBusyError } from './release-contention';
 import { buildWorkerConcurrency } from './worker-capacity';
 import { GUEST_ARCHIVE_VALIDATED, guestArchiveValidationCommand, guestArtifactArchiveCommand, guestBuiltArchiveValidationCommand, projectNpmCache, stripArchiveTopLevel } from './release-performance';
+import { commandExitDetail, commandFailureMessage } from './release-failure';
 import { guestSshEndpoint } from '../guest-cluster-storage';
 import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -358,6 +359,7 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
     let edgeRef: any = null;
     let activationAttempted = false;
     let liveLog: ReleaseLiveLogWriter | null = null;
+    let liveFailureNoted = false;
 
     try {
     let candidatePort = Number(release.candidatePort) || this.candidatePort(releaseKey);
@@ -531,8 +533,12 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
             await liveLog?.flush();
             liveLog?.command(`# exit ${runtimeInstall.code}`);
             if (runtimeInstall.code !== 0) {
-              await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', `Node.js install failed with exit code ${runtimeInstall.code}`);
-              throw new Error(`Could not install the Node.js runtime (exit code ${runtimeInstall.code})`);
+              const detail = commandExitDetail(runtimeInstall.code);
+              const failure = commandFailureMessage('Node.js install', runtimeInstall.code);
+              liveLog?.write(`${failure}\n`);
+              liveFailureNoted = true;
+              await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'failed', failure);
+              throw new Error(`Could not install the Node.js runtime (exit code ${runtimeInstall.code}${detail ? `: ${detail}` : ''})`);
             }
             await this.addReleaseEvent(releaseKey, partnerId, 'runtime', 'succeeded', 'Node.js runtime installed');
           }
@@ -565,8 +571,12 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           await liveLog?.flush();
           liveLog?.command(`# exit ${install.code}`);
           if (install.code !== 0) {
-            await this.addReleaseEvent(releaseKey, partnerId, 'install', 'failed', `Install failed with exit code ${install.code}`);
-            throw new Error(`Release dependency installation failed with exit code ${install.code}; application output was withheld to protect environment secrets`);
+            const detail = commandExitDetail(install.code);
+            const failure = commandFailureMessage('Install', install.code);
+            liveLog?.write(`${failure}\n`);
+            liveFailureNoted = true;
+            await this.addReleaseEvent(releaseKey, partnerId, 'install', 'failed', failure);
+            throw new Error(`Release dependency installation failed with exit code ${install.code}${detail ? ` (${detail})` : ''}; application output was withheld to protect environment secrets`);
           }
           await this.addReleaseEvent(releaseKey, partnerId, 'install', 'succeeded', 'Dependencies installed');
         }
@@ -605,8 +615,12 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
           await liveLog?.flush();
           liveLog?.command(`# exit ${build.code}`);
           if (build.code !== 0) {
-            await this.addReleaseEvent(releaseKey, partnerId, 'build', 'failed', `Build failed with exit code ${build.code}`);
-            throw new Error(`Release build failed with exit code ${build.code}; application output was withheld to protect environment secrets`);
+            const detail = commandExitDetail(build.code);
+            const failure = commandFailureMessage('Build', build.code);
+            liveLog?.write(`${failure}\n`);
+            liveFailureNoted = true;
+            await this.addReleaseEvent(releaseKey, partnerId, 'build', 'failed', failure);
+            throw new Error(`Release build failed with exit code ${build.code}${detail ? ` (${detail})` : ''}; application output was withheld to protect environment secrets`);
           }
           await this.addReleaseEvent(releaseKey, partnerId, 'build', 'succeeded', 'Build completed');
         }
@@ -891,6 +905,10 @@ export class BuildQueueProcessor extends WorkerHost implements OnApplicationBoot
         await ssh.exec(`if [ -f ${this.shellQuote(pidPath)} ]; then kill "$(cat ${this.shellQuote(pidPath)})" 2>/dev/null || true; fi`, 10_000, { enableGroqObserver: false }).catch(() => undefined);
       }
       const message = error instanceof Error ? error.message : String(error);
+      if (!liveFailureNoted && liveLog && message) {
+        liveLog.write(`Deployment failed: ${message}\n`);
+        await liveLog.flush();
+      }
       await this.releases.update(releaseKey, partnerId, {
         status: recoveryFailed
           ? 'RECOVERY_REQUIRED'
