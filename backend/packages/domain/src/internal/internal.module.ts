@@ -5,10 +5,11 @@ import { InstancesModule } from '../instances/instances.module';
 import { BuildsModule } from '../builds/builds.module';
 import { AgentHmacGuard } from './agent-hmac.guard';
 import { InternalController } from './internal.controller';
+import { PlatformPartnerService } from './platform-partner.service';
 
 @Module({
   imports: [NodesModule, UsageModule, BuildsModule, InstancesModule],
   controllers: [InternalController],
-  providers: [AgentHmacGuard],
+  providers: [AgentHmacGuard, PlatformPartnerService],
 })
 export class InternalModule {}

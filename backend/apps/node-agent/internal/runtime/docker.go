@@ -1872,6 +1872,17 @@ func (d *DockerRuntime) writableLayerPath(name string) (string, error) {
 	return upperdir, err
 }
 
+// dockerDataRoot returns Docker's configured data-root directory.
+func dockerDataRoot() string {
+	out, err := exec.Command("docker", "info", "--format", "{{.DockerRootDir}}").Output()
+	if err == nil {
+		if root := strings.TrimSpace(string(out)); root != "" {
+			return root
+		}
+	}
+	return "/var/lib/docker"
+}
+
 // quotaMountFor returns the mount point of the filesystem hosting a path.
 func quotaMountFor(path string) (string, error) {
 	out, err := exec.Command("findmnt", "-n", "-o", "TARGET", "--target", path).Output()
@@ -2068,14 +2079,18 @@ func (d *DockerRuntime) quotaMount() string {
 	if mnt != "" {
 		return mnt
 	}
-	// The classic overlay2 driver keeps layers under /var/lib/docker/overlay2
-	// (on the XFS data-root with project quotas). The containerd snapshotter
-	// may live on a different filesystem — check the XFS-backed path first so
-	// per-instance disk quotas are enforced on the right filesystem.
-	for _, p := range []string{
+	// Resolve Docker's configured data-root first; installations commonly
+	// relocate it (e.g. /docker-xfs/docker), while stale snapshotter dirs
+	// under /var/lib/containerd can otherwise point at the root filesystem.
+	candidates := []string{}
+	if root := dockerDataRoot(); root != "" {
+		candidates = append(candidates, filepath.Join(root, "overlay2"))
+	}
+	candidates = append(candidates,
 		"/var/lib/docker/overlay2",
 		"/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs",
-	} {
+	)
+	for _, p := range candidates {
 		if _, err := os.Stat(p); err != nil {
 			continue
 		}

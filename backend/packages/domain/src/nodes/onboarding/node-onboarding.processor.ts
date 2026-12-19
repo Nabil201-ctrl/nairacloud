@@ -970,9 +970,9 @@ export class NodeOnboardingProcessor extends WorkerHost {
   private resolveAgentBinary(): Buffer {
     const candidates = [
       this.config.get<string>('NODE_AGENT_BINARY_PATH') ?? '',
-      '/usr/local/bin/nairacloud-node-agent',
       join(process.cwd(), 'apps/node-agent/bin/node-agent'),
       join(process.cwd(), 'backend/apps/node-agent/bin/node-agent'),
+      '/usr/local/bin/nairacloud-node-agent',
     ].filter(Boolean);
     for (const p of candidates) {
       if (existsSync(p)) return readFileSync(p);

@@ -21,13 +21,21 @@ import { AppError, Public, aes256GcmDecrypt, rawResponse, SkipCsrf } from '@nair
 import { SkipThrottle } from '@nestjs/throttler';
 import { createHash, randomBytes } from 'node:crypto';
 import { AgentJobModel, AgentJobStatus, AgentReleaseModel } from '@nairacloud/mongoose';
-import { effectiveNodeStatus, InstanceModel, NodeModel, PlanModel, UsageMetricModel } from '@nairacloud/mongoose';
+import {
+  effectiveNodeStatus,
+  InstanceModel,
+  isNodePlaceable,
+  NodeModel,
+  PlanModel,
+  UsageMetricModel,
+} from '@nairacloud/mongoose';
 import { InstancesService } from '../instances/instances.service';
 import { NodesService } from '../nodes/nodes.service';
 import { UsageService } from '../usage/usage.service';
 import { ReleaseDeploymentsService } from '../builds/release-deployments.service';
 import type { SubmitReleaseInput } from '../builds/release-deployments.service';
 import { AgentHmacGuard } from './agent-hmac.guard';
+import { PlatformPartnerService } from './platform-partner.service';
 import { injectRedis } from '../redis/redis.module';
 import type Redis from 'ioredis';
 import { Client } from 'ssh2';
@@ -150,6 +158,7 @@ export class InternalController {
     @injectRedis() private readonly redis: Redis,
     private readonly instances: InstancesService,
     private readonly config: ConfigService,
+    private readonly platformPartner: PlatformPartnerService,
   ) {}
 
   @Post('nodes/:id/heartbeat')
@@ -229,13 +238,21 @@ export class InternalController {
 
   @Get('v1/platform/health')
   async platformHealth() {
-    const planCount = await PlanModel.countDocuments({ status: 'ACTIVE' });
-    const instanceCount = await InstanceModel.countDocuments();
+    const [planCount, instanceCount, nodes] = await Promise.all([
+      PlanModel.countDocuments({ status: 'ACTIVE' }),
+      InstanceModel.countDocuments(),
+      NodeModel.find({})
+        .select({ status: 1, lastHeartbeatAt: 1 })
+        .lean() as Promise<Array<{ status?: string; lastHeartbeatAt?: Date }>>,
+    ]);
+    const onlineNodes = nodes.filter((node) => isNodePlaceable(node)).length;
     return {
       ok: true,
       provisioningEnabled: this.platformProvisioningEnabled(),
       plans: planCount,
       instances: instanceCount,
+      onlineNodes,
+      computeAvailable: onlineNodes > 0,
     };
   }
 
@@ -270,7 +287,7 @@ export class InternalController {
     if (!this.platformProvisioningEnabled()) {
       throw new AppError('PLATFORM_PROVISIONING_DISABLED', 'Platform provisioning is disabled.', 503);
     }
-    const partnerId = this.config.get<string>('DEPLOGRAM_PARTNER_PROGRAM_ID')!.trim();
+    const partnerId = await this.ensurePlatformPartner();
     const authMethod = dto.authMethod ?? 'password';
     const rootPassword = authMethod === 'password'
       ? (dto.rootPassword && dto.rootPassword.length >= 8 ? dto.rootPassword : randomBytes(24).toString('base64url') + 'A1!')
@@ -288,6 +305,18 @@ export class InternalController {
   private platformProvisioningEnabled() {
     return String(this.config.get('DEPLOGRAM_PLATFORM_PROVISIONING_ENABLED')).toLowerCase() === 'true'
       && Boolean(this.config.get<string>('DEPLOGRAM_PARTNER_PROGRAM_ID')?.trim());
+  }
+
+  private async ensurePlatformPartner(): Promise<string> {
+    const partnerId = await this.platformPartner.ensureConfigured();
+    if (!partnerId) {
+      throw new AppError(
+        'PARTNER_PROGRAM_NOT_CONFIGURED',
+        'Configured Deplogram platform partner program is unavailable.',
+        503,
+      );
+    }
+    return partnerId;
   }
 
   @Get('v1/platform/workspaces/:workspaceId/organizations/:organizationId/instances')
@@ -547,6 +576,7 @@ export class InternalController {
     @Param('workspaceId') workspaceId: string,
     @Param('instanceId') instanceId: string,
   ) {
+    await this.ensurePlatformPartner();
     return this.releases.releaseInstanceForWorkspace(workspaceId, instanceId);
   }
 
@@ -656,6 +686,7 @@ export class InternalController {
     @Param('workspaceId') workspaceId: string,
     @Body() body: SubmitReleaseInput,
   ) {
+    await this.ensurePlatformPartner();
     return this.releases.submitForWorkspace(workspaceId, body);
   }
 
@@ -665,6 +696,7 @@ export class InternalController {
     @Param('releaseId') releaseId: string,
     @Body() body: { deploymentId: string },
   ) {
+    await this.ensurePlatformPartner();
     return this.releases.rollbackForWorkspace(workspaceId, releaseId, body.deploymentId);
   }
 

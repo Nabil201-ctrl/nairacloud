@@ -169,10 +169,6 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     // projects. Never let a single project claim exclusive ownership of the
     // instance: each project instead receives its own edge route (derived from
     // the project name) on the shared instance.
-    const routeLabel = await this.uniqueRouteLabel(input.instanceId, input.projectId, input);
-
-    // Only the first project on a fresh instance renames the instance hostname.
-    // Renaming it later would invalidate every public URL already handed out.
     const hasReleases = Boolean(await releases.findOne(
       {
         instanceId: input.instanceId,
@@ -180,11 +176,27 @@ export class ReleaseDeploymentsService implements OnModuleInit {
       },
       { projection: { _id: 1 } },
     ));
+
+    // Only the first project on a fresh instance renames the instance hostname.
+    // Renaming it later would invalidate every public URL already handed out.
+    const sanitizedProjectName = input.projectName ? this.sanitizeHostname(input.projectName) : null;
+    const canRenameInstance = !isAccountRelease(partnerId) && !hasReleases && Boolean(sanitizedProjectName);
     const hostnameUpdate =
-      !isAccountRelease(partnerId) && !hasReleases && input.projectName &&
-      instance.hostname !== this.sanitizeHostname(input.projectName)
-        ? { hostname: this.sanitizeHostname(input.projectName) }
+      canRenameInstance && instance.hostname !== sanitizedProjectName
+        ? { hostname: sanitizedProjectName }
         : {};
+    // The project that names the instance also owns the bare-hostname `web`
+    // route, so `{hostname}.nairacloud.xyz` serves the app instead of staying
+    // on the untouched default port 80. Later projects on a shared instance get
+    // their own unique route label.
+    const namesInstance = !hasReleases && Boolean(sanitizedProjectName) &&
+      (canRenameInstance || instance.hostname === sanitizedProjectName);
+    const routeLabel = await this.uniqueRouteLabel(
+      input.instanceId,
+      input.projectId,
+      input,
+      namesInstance,
+    );
 
     const assignedInstance = await InstanceModel.findOneAndUpdate(
       {
@@ -355,6 +367,7 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     instanceId: string,
     projectId: string,
     input: SubmitReleaseInput,
+    firstProjectOwnsWeb = false,
   ): Promise<string> {
     const releases = this.db().collection('deplogramReleases');
 
@@ -371,6 +384,9 @@ export class ReleaseDeploymentsService implements OnModuleInit {
     );
     const existingLabel = String(existingForProject?.routeLabel ?? '').trim().toLowerCase();
     if (existingLabel) return existingLabel;
+
+    // The first project on a fresh instance owns the bare-hostname route.
+    if (firstProjectOwnsWeb) return 'web';
 
     const raw = String(input.routeLabel || input.projectName || '').trim().toLowerCase();
     let base = raw

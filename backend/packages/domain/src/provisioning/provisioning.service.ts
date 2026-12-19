@@ -97,6 +97,22 @@ export class ProvisioningService {
   ) {}
 
   /**
+   * Deplogram is provisioned as a hosting-platform partner: its customers
+   * cannot wait for a NairaCloud operator to hand-pick a node, so these
+   * partner instances always self-allocate even when the catalog plan is
+   * configured for manual allocation. Other partners/orders keep manual
+   * allocation semantics.
+   */
+  private isDeplogramPlatformInstance(instance: { partnerId?: string | null }): boolean {
+    const get = typeof this.config?.get === 'function'
+      ? this.config.get.bind(this.config)
+      : null;
+    const configured = get ? String(get('DEPLOGRAM_PARTNER_PROGRAM_ID') ?? '').trim() : '';
+    const partnerId = instance?.partnerId ? String(instance.partnerId) : '';
+    return Boolean(configured && partnerId && partnerId === configured);
+  }
+
+  /**
    * Place an instance on a node. Pass `nodeId` to pin a specific cluster
    * (manual allocation). Manual plans without a nodeId stay waitlisted.
    */
@@ -119,7 +135,7 @@ export class ProvisioningService {
     ]);
     if (!plan) throw new AppError('NOT_FOUND', 'Plan not found', 404);
 
-    if (plan.priceNgn > 0 && !instance.partnerBuild) {
+    if (plan.priceNgn > 0 && !instance.partnerBuild && !this.isDeplogramPlatformInstance(instance)) {
       const paid = await PaymentModel.findOne({
         instanceId,
         status: PaymentStatus.SUCCESS,
@@ -140,8 +156,14 @@ export class ProvisioningService {
       capSet: (plan as { capSet?: string }).capSet ?? 'minimal',
     };
 
-    // Dedicated / manual plans wait for an operator to pick the cluster.
-    if (isManualAllocation(plan) && !opts?.nodeId && !recoveryNodeId) {
+    // Dedicated / manual plans wait for an operator to pick the cluster,
+    // except Deplogram platform orders which must self-allocate.
+    if (
+      isManualAllocation(plan) &&
+      !opts?.nodeId &&
+      !recoveryNodeId &&
+      !this.isDeplogramPlatformInstance(instance)
+    ) {
       await this.waitlistInstance(
         instance,
         plan,
@@ -556,10 +578,19 @@ export class ProvisioningService {
     for (const instance of waitlisted) {
       try {
         const plan = await PlanModel.findOne({ _id: instance.planId });
-        if (plan && isManualAllocation(plan)) continue;
+        if (
+          plan &&
+          isManualAllocation(plan) &&
+          !this.isDeplogramPlatformInstance(instance)
+        ) continue;
         // Defensive: a waitlisted order must still be paid before we ever
         // place it. Unpaid orders are dropped by the creating-sweep instead.
-        if (plan && plan.priceNgn > 0 && !instance.partnerBuild) {
+        if (
+          plan &&
+          plan.priceNgn > 0 &&
+          !instance.partnerBuild &&
+          !this.isDeplogramPlatformInstance(instance)
+        ) {
           const paid = await PaymentModel.exists({
             instanceId: instance.id,
             status: PaymentStatus.SUCCESS,
@@ -598,8 +629,13 @@ export class ProvisioningService {
     for (const instance of stuck) {
       try {
         const plan = await PlanModel.findOne({ _id: instance.planId });
-        // Manual plans belong on the waitlist until an admin allocates a node.
-        if (plan && isManualAllocation(plan)) {
+        // Manual plans belong on the waitlist until an admin allocates a node,
+        // except Deplogram platform orders which must self-allocate.
+        if (
+          plan &&
+          isManualAllocation(plan) &&
+          !this.isDeplogramPlatformInstance(instance)
+        ) {
           const paid =
             instance.partnerBuild ||
             (plan.priceNgn === 0
@@ -623,8 +659,9 @@ export class ProvisioningService {
           continue;
         }
         // Only re-queue paid (or free) instances. A paid instance whose
-        // payment never succeeded must not be provisioned.
-        if (instance.partnerBuild) {
+        // payment never succeeded must not be provisioned. Deplogram partner
+        // orders are wholesale-billed and always eligible.
+        if (instance.partnerBuild || this.isDeplogramPlatformInstance(instance)) {
           await this.provisioningQueue.add(
             JOBS.PROVISION_INSTANCE,
             { instanceId: instance.id },
